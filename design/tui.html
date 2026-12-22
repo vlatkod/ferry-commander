@@ -1,0 +1,975 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tether — terminal UI prototype</title>
+<style>
+/* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+   Put this @layer first; product CSS outside the layer wins ordinary layout rules.
+   Native hidden and closed-dialog states take precedence over component display rules. */
+@layer od-layout {
+  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+  dialog:not([open]) { display: none !important; }
+  :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+  .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+  .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+  .od-fill    { flex: 1 1 0; min-width: 0; }
+  .od-fixed   { flex: none; }
+  .od-field { display: grid; gap: var(--od-gap, 2px); }
+  :where(.od-field) > :where(*) { display: block; }
+  .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+  .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .od-nowrap  { white-space: nowrap; }
+  .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+}
+:root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+/* /OD-LAYOUT-PRIMITIVES v1 */
+
+:root{
+  --desk: #5f6b78;
+  --bg: #0d1014;
+  --bg-2: #161b22;
+  --fg: #d6dbe1;
+  --dim: #8b949e;
+  --line: #3a4350;
+  --accent: #6cc6ff;
+  --accent-ink: #061018;
+  --dir: #6cc6ff;
+  --mark: #f2c45a;
+  --ok: #7ad796;
+  --err: #ff8b80;
+  --cursor-dim: #232c37;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --ui: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --fs: 14px;
+  --lh: 1.55;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px;
+}
+@media (prefers-color-scheme: dark){ :root{ --desk: #252a31; } }
+*{ box-sizing: border-box; }
+html, body{ height: 100%; }
+body{ margin: 0; background: var(--desk); font-family: var(--ui); color: var(--fg); display: grid; place-items: center; padding: var(--s6); }
+.wrap{ width: min(1240px, 100%); height: min(860px, calc(100vh - 48px)); display: grid; grid-template-rows: auto minmax(0,1fr); gap: var(--s2); }
+.proto{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
+.sim{ display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); font-size: 13px; color: #fff; }
+.sim label{ display: inline-flex; align-items: center; gap: 6px; }
+.sim select, .sim button{ font: inherit; min-height: 30px; padding: 0 10px; border: 1px solid rgba(255,255,255,.35); border-radius: 7px; background: #1b1f24; color: #fff; cursor: pointer; }
+.sim button[aria-pressed="true"]{ background: #fff; color: #1b1f24; }
+.sim select:focus-visible, .sim button:focus-visible{ outline: 2px solid #fff; outline-offset: 2px; }
+.crosslink{ margin: 0; font-size: 13px; color: #fff; display: flex; gap: var(--s2); flex-wrap: wrap; }
+.crosslink a{ color: #fff; font-weight: 600; }
+.crosslink a:focus-visible{ outline: 2px solid #fff; outline-offset: 2px; }
+.term-win{ display: grid; grid-template-rows: 30px minmax(0,1fr); border-radius: 12px; overflow: hidden; background: var(--bg);
+  box-shadow: 0 24px 60px rgba(0,0,0,.4), 0 0 0 .5px rgba(255,255,255,.1); min-height: 0; }
+.term-bar{ display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); background: #24272c; border-bottom: 1px solid #000; }
+.term-bar span.l{ width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.term-bar span.l:nth-child(2){ background: #febc2e; }
+.term-bar span.l:nth-child(3){ background: #28c840; }
+.term-title{ flex: 1; text-align: center; font-size: 12px; color: #b8bcc3; margin-inline-end: 52px; }
+
+/* ---------- terminal grid ---------- */
+.term{ position: relative; display: grid; grid-template-rows: auto minmax(0,1fr) auto auto auto; gap: var(--s2); padding: var(--s3);
+  font: var(--fs)/var(--lh) var(--mono); color: var(--fg); outline: none; min-height: 0; }
+.term:focus-visible{ box-shadow: inset 0 0 0 2px var(--accent); }
+.t-top{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s4); }
+.t-brand{ color: var(--accent); font-weight: 700; }
+.t-dev{ color: var(--fg); white-space: nowrap; }
+.t-dev i{ font-style: normal; color: var(--ok); }
+.t-dev small{ color: var(--dim); font-size: inherit; }
+.t-help{ margin-inline-start: auto; color: var(--dim); }
+.t-help b{ color: var(--fg); font-weight: 600; }
+
+.t-panes{ display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--s2); min-height: 0; }
+.t-pane{ position: relative; border: 1px solid var(--line); display: grid; grid-template-rows: auto minmax(0,1fr) auto; min-height: 0; padding-top: 6px; }
+.t-pane.active{ border-color: var(--accent); }
+.t-ptitle{ position: absolute; top: -0.8em; inset-inline-start: 10px; max-width: calc(100% - 20px); padding: 0 6px; background: var(--bg); color: var(--dim); }
+.t-pane.active .t-ptitle{ color: var(--accent); font-weight: 600; }
+.t-cols, .t-row{ display: grid; grid-template-columns: 2ch minmax(0,1fr) 7ch 13ch; column-gap: 1ch; padding: 0 1ch; }
+.t-cols{ color: var(--dim); border-bottom: 1px dashed var(--line); }
+.t-cols span:nth-child(3), .t-row .sz{ text-align: end; }
+.t-rows{ overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.t-row{ cursor: default; white-space: nowrap; }
+.t-row > span{ overflow: hidden; text-overflow: ellipsis; }
+.t-row.dir .nm{ color: var(--dir); }
+.t-row.hid{ opacity: .6; }
+.t-row.marked .nm, .t-row.marked .mk{ color: var(--mark); }
+.t-row.cur{ background: var(--cursor-dim); }
+.t-pane.active .t-row.cur{ background: var(--accent); }
+.t-pane.active .t-row.cur > span{ color: var(--accent-ink); }
+.t-row.new .nm::after{ content: "  new"; color: var(--ok); }
+.t-pane.active .t-row.cur.new .nm::after{ color: var(--accent-ink); }
+.t-empty{ padding: var(--s2) 1ch; color: var(--dim); }
+.t-pfoot{ border-top: 1px dashed var(--line); padding: 0 1ch; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.t-queue{ position: relative; border: 1px solid var(--line); padding: 8px 1ch 2px; min-height: 3.4em; }
+.t-queue .t-ptitle{ inset-inline-start: 10px; }
+.t-job{ display: grid; grid-template-columns: minmax(0,1fr) auto 5ch 9ch 7ch; column-gap: 1.5ch; white-space: nowrap; }
+.t-job > span{ overflow: hidden; text-overflow: ellipsis; }
+.t-job .bar{ color: var(--accent); letter-spacing: -0.5px; }
+.t-job .bar em{ font-style: normal; color: var(--line); }
+.t-job.paused .bar{ color: var(--mark); }
+.t-job .pct, .t-job .spd, .t-job .eta{ text-align: end; color: var(--dim); }
+.t-idle{ color: var(--dim); }
+
+.t-msg{ min-height: 1.55em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-msg.ok{ color: var(--ok); }
+.t-msg.err{ color: var(--err); }
+
+.t-keys{ display: flex; flex-wrap: wrap; gap: 2px 1ch; }
+.t-key{ display: inline-flex; border: 0; padding: 0; background: transparent; font: inherit; color: var(--fg); cursor: pointer; }
+.t-key b{ background: var(--bg-2); color: var(--accent); padding: 0 .6ch; font-weight: 700; margin-inline-end: .5ch; border-radius: 2px; }
+.t-key:hover span{ text-decoration: underline; }
+.t-key:focus-visible{ outline: 1px solid var(--accent); outline-offset: 1px; }
+
+/* ---------- overlays ---------- */
+.t-overlay{ position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5,7,10,.6); padding: var(--s4); }
+.t-dialog{ width: min(72ch, 100%); max-height: 100%; overflow-y: auto; background: var(--bg); border: 1px solid var(--accent);
+  box-shadow: 0 0 0 4px var(--bg), 0 0 0 5px var(--line); padding: var(--s3) 2ch; }
+.t-dialog h2{ font: 700 var(--fs)/var(--lh) var(--mono); color: var(--accent); margin: 0 0 var(--s2); }
+.t-dialog p{ margin: 0 0 var(--s2); }
+.t-dialog .dim{ color: var(--dim); }
+.t-dialog .err{ color: var(--err); }
+.t-dialog pre{ margin: 0 0 var(--s2); font: inherit; color: var(--fg); white-space: pre-wrap; }
+.t-dialog kbd{ font: inherit; color: var(--mark); }
+.t-dialog input{ width: 100%; font: inherit; color: var(--fg); background: var(--bg-2); border: 1px solid var(--line); padding: 2px 1ch; outline: none; }
+.t-dialog input:focus{ border-color: var(--accent); }
+.t-help-grid{ display: grid; grid-template-columns: 16ch minmax(0,1fr); gap: 2px 2ch; margin-bottom: var(--s3); }
+.t-help-grid dt{ color: var(--dim); }
+.t-help-grid dd{ margin: 0; }
+.t-drives{ list-style: none; margin: 0 0 var(--s2); padding: 0; }
+.t-drives li{ padding: 0 1ch; cursor: pointer; }
+.t-drives li.cur{ background: var(--accent); color: var(--accent-ink); }
+.t-exit{ position: absolute; inset: 0; background: var(--bg); padding: var(--s3); white-space: pre-wrap; }
+.t-exit .caret{ display: inline-block; width: 1ch; background: var(--fg); animation: blink 1s steps(1) infinite; }
+@keyframes blink{ 50%{ opacity: 0; } }
+
+/* ---------- phone states, transfers view, commands ---------- */
+.t-dev.off, .t-dev.off i{ color: var(--mark); }
+.t-state{ padding: var(--s4) 2ch; overflow-y: auto; min-height: 0; }
+.t-state p{ margin: 0 0 var(--s2); max-width: 58ch; }
+.t-state .hd{ color: var(--mark); font-weight: 700; }
+.t-state ol{ margin: 0 0 var(--s2); padding-inline-start: 3ch; }
+.t-state kbd{ font: inherit; color: var(--mark); font-weight: 700; }
+.t-job.stop .spd{ color: var(--mark); }
+.t-dialog.wide{ width: min(108ch, 100%); }
+.t-jobs{ list-style: none; margin: 0 0 var(--s2); padding: 0; max-height: 40vh; overflow-y: auto; position: relative; }
+.t-jobs li{ display: grid; grid-template-columns: 2ch minmax(0,1fr) 7ch 22ch; column-gap: 1ch; padding: 0 1ch; white-space: nowrap; cursor: default; }
+.t-jobs li > span{ overflow: hidden; text-overflow: ellipsis; }
+.t-jobs .sz{ text-align: end; color: var(--dim); }
+.t-jobs li.failed .stt, .t-jobs li.failed .gl{ color: var(--err); }
+.t-jobs li.done .stt, .t-jobs li.done .gl{ color: var(--ok); }
+.t-jobs li.halt .stt, .t-jobs li.halt .gl{ color: var(--mark); }
+.t-jobs li.cur, .t-jobs li.cur > span{ background: var(--accent); color: var(--accent-ink) !important; }
+.t-dialog .warn{ color: var(--mark); }
+.cli{ font: var(--fs)/var(--lh) var(--mono); color: var(--fg); padding: var(--s4); overflow: auto; min-height: 0; outline: none; }
+.cli:focus-visible{ box-shadow: inset 0 0 0 2px var(--accent); }
+.cli h2{ font: 700 var(--fs)/var(--lh) var(--mono); color: var(--dim); margin: 0 0 2px; }
+.cli pre{ font: inherit; margin: 0 0 var(--s6); white-space: pre; }
+.cli pre b{ color: var(--accent); }
+.cli .e{ color: var(--err); } .cli .o{ color: var(--ok); } .cli .d{ color: var(--dim); }
+
+/* ---------- themes ---------- */
+.term-win[data-theme="light"], .term-win[data-theme="plain"]{ --cursor-dim: #e1e6ed; }
+.term-win[data-theme="light"]{ --bg: #ffffff; --bg-2: #edf1f6; --fg: #1c2128; --dim: #59626d; --line: #b4bdc8; --accent: #0b5cad; --accent-ink: #ffffff; --dir: #0b5cad; --mark: #855000; --ok: #1a7037; --err: #b8241a; }
+.term-win[data-theme="light"] .term-bar{ background: #e7e9ec; border-color: #c5c9cf; }
+.term-win[data-theme="light"] .term-title{ color: #4b525b; }
+.term-win[data-theme="plain"]{ --bg: #101010; --bg-2: #101010; --fg: #dcdcdc; --dim: #dcdcdc; --line: #8a8a8a; --accent: #dcdcdc; --accent-ink: #101010; --dir: #dcdcdc; --mark: #dcdcdc; --ok: #dcdcdc; --err: #dcdcdc; --cursor-dim: #101010; }
+.term-win[data-theme="plain"] .t-row.marked .nm{ font-weight: 700; }
+.term-win[data-theme="plain"] .t-row.cur .nm{ text-decoration: underline; }
+
+/* ---------- 80 x 24 ---------- */
+.term-win.small{ justify-self: center; align-self: start; width: max-content; max-width: 100%; }
+.small .term{ width: calc(80ch + 24px); max-width: 100%; height: calc(24 * var(--lh) * 1em + 24px); gap: 0; }
+.small .cli{ width: calc(80ch + 32px); max-width: 100%; height: calc(24 * var(--lh) * 1em + 24px); }
+.small .t-dev small, .small .t-key.opt, .small .t-queue .t-ptitle{ display: none; }
+.small .t-top{ flex-wrap: nowrap; overflow: hidden; margin-bottom: .8em; }
+.small .t-panes{ grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+.small .t-cols, .small .t-row{ grid-template-columns: 1ch minmax(0,1fr) 5ch; }
+.small .t-cols span:nth-child(4), .small .t-row .dt{ display: none; }
+.small .t-queue{ border: 0; padding: 0; min-height: 0; }
+.small .t-job{ grid-template-columns: minmax(0,1fr) 5ch 9ch 6ch; }
+.small .t-job .bar{ display: none; }
+.small .t-keys{ flex-wrap: nowrap; overflow: hidden; }
+.small .t-overlay{ padding: 0; }
+.small .t-dialog{ padding: 0 2ch; max-height: calc(100% - 12px); }
+.small .t-state{ padding: var(--s2) 1ch; }
+.small .t-jobs{ max-height: calc(10 * var(--lh) * 1em); }
+.small .t-jobs li{ grid-template-columns: 2ch minmax(0,1fr) 5ch 20ch; }
+
+@media (max-width: 860px){
+  body{ padding: 0; }
+  .wrap{ height: 100vh; gap: 0; }
+  .proto{ padding: var(--s2) var(--s3); background: #1b1f24; }
+  .term-win{ border-radius: 0; }
+  .t-panes{ grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(0,1fr); gap: var(--s4); }
+}
+@media (max-width: 560px){
+  :root{ --fs: 13px; }
+  .t-cols, .t-row{ grid-template-columns: 2ch minmax(0,1fr) 6ch; }
+  .t-cols span:nth-child(4), .t-row .dt{ display: none; }
+  .t-job{ grid-template-columns: minmax(0,1fr) 5ch 7ch; }
+  .t-job .bar, .t-job .spd{ display: none; }
+  .term-title{ margin-inline-end: 0; }
+}
+@media (prefers-reduced-motion: reduce){ .t-exit .caret{ animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="proto">
+    <p class="crosslink"><a href="index.html">← Mac app prototype</a><span>Terminal version · simulated devices</span></p>
+    <div class="sim" role="group" aria-label="Prototype controls, not part of the app">
+      <label>Show <select id="sView"><option value="ui">Interface</option><option value="cli">Script commands</option></select></label>
+      <label>Pixel 9 Pro <select id="sCond"><option value="ok">Connected</option><option value="locked">Locked</option><option value="gone">Unplugged</option><option value="held">Held by macOS</option><option value="busy">In use by the Mac app</option><option value="none">No phones at all</option></select></label>
+      <button type="button" id="sFail" aria-pressed="false">Fail next transfer</button>
+      <label>Window <select id="sSize"><option value="full">Large</option><option value="small">80 × 24</option></select></label>
+      <label>Theme <select id="sTheme"><option value="dark">Dark</option><option value="light">Light</option><option value="plain">No colour</option></select></label>
+    </div>
+  </div>
+  <div class="term-win" id="win">
+    <div class="term-bar" aria-hidden="true"><span class="l"></span><span class="l"></span><span class="l"></span><span class="term-title" id="tTitle">tether — zsh — 132×38</span></div>
+    <div class="term" id="term" tabindex="0" role="application" aria-roledescription="terminal" aria-label="Tether terminal interface. Press question mark for keyboard help.">
+      <div class="t-top" id="tTop"></div>
+      <div class="t-panes">
+        <section class="t-pane" id="pane-0" data-pane="0" aria-label="Left pane"></section>
+        <section class="t-pane" id="pane-1" data-pane="1" aria-label="Right pane"></section>
+      </div>
+      <div class="t-queue" id="tQueue"></div>
+      <div class="t-msg" id="tMsg" role="status" aria-live="polite"></div>
+      <div class="t-keys" id="tKeys"></div>
+      <div class="t-overlay" id="tOverlay" hidden><div class="t-dialog" id="tDialog" role="dialog" aria-modal="true" aria-labelledby="tDlgTitle"></div></div>
+      <div class="t-exit" id="tExit" hidden></div>
+    </div>
+    <div class="cli" id="cli" tabindex="0" role="region" aria-label="Script commands, example output" hidden>
+<h2># Which phones are ready? The ID tells two phones of the same model apart.</h2>
+<pre>$ <b>tether devices</b>
+ID     DEVICE             STATUS   STORAGE            FREE
+4f2a   Pixel 9 Pro        ready    Internal storage   143G
+b81c   Galaxy Tab S10 FE  ready    Internal storage   89G
+b81c   Galaxy Tab S10 FE  ready    SD card            242G</pre>
+<h2># List a folder. Use the device name or its ID.</h2>
+<pre>$ <b>tether ls "Pixel 9 Pro:/Download"</b>
+Dec 19 08:20   156K  Train tickets Vienna–Munich.pdf
+Dec 16 22:11   812M  photos-export.zip
+Dec 01 10:02   228K  Invoice_2026-11.pdf
+
+$ <b>tether ls "b81c/SD card:/Movies"</b>
+Aug 12 12:00   2.4G  Holiday 2026.mp4</pre>
+<h2># Copy to the Mac. A file that already exists is skipped unless you say otherwise.</h2>
+<pre>$ <b>tether pull "Pixel 9 Pro:/Download" ~/Downloads</b>
+<span class="o">✓</span> Download/Train tickets Vienna–Munich.pdf  156K
+<span class="o">✓</span> Download/photos-export.zip                812M
+<span class="d">-</span> Download/Invoice_2026-11.pdf              skipped, already exists
+2 copied, 1 skipped, 0 failed
+
+$ <b>tether pull "Pixel 9 Pro:/Download" ~/Downloads --on-conflict keep-both</b></pre>
+<h2># Copy to the phone.</h2>
+<pre>$ <b>tether push ~/Music/*.mp3 "Pixel 9 Pro:/Music"</b>
+<span class="o">✓</span> Kerala.mp3  9.4M
+<span class="o">✓</span> Says.mp3    19M
+2 copied, 0 skipped, 0 failed</pre>
+<h2># Import new photos and videos. Try it first with --dry-run.</h2>
+<pre>$ <b>tether import --to ~/Pictures/Tether --by-day --dry-run</b>
+18 new items (1.1G) on Pixel 9 Pro. Nothing was copied.
+
+$ <b>tether import --to ~/Pictures/Tether --by-day --json</b>
+{"event":"start","device":"4f2a","files":18,"bytes":1104000000}
+{"event":"file","name":"PXL_20261220_101500.jpg","status":"copied","bytes":3120000}
+{"event":"file","name":"PXL_20261219_174210.mp4","status":"failed","error":"device_io"}
+{"event":"end","copied":17,"skipped":0,"failed":1}
+$ <b>echo $?</b>
+1</pre>
+<h2># When something is wrong, the reason and the next step go to the error output.</h2>
+<pre>$ <b>tether ls "Pixel 9 Pro:/"</b>
+<span class="e">error:</span> Pixel 9 Pro is locked. Unlock it and try again, or add --wait.
+$ <b>echo $?</b>
+4
+
+$ <b>tether devices</b>
+<span class="e">error:</span> no phone found. Connect the cable, unlock the phone and choose File transfer.
+$ <b>echo $?</b>
+3
+
+$ <b>tether pull "Pixel 9 Pro:/DCIM" ~/Pictures</b>
+<span class="e">error:</span> Pixel 9 Pro is in use by Tether for Mac. Quit the app or eject the phone there.
+$ <b>echo $?</b>
+5</pre>
+<h2># Exit codes</h2>
+<pre>0  everything worked          3  no phone found
+1  some files failed          4  phone locked or not ready
+2  wrong command or option    5  phone in use by another app</pre>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------------- simulated file systems ---------------- */
+let uid = 0;
+const day = (back, h = 12, m = 0, s = 0) => { const d = new Date(2026, 11, 20, h, m, s); d.setDate(d.getDate() - back); return d; };
+const F = (name, size, mtime) => ({ id: ++uid, name, type: "file", size: Math.round(size), mtime: mtime || day(40) });
+const D = (name, children = [], mtime) => ({ id: ++uid, name, type: "folder", children, mtime: mtime || day(60) });
+const pad = n => String(n).padStart(2, "0");
+const stamp = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+function rng(seed) { let x = seed; return () => { x = (x * 9301 + 49297) % 233280; return x / 233280; }; }
+function roll(count, seed, naming) {
+  const r = rng(seed), out = [];
+  for (let i = 0; i < count; i++) {
+    const d = day(Math.floor(i * 0.3), 8 + Math.floor(r() * 13), Math.floor(r() * 60), Math.floor(r() * 60));
+    const vid = i % 7 === 3;
+    out.push(F(naming(d, vid), vid ? (40 + r() * 280) * 1e6 : (2.1 + r() * 2.7) * 1e6, d));
+  }
+  return out;
+}
+const camera = roll(40, 7, (d, v) => `PXL_${stamp(d)}${v ? ".mp4" : ".jpg"}`);
+camera.push(F("PXL_20261214_183022.mp4", 4.62e9, new Date(2026, 11, 14, 18, 30, 22)));
+const ROOTS = {
+  mac: { label: "~", dev: null, node: D("~", [
+    D("Desktop", [F("Q1 roadmap.pdf", 1.2e6, day(2))], day(2)),
+    D("Documents", [D("Projects", [], day(10)), F("Notes.txt", 4e3, day(1))], day(1)),
+    D("Downloads", [F("Invoice_2026-11.pdf", 228e3, day(19, 10, 4)), F("tether-0.1-prototype.dmg", 9.8e6, day(0, 9))], day(0)),
+    D("Music", [], day(100)),
+    D("Pictures", [D("Tether Imports", [], day(6)), D("Wallpapers", [F("Coast at dusk.png", 8.2e6, day(70))], day(70))], day(6))
+  ], day(0)) },
+  pixel: { label: "Pixel 9 Pro:", dev: "Pixel 9 Pro", cap: 256e9, base: 112e9, node: D("Internal storage", [
+    D("Android", [D("media", [], day(1))], day(1)),
+    D("DCIM", [D("Camera", camera, day(0, 18)), D(".thumbnails", [], day(0))], day(0)),
+    D("Documents", [F("Resume_2026.pdf", 312e3, day(48))], day(48)),
+    D("Download", [F("Invoice_2026-11.pdf", 228e3, day(19, 10, 2)), F("photos-export.zip", 812e6, day(4, 22, 11)), F("Train tickets Vienna–Munich.pdf", 156e3, day(1, 8, 20))], day(1)),
+    D("Music", [F("Nils Frahm — Says.mp3", 18.6e6, day(90)), F("Bonobo — Kerala.mp3", 9.4e6, day(120))], day(90)),
+    D("Pictures", [D("Screenshots", roll(10, 3, d => `Screenshot_${stamp(d).replace("_", "-")}.png`), day(0))], day(0)),
+    F(".nomedia", 0, day(300))
+  ], day(0)) },
+  tab: { label: "Galaxy Tab:", dev: "Galaxy Tab S10 FE", cap: 128e9, base: 39e9, node: D("Internal storage", [
+    D("DCIM", [D("Camera", roll(12, 31, (d, v) => `${stamp(d)}${v ? ".mp4" : ".jpg"}`), day(0))], day(0)),
+    D("Documents", [F("Reading list.docx", 48e3, day(5))], day(5)),
+    D("Download", [], day(14))
+  ], day(0)) },
+  tabsd: { label: "Galaxy Tab SD:", dev: "Galaxy Tab S10 FE", cap: 256e9, base: 12e9, node: D("SD card", [
+    D("Movies", [F("Holiday 2026.mp4", 2.4e9, day(130))], day(130)),
+    D("Backups", [F("notes-backup-2026-11.zip", 64e6, day(28))], day(28))
+  ], day(28)) }
+};
+const DRIVES = [["mac", "~  Mac home folder"], ["pixel", "Pixel 9 Pro — Internal storage"], ["tab", "Galaxy Tab S10 FE — Internal storage"], ["tabsd", "Galaxy Tab S10 FE — SD card"]];
+const MAC_FREE = 412e9;
+const LAST_IMPORT = new Date(2026, 11, 14, 9, 0);
+
+/* ---------------- helpers ---------------- */
+const child = (f, n) => f.children.find(c => c.name === n) || null;
+function getNode(root, path) { let n = ROOTS[root].node; for (const p of path) { n = child(n, p); if (!n || n.type !== "folder") return null; } return n; }
+const sizeOf = n => n.type === "file" ? n.size : n.children.reduce((a, c) => a + sizeOf(c), 0);
+const clone = (n, name) => n.type === "file" ? { ...n, id: ++uid, name: name ?? n.name } : { id: ++uid, name: name ?? n.name, type: "folder", mtime: n.mtime, children: n.children.map(c => clone(c)) };
+const contains = (a, b) => a === b || (a.type === "folder" && a.children.some(c => contains(c, b)));
+function uniqueName(f, name) { const dot = name.lastIndexOf("."); const b = dot > 0 ? name.slice(0, dot) : name, e = dot > 0 ? name.slice(dot) : ""; let i = 2; while (child(f, `${b} ${i}${e}`)) i++; return `${b} ${i}${e}`; }
+function hs(b) { if (b < 1000) return b + "B"; const u = ["K", "M", "G", "T"]; let v = b / 1000, i = 0; while (v >= 1000 && i < 3) { v /= 1000; i++; } return (v < 10 ? v.toFixed(1) : Math.round(v)) + u[i]; }
+const dfmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+const fmtDate = d => dfmt.format(d).replace(",", "");
+const freeOf = root => root === "mac" ? MAC_FREE : Math.max(0, ROOTS[root].cap - ROOTS[root].base - sizeOf(ROOTS[root].node));
+const locLabel = (root, path) => root === "mac" ? "~/" + path.join("/") : `${ROOTS[root].label}/${path.join("/")}`;
+function eta(s) { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${pad(s % 60)}`; }
+
+/* ---------------- state ---------------- */
+const mk = (root, path) => ({ root, path, cur: 0, marks: new Set(), q: "", fresh: new Set() });
+const st = { panes: [mk("mac", ["Downloads"]), mk("pixel", ["DCIM", "Camera"])], active: 1, hidden: false, jobs: [], paused: false, overlay: null, imported: new Set(),
+  cond: { pixel: "ok", tab: "ok" }, failNext: false, exited: false };
+
+/* ---------------- phone conditions ---------------- */
+const NAMES = { pixel: "Pixel 9 Pro", tab: "Galaxy Tab S10 FE" };
+const devOf = root => root === "mac" ? null : root === "tabsd" ? "tab" : root;
+const condOf = root => { const d = devOf(root); return d ? st.cond[d] : "ok"; };
+const WORD = { ok: "USB", locked: "locked", gone: "unplugged", held: "held by macOS", busy: "in use" };
+const ended = j => ["done", "failed", "canceled"].includes(j.status);
+const live = j => !ended(j);
+const HALT = { gone: "interrupted", locked: "locked", held: "waiting", busy: "waiting" };
+function blockOf(j) { for (const r of [j.srcRoot, j.dstRoot]) { const c = condOf(r); if (c !== "ok") return HALT[c]; } return null; }
+function guard(...roots) {
+  for (const r of roots) {
+    const c = condOf(r), n = NAMES[devOf(r)];
+    if (c === "ok") continue;
+    msg({ locked: `${n} is locked: unlock it to continue`, gone: `${n} is not connected`, held: `macOS is using ${n}: press x in its pane to release it`, busy: `${n} is in use by Tether for Mac` }[c], "err");
+    return false;
+  }
+  return true;
+}
+
+function entries(p) {
+  if (condOf(p.root) !== "ok") return [];
+  const f = getNode(p.root, p.path);
+  let list = f ? f.children.filter(c => st.hidden || !c.name.startsWith(".")) : [];
+  if (p.q) list = list.filter(c => c.name.toLowerCase().includes(p.q.toLowerCase()));
+  list.sort((a, b) => (a.type !== b.type ? (a.type === "folder" ? -1 : 1) : a.name.localeCompare(b.name, "en", { numeric: true })));
+  return p.path.length ? [{ up: true, name: "..", type: "folder" }, ...list] : list;
+}
+
+/* ---------------- rendering ---------------- */
+function renderTop() {
+  const none = Object.values(st.cond).every(c => c === "gone");
+  const devs = none ? `<span class="t-dev off"><i>○</i> no phone connected</span>` : Object.keys(NAMES).map(d => { const c = st.cond[d]; return `<span class="t-dev${c === "ok" ? "" : " off"}"><i>${c === "ok" ? "●" : "○"}</i> ${NAMES[d]} ${c === "ok" ? "<small>USB</small>" : WORD[c]}</span>`; }).join("");
+  $("#tTop").innerHTML = `<span class="t-brand">tether 1.0</span>${devs}<span class="t-help"><b>?</b> help</span>`;
+}
+function stateHtml(root) {
+  const n = NAMES[devOf(root)], c = condOf(root);
+  const waiting = st.jobs.filter(j => live(j) && blockOf(j)).length;
+  const keep = waiting ? `<p>${waiting} transfer${waiting > 1 ? "s are" : " is"} waiting and will continue by ${waiting > 1 ? "themselves" : "itself"}.</p>` : "";
+  return `<div class="t-state" role="status">` + {
+    locked: `<p class="hd">Unlock ${n} to continue</p><p>The phone is connected but locked.</p>${keep}`,
+    gone: `<p class="hd">${n} is not connected</p><ol><li>Connect the phone with a USB cable.</li><li>Unlock it.</li><li>Choose “File transfer” in its USB notification.</li></ol>${keep}<p>This pane opens by itself when the phone is ready.</p>`,
+    held: `<p class="hd">macOS is using ${n}</p><p>Held by ptpcamerad, the service behind Photos and Image Capture.</p><p><kbd>x</kbd> release the phone and connect</p><p>If that doesn’t help, quit Photos and Image Capture, then reconnect the cable.</p>${keep}`,
+    busy: `<p class="hd">Tether for Mac is using ${n}</p><p>Only one app can use a phone at a time. Quit the Mac app, or eject the phone there.</p><p><kbd>Enter</kbd> try again</p>${keep}`
+  }[c] + `<p><kbd>d</kbd> choose another location</p></div>`;
+}
+function renderPane(i) {
+  const p = st.panes[i], el = $("#pane-" + i), list = entries(p);
+  if (condOf(p.root) !== "ok") {
+    el.classList.toggle("active", st.active === i);
+    el.innerHTML = `<span class="t-ptitle od-truncate">${esc(locLabel(p.root, p.path))}</span><div></div>${stateHtml(p.root)}<div class="t-pfoot">${WORD[condOf(p.root)]}</div>`;
+    return;
+  }
+  p.cur = Math.max(0, Math.min(p.cur, list.length - 1));
+  el.classList.toggle("active", st.active === i);
+  const title = locLabel(p.root, p.path) + (p.q ? `  [/${p.q}]` : "");
+  const marked = [...p.marks];
+  const f = getNode(p.root, p.path);
+  const markedSize = marked.reduce((a, n) => { const c = f && child(f, n); return a + (c ? sizeOf(c) : 0); }, 0);
+  const count = list.filter(e => !e.up).length;
+  const prev = el.querySelector(".t-rows");
+  const keep = prev ? prev.scrollTop : 0;
+  el.innerHTML = `<span class="t-ptitle od-truncate">${esc(title)}</span>
+    <div><div class="t-cols"><span></span><span>Name</span><span>Size</span><span>Modified</span></div></div>
+    <div class="t-rows" role="listbox" aria-label="${esc(title)}">${list.length ? list.map((e, idx) => {
+      const cls = ["t-row", e.type === "folder" ? "dir" : "", e.name.startsWith(".") && !e.up ? "hid" : "", p.marks.has(e.name) ? "marked" : "", idx === p.cur ? "cur" : "", e.id && p.fresh.has(e.id) ? "new" : ""].join(" ");
+      const size = e.up ? "UP" : e.type === "folder" ? "DIR" : hs(e.size);
+      return `<div class="${cls}" role="option" aria-selected="${idx === p.cur}" data-idx="${idx}"><span class="mk">${p.marks.has(e.name) ? "*" : ""}</span><span class="nm">${esc(e.name)}${e.type === "folder" && !e.up ? "/" : ""}</span><span class="sz">${size}</span><span class="dt">${e.up ? "" : esc(fmtDate(e.mtime))}</span></div>`;
+    }).join("") : `<div class="t-empty">${p.q ? `no matches for "${esc(p.q)}" — Esc clears the filter` : "(empty folder)"}</div>`}</div>
+    <div class="t-pfoot">${count} items${marked.length ? ` · ${marked.length} marked (${hs(markedSize)})` : ""} · ${hs(freeOf(p.root))} free</div>`;
+  const rows = el.querySelector(".t-rows");
+  rows.scrollTop = keep;
+  const cur = rows.querySelector(".cur");
+  if (cur) {
+    const r = cur.offsetTop, h = cur.offsetHeight;
+    if (r < rows.scrollTop) rows.scrollTop = r;
+    else if (r + h > rows.scrollTop + rows.clientHeight) rows.scrollTop = r + h - rows.clientHeight;
+  }
+}
+const GLYPH = { queued: "·", running: "›", checking: "›", interrupted: "‖", locked: "‖", waiting: "‖", failed: "!", done: "✓", canceled: "-" };
+const pctOf = j => Math.floor((j.size ? j.done / j.size : 1) * 100);
+function statusText(j) {
+  if (st.paused && live(j) && !blockOf(j)) return "paused";
+  return { queued: "queued", running: `copying ${pctOf(j)}%`, checking: "checking the copy", interrupted: "phone unplugged", locked: "phone locked", waiting: "waiting for phone", failed: "failed, original kept", done: j.mode === "move" ? "moved" : "copied", canceled: "cancelled" }[j.status];
+}
+function renderQueue() {
+  const act = st.jobs.filter(live), bad = st.jobs.filter(j => j.status === "failed").length;
+  const q = $("#tQueue");
+  const parts = [];
+  if (act.length) parts.push(`${act.length} active${st.paused ? ", paused (p to resume)" : ""}`);
+  if (bad) parts.push(`${bad} failed`);
+  let h = `<span class="t-ptitle">Transfers${parts.length ? ": " + parts.join(" · ") : ""}</span>`;
+  if (!act.length) h += `<div class="t-idle">${bad ? `! ${bad} failed: press t to see why and retry` : "idle: mark files with Space, then c or F5 to copy to the other pane"}</div>`;
+  else {
+    const now = act.find(j => j.status === "running" || j.status === "checking");
+    const rows = now ? [now, ...act.filter(j => j !== now)] : act;
+    const max = st.small ? 1 : 3;
+    h += rows.slice(0, max).map(j => {
+      const n = 24, fill = Math.round((j.size ? j.done / j.size : 1) * n), halt = blockOf(j);
+      const spd = halt ? { interrupted: "unplugged", locked: "locked", waiting: "waiting" }[halt] : st.paused ? "paused" : j.status === "running" ? hs(Math.round(j.speed || 0)) + "/s" : j.status;
+      return `<div class="t-job${st.paused ? " paused" : ""}${halt ? " stop" : ""}"><span>${esc(j.name)} → ${esc(j.destLabel)}</span><span class="bar" aria-hidden="true">${"█".repeat(fill)}<em>${"░".repeat(n - fill)}</em></span><span class="pct">${pctOf(j)}%</span><span class="spd">${spd}</span><span class="eta">${j.status === "running" && !st.paused && j.speed ? eta((j.size - j.done) / j.speed) : ""}</span></div>`;
+    }).join("");
+    if (act.length > max && !st.small) h += `<div class="t-idle">+${act.length - max} more: press t to see all</div>`;
+  }
+  q.innerHTML = h;
+}
+const KEYS = [["F1", "Help", "help"], ["F3", "Info", "info"], ["F5", "Copy", "copy"], ["F6", "Move", "move"], ["F7", "Mkdir", "mkdir"], ["F8", "Delete", "delete"], ["r", "Rename", "rename"], ["/", "Filter", "filter"], ["i", "Import", "import"], ["t", "Transfers", "queue"], ["d", "Devices", "drives"], ["F10", "Quit", "quit"]];
+function renderKeys() { $("#tKeys").innerHTML = KEYS.map(([k, l, a]) => `<button type="button" class="t-key${["help", "info", "rename", "filter", "drives"].includes(a) ? " opt" : ""}" data-act="${a}"><b>${k}</b><span>${l}</span></button>`).join(""); }
+function msg(text, kind = "") { const m = $("#tMsg"); m.textContent = kind === "err" ? "! " + text : text; m.className = "t-msg " + kind; }
+function render() { renderPane(0); renderPane(1); renderQueue(); st.panes.forEach(p => p.fresh.clear()); }
+
+/* ---------------- navigation ---------------- */
+const P = () => st.panes[st.active];
+const curEntry = () => entries(P())[P().cur];
+function enter(i, path, selectName) {
+  const p = st.panes[i];
+  p.path = path; p.marks.clear(); p.q = ""; p.cur = 0;
+  if (selectName) { const idx = entries(p).findIndex(e => e.name === selectName); if (idx >= 0) p.cur = idx; }
+  render();
+}
+function openCur() {
+  const e = curEntry(), p = P();
+  if (condOf(p.root) === "busy") { retryPhone(); return; }
+  if (!e) return;
+  if (e.up) { const from = p.path[p.path.length - 1]; enter(st.active, p.path.slice(0, -1), from); }
+  else if (e.type === "folder") enter(st.active, [...p.path, e.name]);
+  else showInfo(e);
+}
+function up() { const p = P(); if (!p.path.length || condOf(p.root) !== "ok") return; const from = p.path[p.path.length - 1]; enter(st.active, p.path.slice(0, -1), from); }
+function move(delta) { const p = P(), n = entries(p).length; p.cur = Math.max(0, Math.min(n - 1, p.cur + delta)); renderPane(st.active); }
+function pageSize() { const rows = $("#pane-" + st.active + " .t-rows"), row = rows && rows.querySelector(".t-row"); return row ? Math.max(1, Math.floor(rows.clientHeight / row.offsetHeight) - 1) : 10; }
+function toggleMark() { const e = curEntry(), p = P(); if (!guard(p.root)) return; if (!e || e.up) { move(1); return; } p.marks.has(e.name) ? p.marks.delete(e.name) : p.marks.add(e.name); p.cur++; renderPane(st.active); }
+function markAll() { const p = P(); const all = entries(p).filter(e => !e.up).map(e => e.name); if (p.marks.size === all.length) p.marks.clear(); else p.marks = new Set(all); renderPane(st.active); }
+function targets() { const p = P(); if (condOf(p.root) !== "ok") return []; if (p.marks.size) return [...p.marks]; const e = curEntry(); return e && !e.up ? [e.name] : []; }
+function switchPane() { st.active = 1 - st.active; render(); }
+
+/* ---------------- transfers ---------------- */
+let batchSeq = 0;
+const newBatch = (verb, destLabel) => ({ id: ++batchSeq, total: 0, done: 0, failed: 0, canceled: 0, verb, destLabel });
+const pending = root => st.jobs.filter(j => live(j) && j.dstRoot === root).reduce((a, j) => a + j.size, 0);
+const plural = (n, w = "item") => `${n} ${w}${n === 1 ? "" : "s"}`;
+async function transfer(mode) {
+  const src = P(), dst = st.panes[1 - st.active];
+  if (!guard(src.root, dst.root)) return;
+  const names = targets();
+  if (!names.length) { msg("nothing selected: move to a file or mark files with Space", "err"); return; }
+  const sf = getNode(src.root, src.path), df = getNode(dst.root, dst.path);
+  if (sf === df) { msg("both panes show the same folder: open another folder in the other pane", "err"); return; }
+  if (names.some(n => contains(child(sf, n), df))) { msg("a folder can't be copied into itself", "err"); return; }
+  const need = names.reduce((a, n) => a + sizeOf(child(sf, n)), 0), free = freeOf(dst.root) - pending(dst.root);
+  if (need > free) { msg(`not enough space on ${ROOTS[dst.root].dev || "this Mac"}: need ${hs(need)}, ${hs(Math.max(0, free))} left after waiting transfers`, "err"); return; }
+  const destLabel = locLabel(dst.root, dst.path), batch = newBatch(mode === "move" ? "moved" : "copied", destLabel), staged = [];
+  let all = null;
+  for (const n of names) {
+    const node = child(sf, n);
+    let name = n, replace = false;
+    if (child(df, n)) {
+      const choice = all || await askConflict(n, destLabel);
+      if (choice.c === "x") { msg("cancelled: nothing was copied"); return; }
+      if (choice.all) all = choice;
+      if (choice.c === "s") continue;
+      if (choice.c === "r") replace = true;
+      if (choice.c === "k") name = uniqueName(df, n);
+    }
+    staged.push({ name, node, srcParent: sf, destFolder: df, destLabel, srcRoot: src.root, dstRoot: dst.root, mode, replace, size: sizeOf(node), done: 0, speed: 0, status: "queued", batch });
+  }
+  batch.total = staged.length;
+  st.jobs.push(...staged);
+  src.marks.clear();
+  msg(batch.total ? `added ${plural(batch.total)} → ${destLabel}` : "nothing to copy");
+  render();
+}
+function settle(b) {
+  if (b.done + b.failed + b.canceled < b.total) return;
+  if (b.failed) msg(`${b.done} of ${b.total} ${b.verb}, ${b.failed} failed: press t to see why and retry`, "err");
+  else if (b.done) msg(`✓ ${b.verb} ${plural(b.done)}${b.canceled ? `, ${b.canceled} cancelled` : ""} → ${b.destLabel}`, "ok");
+  else msg("cancelled: the originals are untouched");
+}
+function completeJob(j) {
+  let dest = j.destFolder;
+  if (j.sub) { let f = child(dest, j.sub); if (!f) { f = D(j.sub, [], new Date()); dest.children.push(f); } dest = f; }
+  const old = child(dest, j.name);
+  if (old && j.replace) dest.children.splice(dest.children.indexOf(old), 1);
+  const c = clone(j.node, old && !j.replace ? uniqueName(dest, j.name) : j.name);
+  dest.children.push(c);
+  st.panes.forEach(p => { if (getNode(p.root, p.path) === dest) p.fresh.add(c.id); });
+  if (j.mode === "move") { const i = j.srcParent.children.indexOf(j.node); if (i >= 0) j.srcParent.children.splice(i, 1); }
+  if (j.importKey) st.imported.add(j.importKey);
+  j.status = "done";
+  j.batch.done++;
+  settle(j.batch);
+}
+function failJob(j) { st.failNext = false; $("#sFail").setAttribute("aria-pressed", "false"); j.status = "failed"; j.error = "the phone stopped answering"; j.batch.failed++; settle(j.batch); }
+function retryJob(j) {
+  if (j.status !== "failed" && j.status !== "canceled") return;
+  j.batch[j.status]--;
+  j.status = "queued"; j.done = 0; j.error = "";
+  msg(`trying ${j.name} again`);
+}
+function cancelJob(j) { if (!live(j)) return; j.status = "canceled"; j.batch.canceled++; settle(j.batch); }
+function nextJob() {
+  let cur = null;
+  for (const j of st.jobs) {
+    if (!live(j)) continue;
+    const b = blockOf(j);
+    if (b) j.status = b;
+    else if (!cur) { cur = j; if (j.status !== "checking") j.status = "running"; }
+    else j.status = "queued";
+  }
+  return cur;
+}
+let last = performance.now();
+function tick() {
+  const now = performance.now();
+  let budget = Math.min(0.5, (now - last) / 1000), changed = false;
+  last = now;
+  if (st.exited || !st.jobs.some(live)) return;
+  let job = nextJob();
+  while (job && budget > 0 && !st.paused) {
+    if (job.status === "checking") {
+      const d = Math.min(budget, job.check);
+      job.check -= d; budget -= d;
+      if (job.check > 0.001) break;
+      completeJob(job);
+    } else {
+      const speed = (job.dstRoot === "mac" ? 42e6 : 28e6) * (0.92 + Math.random() * 0.16);
+      const goal = st.failNext ? job.size * 0.4 : job.size, need = Math.max(0, goal - job.done) / speed;
+      job.speed = speed;
+      if (need > budget) { job.done += speed * budget; break; }
+      budget -= need;
+      job.done = Math.max(job.done, goal);
+      if (!st.failNext) { job.status = "checking"; job.check = Math.min(0.8, 0.1 + job.size / 2e9); continue; }
+      failJob(job);
+    }
+    changed = true;
+    job = nextJob();
+  }
+  if (changed) render(); else renderQueue();
+  if (st.overlay && st.overlay.kind === "queue") st.overlay.draw();
+}
+function setCond(dev, c) {
+  const was = st.cond[dev];
+  if (was === c) return;
+  st.cond[dev] = c;
+  const mine = st.jobs.filter(j => live(j) && (devOf(j.srcRoot) === dev || devOf(j.dstRoot) === dev));
+  if (c === "gone") mine.forEach(j => { if (devOf(j.dstRoot) === dev) j.done = 0; if (j.status === "checking") j.status = "running"; });
+  if (c === "ok") msg(`${NAMES[dev]} is ready${mine.length ? `: continuing ${plural(mine.length, "transfer")}` : ""}`, "ok");
+  else msg(`${NAMES[dev]}: ${WORD[c]}${mine.length ? `, ${plural(mine.length, "transfer")} waiting` : ""}`, "err");
+}
+function retryPhone() {
+  const p = P(), dev = devOf(p.root), c = condOf(p.root);
+  if (c !== "held" && c !== "busy") return;
+  setCond(dev, "ok");
+  $("#sCond").value = "ok";
+  renderTop(); render();
+}
+
+/* ---------------- import ---------------- */
+const imp = { root: "pixel", dest: ["Pictures", "Tether Imports"], byDay: false, del: false };
+function newMedia(root) {
+  const cam = getNode(root, ["DCIM", "Camera"]);
+  return cam.children.filter(n => n.type === "file" && n.mtime > LAST_IMPORT && !st.imported.has(root + "/" + n.name) && !st.jobs.some(j => live(j) && j.node === n));
+}
+function importScreen(fresh = true) {
+  const ready = ["pixel", "tab"].filter(r => condOf(r) === "ok");
+  if (!ready.length) { msg("import: no phone is ready", "err"); return; }
+  if (!ready.includes(imp.root)) imp.root = ready[0];
+  if (fresh) imp.del = false;
+  const draw = () => {
+    const list = newMedia(imp.root), vids = list.filter(n => n.name.endsWith(".mp4")).length, size = list.reduce((a, n) => a + n.size, 0);
+    $("#tDialog").innerHTML = `<h2 id="tDlgTitle">Import photos and videos</h2>
+<pre>From   ${NAMES[imp.root]}
+New    ${list.length ? `${plural(list.length - vids, "photo")}, ${plural(vids, "video")} (${hs(Math.round(size))})` : "nothing new since the last import"}
+To     ~/${esc(imp.dest.join("/"))}</pre>
+<p><kbd>s</kbd> other phone · <kbd>o</kbd> change folder</p>
+<p><kbd>f</kbd> [${imp.byDay ? "x" : " "}] one folder per day<br><kbd>x</kbd> [${imp.del ? "x" : " "}] delete from the phone after import</p>
+${imp.del ? `<p class="warn">! Each original is deleted only after its copy has been checked. Deleted files can't be recovered from the phone.</p>` : ""}
+<p class="dim">${list.length ? "Enter to import · " : ""}Esc to close</p>`;
+  };
+  openOverlay("import", "", e => {
+    if (e.key === "Escape") { closeOverlay(); return true; }
+    if (e.key === "Enter") { startImport(); return true; }
+    if (e.key === "f") imp.byDay = !imp.byDay;
+    else if (e.key === "x") imp.del = !imp.del;
+    else if (e.key === "s") { imp.root = ready[(ready.indexOf(imp.root) + 1) % ready.length]; imp.del = false; }
+    else if (e.key === "o") {
+      closeOverlay();
+      const parts = v => v.trim().replace(/^~\/?/, "").split("/").filter(Boolean);
+      prompt("Import folder", "Folder on this Mac", "~/" + imp.dest.join("/"), v => getNode("mac", parts(v)) ? null : "that folder doesn't exist", v => { if (v != null) imp.dest = parts(v); importScreen(false); });
+      return true;
+    } else return true;
+    draw();
+    return true;
+  });
+  draw();
+}
+function startImport() {
+  const root = imp.root;
+  if (condOf(root) !== "ok") { closeOverlay(); guard(root); return; }
+  const list = newMedia(root), size = list.reduce((a, n) => a + n.size, 0);
+  if (!list.length) return;
+  closeOverlay();
+  const free = freeOf("mac") - pending("mac");
+  if (size > free) { msg(`not enough space on this Mac: need ${hs(Math.round(size))}, ${hs(Math.max(0, free))} left`, "err"); return; }
+  const dest = getNode("mac", imp.dest), destLabel = "~/" + imp.dest.join("/"), batch = newBatch("imported", destLabel);
+  batch.total = list.length;
+  list.forEach(n => {
+    const sub = imp.byDay ? `${n.mtime.getFullYear()}-${pad(n.mtime.getMonth() + 1)}-${pad(n.mtime.getDate())}` : "";
+    st.jobs.push({ name: n.name, node: n, srcParent: getNode(root, ["DCIM", "Camera"]), destFolder: dest, sub, destLabel: destLabel + (sub ? "/" + sub : ""), srcRoot: root, dstRoot: "mac", mode: imp.del ? "move" : "copy", replace: false, size: n.size, done: 0, speed: 0, status: "queued", batch, importKey: root + "/" + n.name });
+  });
+  msg(`importing ${plural(list.length)} (${hs(Math.round(size))}) → ${destLabel}`);
+  render();
+}
+
+/* ---------------- overlays ---------------- */
+let overlayResolve = null;
+function openOverlay(kind, html, onKey) {
+  st.overlay = { kind, onKey };
+  $("#tDialog").classList.toggle("wide", kind === "queue");
+  $("#tDialog").innerHTML = html;
+  $("#tOverlay").hidden = false;
+  const inp = $("#tDialog input");
+  (inp || $("#term")).focus();
+}
+function closeOverlay() { st.overlay = null; $("#tOverlay").hidden = true; $("#term").focus(); }
+function showHelp() {
+  openOverlay("help", `<h2 id="tDlgTitle">tether: keyboard help</h2>
+  <dl class="t-help-grid">
+    <dt>Navigate</dt><dd><kbd>↑ ↓</kbd> move · <kbd>PgUp PgDn</kbd> page · <kbd>Enter</kbd> open · <kbd>⌫</kbd> parent · <kbd>Tab</kbd> switch pane · <kbd>d</kbd> devices</dd>
+    <dt>Select</dt><dd><kbd>Space</kbd> mark · <kbd>*</kbd> mark all · <kbd>/</kbd> filter · <kbd>h</kbd> hidden files</dd>
+    <dt>Files</dt><dd><kbd>c</kbd> or <kbd>F5</kbd> copy · <kbd>m</kbd> or <kbd>F6</kbd> move · <kbd>n</kbd> or <kbd>F7</kbd> new folder · <kbd>D</kbd> or <kbd>F8</kbd> delete · <kbd>r</kbd> or <kbd>F2</kbd> rename · <kbd>v</kbd> or <kbd>F3</kbd> info</dd>
+    <dt>Transfers</dt><dd><kbd>t</kbd> show all, retry or cancel · <kbd>p</kbd> pause or resume · <kbd>i</kbd> import photos</dd>
+    <dt>Other</dt><dd><kbd>?</kbd> help · <kbd>q</kbd> or <kbd>F10</kbd> quit</dd>
+  </dl>
+  <p class="dim">For scripts, run <kbd>tether --help</kbd> outside this screen.</p>
+  <p class="dim">Press any key to close.</p>`, () => { closeOverlay(); return true; });
+}
+function showQueue() {
+  let cur = st.jobs.find(j => j.status === "failed") || st.jobs.find(live) || st.jobs[0];
+  const draw = () => {
+    if (!st.jobs.includes(cur)) cur = st.jobs[0];
+    const old = $("#tDialog .t-jobs"), top = old ? old.scrollTop : 0;
+    const count = s => st.jobs.filter(s).length;
+    $("#tDialog").innerHTML = `<h2 id="tDlgTitle">Transfers${st.paused ? " (paused)" : ""}</h2>` + (st.jobs.length ? `
+      <p class="dim">${count(live)} active · ${count(j => j.status === "failed")} failed · ${count(j => j.status === "done")} done</p>
+      <ul class="t-jobs" role="listbox" aria-label="Transfers">${st.jobs.map((j, i) => `<li role="option" aria-selected="${j === cur}" data-job="${i}" class="${[j.status, blockOf(j) && live(j) ? "halt" : "", j === cur ? "cur" : ""].join(" ")}"><span class="gl">${GLYPH[j.status]}</span><span>${esc(j.name)}</span><span class="sz">${hs(j.size)}</span><span class="stt">${statusText(j)}</span></li>`).join("")}</ul>
+      <p>To ${esc(cur.destLabel)}${cur.error ? `<br><span class="err">! ${esc(cur.error)}. Nothing was lost: the original is still in place.</span>` : ""}</p>` : `<p>No transfers yet.</p>`) + `
+      <p><kbd>r</kbd> retry · <kbd>x</kbd> cancel · <kbd>p</kbd> ${st.paused ? "resume" : "pause"} all · <kbd>c</kbd> clear finished · <kbd>Esc</kbd> close</p>`;
+    const list = $("#tDialog .t-jobs"), li = list && list.querySelector(".cur");
+    if (!li) return;
+    list.scrollTop = top;
+    if (li.offsetTop < top) list.scrollTop = li.offsetTop;
+    else if (li.offsetTop + li.offsetHeight > top + list.clientHeight) list.scrollTop = li.offsetTop + li.offsetHeight - list.clientHeight;
+  };
+  openOverlay("queue", "", e => {
+    const i = st.jobs.indexOf(cur), n = st.jobs.length;
+    if (["Escape", "t", "q"].includes(e.key)) { closeOverlay(); render(); return true; }
+    if (e.key === "ArrowDown" && n) cur = st.jobs[Math.min(n - 1, i + 1)];
+    else if (e.key === "ArrowUp" && n) cur = st.jobs[Math.max(0, i - 1)];
+    else if (e.key === "r" && cur) retryJob(cur);
+    else if (e.key === "x" && cur) cancelJob(cur);
+    else if (e.key === "p") st.paused = !st.paused;
+    else if (e.key === "c") st.jobs = st.jobs.filter(j => live(j) || j.status === "failed");
+    renderQueue(); draw();
+    return true;
+  });
+  st.overlay.draw = draw;
+  st.overlay.pickJob = i => { cur = st.jobs[i]; draw(); };
+  draw();
+}
+function showInfo(e) {
+  if (!e) e = curEntry();
+  if (!e || e.up) return;
+  const p = P();
+  openOverlay("info", `<h2 id="tDlgTitle">${esc(e.name)}</h2>
+  <pre>Location  ${esc(locLabel(p.root, p.path))}
+Kind      ${e.type === "folder" ? "folder · " + e.children.length + " items" : (e.name.split(".").pop() || "file").toUpperCase() + " file"}
+Size      ${hs(sizeOf(e))} (${sizeOf(e).toLocaleString("en-US")} bytes)
+Modified  ${esc(fmtDate(e.mtime))}</pre>
+  <p class="dim">Press any key to close.</p>`, () => { closeOverlay(); return true; });
+}
+function prompt(title, label, initial, validate, done) {
+  openOverlay("prompt", `<h2 id="tDlgTitle">${esc(title)}</h2><p><label for="tIn">${esc(label)}</label></p><input id="tIn" autocomplete="off" spellcheck="false" value="${esc(initial)}"><p class="err" id="tErr" hidden></p><p class="dim">Enter to confirm · Esc to cancel</p>`, null);
+  const inp = $("#tIn");
+  inp.select();
+  inp.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); closeOverlay(); done(null); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      const err = validate ? validate(inp.value) : null;
+      if (err) { const el = $("#tErr"); el.hidden = false; el.textContent = err; return; }
+      closeOverlay(); done(inp.value);
+    }
+  });
+  return inp;
+}
+function rename() {
+  const p = P();
+  if (!guard(p.root)) return;
+  const e = curEntry(), f = getNode(p.root, p.path);
+  if (!e || e.up) { msg("nothing selected", "err"); return; }
+  if (st.jobs.some(j => live(j) && contains(e, j.node))) { msg(`${e.name} is being transferred: wait until it finishes`, "err"); return; }
+  prompt("Rename", `New name for "${e.name}"`, e.name, v => {
+    const n = v.trim();
+    if (!n) return "enter a name";
+    if (/[\/:]/.test(n)) return "names can't contain / or :";
+    if (n !== e.name && child(f, n)) return `"${n}" already exists here: choose another name`;
+    return null;
+  }, v => {
+    if (v == null || v.trim() === e.name) return;
+    if (!guard(p.root)) return;
+    const node = child(f, e.name);
+    p.marks.delete(e.name);
+    node.name = v.trim();
+    p.cur = Math.max(0, entries(p).findIndex(x => x.id === node.id));
+    msg(`✓ renamed to ${node.name}`, "ok");
+    render();
+  });
+}
+function mkdir() {
+  const p = P(), f = getNode(p.root, p.path);
+  if (!guard(p.root)) return;
+  prompt("New folder", `Create in ${locLabel(p.root, p.path)}`, "New Folder", v => {
+    const n = v.trim();
+    if (!n) return "enter a name";
+    if (/[\/:]/.test(n)) return "names can't contain / or :";
+    if (child(f, n)) return `"${n}" already exists here — choose another name`;
+    return null;
+  }, v => {
+    if (v == null || !guard(p.root)) return;
+    const n = v.trim(), node = D(n, [], new Date());
+    f.children.push(node);
+    p.fresh.add(node.id);
+    p.q = "";
+    p.cur = entries(p).findIndex(e => e.name === n);
+    msg(`created ${n}/`, "ok");
+    render();
+  });
+}
+function filter() {
+  const p = P();
+  if (!guard(p.root)) return;
+  const inp = prompt("Filter", `Show names containing… (in ${locLabel(p.root, p.path)})`, p.q, null, v => {
+    if (v == null) { p.q = ""; render(); return; }
+    p.q = v.trim(); p.cur = 0; render();
+    msg(p.q ? `filter "${p.q}" — Esc in the pane clears it` : "");
+  });
+  inp.addEventListener("input", () => { p.q = inp.value.trim(); p.cur = 0; renderPane(st.active); });
+}
+function del() {
+  const p = P();
+  if (!guard(p.root)) return;
+  const names = targets(), folder = getNode(p.root, p.path);
+  if (!names.length) { msg("nothing selected", "err"); return; }
+  if (names.some(n => st.jobs.some(j => live(j) && (contains(child(folder, n), j.node) || contains(child(folder, n), j.destFolder))))) { msg("a selected item is part of a transfer: wait until it finishes", "err"); return; }
+  const where = p.root === "mac" ? "the Mac (moves to Trash)" : ROOTS[p.root].dev;
+  openOverlay("confirm", `<h2 id="tDlgTitle">Delete ${names.length === 1 ? `"${esc(names[0])}"` : names.length + " items"}?</h2>
+  <p>From ${esc(where)}.${p.root === "mac" ? "" : " Files deleted from an Android device can't be recovered."}</p>
+  <p><kbd>y</kbd> delete · <kbd>n</kbd> / <kbd>Esc</kbd> cancel</p>`, e => {
+    if (e.key === "y" || e.key === "Y") {
+      closeOverlay();
+      if (!guard(p.root)) return true;
+      folder.children = folder.children.filter(c => !names.includes(c.name));
+      p.marks.clear();
+      msg(`✓ deleted ${names.length} item${names.length > 1 ? "s" : ""}`, "ok"); render();
+    } else if (e.key === "n" || e.key === "N" || e.key === "Escape") { closeOverlay(); msg("delete cancelled"); }
+    return true;
+  });
+}
+function askConflict(name, dest) {
+  return new Promise(resolve => {
+    openOverlay("conflict", `<h2 id="tDlgTitle">"${esc(name)}" already exists</h2>
+    <p class="dim">in ${esc(dest)}</p>
+    <p><kbd>r</kbd> replace · <kbd>s</kbd> skip · <kbd>k</kbd> keep both · <kbd>Esc</kbd> cancel</p>
+    <p class="dim">Hold Shift (<kbd>R</kbd> <kbd>S</kbd> <kbd>K</kbd>) to apply to all remaining conflicts.</p>`, e => {
+      const k = e.key.toLowerCase();
+      if (["r", "s", "k"].includes(k)) { closeOverlay(); resolve({ c: k, all: e.shiftKey }); }
+      else if (e.key === "Escape") { closeOverlay(); resolve({ c: "x" }); }
+      return true;
+    });
+  });
+}
+function drives() {
+  let sel = Math.max(0, DRIVES.findIndex(d => d[0] === P().root));
+  const draw = () => {
+    $("#tDialog").innerHTML = `<h2 id="tDlgTitle">Choose a location for the ${st.active ? "right" : "left"} pane</h2>
+      <ul class="t-drives" role="listbox" aria-label="Locations">${DRIVES.map((d, i) => `<li role="option" aria-selected="${i === sel}" class="${i === sel ? "cur" : ""}" data-drive="${i}">${i + 1}  ${esc(d[1])}  <span class="dim">${condOf(d[0]) === "ok" ? hs(freeOf(d[0])) + " free" : WORD[condOf(d[0])]}</span></li>`).join("")}</ul>
+      <p class="dim">↑↓ or 1–4 to choose · Enter to open · Esc to cancel</p>`;
+  };
+  const pick = i => { closeOverlay(); const p = P(); p.root = DRIVES[i][0]; enter(st.active, []); msg(`${st.active ? "right" : "left"} pane → ${DRIVES[i][1]}`); };
+  openOverlay("drives", "", e => {
+    if (e.key === "ArrowDown") sel = (sel + 1) % DRIVES.length;
+    else if (e.key === "ArrowUp") sel = (sel - 1 + DRIVES.length) % DRIVES.length;
+    else if (e.key === "Enter") { pick(sel); return true; }
+    else if (/^[1-4]$/.test(e.key)) { pick(+e.key - 1); return true; }
+    else if (e.key === "Escape") { closeOverlay(); return true; }
+    draw();
+    return true;
+  });
+  draw();
+  st.overlay.pick = pick;
+}
+function quit() {
+  const n = st.jobs.filter(live).length;
+  openOverlay("confirm", `<h2 id="tDlgTitle">Quit tether?</h2><p>${n ? `${plural(n, "transfer")} will stop. The list is saved, so you can continue next time.` : "No transfers are running."}</p><p><kbd>y</kbd> quit · <kbd>n</kbd> / <kbd>Esc</kbd> stay</p>`, e => {
+    if (e.key === "y" || e.key === "Y") {
+      closeOverlay();
+      st.exited = true;
+      if (n) st.paused = true;
+      const x = $("#tExit");
+      x.hidden = false;
+      x.innerHTML = `<span style="color:var(--dim)">tether closed${n ? `: ${plural(n, "unfinished transfer")} saved` : ""}</span>\n\n~ % <span class="caret">&nbsp;</span>\n\n<span style="color:var(--dim)">Press any key to start tether again.</span>`;
+      st.overlay = { kind: "exit", onKey: () => { x.hidden = true; st.overlay = null; st.exited = false; msg(n ? `${plural(n, "unfinished transfer")} from last time: press p to continue` : "tether 1.0: press ? for help"); render(); return true; } };
+    } else if (e.key === "n" || e.key === "N" || e.key === "Escape") closeOverlay();
+    return true;
+  });
+}
+
+/* ---------------- input ---------------- */
+function act(a) {
+  ({ help: showHelp, info: () => showInfo(), copy: () => transfer("copy"), move: () => transfer("move"), mkdir, rename, delete: del, filter, import: () => importScreen(), queue: showQueue, drives, quit })[a]();
+}
+$("#term").addEventListener("keydown", e => {
+  if (st.overlay) {
+    if (st.overlay.onKey) { if (st.overlay.onKey(e)) e.preventDefault(); }
+    return;
+  }
+  const p = P();
+  const map = {
+    ArrowDown: () => move(1), ArrowUp: () => move(-1), PageDown: () => move(pageSize()), PageUp: () => move(-pageSize()),
+    Home: () => move(-1e6), End: () => move(1e6), Enter: openCur, ArrowRight: openCur, Backspace: up, ArrowLeft: up,
+    Tab: switchPane, " ": toggleMark, Insert: toggleMark, "*": markAll,
+    F1: showHelp, "?": showHelp, F3: () => showInfo(), F5: () => transfer("copy"), F6: () => transfer("move"), F7: mkdir, F8: del, Delete: del,
+    F10: quit, q: quit, "/": filter, i: () => importScreen(), t: showQueue, x: () => { if (condOf(P().root) === "held") retryPhone(); }, r: rename, F2: rename, v: () => showInfo(), D: del, d: drives, c: () => transfer("copy"), m: () => transfer("move"), n: mkdir,
+    h: () => { st.hidden = !st.hidden; msg(st.hidden ? "showing hidden files" : "hiding hidden files"); render(); },
+    p: () => { st.paused = !st.paused; msg(st.paused ? "queue paused" : "queue resumed"); renderQueue(); },
+    Escape: () => { if (p.q) { p.q = ""; msg("filter cleared"); render(); } else if (p.marks.size) { p.marks.clear(); render(); } }
+  };
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const fn = map[e.key];
+  if (fn) { e.preventDefault(); fn(); }
+});
+$("#tKeys").addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b && !st.overlay) { act(b.dataset.act); if (!st.overlay) $("#term").focus(); } });
+document.querySelector(".t-panes").addEventListener("click", e => {
+  if (st.overlay) return;
+  const pane = e.target.closest(".t-pane"), row = e.target.closest(".t-row");
+  if (!pane) return;
+  st.active = +pane.dataset.pane;
+  if (row) {
+    P().cur = +row.dataset.idx;
+    if (e.detail >= 2) { openCur(); $("#term").focus(); return; }
+  }
+  render();
+  $("#term").focus();
+});
+$("#tOverlay").addEventListener("click", e => {
+  const jb = e.target.closest("[data-job]");
+  if (jb && st.overlay && st.overlay.pickJob) { st.overlay.pickJob(+jb.dataset.job); return; }
+  const li = e.target.closest("[data-drive]");
+  if (li && st.overlay && st.overlay.pick) { st.overlay.pick(+li.dataset.drive); return; }
+  if (e.target === $("#tOverlay") && st.overlay && st.overlay.kind !== "conflict") {
+    if (st.overlay.kind === "prompt") { const i = $("#tIn"); if (i) i.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }
+    else closeOverlay();
+  }
+});
+
+/* ---------------- prototype controls ---------------- */
+function refocus() { if (!$("#cli").hidden) { $("#cli").focus(); return; } ($("#tDialog input") && st.overlay ? $("#tDialog input") : $("#term")).focus(); }
+function title() { $("#tTitle").textContent = `${$("#cli").hidden ? "tether" : "zsh"} — ${st.small ? "80×24" : "132×38"}`; }
+$("#sView").addEventListener("change", e => { const c = e.target.value === "cli"; $("#cli").hidden = !c; $("#term").hidden = c; title(); refocus(); });
+$("#sCond").addEventListener("change", e => {
+  const v = e.target.value;
+  setCond("tab", v === "none" ? "gone" : "ok");
+  setCond("pixel", v === "none" ? "gone" : v);
+  if (v === "none") msg("no phone connected", "err");
+  nextJob(); renderTop(); render();
+  if (st.overlay && st.overlay.draw) st.overlay.draw();
+  refocus();
+});
+$("#sFail").addEventListener("click", e => { st.failNext = !st.failNext; e.currentTarget.setAttribute("aria-pressed", String(st.failNext)); refocus(); });
+$("#sSize").addEventListener("change", e => { st.small = e.target.value === "small"; $("#win").classList.toggle("small", st.small); title(); render(); refocus(); });
+$("#sTheme").addEventListener("change", e => { $("#win").dataset.theme = e.target.value; refocus(); });
+
+/* ---------------- boot ---------------- */
+renderTop();
+renderKeys();
+render();
+title();
+msg("tether 1.0: 2 devices connected over USB · press ? for help");
+$("#term").focus();
+setInterval(tick, 200);
+})();
+</script>
+</body>
+</html>

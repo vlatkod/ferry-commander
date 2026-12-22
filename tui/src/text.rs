@@ -1,0 +1,102 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Safe, aligned text for the terminal.
+
+use unicode_width::UnicodeWidthStr;
+
+/// Makes control characters visible.
+///
+/// Names come from the phone. Printed as they are, they could move the cursor,
+/// run terminal commands or reverse the text around them.
+pub fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\0'..='\x1f' => char::from_u32(0x2400 + u32::from(c)).unwrap_or('\u{fffd}'),
+            '\x7f' => '\u{2421}',
+            '\u{80}'..='\u{9f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '\u{fffd}',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Formats a size the way the terminal app shows it, such as `143G` or `2.4G`.
+///
+/// Rounds down, so free space is never overstated.
+pub fn size(bytes: u64) -> String {
+    const UNITS: [(u64, char); 4] = [
+        (1_000_000_000_000, 'T'),
+        (1_000_000_000, 'G'),
+        (1_000_000, 'M'),
+        (1_000, 'K'),
+    ];
+    for (unit, letter) in UNITS {
+        if bytes >= unit {
+            let whole = bytes / unit;
+            return if whole < 10 {
+                format!("{whole}.{}{letter}", bytes % unit / (unit / 10))
+            } else {
+                format!("{whole}{letter}")
+            };
+        }
+    }
+    format!("{bytes}B")
+}
+
+/// Lines up columns by the width they take on screen, not by character count.
+pub fn table<const N: usize>(rows: &[[String; N]]) -> String {
+    let widths: [usize; N] =
+        std::array::from_fn(|i| rows.iter().map(|row| row[i].width()).max().unwrap_or(0));
+    let mut out = String::new();
+    for row in rows {
+        let mut line = String::new();
+        for (cell, width) in row.iter().zip(widths) {
+            line.push_str(cell);
+            line.push_str(&" ".repeat(width - cell.width() + 2));
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_commands_in_names_become_visible() {
+        assert_eq!(printable("a\x1b[2Jb\n\x7f"), "a␛[2Jb␊␡");
+        assert_eq!(printable("\u{9b}2J \u{202e}gpj"), "\u{fffd}2J \u{fffd}gpj");
+    }
+
+    #[test]
+    fn ordinary_names_are_unchanged() {
+        for name in ["Vienna–Munich.pdf", "写真", "صور", "👨‍👩‍👧"] {
+            assert_eq!(printable(name), name);
+        }
+    }
+
+    #[test]
+    fn sizes_use_decimal_units_and_round_down() {
+        let cases = [
+            (0, "0B"),
+            (999, "999B"),
+            (1_000, "1.0K"),
+            (156_900, "156K"),
+            (2_499_999_999, "2.4G"),
+            (9_999_999_999, "9.9G"),
+            (143_000_000_000, "143G"),
+        ];
+        for (bytes, expected) in cases {
+            assert_eq!(size(bytes), expected);
+        }
+    }
+
+    #[test]
+    fn wide_characters_keep_columns_aligned() {
+        let rows = [["写真", "x"], ["abc", "y"]].map(|row| row.map(String::from));
+        assert_eq!(table(&rows), "写真  x\nabc   y\n");
+    }
+}

@@ -1,0 +1,38 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+[workspace]
+resolver = "3"
+members = ["core", "tui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/vlatkod/tether-commander"
+publish = false
+
+[workspace.dependencies]
+tether-core = { path = "core" }
+
+# Exact on purpose: its interface changes between releases, so every upgrade is
+# a deliberate change that gets tested on real phones.
+mtp-rs = "=0.43.1"
+
+clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+futures-executor = "0.3"
+tempfile = "3"
+thiserror = "2.0.21"
+unicode-width = "0.2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"

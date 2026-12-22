@@ -1,0 +1,33 @@
+# Internal planning documents: keep out of the public repository.
+# Git won't back these up, so store a copy somewhere private.
+/HANDOVER.html
+/BRAINSTORMING_NOTES.md
+/design/research.html
+/private/
+
+# Signing material: never commit
+*.p8
+*.p12
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+!.env.example
+
+# Build output (Cargo.lock and Package.resolved stay committed)
+target/
+build/
+dist/
+DerivedData/
+*.xcframework/
+*.xcarchive/
+*.dmg
+
+# Local files
+xcuserdata/
+*.xcuserstate
+.DS_Store
+.idea/
+.vscode/

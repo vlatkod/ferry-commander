@@ -1,0 +1,41 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Dependency policy. Needs cargo-deny 0.20 or later:
+#   cargo deny --config deny.toml --locked check
+
+[graph]
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+all-features = true
+
+[advisories]
+yanked = "deny"
+unsound = "all"
+unused-ignored-advisory = "deny"
+
+[licenses]
+# Only licences that allow App Store distribution. Review before adding one.
+unused-allowed-license = "deny"
+allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
+# Permissive licences, used only by the virtual test phone and never shipped.
+exceptions = [
+    { crate = "notify", allow = ["CC0-1.0"] },
+    { crate = "xxhash-rust", allow = ["BSL-1.0"] },
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+skip = [
+    { crate = "syn@2.0.119", reason = "num_enum_derive, used by mtp-rs, still needs syn 2. Runs only at compile time." },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+required-git-spec = "rev"
