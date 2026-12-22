@@ -1,0 +1,125 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Runs code from pull requests, so it must never get secrets, write access or
+# the pull_request_target trigger.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # New security advisories appear without any change here.
+    - cron: "23 5 * * *"
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  # Every commit on main keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Format, lint and test
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      mac: ${{ steps.changes.outputs.mac }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The next step compares with the commit before the push.
+          fetch-depth: 0
+
+      - name: Check whether the Mac job is needed
+        id: changes
+        env:
+          # A pull request is checked out as a merge, whose first parent is main.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          # An error, such as an unknown base commit, also runs the Mac job.
+          if git diff --quiet "$BASE" HEAD -- . \
+            ':(exclude)design' ':(exclude)docs' ':(exclude)site' \
+            ':(exclude)*.md' ':(exclude)LICENSE'
+          then
+            echo "mac=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "mac=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install the Rust version from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --workspace
+      # Tests turn on the virtual phone. This builds without it, as released.
+      - run: cargo check --locked --workspace
+
+  dependencies:
+    name: Dependency policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust version from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+
+      - name: Install cargo-deny
+        env:
+          VERSION: 0.22.3
+          SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          name="cargo-deny-$VERSION-x86_64-unknown-linux-musl"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 \
+            --output cargo-deny.tar.gz \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$name.tar.gz"
+          echo "$SHA256  cargo-deny.tar.gz" | sha256sum --check --strict
+          tar -xzf cargo-deny.tar.gz --strip-components=1 "$name/cargo-deny"
+
+      - run: '"$RUNNER_TEMP/cargo-deny" --config deny.toml --locked check'
+
+  # Mac minutes cost ten times as much as Linux minutes, so this starts only
+  # after the Linux checks pass. When it is skipped, GitHub counts it as passed.
+  mac:
+    name: Mac, Apple silicon and Intel
+    needs: rust
+    if: needs.rust.outputs.mac == 'true'
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust version from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      # The runner is Apple silicon and runs the Intel tests through Rosetta.
+      - run: cargo test --locked --workspace --target aarch64-apple-darwin --target x86_64-apple-darwin
