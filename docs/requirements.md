@@ -1,0 +1,451 @@
+# Requirements for Tether 1.0
+
+What Tether must do and how it must behave. Each requirement has an ID, such as
+`TRF-4`, for use in issues, pull requests and tests. [architecture.md](architecture.md)
+describes how the code is laid out.
+
+These are goals for version 1.0, not a description of what works today.
+
+- Losing a user's file is the worst thing this app can do. Where requirements
+  pull in different directions, [data safety](#rules-that-protect-files-trf)
+  comes first.
+- "Assumption, to be measured on hardware" marks behaviour or a number that has
+  not yet been proven on real phones. See the [hardware tests](#hardware-tests).
+- The prototypes in `design/` show layout, states and wording. Where they differ
+  from this document, this document wins.
+
+Version 1.0 connects over USB only. It consists of a Mac app (macOS 14 or later,
+Apple silicon and Intel) and a terminal app.
+
+## Contents
+
+- [Core architecture (ARC)](#core-architecture-arc)
+- [Connection (CON)](#connection-con) and [access to Mac folders (ACC)](#access-to-mac-folders-acc)
+- [Screens (SCR)](#screens-scr)
+- [Transfers and data safety (TRF)](#transfers-and-data-safety)
+- [Smart Import (IMP)](#smart-import-imp)
+- [Previews (PRE)](#previews-pre) and [video (STR)](#playing-videos-from-the-phone-str)
+- [Design values](#design-values)
+- [Languages (LOC)](#languages-loc) and [accessibility (A11Y)](#accessibility-a11y)
+- [Terminal app (TUI, CLI)](#terminal-app)
+- [Open source (OSS)](#open-source-oss), [builds (CI)](#builds-ci),
+  [website (WEB)](#website-web) and [releases (REL)](#releases-rel)
+- [Hardware tests](#hardware-tests)
+
+## Core architecture (ARC)
+
+| ID | Requirement |
+|---|---|
+| ARC-1 | The core knows nothing about SwiftUI, ratatui, colours or translated text. It returns typed errors and states, and the apps do all wording and formatting. |
+| ARC-2 | The boundary to Swift (UniFFI) is coarse: folder pages and state snapshots, not one call per file. Progress updates are limited to about 5 per second (assumption, to be measured on hardware). |
+| ARC-3 | The core reads and writes through a stream interface or file descriptor, not only file paths. Sandboxed Mac folders need this, and so would Android. |
+| ARC-4 | USB sits behind a transport interface, so that Wi-Fi can be added without touching the queue. |
+| ARC-5 | Prefer pure-Rust dependencies, so that building for Android stays simple. |
+| ARC-6 | Pin the `mtp-rs` version, because its interface changes between releases. Version 0.43.1 is MIT or Apache-2.0, needs Rust 1.90 and works with any async runtime. |
+| ARC-7 | Each device has one session and one operation at a time. Two devices may work in parallel. |
+| ARC-8 | The queue and the import history survive quitting and crashes. |
+
+## Connection (CON)
+
+A phone moves through these states:
+
+- **Waiting**, then **Connecting**, then **Ready**. The first start shows Welcome
+  before Waiting.
+- **In use**: macOS or another program holds the phone. It connects once the
+  phone is free.
+- **Locked**: returns to Ready when the phone is unlocked.
+- **Unplugged**: returns to Waiting. With two devices, unplugging one keeps the
+  app in Ready.
+
+| ID | Requirement |
+|---|---|
+| CON-1 | Waiting shows three steps: connect the cable, unlock, choose File transfer. The app connects by itself once the phone is available. |
+| CON-2 | When macOS holds the phone, say so and name the app holding it if possible. The App Store version shows steps to follow, because sandboxed apps can't stop other processes. The Homebrew version, which can run outside the sandbox, offers "Fix Connection". The app keeps checking and connects by itself once the phone is free. (Assumption, to be measured on hardware.) |
+| CON-3 | When the phone is locked, its pane says "Unlock [device] to continue". Its transfers wait and continue after unlocking. |
+| CON-4 | Unplugging never crashes the app or loses the queue. Affected transfers become "Interrupted", and reconnecting the same phone resumes them. |
+| CON-5 | Recognise a device by a stable ID, not its name. Two phones of the same model must not be mixed up. |
+| CON-6 | Ejecting during a transfer asks first. "Keep Transferring" is the default button. Ejecting cancels the unfinished transfers on that phone, and the originals stay. |
+| CON-7 | When the terminal app has the phone, the Mac app's pane says so and offers "Try Again". Copying, importing and ejecting are off for that phone, and everything else keeps working. If it can't be told which app has the phone, say "in use by another app". See TUI-5. (Assumption, to be measured on hardware.) |
+
+## Access to Mac folders (ACC)
+
+| ID | Requirement |
+|---|---|
+| ACC-1 | A sandboxed app can't browse the home folder freely. The welcome flow asks the user to choose a folder with the standard macOS dialog and explains why. The app remembers that access after a restart. |
+| ACC-2 | Refusing is fine. The Mac pane then shows "Choose Folder", and the phone side still works. |
+| ACC-3 | If a folder was moved, deleted or is on an unplugged drive, ask again. Never save somewhere else without saying so. |
+| ACC-4 | "Open Tether when an Android device is connected" needs a background item. It is off until the user turns it on, and it also appears in Settings. |
+| ACC-5 | Copying or importing to a folder without access asks for that folder, then continues. Settings lists the chosen folders, and each can be removed. |
+| ACC-6 | The App Store and Homebrew versions ask for access in the same way, so there is only one flow to build and test. |
+
+## Screens (SCR)
+
+| ID | Screen | Done when |
+|---|---|---|
+| SCR-1 | Welcome | Shows language, what the app does, folder access and connection help. Appears once and can be reopened from the app menu. |
+| SCR-2 | Sidebar | Lists devices with each storage and its free space, phone shortcuts (Camera, Screenshots, Download and similar) and Mac folders. Only shows shortcuts that exist. |
+| SCR-3 | File panes | List with name, date, size and kind, sortable by column, or icons. Keeps selection and scroll position when moving back and forward. Scrolls smoothly with 10,000 files. |
+| SCR-4 | Two panes | The active pane is obvious. Copy and Move go to the other pane. Tab switches panes. |
+| SCR-5 | Search | Filters the current folder as you type. The empty result offers "Clear". |
+| SCR-6 | New folder, rename | Rejects empty and duplicate names, `/` and `:`. If the phone refuses a name, the dialog stays open with a clear reason. |
+| SCR-7 | Delete | On the Mac, items go to the Trash. On the phone, the dialog says they can't be recovered. |
+| SCR-8 | Transfers popover | Shows each file's progress, speed and time left, with pause, resume, cancel and retry. Finished items can be cleared. |
+| SCR-9 | Conflict dialog | Replace, Skip or Keep Both, with "apply to all". "Cancel All" and Escape stop the whole operation before anything is copied. "Keep Both" is the default button. |
+| SCR-10 | Info inspector | Large preview, general details, and media details when known. Several selected items show a combined count, size and kinds. |
+| SCR-11 | Quick Look | Space or F3 opens the real macOS Quick Look panel. Arrow keys move through the folder. Videos on the phone open in Tether's own player instead (STR-1). |
+| SCR-12 | Menu bar item | Shows devices, up to three transfers and overall progress. Offers eject, pause all, import, settings and opening the window. Works with the window closed. |
+| SCR-13 | Notifications | One per operation for finished, failed and interrupted, not one per file. Uses in-app banners when permission is refused. |
+| SCR-14 | Settings | Language, appearance, import destination, hidden files, conflict default, open on connect and folder access. There is no Wi-Fi row until Wi-Fi exists. |
+
+### Keyboard shortcuts in the Mac app
+
+| Action | Shortcut |
+|---|---|
+| Quick Look | Space or F3 |
+| Copy to other pane | F5 |
+| Move to other pane | F6 |
+| New folder | F7 or ⇧⌘N |
+| Delete | F8 or ⌘⌫ |
+| Rename | Return |
+| Switch pane | Tab |
+| Search | ⌘F |
+| Settings | ⌘, |
+| Back, Forward | ⌘[ and ⌘] |
+| Enclosing folder | ⌘↑ |
+| Open | ⌘↓ or ⌘O |
+| List, icons | ⌘1 and ⌘2 |
+| Two panes | ⇧⌘D |
+| Hidden files | ⇧⌘. |
+| Inspector | ⌘I |
+| Import | ⇧⌘I |
+| Eject | ⌘E |
+
+Mac keyboards usually need the Fn key for F3 to F8, so every function-key action
+also needs a menu command or button. Tab must not trap keyboard users: Shift-Tab
+leaves the file list.
+
+## Transfers and data safety
+
+### Transfer states
+
+| State | Meaning | What happens next |
+|---|---|---|
+| Queued | Waiting for its turn | Starts when the device is free |
+| Running | Bytes are moving | Verifying, paused, interrupted, locked, failed or canceled |
+| Verifying | Checking the copy. The original of a move is deleted only after this | Done or failed |
+| Paused | Stopped by the user | Continues only when the user resumes |
+| Interrupted | Device unplugged | Queued again after reconnecting |
+| Locked | Device locked | Queued again after unlocking |
+| Failed | An error occurred | Retry. Other files continue |
+| Done, canceled | Finished | Can be cleared from the list |
+
+### Rules that protect files (TRF)
+
+| ID | Requirement |
+|---|---|
+| TRF-1 | Copy to a temporary name first. The final name appears only when the file is complete. |
+| TRF-2 | Verify every copy: no transfer error, and the size matches the original. MTP has no standard checksum to rely on, so a stronger check means reading the file back. |
+| TRF-3 | Move means copy, verify, then delete the original. If anything fails, the original stays. |
+| TRF-4 | Replace keeps the old file until the new one is verified. If the phone can't rename or swap files safely, keep both and tell the user. |
+| TRF-5 | Deleting the original after a move or an import from the phone follows the same rule as TRF-3, for each file separately. |
+| TRF-6 | Before resuming, check that the original still has the same size and date. If it changed, start that file again. |
+| TRF-7 | From Mac to phone, assume that an interrupted file restarts, and say so in the interface. Remove the incomplete file from the phone. (Assumption, to be measured on hardware.) |
+| TRF-8 | Check free space before starting, on both the Mac and the phone, including what is already queued. Also handle a disk that fills up during the copy. |
+| TRF-9 | Keep the Mac awake while transfers run. Quitting during a transfer asks first. Unfinished transfers are saved. The Mac app continues them the next time it opens and the phone is connected, except paused ones. The terminal app asks first (TUI-7). |
+| TRF-10 | Folders keep their structure. One failed file doesn't stop the folder, and the summary says how many failed. |
+| TRF-11 | Keep the original modification date when copying to the Mac. In the other direction, some phones keep it only if the file is sent in one piece, which blocks other requests until it ends. Use the library's default, which keeps the date where it can. |
+| TRF-12 | Copying a folder into itself is refused. |
+
+## Smart Import (IMP)
+
+| ID | Requirement |
+|---|---|
+| IMP-1 | Find photos and videos in the camera folder, and show the count and size before starting. |
+| IMP-2 | Remember each imported file, not only the date of the last import. Suggested record: device ID, path, size and modification date. |
+| IMP-3 | A file is remembered only after it has been verified. Failed or canceled files are offered again next time, even if newer ones succeeded. |
+| IMP-4 | Optional: one folder per day, and deleting from the phone after import. Deleting is off every time the dialog opens and shows a warning. |
+| IMP-5 | Two different photos with the same name are both kept. |
+| IMP-6 | A photo and its related files, such as RAW versions, are imported together where they can be matched by name. |
+
+Key test: import ten photos and make number five fail. The next import must offer
+exactly that photo.
+
+## Previews (PRE)
+
+Show the cheapest useful preview first, then replace it with a better one:
+
+1. Use a cached preview.
+2. Ask the phone for its thumbnail (`thumbnail()` in `mtp-rs`).
+3. Read only the start of the file, for example for the thumbnail inside a photo.
+4. Download the file to the cache and use macOS previews. This happens by itself
+   only for small files. Larger videos stream, and other large files show
+   "Load preview".
+
+| ID | Requirement |
+|---|---|
+| PRE-1 | Changing the selection cancels the old request. Holding an arrow key through 300 photos doesn't start 300 downloads. |
+| PRE-2 | Previews don't noticeably slow transfers. They run in the pauses between download windows (hardware test 6). While a file is being sent to the phone in one piece, previews wait and say so. |
+| PRE-3 | Every preview has a loading, ready, unavailable and failed state. A failed preview never blocks copying. |
+| PRE-4 | The cache lives in the app's cache folder, has a size limit and can be cleared. |
+| PRE-5 | Preview files are never uploaded or logged. |
+
+### Preview starting values
+
+Every value here is an assumption, to be measured on hardware and then tuned.
+
+| Setting | Start with |
+|---|---|
+| Wait after a selection change | 150 ms |
+| Automatic download limit | 25 MB on USB 2, 100 MB on USB 3 |
+| Bytes read from the start of a photo | 64 to 256 KB |
+| Pause interval during downloads | About 2 seconds, the `mtp-rs` default. Try 0.5 seconds while a video plays |
+| Thumbnail cache, preview cache | 200 MB and 2 GB |
+
+## Playing videos from the phone (STR)
+
+`mtp-rs` can read any part of a file, including past 4 GB, and can let other
+requests in during a copy. The Mac app adds a loader that answers the video
+player's requests with reads from the phone (`AVAssetResourceLoaderDelegate`),
+and a cache for the parts already read.
+
+| ID | Requirement |
+|---|---|
+| STR-1 | A supported video plays in the inspector, and with Space in Tether's own player window, without copying the whole file first. The macOS Quick Look panel needs a local file, so it can't be used here. |
+| STR-2 | Jumping ahead works, and jumping back uses the cached parts. |
+| STR-3 | During a copy, playback goes first at the next pause. The copy slows down but never fails because of it. If playback has to wait, show "Buffering". |
+| STR-4 | Unplugging or locking the phone stops playback with a message and keeps the position. |
+| STR-5 | Formats macOS can't play, and phones without partial reads, show "Copy to Mac". |
+| STR-6 | Videos never start by themselves. Closing the preview stops reading from the phone. |
+| STR-7 | The time bar shows which part is already loaded. Opening the larger player keeps the position, and closing it returns to the same position, paused. The time bar runs left to right in every language. |
+
+If streaming does not pass hardware test 10, version 1.0 offers "Load preview"
+and streaming moves to 1.1.
+
+## Design values
+
+Use standard macOS controls, materials and system colours first. The values below
+are for custom parts.
+
+| Use | Light | Dark | In the Mac app |
+|---|---|---|---|
+| Accent, selection | `#0060d9` | `#0a62d6` | The user's system accent colour |
+| Main text | `#1d1d1f` | `#f2f2f4` | Label colour |
+| Secondary text | `#55555a` | `#b9b9bf` | Secondary label colour |
+| File list | `#ffffff` | `#1e1e20` | Standard list background |
+| Sidebar | `#ebebef` | `#262629` | Standard sidebar material |
+| Error | `#c0261c` | `#d8382e` | System red, plus an icon or text |
+| Warning | `#8a5300` | `#f0b356` | System orange, plus an icon or text |
+| Success | `#1d7a39` | `#5ccf86` | System green, plus an icon or text |
+
+- Type: the system font. File rows 13 pt, headings 17 and 22 pt.
+- Spacing: 4, 8, 12, 16, 20, 24, 32 and 40 pt. List rows are 28 pt high, and the
+  sidebar starts at 232 pt wide.
+- Motion: 150 to 220 ms, and none when Reduce Motion is on.
+- App icon: the files in `design/icon/`.
+
+## Languages (LOC)
+
+Launch languages for the Mac app: English, German, Spanish, French, Japanese,
+Simplified Chinese, Brazilian Portuguese and Arabic. A native speaker reviews
+every translation before release.
+
+| ID | Requirement |
+|---|---|
+| LOC-1 | Interface text lives in an Xcode String Catalog, starting from `design/i18n.js`. Keep the plural forms. Don't build sentences from fragments. |
+| LOC-2 | Every launch language is complete and reviewed by a native speaker. |
+| LOC-3 | Sizes, dates and numbers use the system formatters. |
+| LOC-4 | Arabic mirrors the layout. File names, paths and shortcuts still read correctly. |
+| LOC-5 | Layouts allow for text about 40% longer than English. |
+
+## Accessibility (A11Y)
+
+| ID | Requirement |
+|---|---|
+| A11Y-1 | Everything works with the keyboard and VoiceOver, including the panes, queue and menu bar item. Drag and drop always has an alternative. |
+| A11Y-2 | VoiceOver announces connection changes, finished transfers and failures, but not every progress step. |
+| A11Y-3 | Status is never shown by colour alone. Support Increase Contrast, Reduce Motion and Reduce Transparency. |
+
+## Terminal app
+
+One program with two uses. Typing `tether` opens a full-screen, two-pane
+interface. Typing `tether` with a command does one job and exits, which suits
+scripts. Both use the shared core, so the ARC, CON, TRF and IMP rules apply here
+too. The prototype is `design/tui.html`. The terminal app has no previews or
+video.
+
+### Full-screen interface (TUI)
+
+| ID | Requirement |
+|---|---|
+| TUI-1 | Two panes, a transfer strip, a message line and a key bar. It works at 80×24 by dropping the date column and shortening the key bar. Below that, it asks for a larger window. Resizing never stops a transfer. |
+| TUI-2 | Every function key also has a letter, because Mac keyboards usually need Fn and some terminals use F-keys themselves. |
+| TUI-3 | A phone that is missing, locked or held by another app shows the reason and the next step inside its pane. The other pane keeps working, and the pane returns to the same folder afterwards. |
+| TUI-4 | When macOS holds the phone, `x` tries to release it. The terminal app isn't sandboxed, so this should match "Fix Connection" in the Homebrew Mac app. (Assumption, to be measured on hardware.) |
+| TUI-5 | Only one app can use a phone at a time. If Tether for Mac has it, say so and offer to try again. Never take the phone from a running transfer. The Mac app shows the matching message when the terminal app has the phone, and interrupted transfers wait until it is free. (Assumption, to be measured on hardware.) |
+| TUI-6 | The transfers view lists every item with its state and the reason for any failure. It can retry or cancel one item, pause everything and clear finished items. |
+| TUI-7 | Quitting during a transfer asks first. Unfinished transfers are saved and offered next time, but don't start by themselves. |
+| TUI-8 | Follow the terminal's own colours and background where possible, and respect `NO_COLOR`. Every state also has a symbol or word. |
+| TUI-9 | Always restore the terminal on exit, including after a crash or Control-C. |
+| TUI-10 | Show control characters in file names as visible symbols. Otherwise a file name from the phone could send commands to the terminal. The same applies to command output. |
+| TUI-11 | Measure text by display width, so that Japanese names and emoji keep the columns straight. |
+| TUI-12 | Deleting on the Mac moves items to the Trash. Deleting on the phone says it can't be undone. |
+| TUI-13 | The terminal app and the Homebrew Mac app share one import history, so a photo isn't offered twice. The files are locked against concurrent use, and both apps accept a history written by a slightly newer version. The sandboxed App Store version keeps its own history. The help says so. |
+| TUI-14 | Transfer queues are separate. Each app resumes only what it started. |
+| TUI-15 | Ship one signed and notarised program for Apple silicon and Intel, with shell completions and a manual page. A notarisation ticket can't be attached to a plain command-line program, so test a first run on a clean Mac. |
+| TUI-16 | The first time it reads Desktop, Documents or Downloads, macOS may ask for access on behalf of the terminal app being used. If access is refused, explain where to change it in System Settings. |
+| TUI-17 | English at launch. Keep all text in one place so it can be translated later. Right-to-left text is unreliable in many terminals, so Arabic needs its own check first. |
+| TUI-18 | Full-screen terminal apps work poorly with VoiceOver. The script commands, with plain line-by-line output, are the accessible alternative. The help says so. |
+
+### Terminal keys
+
+| Action | Key |
+|---|---|
+| Copy to other pane | `c` or F5 |
+| Move to other pane | `m` or F6 |
+| New folder | `n` or F7 |
+| Delete | Shift-D or F8 |
+| Rename | `r` or F2 |
+| Info | `v` or F3 |
+| Switch pane | Tab |
+| Help | `?` or F1 |
+| Mark, mark all | Space, `*` |
+| Filter this folder | `/` |
+| Import photos | `i` |
+| Transfers | `t` |
+| Pause or resume all | `p` |
+| Devices | `d` |
+| Hidden files | `h` |
+| Quit | `q` or F10 |
+
+### Commands for scripts (CLI)
+
+| Command | Does |
+|---|---|
+| `tether devices` | Lists phones with a short ID, status, storages and free space |
+| `tether ls "Pixel 9 Pro:/Download"` | Lists a folder |
+| `tether pull <phone path> <Mac folder>` | Copies to the Mac |
+| `tether push <Mac files> <phone path>` | Copies to the phone |
+| `tether import --to <Mac folder>` | Copies photos and videos that haven't been imported yet. `--by-day` makes one folder per day |
+
+| ID | Requirement |
+|---|---|
+| CLI-1 | A phone path is the device name or ID, a colon and the path. Add the storage when it isn't the internal one, as in `"b81c/SD card:/Movies"`. If two phones share a name, stop and ask for the ID. |
+| CLI-2 | An existing file is skipped by default. `--on-conflict` accepts `skip`, `replace` or `keep-both`. Replacing follows TRF-4. |
+| CLI-3 | Version 1.0 has no command that deletes, moves or renames, and `import` never deletes from the phone. A mistake in a script shouldn't cost anyone their photos. |
+| CLI-4 | `--json` prints one JSON object per line. Its field names are a public promise: document them, and only add to them within 1.x. Error and status names stay in English. |
+| CLI-5 | Results go to standard output. Progress and errors go to the error output. Progress bars appear only in a real terminal. |
+| CLI-6 | Commands never wait for an answer. `--wait` waits for a phone to be connected or unlocked, and `--dry-run` shows what would be copied. |
+| CLI-7 | Control-C finishes safely: the incomplete file is removed or kept for resuming, and the original is never touched. The exit code is then 130. |
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Everything worked, including skipped files |
+| 1 | Some files failed |
+| 2 | Wrong command or option |
+| 3 | No phone found |
+| 4 | Phone locked or not ready |
+| 5 | Phone in use by another app |
+| 130 | Stopped with Control-C (CLI-7) |
+
+## Open source (OSS)
+
+| ID | Requirement |
+|---|---|
+| OSS-1 | The repository holds all source code, lock files and workflows, the prototypes, icon and interface text, and public documentation including these requirements and the architecture. Signing certificates and keys are never committed. |
+| OSS-2 | Ignoring a file doesn't remove it from earlier commits. A file that must not be public has to be removed from the history. |
+| OSS-3 | Secret scanning is on. Anyone can build and run the app without Apple keys or a paid account. |
+| OSS-4 | The licence covers the code, not the name or icon. The `README` says that forks need their own. |
+| OSS-5 | Accept only dependencies whose licences allow App Store distribution, and check this automatically. |
+| OSS-6 | Ask for device reports through an issue form: model, Android version, cable and what happened. |
+| OSS-7 | Commit with an email address that is fine to publish, such as GitHub's `noreply` address. Every commit shows it. |
+| OSS-8 | The licence is MPL-2.0. Every `Cargo.toml` declares it, and each source file starts with the short MPL notice. `CONTRIBUTING` states that contributions come in under the same licence. |
+
+## Builds (CI)
+
+Three workflows are planned. One version tag builds all three downloads from the
+same commit.
+
+| File | Runs on | Does |
+|---|---|---|
+| `ci.yml` | Every pull request and push to `main` | Rust formatting, lints and tests with the virtual phone; unsigned Mac build and tests; terminal app build and tests; licence and security checks; missing translations |
+| `release.yml` | A version tag | Builds for Apple silicon and Intel, then publishes all three downloads |
+| `pages.yml` | Changes in `site/`, and each release | Builds and publishes the website |
+
+A release runs the checks, waits for approval, and then:
+
+- **Homebrew version:** sign, notarise, package a DMG, publish a GitHub Release,
+  update the tap.
+- **Terminal app:** sign, notarise, archive, publish a GitHub Release, update the
+  tap.
+- **App Store version:** sign and upload. Submitting for review is done by hand.
+
+`release.yml` needs these secrets:
+
+| Secret | Used for |
+|---|---|
+| Developer ID Application certificate and password | Signing the Homebrew version and the terminal app |
+| Mac App Store certificates (app and installer), password and provisioning profile | Signing the App Store version |
+| App Store Connect API key, key ID and issuer ID | Notarising and uploading |
+| Token that can only write to the tap repository | Updating the Homebrew tap |
+
+| ID | Requirement |
+|---|---|
+| CI-1 | Signing and notarising need a paid Apple Developer Program membership. The project owner creates the certificates and keys and adds them to GitHub. They are never sent by chat or email. |
+| CI-2 | Store the secrets in a protected `release` environment that needs a person's approval. Limit it to version tags. |
+| CI-3 | Never run code from a pull request with access to secrets. Don't use `pull_request_target` to build contributions. |
+| CI-4 | Pin third-party actions to a full commit, and give each job only the permissions it needs. |
+| CI-5 | Pin the macOS and Xcode versions. Don't rely on `macos-latest`. |
+| CI-6 | Update the tap only after notarisation succeeds and the download is live. A failed release can be run again safely. |
+| CI-7 | GitHub can't test with a real phone. Approving a release confirms that the hardware checklist was done for that version. |
+
+## Website (WEB)
+
+| ID | Requirement |
+|---|---|
+| WEB-1 | A static site in `site/` with the pitch, screenshots, the App Store link, both Homebrew commands, a direct download, help for connection problems and a link to the source. |
+| WEB-2 | It hosts the privacy policy and support page that the App Store listing needs, so it must be live before the first submission. |
+| WEB-3 | No trackers, matching the promise in the app. The version number comes from the latest release. |
+| WEB-4 | On GitHub's free plan, Pages works only for public repositories, so the repository is public before the website goes live, unless the site has its own public repository. |
+| WEB-5 | The default address is `https://vlatkod.github.io/tether-commander/`, so links and images must work from a subfolder. A custom domain, if any, is set up before the App Store submission, because the listing links to it. |
+
+## Releases (REL)
+
+| Channel | Needs | Install |
+|---|---|---|
+| Mac App Store | App Sandbox, USB access (`com.apple.security.device.usb`), access to folders the user chooses, a privacy policy, a localised listing and screenshots. No other permission without a reason, since Apple rejects unneeded ones | App Store |
+| Homebrew cask | A signed and notarised download, from the project's own tap | `brew install --cask vlatkod/tap/tether` |
+| Homebrew formula | The terminal app, `tether-cli`, a signed and notarised build from the GitHub Release | `brew install vlatkod/tap/tether-cli` |
+
+The release workflow keeps the tap, `vlatkod/homebrew-tap`, up to date. Neither
+Homebrew package is available yet.
+
+| ID | Requirement |
+|---|---|
+| REL-1 | Both Mac app versions use the same code. Any difference, such as "Fix Connection", is a build setting and is documented for users. |
+| REL-2 | No analytics in version 1.0. "Export Diagnostics" lets users send device model, Android version, app version and error codes. It leaves out file names and serial numbers. |
+| REL-3 | The About window lists the licences of all dependencies and links to the source code. |
+| REL-4 | App Review won't necessarily have an Android phone, so prepare a demo video and review notes. |
+
+## Hardware tests
+
+Run these with a small sandboxed Mac app and real phones, at least one Pixel and
+one Samsung. Write down the device, Android version, cable and result for each
+test. Tests 1 to 3 can change the architecture or the App Store plan.
+
+None of them has been run yet.
+
+| # | Test | Passes when | If it fails |
+|---|---|---|---|
+| 1 | USB access from inside the App Sandbox with `mtp-rs` | The app lists folders and copies a file each way | Release through Homebrew first and handle the App Store version separately |
+| 2 | Taking the phone back when macOS holds it (`ptpcamerad`, Photos, Image Capture). The `mtp-rs` documentation says sandboxed apps can't stop other processes | The App Store version recognises the problem and its steps work. The Homebrew version can fix it with one click, without a password | Use the same manual steps in both versions |
+| 3 | Large files, both directions | A file over 4 GB arrives with the correct size and opens | Fix in `mtp-rs`, or evaluate another library |
+| 4 | Resume from phone to Mac using partial reads | Unplug at about 50%, reconnect, continue, and the result matches the original | Restart that file and keep the rest of the queue |
+| 5 | Resume from Mac to phone | Same as test 4 | Restart that file. This is the behaviour assumed for version 1.0 |
+| 6 | Browsing and previews during a copy. `mtp-rs` pauses downloads about every two seconds to let other requests in | A thumbnail loads within about 2 seconds during a large copy, and speed drops by less than 10% (assumption, to be measured on hardware) | Shorten the pause interval, or hold previews until the file ends |
+| 7 | Thumbnails from the phone for JPEG, HEIC, PNG and MP4 | Which formats and devices return one is recorded | Read the start of the file, or show an icon |
+| 8 | Rename, move and delete on internal storage and SD card | The change is visible on the phone too | Turn the action off for that storage and explain why |
+| 9 | Lock and unlock the phone during a transfer | Lock can be told apart from unplug | Use one combined "Unlock or reconnect" message |
+| 10 | Playing a 4 GB video from the phone, including jumping ahead, alone and during a copy | Starts within about 3 seconds and plays without stalling when no copy runs (assumption, to be measured on hardware) | Ship "Load preview" in 1.0 and move streaming to 1.1 |
+| 11 | Opening the phone from the terminal app while the Mac app is using it, and the reverse. Try the sandboxed and unsandboxed Mac app | The second app stops with a clear message and the first app's transfer isn't disturbed. Whether the second app can name the first is recorded | Say "in use by another app" without naming it |
