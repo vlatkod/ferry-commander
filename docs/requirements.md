@@ -354,7 +354,7 @@ video.
 | ID | Requirement |
 |---|---|
 | OSS-1 | The repository holds all source code, lock files and workflows, the prototypes, icon and interface text, and public documentation including these requirements and the architecture. Signing certificates and keys are never committed. |
-| OSS-2 | Ignoring a file doesn't remove it from earlier commits. A file that must not be public has to be removed from the history. |
+| OSS-2 | Ignoring a file doesn't remove it from earlier commits. If a secret is ever committed, revoke it and remove it from the history. |
 | OSS-3 | Secret scanning is on. Anyone can build and run the app without Apple keys or a paid account. |
 | OSS-4 | The licence covers the code, not the name or icon. The `README` says that forks need their own. |
 | OSS-5 | Accept only dependencies whose licences allow App Store distribution, and check this automatically. |
@@ -418,8 +418,8 @@ A release runs the checks, waits for approval, and then:
 | Homebrew cask | A signed and notarised download, from the project's own tap | `brew install --cask vlatkod/tap/tether` |
 | Homebrew formula | The terminal app, `tether-cli`, a signed and notarised build from the GitHub Release | `brew install vlatkod/tap/tether-cli` |
 
-The release workflow keeps the tap, `vlatkod/homebrew-tap`, up to date. Neither
-Homebrew package is available yet.
+The release workflow keeps the tap, `vlatkod/homebrew-tap`, up to date. None
+of these is available yet.
 
 | ID | Requirement |
 |---|---|
@@ -432,13 +432,13 @@ Homebrew package is available yet.
 
 Run these with a small sandboxed Mac app and real phones, at least one Pixel and
 one Samsung. Write down the device, Android version, cable and result for each
-test. Tests 1 to 3 can change the architecture or the App Store plan.
+test. Run tests 1 to 3 first, because their results can change the architecture.
 
 None of them has been run yet.
 
 | # | Test | Passes when | If it fails |
 |---|---|---|---|
-| 1 | USB access from inside the App Sandbox with `mtp-rs` | The app lists folders and copies a file each way | Release through Homebrew first and handle the App Store version separately |
+| 1 | USB access from inside the App Sandbox with `mtp-rs` | The app lists folders and copies a file each way | Record the failing call and error. USB access in the sandboxed version needs another approach |
 | 2 | Taking the phone back when macOS holds it (`ptpcamerad`, Photos, Image Capture). The `mtp-rs` documentation says sandboxed apps can't stop other processes | The App Store version recognises the problem and its steps work. The Homebrew version can fix it with one click, without a password | Use the same manual steps in both versions |
 | 3 | Large files, both directions | A file over 4 GB arrives with the correct size and opens | Fix in `mtp-rs`, or evaluate another library |
 | 4 | Resume from phone to Mac using partial reads | Unplug at about 50%, reconnect, continue, and the result matches the original | Restart that file and keep the rest of the queue |
