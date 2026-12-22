@@ -8,6 +8,9 @@ name: CI
 
 on:
   pull_request:
+    # "edited" covers a changed base branch, which can change what the Mac job
+    # must check. Edited titles run it too: a skipped job would count as passed.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   schedule:
@@ -17,8 +20,10 @@ on:
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  # Every commit on main keeps its own result.
+  # A new push to a pull request replaces its older run. Every other run has its
+  # own group, because GitHub also cancels waiting runs that share one, and the
+  # next run on main checks only what changed since that push.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
