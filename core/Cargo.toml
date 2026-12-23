@@ -12,6 +12,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# IDs of devices and storages that don't exist, for tests of the apps.
+stand-ins = []
+
 [dependencies]
 futures-util.workspace = true
 jiff.workspace = true

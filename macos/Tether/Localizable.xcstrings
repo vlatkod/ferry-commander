@@ -1,8 +1,123 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ couldn’t be ejected" : {
+      "comment" : "Title of a message. The variable is the name of a phone."
+    },
+    "%@ is connected" : {
+      "comment" : "Spoken by VoiceOver when a phone can be used. The variable is its name."
+    },
+    "%@ is in use by another app" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
+    },
+    "%@ of %@ free" : {
+      "comment" : "Free space on a storage of a phone, below its name in the sidebar. The variables are sizes, such as “143 GB of 256 GB free”.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@ free"
+          }
+        }
+      }
+    },
+    "%@ was disconnected" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
+    },
+    "%@ was ejected" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
+    },
+    "%@ · %@ available" : {
+      "comment" : "Below the file list. The first variable is a text such as “12 items”, the second the free space, such as “143 GB”.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ available"
+          }
+        }
+      }
+    },
+    "%lld items" : {
+      "comment" : "Below the file list. The number of files and folders in it.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of %lld selected" : {
+      "comment" : "Below the file list. The first variable is how many items are selected, the second how many there are.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld selected"
+          }
+        }
+      }
+    },
+    "%llu items couldn’t be read and are missing here." : {
+      "comment" : "Shown above the file list. The phone listed these items but gave no details about them.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu item couldn’t be read and is missing here."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llu items couldn’t be read and are missing here."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "A different folder is now in this place. Choose it again if you want to use it." : {
       "comment" : "Why a folder can’t be used: it was deleted or moved, and another folder has its name."
+    },
+    "Android device" : {
+      "comment" : "Name of a phone or tablet that doesn’t tell its name."
+    },
+    "Android doesn’t give access to this folder" : {
+      "comment" : "Title in place of the file list."
+    },
+    "Android hides its files while the device is locked. If it’s already unlocked, tap the USB notification and choose File transfer." : {
+      "comment" : "Below “Unlock … to continue”. “File transfer” is an option on the phone: use Android’s own wording."
+    },
+    "Android package" : {
+      "comment" : "Kind of an “.apk” file in the file list. It installs an app on Android."
+    },
+    "Back" : {
+      "comment" : "Button and menu command that returns to the folder before."
+    },
+    "Camera" : {
+      "comment" : "Folder with photos in the sidebar."
+    },
+    "Can’t be opened" : {
+      "comment" : "State of a phone, below its name in the sidebar."
     },
     "Choose" : {
       "comment" : "Button in the macOS dialog for choosing a folder."
@@ -16,17 +131,166 @@
     "Choose Folder…" : {
       "comment" : "Button that opens the macOS dialog for choosing a folder."
     },
+    "Clear Search" : {
+      "comment" : "Button that empties the search field, so that all files are shown again."
+    },
+    "Connect it again to continue in the same folder." : {
+      "comment" : "Below “… was disconnected”. “It” is the phone."
+    },
     "Connect it to this Mac with a USB cable." : {
       "comment" : "Step 1 of 3 for connecting a phone. “It” is the Android device."
     },
     "Connect your Android device" : {
       "comment" : "Title of the screen shown while no phone is connected."
     },
+    "Connecting to %@…" : {
+      "comment" : "Title in place of the file list. The variable is the name of a phone."
+    },
+    "Connecting…" : {
+      "comment" : "State of a phone, below its name in the sidebar."
+    },
+    "Date Modified" : {
+      "comment" : "Column of the file list."
+    },
+    "Devices" : {
+      "comment" : "Heading in the sidebar above the connected phones."
+    },
+    "Documents" : {
+      "comment" : "Folder in the sidebar."
+    },
+    "Downloads" : {
+      "comment" : "Folder in the sidebar."
+    },
+    "Eject" : {
+      "comment" : "Menu command while there is no phone to eject."
+    },
+    "Eject %@" : {
+      "comment" : "Button and menu command. Afterwards, the phone can be unplugged. The variable is its name."
+    },
+    "Ejected" : {
+      "comment" : "State of a phone that can be unplugged now, below its name in the sidebar."
+    },
+    "Enclosing Folder" : {
+      "comment" : "Menu command that opens the folder that the current one is in."
+    },
+    "Favorites" : {
+      "comment" : "Heading in the sidebar above folders such as Camera."
+    },
+    "Favorites on %@" : {
+      "comment" : "Heading in the sidebar above folders such as Camera, if several phones are connected. The variable is the name of a phone."
+    },
+    "File" : {
+      "comment" : "Kind of a file in the file list if nothing more is known about it."
+    },
+    "Finishing work on your device…" : {
+      "comment" : "Title of a message while the app waits for a phone before it quits."
+    },
+    "Folder" : {
+      "comment" : "Kind of an item in the file list."
+    },
     "Folder access" : {
       "comment" : "Heading in Settings above the folders that Tether may use."
     },
+    "Forward" : {
+      "comment" : "Button and menu command that undoes “Back”."
+    },
+    "Go" : {
+      "comment" : "Title of a menu with the commands Back, Forward and Enclosing Folder."
+    },
+    "Icon view" : {
+      "comment" : "Button in the toolbar."
+    },
+    "In use by another app" : {
+      "comment" : "State of a phone, below its name in the sidebar."
+    },
+    "Internal storage" : {
+      "comment" : "Name of a storage of a phone that has no name of its own."
+    },
+    "It has hidden files. To see them, choose “Show Hidden Files” in the View menu." : {
+      "comment" : "Below “This folder is empty”. Use the same words as the menu command."
+    },
+    "Its contents changed while Tether was reading them." : {
+      "comment" : "Below “The folder couldn’t be loaded”. “Tether” is the app’s name."
+    },
+    "It’s still in use. Check that these apps are closed, then try again." : {
+      "comment" : "Appears after “Try Again” if another app still uses the phone."
+    },
+    "Kind" : {
+      "comment" : "Column of the file list."
+    },
+    "List view" : {
+      "comment" : "Button in the toolbar."
+    },
+    "Loading was interrupted, so items may be missing or out of date." : {
+      "comment" : "Shown above the file list."
+    },
+    "Loading…" : {
+      "comment" : "Shown in place of the file list until the first items appear."
+    },
+    "Loading… %lld items so far" : {
+      "comment" : "Below the file list while more items appear.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Loading… %lld item so far"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Loading… %lld items so far"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Locked — unlock to continue" : {
+      "comment" : "State of a phone, below its name in the sidebar."
+    },
+    "Looking for devices…" : {
+      "comment" : "In the sidebar while no phone is connected."
+    },
+    "Movies" : {
+      "comment" : "Folder in the sidebar."
+    },
+    "Music" : {
+      "comment" : "Folder in the sidebar."
+    },
+    "Name" : {
+      "comment" : "Column of the file list."
+    },
     "No folders chosen yet" : {
       "comment" : "Shown in Settings instead of the list of folders that Tether may use."
+    },
+    "No results for “%@”" : {
+      "comment" : "Title in place of the file list. The variable is what the user searched for."
+    },
+    "Only one app can use the device at a time. Tether connects by itself once it’s free." : {
+      "comment" : "Below “… is in use by another app”. “Tether” is the app’s name."
+    },
+    "Open" : {
+      "comment" : "Command that opens a folder."
+    },
+    "Path" : {
+      "comment" : "Spoken by VoiceOver for the row of folders above the file list."
+    },
+    "Put it back, or choose another place in the sidebar." : {
+      "comment" : "Below “This storage was removed”. “It” is an SD card."
+    },
+    "Quit Anyway" : {
+      "comment" : "Button that quits the app although it is still busy with a phone."
+    },
+    "Quit Photos, Image Capture, and Tether in your terminal." : {
+      "comment" : "Step 1 of 3 for a phone that another app uses. Photos and Image Capture are Apple’s apps."
+    },
+    "Refresh" : {
+      "comment" : "Command in the View menu that reads the folder on the phone again."
     },
     "Remove" : {
       "comment" : "Button that takes a folder off the list. The folder itself stays."
@@ -34,11 +298,41 @@
     "Remove access to %@" : {
       "comment" : "Spoken by VoiceOver for the button “Remove”. The variable is the name of a folder."
     },
+    "SD card" : {
+      "comment" : "Name of a storage of a phone that has no name of its own."
+    },
+    "Screenshots" : {
+      "comment" : "Folder in the sidebar."
+    },
+    "Search" : {
+      "comment" : "Placeholder of the search field, and menu command that moves to it. It searches the current folder."
+    },
+    "Search looks in the current folder. Try a shorter name." : {
+      "comment" : "Below “No results for …”."
+    },
+    "Several items have the same name, so it isn’t clear which one is meant. Rename one of them on the device." : {
+      "comment" : "Below “Tether can’t open this folder”. The device is a phone."
+    },
+    "Show Hidden Files" : {
+      "comment" : "Command in the View menu, for files whose names start with a dot."
+    },
+    "Size" : {
+      "comment" : "Column of the file list."
+    },
+    "Sort By" : {
+      "comment" : "Submenu of the View menu with the names of the columns."
+    },
     "Tap the USB notification and choose File transfer." : {
       "comment" : "Step 3 of 3 for connecting a phone. “File transfer” is an option on the phone: use Android’s own wording."
     },
     "Tether can open and save files in the folder you choose, and in the folders inside it." : {
       "comment" : "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name."
+    },
+    "Tether can’t open %@" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone. “Tether” is the app’s name."
+    },
+    "Tether can’t open this folder" : {
+      "comment" : "Title in place of the file list. “Tether” is the app’s name."
     },
     "Tether can’t open “%@” yet." : {
       "comment" : "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name. The variable is the name of a folder."
@@ -55,11 +349,26 @@
     "Tether only opens the folders you choose, and the folders inside them." : {
       "comment" : "Note in Settings below the folders that Tether may use. “Tether” is the app’s name."
     },
+    "Tether will quit by itself when this is done. If you quit now, a change on the device may be left unfinished." : {
+      "comment" : "Text of a message while the app waits for a phone before it quits. “Tether” is the app’s name."
+    },
+    "The device didn’t answer. Check that it’s unlocked and that the cable is connected." : {
+      "comment" : "Below “The folder couldn’t be loaded”. The device is a phone."
+    },
+    "The folder couldn’t be loaded" : {
+      "comment" : "Title in place of the file list."
+    },
     "This folder can’t be read right now. Try again later, or choose another one." : {
       "comment" : "Why a folder can’t be used: its drive reported an error or did not answer."
     },
+    "This folder is empty" : {
+      "comment" : "Title in place of the file list."
+    },
     "This folder is in the Trash. Put it back, or choose another one." : {
       "comment" : "Why a folder can’t be used. “Put it back” means taking it out of the Trash."
+    },
+    "This folder no longer exists" : {
+      "comment" : "Title in place of the file list."
     },
     "This folder no longer exists. Choose another one." : {
       "comment" : "Why a folder can’t be used."
@@ -67,14 +376,53 @@
     "This folder was moved or renamed. Choose it again to keep using it." : {
       "comment" : "Why a folder can’t be used."
     },
+    "This storage was removed" : {
+      "comment" : "Title in place of the file list, when an SD card was taken out of the phone."
+    },
     "To save here, Tether needs access to “%@”." : {
       "comment" : "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name. The variable is the name of a folder."
+    },
+    "Try Again" : {
+      "comment" : "Button after something didn’t work, such as reading a folder on a phone."
+    },
+    "Unlock %@ to continue" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
+    },
+    "Unlock the device and choose File transfer." : {
+      "comment" : "Step 3 of 3 for a phone that another app uses. “File transfer” is an option on the phone: use Android’s own wording."
     },
     "Unlock the device." : {
       "comment" : "Step 2 of 3 for connecting a phone."
     },
+    "Unplug the USB cable, then plug it back in." : {
+      "comment" : "Step 2 of 3 for a phone that another app uses."
+    },
+    "Unplug the device, then plug it back in. If that doesn’t help, restart it." : {
+      "comment" : "Below “Tether can’t open …”. The device is a phone."
+    },
+    "View" : {
+      "comment" : "Label of the switch between list and icons in the toolbar."
+    },
+    "Wait a moment, then try again." : {
+      "comment" : "Text of the message “… couldn’t be ejected”."
+    },
+    "WhatsApp Media" : {
+      "comment" : "Folder with pictures and videos from WhatsApp in the sidebar."
+    },
     "You can copy files from this folder, but not save files in it." : {
       "comment" : "Shown for a folder that can only be read."
+    },
+    "You can unplug it now. To use it again, plug it back in." : {
+      "comment" : "Below “… was ejected”. “It” is the phone."
+    },
+    "as Icons" : {
+      "comment" : "Command in the View menu."
+    },
+    "as List" : {
+      "comment" : "Command in the View menu."
+    },
+    "macOS can’t list USB devices right now." : {
+      "comment" : "Shown near the connected phones, or in place of them."
     },
     "macOS doesn’t let Tether open this folder. Choose it again, or choose another one." : {
       "comment" : "Why a folder can’t be used. “Tether” is the app’s name."

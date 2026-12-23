@@ -113,6 +113,8 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
   test runs.
 - **Tests with a phone:** [CoreTests.swift](macos/TetherTests/CoreTests.swift) shows how
   to connect a virtual one. Only the tests have it. The app must build without it.
+  [StandInCore.swift](macos/TetherTests/StandInCore.swift) replaces the whole core, for
+  states such as "locked" that the virtual one doesn't have.
 - **Text:** write English text in the code with `bundle: #bundle` and a `comment`
   for translators, as in `Text("Unlock the device.", bundle: #bundle, comment: "…")`.
   Xcode adds it to `macos/Tether/Localizable.xcstrings` when it builds. `xcodebuild`

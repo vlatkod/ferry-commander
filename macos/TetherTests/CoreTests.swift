@@ -262,6 +262,38 @@ struct CoreTests {
         }
     }
 
+    @Test("The browser shows the files of a phone, and none after it is unplugged")
+    func browser() async throws {
+        try await withPhone(files: ["DCIM/Camera/a.jpg", "DCIM/Camera/b.jpg", "Download/c"]) { @MainActor phone in
+            let settings = try TemporaryFolder()
+            defer { withExtendedLifetime(settings) {} }
+            let browser = BrowserModel(core: phone.devices, defaults: settings.defaults) { _ in }
+            let pane = browser.pane
+            @MainActor func isShown(_ names: [String]) -> Bool {
+                pane.contents?.isSettled == true && pane.contents?.shown.map(\.entry.name) == names
+            }
+            browser.start()
+            try await TetherTests.waitUntil { browser.devices.isReady(phone.device.id) }
+            // Real phones may be connected too.
+            browser.go(to: .device(phone.device.id))
+            try await TetherTests.waitUntil { isShown(["DCIM", "Download"]) }
+
+            let shortcuts = { @MainActor in browser.shortcuts.shortcuts[phone.device.id] ?? [] }
+            try await TetherTests.waitUntil { shortcuts().count == 2 }
+
+            pane.open(try #require(pane.contents?.shown.first))
+            try await TetherTests.waitUntil { isShown(["Camera"]) }
+            pane.open(try #require(pane.contents?.shown.first))
+            try await TetherTests.waitUntil { isShown(["a.jpg", "b.jpg"]) }
+
+            phone.unplug()
+            // Nothing reports a virtual phone that goes away.
+            phone.devices.checkNow()
+            try await TetherTests.waitUntil { pane.screen == .waiting || pane.screen == .disconnected }
+            #expect(pane.contents?.shown.isEmpty == true)
+        }
+    }
+
     @Test("Printing a device doesn't show its serial number")
     func descriptions() async throws {
         try await withPhone(files: []) { phone in

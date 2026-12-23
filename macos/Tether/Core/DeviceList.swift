@@ -1,0 +1,148 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Observation
+
+/// The connected devices, for all of the app. Everything here comes from the core's
+/// snapshots, so nothing claims a connection that isn't there.
+@MainActor
+@Observable
+final class DeviceList {
+    private(set) var devices: [Device] = []
+    /// macOS can't list USB devices right now, so `devices` may be out of date or empty.
+    private(set) var hasProblem = false
+    /// Set when a device could not be ejected.
+    var ejectProblem: EjectProblem?
+
+    struct EjectProblem: Equatable {
+        let name: String
+    }
+
+    let core: any PhoneCore
+    @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var listeners: [@MainActor () -> Void] = []
+    /// The check that the user is waiting for, for each device.
+    private var requestedChecks: [DeviceId: UInt64] = [:]
+    private var ejecting: Set<DeviceId> = []
+
+    init(core: any PhoneCore) {
+        self.core = core
+    }
+
+    deinit {
+        following?.cancel()
+    }
+
+    /// Does nothing if the devices are followed already.
+    func start() {
+        guard following == nil else { return }
+        following = Task { [weak self, core] in
+            do {
+                try await core.follow { self?.receive($0) }
+                // The app quits, or the task was cancelled.
+            } catch is CancellationError {
+            } catch {
+                self?.stopFollowing()
+            }
+        }
+    }
+
+    /// Calls this after every change, in the order in which it was asked for.
+    func onChange(_ listener: @escaping @MainActor () -> Void) {
+        listeners.append(listener)
+    }
+
+    private func receive(_ snapshot: DeviceSnapshot) {
+        hasProblem = snapshot.error != nil
+        guard snapshot.devices != devices else { return }
+        let old = devices
+        devices = snapshot.devices
+        // A result is only about the state that the user asked about.
+        requestedChecks = requestedChecks.filter { id, _ in
+            old.first { $0.id == id }?.status == status(of: id)
+        }
+        listeners.forEach { $0() }
+    }
+
+    /// What was known about the devices is worth nothing from here on.
+    private func stopFollowing() {
+        following = nil
+        requestedChecks = [:]
+        devices = []
+        hasProblem = true
+        listeners.forEach { $0() }
+    }
+
+    // MARK: Looking things up
+
+    subscript(id: DeviceId) -> Device? {
+        devices.first { $0.id == id }
+    }
+
+    func status(of id: DeviceId) -> DeviceStatus? {
+        self[id]?.status
+    }
+
+    /// Empty unless the device is ready.
+    func storages(of id: DeviceId) -> [DeviceStorage] {
+        if case .ready(let storages) = status(of: id) { storages } else { [] }
+    }
+
+    func isReady(_ id: DeviceId) -> Bool {
+        !storages(of: id).isEmpty
+    }
+
+    /// The name to show. Two phones of the same model get their short IDs as well (CON-5).
+    func name(of device: Device) -> String {
+        let name = DeviceWording.name(device)
+        let isShared = devices.contains { $0.id != device.id && DeviceWording.name($0) == name }
+        return isShared ? "\(name) (\(device.id.short()))" : name
+    }
+
+    // MARK: Actions
+
+    /// Looks at the devices again. The core does so by itself too, only not at once.
+    func tryAgain() {
+        start()
+        let check = core.checkNow()
+        guard check > 0 else { return }
+        for device in devices { requestedChecks[device.id] = check }
+    }
+
+    /// The user chose “Try Again”, and the device hasn't been looked at since.
+    func isChecking(_ id: DeviceId) -> Bool {
+        guard let check = requestedChecks[id], let device = self[id] else { return false }
+        return device.checks < check
+    }
+
+    /// The user chose “Try Again”, and it didn't help.
+    func stillFails(_ id: DeviceId) -> Bool {
+        guard let check = requestedChecks[id], let device = self[id] else { return false }
+        return device.checks >= check
+    }
+
+    /// Whether ejecting makes sense. Not while another app has the device (CON-7).
+    func canEject(_ id: DeviceId) -> Bool {
+        guard !ejecting.contains(id) else { return false }
+        return switch status(of: id) {
+        case .ready, .notReady: true
+        default: false
+        }
+    }
+
+    /// Lets go of a device, so that it can be unplugged. The only way to do it, so
+    /// questions about unfinished work belong here (CON-6).
+    func eject(_ id: DeviceId) async {
+        guard canEject(id), let device = self[id] else { return }
+        ejecting.insert(id)
+        defer { ejecting.remove(id) }
+        do {
+            try await core.close(id)
+        } catch DeviceError.Disconnected {
+            // Unplugged meanwhile, or the app quits.
+        } catch {
+            ejectProblem = EjectProblem(name: name(of: device))
+        }
+    }
+}

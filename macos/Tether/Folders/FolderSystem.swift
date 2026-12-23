@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import Foundation
+import os
 
 /// The macOS calls behind folder access. A protocol, so that tests can stand in
 /// for drives and count the start and stop calls.
@@ -27,15 +28,53 @@ struct MountPoint: Equatable, Sendable {
 
 /// Runs work that can block for minutes on a network drive. Swift's own threads are few
 /// and shared, so they must not wait for that.
+///
+/// Everything that `work` holds is released before this returns, except by its caller.
+/// Otherwise, access to a folder could last a moment longer than its last user.
 func offMain<Success: Sendable, Failure: Error>(
     _ work: @escaping @Sendable () throws(Failure) -> Success
 ) async throws(Failure) -> Success {
-    let result = await withCheckedContinuation { continuation in
+    let job = BlockingJob(work)
+    await withCheckedContinuation { continuation in
         DispatchQueue.global(qos: .userInitiated).async {
-            continuation.resume(returning: Result(catching: work))
+            job.run()
+            // The queue still holds the job for a moment, but nothing is in it any more.
+            continuation.resume()
         }
     }
-    return try result.get()
+    return try job.takeResult().get()
+}
+
+private final class BlockingJob<Success: Sendable, Failure: Error>: Sendable {
+    private enum State {
+        case waiting(@Sendable () throws(Failure) -> Success)
+        case done(Result<Success, Failure>)
+        case empty
+    }
+
+    private let state: OSAllocatedUnfairLock<State>
+
+    init(_ work: @escaping @Sendable () throws(Failure) -> Success) {
+        state = OSAllocatedUnfairLock(initialState: .waiting(work))
+    }
+
+    private func take() -> State {
+        state.withLock { state in
+            defer { state = .empty }
+            return state
+        }
+    }
+
+    func run() {
+        guard case .waiting(let work) = take() else { return }
+        let result = Result(catching: work)
+        state.withLock { $0 = .done(result) }
+    }
+
+    func takeResult() -> Result<Success, Failure> {
+        guard case .done(let result) = take() else { preconditionFailure("The work didn't run") }
+        return result
+    }
 }
 
 /// Both versions of the app use security-scoped bookmarks. The Homebrew version
