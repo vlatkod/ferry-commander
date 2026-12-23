@@ -38,6 +38,8 @@ cargo install --locked cargo-deny@0.22.3
 The first installs the Rust version named in `rust-toolchain.toml`. The second
 compiles cargo-deny, the version CI uses, which takes a few minutes.
 
+The Mac app also needs Xcode 26.6 or later, but no Apple account.
+
 ## Check your change
 
 Run all of these before opening a pull request. CI runs them too.
@@ -53,6 +55,21 @@ cargo deny --config deny.toml --locked check
 `cargo fmt` without `--check` fixes the formatting. `cargo check` matters because
 the tests turn on the virtual phone, and this builds without it, as released.
 
+If you changed something in `macos/`, also test one version of the Mac app and
+build the other:
+
+```sh
+xcodebuild test -project macos/Tether.xcodeproj -scheme Tether-AppStore \
+  -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+xcodebuild build -project macos/Tether.xcodeproj -scheme Tether-Homebrew \
+  -configuration Release-Homebrew -destination 'generic/platform=macOS' \
+  -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+```
+
+The results go to `build/`, which Git ignores and you can delete at any time. CI
+also treats Swift warnings as errors: add `SWIFT_TREAT_WARNINGS_AS_ERRORS=YES` to
+do the same.
+
 ## Testing without a phone
 
 `cargo test` needs no hardware. The core tests use the virtual device in
@@ -66,6 +83,42 @@ cargo test --locked -p tether-core --test devices
 The virtual device cannot show how real phones connect, lock or how fast they
 are. If your change depends on that, mark the assumption in a comment and say in
 the pull request that it is not verified on hardware.
+
+## The Mac app
+
+Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
+`Tether-Homebrew`, and run it. Xcode signs it for your Mac only.
+
+- **Files:** put app code in `macos/Tether/` and tests in `macos/TetherTests/`.
+  Xcode picks up new files by itself, so `project.pbxproj` does not change.
+- **Build settings** belong in the `.xcconfig` files in `macos/Config/`, not in the
+  project. If Xcode writes one into `project.pbxproj`, move it.
+- **The two versions:** code asks `Distribution.current` which one it is part of.
+  [architecture.md](docs/architecture.md#the-two-mac-app-versions) lists the
+  differences.
+- **Permissions:** `macos/Config/AppStore.entitlements` holds only what
+  [requirements.md](docs/requirements.md) lists. Explain any addition in the pull
+  request.
+- **Tests** use Swift Testing. They compile the app's files themselves instead of
+  starting the app, so no window opens. They therefore need no `import Tether`, and
+  can't use `TetherApp.swift`. `Bundle.main` is then Apple's test tool, not Tether:
+  text and other resources looked up there are not found, and text silently falls
+  back to its key. Pass `bundle: #bundle`, which is right in the app and in tests.
+  Pass in a settings store too: `UserDefaults.standard` would keep values between
+  test runs.
+- **Text:** write English text in the code with `bundle: #bundle` and a `comment`
+  for translators, as in `Text("Unlock the device.", bundle: #bundle, comment: "…")`.
+  Xcode adds it to `macos/Tether/Localizable.xcstrings` when it builds. `xcodebuild`
+  does not, so after the test command above, run this. CI fails if the catalog is
+  out of date.
+
+  ```sh
+  xcrun xcstringstool sync macos/Tether/Localizable.xcstrings --stringsdata \
+    build/Build/Intermediates.noindex/Tether.build/Debug-AppStore/Tether.build/Objects-normal/"$(uname -m)"/*.stringsdata
+  ```
+
+  If the catalog has a merge conflict, keep the entries of both sides, then build
+  and run the command. It does not bring back lost plural forms or translations.
 
 ## Code
 

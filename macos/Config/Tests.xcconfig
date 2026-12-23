@@ -1,0 +1,12 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Settings for the unit test target only.
+//
+// There is no TEST_HOST on purpose: the tests compile the app's source files
+// themselves, so running them never launches the app or opens a window.
+
+PRODUCT_NAME = TetherTests
+PRODUCT_BUNDLE_IDENTIFIER = $(inherited).tests
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @loader_path/../Frameworks

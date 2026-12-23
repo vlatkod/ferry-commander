@@ -1,0 +1,21 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Connect it to this Mac with a USB cable." : {
+      "comment" : "Step 1 of 3 for connecting a phone. “It” is the Android device."
+    },
+    "Connect your Android device" : {
+      "comment" : "Title of the screen shown while no phone is connected."
+    },
+    "Tap the USB notification and choose File transfer." : {
+      "comment" : "Step 3 of 3 for connecting a phone. “File transfer” is an option on the phone: use Android’s own wording."
+    },
+    "Tether connects over USB. Wi‑Fi transfers are coming in a future update." : {
+      "comment" : "Note below the steps for connecting a phone. “Tether” is the app’s name."
+    },
+    "Unlock the device." : {
+      "comment" : "Step 2 of 3 for connecting a phone."
+    }
+  },
+  "version" : "1.0"
+}

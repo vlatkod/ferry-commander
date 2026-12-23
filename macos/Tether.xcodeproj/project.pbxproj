@@ -1,0 +1,327 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXFileReference section */
+		7E7E00000000000000000023 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000025 /* AppStore.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AppStore.entitlements; sourceTree = "<group>"; };
+		7E7E00000000000000000021 /* AppStore.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AppStore.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000022 /* Homebrew.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Homebrew.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000020 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000024 /* Tests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Tests.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000010 /* Tether.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Tether.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E7E00000000000000000011 /* TetherTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TetherTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		7E7E00000000000000000009 /* Exceptions for "Tether" folder in "TetherTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				TetherApp.swift,
+			);
+			target = 7E7E00000000000000000008 /* TetherTests */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		7E7E00000000000000000005 /* Tether */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				7E7E00000000000000000009 /* Exceptions for "Tether" folder in "TetherTests" target */,
+			);
+			path = Tether;
+			sourceTree = "<group>";
+		};
+		7E7E00000000000000000006 /* TetherTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TetherTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7E7E00000000000000000031 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E7E00000000000000000034 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7E7E00000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				7E7E00000000000000000005 /* Tether */,
+				7E7E00000000000000000006 /* TetherTests */,
+				7E7E00000000000000000004 /* Config */,
+				7E7E00000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7E7E00000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7E7E00000000000000000010 /* Tether.app */,
+				7E7E00000000000000000011 /* TetherTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7E7E00000000000000000004 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				7E7E00000000000000000023 /* App.xcconfig */,
+				7E7E00000000000000000025 /* AppStore.entitlements */,
+				7E7E00000000000000000021 /* AppStore.xcconfig */,
+				7E7E00000000000000000022 /* Homebrew.xcconfig */,
+				7E7E00000000000000000020 /* Shared.xcconfig */,
+				7E7E00000000000000000024 /* Tests.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7E7E00000000000000000007 /* Tether */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E7E00000000000000000041 /* Build configuration list for PBXNativeTarget "Tether" */;
+			buildPhases = (
+				7E7E00000000000000000030 /* Sources */,
+				7E7E00000000000000000031 /* Frameworks */,
+				7E7E00000000000000000032 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				7E7E00000000000000000005 /* Tether */,
+			);
+			name = Tether;
+			productName = Tether;
+			productReference = 7E7E00000000000000000010 /* Tether.app */;
+			productType = "com.apple.product-type.application";
+		};
+		7E7E00000000000000000008 /* TetherTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E7E00000000000000000042 /* Build configuration list for PBXNativeTarget "TetherTests" */;
+			buildPhases = (
+				7E7E00000000000000000033 /* Sources */,
+				7E7E00000000000000000034 /* Frameworks */,
+				7E7E00000000000000000035 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				7E7E00000000000000000005 /* Tether */,
+				7E7E00000000000000000006 /* TetherTests */,
+			);
+			name = TetherTests;
+			productName = TetherTests;
+			productReference = 7E7E00000000000000000011 /* TetherTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		7E7E00000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = 7E7E00000000000000000040 /* Build configuration list for PBXProject "Tether" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 7E7E00000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 7E7E00000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7E7E00000000000000000007 /* Tether */,
+				7E7E00000000000000000008 /* TetherTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7E7E00000000000000000032 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E7E00000000000000000035 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7E7E00000000000000000030 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E7E00000000000000000033 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		7E7E00000000000000000050 /* Debug-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000021 /* AppStore.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-AppStore";
+		};
+		7E7E00000000000000000051 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000021 /* AppStore.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-AppStore";
+		};
+		7E7E00000000000000000052 /* Debug-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000022 /* Homebrew.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-Homebrew";
+		};
+		7E7E00000000000000000053 /* Release-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000022 /* Homebrew.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-Homebrew";
+		};
+		7E7E00000000000000000060 /* Debug-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000023 /* App.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-AppStore";
+		};
+		7E7E00000000000000000061 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000023 /* App.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-AppStore";
+		};
+		7E7E00000000000000000062 /* Debug-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000023 /* App.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-Homebrew";
+		};
+		7E7E00000000000000000063 /* Release-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000023 /* App.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-Homebrew";
+		};
+		7E7E00000000000000000070 /* Debug-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000024 /* Tests.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-AppStore";
+		};
+		7E7E00000000000000000071 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000024 /* Tests.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-AppStore";
+		};
+		7E7E00000000000000000072 /* Debug-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000024 /* Tests.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-Homebrew";
+		};
+		7E7E00000000000000000073 /* Release-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000024 /* Tests.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-Homebrew";
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7E7E00000000000000000040 /* Build configuration list for PBXProject "Tether" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E7E00000000000000000050 /* Debug-AppStore */,
+				7E7E00000000000000000051 /* Release-AppStore */,
+				7E7E00000000000000000052 /* Debug-Homebrew */,
+				7E7E00000000000000000053 /* Release-Homebrew */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release-Homebrew";
+		};
+		7E7E00000000000000000041 /* Build configuration list for PBXNativeTarget "Tether" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E7E00000000000000000060 /* Debug-AppStore */,
+				7E7E00000000000000000061 /* Release-AppStore */,
+				7E7E00000000000000000062 /* Debug-Homebrew */,
+				7E7E00000000000000000063 /* Release-Homebrew */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release-Homebrew";
+		};
+		7E7E00000000000000000042 /* Build configuration list for PBXNativeTarget "TetherTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E7E00000000000000000070 /* Debug-AppStore */,
+				7E7E00000000000000000071 /* Release-AppStore */,
+				7E7E00000000000000000072 /* Debug-Homebrew */,
+				7E7E00000000000000000073 /* Release-Homebrew */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release-Homebrew";
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 7E7E00000000000000000001 /* Project object */;
+}

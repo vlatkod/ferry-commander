@@ -1,0 +1,13 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The Mac App Store version, which must run in the App Sandbox.
+
+#include "Shared.xcconfig"
+
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = APP_STORE
+SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug*] = APP_STORE DEBUG
+
+// Read by App.xcconfig, because only the app has entitlements.
+APP_ENTITLEMENTS = Config/AppStore.entitlements

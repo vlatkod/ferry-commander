@@ -19,7 +19,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building or releasing guide yet |
 | Swift binding crate | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Planned |
-| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Planned |
+| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. One static screen, and the core is not linked yet |
 | `.github/` | Workflows, website link check, issue and pull request templates | Started. No release workflow yet |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
 
@@ -72,12 +72,46 @@ The full wording is in [requirements.md](requirements.md#core-architecture-arc).
 
 ## The two Mac app versions
 
-The Mac App Store version runs in the App Sandbox. The Homebrew version can run
-outside it. Both are built from the same code, and each difference is a build
-setting (REL-1).
+Both versions are one app target built from the same code. Each difference is a
+build setting (REL-1), and Swift code reads it from `Distribution.current`.
+
+| | Mac App Store | Homebrew |
+|---|---|---|
+| Scheme | `Tether-AppStore` | `Tether-Homebrew` |
+| Settings | `macos/Config/AppStore.xcconfig` | `macos/Config/Homebrew.xcconfig` |
+| App Sandbox | Yes, with USB access and access to folders the user chooses | No |
+| Hardened runtime | Yes | Yes |
+
+The Homebrew version runs outside the sandbox because a sandboxed app can't stop
+the macOS process that holds the phone, which "Fix Connection" has to do (CON-2).
+It still asks for folders in the same way as the App Store version and uses only
+the folders the user chose, so there is one flow to build and test (ACC-6). macOS
+does not enforce that outside the sandbox, so the app has to.
+
+Both use the bundle identifier set in `macos/Config/Shared.xcconfig`, so a Mac
+treats them as the same app. Install one or the other:
+
+- Both are called `Tether.app` in the Applications folder.
+- They share the notification permission and the login item.
+- Their data is separate: the App Store version keeps it in its sandbox container,
+  the Homebrew version in `~/Library`. After switching, settings start afresh and
+  folder access has to be granted again.
+
+The identifier can't change after the first upload to the App Store.
+
+Xcode leaves the hardened runtime out of Debug builds signed for one Mac only.
+Release builds and archives have it. Make releases with `xcodebuild archive`:
+`xcodebuild build` adds the debugging entitlement `get-task-allow`.
+
+The app icon and the menu bar symbol in `macos/Tether/Assets.xcassets` are copies
+of the files in `design/icon/`, so the build reads nothing from `design/`.
 
 ## Testing
 
 Core tests use the virtual device in `mtp-rs`. It cannot stand in for real phones
 when it comes to connecting, locking or speed, so those are covered by the
 [hardware tests](requirements.md#hardware-tests).
+
+The Mac app's unit tests run without starting the app: the test target compiles
+the app's source files itself, except `TetherApp.swift`. Code that keeps settings
+takes its store as a parameter, so that tests never use `UserDefaults.standard`.
