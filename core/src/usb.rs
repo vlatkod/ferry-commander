@@ -16,11 +16,13 @@ use mtp_rs::{
 };
 
 use crate::transport::{
-    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, Transport,
+    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, SendError,
+    Transport, Upload,
 };
 use crate::{DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
 
 mod change;
+mod upload;
 
 /// Connects over USB.
 #[derive(Default)]
@@ -268,6 +270,20 @@ impl Connection for UsbConnection {
                 download => download.map_err(from_mtp)?,
             };
             Ok(Some(Box::new(UsbContents(download)) as Box<dyn Contents>))
+        })
+    }
+
+    fn send<'a>(
+        &'a self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+        name: &'a str,
+        size: u64,
+        modified: Option<DateTime>,
+    ) -> BoxFuture<'a, Result<Box<dyn Upload>, SendError>> {
+        Box::pin(async move {
+            let storage = self.storage(storage).await?;
+            upload::start(&storage, folder, name, size, modified).await
         })
     }
 

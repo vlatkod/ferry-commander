@@ -1,0 +1,1354 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::fs::{self, File};
+use std::os::unix::fs::symlink;
+use std::pin::pin;
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Poll, Waker};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use futures_executor::block_on;
+use futures_util::FutureExt;
+
+use super::*;
+use crate::fake::{FakePhone, Fault, STORAGE, State, folder as fake_folder};
+use crate::transport::Item;
+use crate::{Abilities, DeviceManager};
+
+const DCIM: Option<u64> = Some(1);
+const OLD: u64 = 2;
+const OLD_PHOTO: &[u8] = b"the old photo";
+const GIB: u64 = 1 << 30;
+
+/// A phone with the folder `/DCIM`, and a Mac folder with the file `a.jpg`.
+struct Setup {
+    phone: FakePhone,
+    session: Arc<Session>,
+    mac: tempfile::TempDir,
+    from: MacFolder,
+    on_conflict: OnConflict,
+}
+
+/// Three whole pieces and a bit.
+fn photo() -> Vec<u8> {
+    static PHOTO: LazyLock<Vec<u8>> = LazyLock::new(|| {
+        (0..3 * PIECE + 500)
+            .map(|byte| u8::try_from(byte % 251).unwrap())
+            .collect()
+    });
+    PHOTO.clone()
+}
+
+/// When something can happen: before each piece, and before the end.
+const MOMENTS: [u64; 5] = [0, PIECE, 2 * PIECE, 3 * PIECE, 3 * PIECE + 500];
+
+fn setup() -> Setup {
+    let phone = FakePhone::default();
+    {
+        let mut state = phone.state();
+        state.folders.insert(None, vec![fake_folder(1, "DCIM")]);
+        state.folders.insert(DCIM, Vec::new());
+        state.free = Some(GIB);
+    }
+    let mac = tempfile::tempdir().unwrap();
+    fs::write(mac.path().join("a.jpg"), photo()).unwrap();
+    Setup {
+        session: connect(&phone),
+        phone,
+        from: MacFolder::open(mac.path()).unwrap(),
+        mac,
+        on_conflict: OnConflict::Skip,
+    }
+}
+
+/// The phone already has another `a.jpg`, which is to be replaced.
+fn setup_replace() -> Setup {
+    let setup = Setup {
+        on_conflict: OnConflict::Replace,
+        ..setup()
+    };
+    setup.phone.state().put(DCIM, OLD, "a.jpg", None, OLD_PHOTO);
+    setup
+}
+
+fn connect(phone: &FakePhone) -> Arc<Session> {
+    let manager = DeviceManager::with_transport(Box::new(vec![phone.clone()]));
+    block_on(manager.open(&FakePhone::id())).unwrap()
+}
+
+impl Setup {
+    fn push(&self, name: &str) -> Result<PushReport, PushError> {
+        self.push_until(name, &Stop::new())
+    }
+
+    fn push_until(&self, name: &str, stop: &Stop) -> Result<PushReport, PushError> {
+        let into = DevicePath::new("/DCIM").unwrap();
+        block_on(
+            self.session
+                .push(self.request(name, &into), stop, &mut |_: Progress| {}),
+        )
+    }
+
+    fn request<'a>(&'a self, name: &'a str, into: &'a DevicePath) -> PushRequest<'a> {
+        PushRequest {
+            from: &self.from,
+            name,
+            storage: STORAGE,
+            into,
+            on_conflict: self.on_conflict,
+        }
+    }
+
+    fn push_photo(&self) -> PushedFile {
+        only(self.push("a.jpg").unwrap())
+    }
+
+    fn on_send(&self, on_send: impl FnMut(&mut State, u64) + Send + 'static) {
+        self.phone.state().sending.on_send = Some(Box::new(on_send));
+    }
+
+    fn write(&self, name: &str, contents: &[u8]) {
+        fs::write(self.mac.path().join(name), contents).unwrap();
+    }
+
+    /// The files in a folder of the phone.
+    fn files_in(&self, folder: Option<u64>) -> Vec<(String, Vec<u8>)> {
+        let state = self.phone.state();
+        let mut files: Vec<_> = state.folders[&folder]
+            .iter()
+            .filter_map(|item| match item {
+                Item::Known(id, entry) if entry.kind != EntryKind::Folder => {
+                    Some((entry.name.clone(), state.contents[&id.0].clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        files.sort();
+        files
+    }
+
+    fn files(&self) -> Vec<(String, Vec<u8>)> {
+        self.files_in(DCIM)
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.files().into_iter().map(|(name, _)| name).collect()
+    }
+
+    /// Checks what must be true at every moment: nothing incomplete looks complete,
+    /// no two names are the same, and the user has a complete file.
+    fn check_safe(&self, is_replacing: bool, when: &str) {
+        let files = self.files();
+        let mut names = HashSet::new();
+        let mut complete = 0;
+        for (name, contents) in &files {
+            assert!(names.insert(fold(name)), "{when}: {name} is there twice");
+            if is_temporary(name) {
+                continue;
+            }
+            let is_old = contents == OLD_PHOTO;
+            assert!(is_old || *contents == photo(), "{when}: {name} is cut off");
+            if name.contains("tether-old") {
+                assert!(is_old, "{when}: {name} isn't the old file");
+            }
+            complete += 1;
+        }
+        assert!(!is_replacing || complete > 0, "{when}: nothing complete");
+    }
+
+    /// Checks that the report names everything that was left on the phone.
+    fn check_leftovers(&self, file: &PushedFile, when: &str) {
+        let reported: Vec<_> = file
+            .leftovers
+            .iter()
+            .map(|left| left.path.to_string())
+            .collect();
+        let left: Vec<_> = self
+            .names()
+            .into_iter()
+            .filter(|name| recognise(name).is_some())
+            .map(|name| format!("/DCIM/{name}"))
+            .collect();
+        for path in &left {
+            assert!(reported.contains(path), "{when}: {path} isn't reported");
+        }
+        if self.session.is_open() {
+            let actual = reported.iter().filter(|path| left.contains(path)).count();
+            assert_eq!(actual, reported.len(), "{when}: {reported:?} but {left:?}");
+        }
+        if let PushResult::Complete(copy) = &file.result {
+            let name = copy.path.split().unwrap().1.to_owned();
+            assert!(self.files().contains(&(name, photo())), "{when}");
+        }
+    }
+
+    /// Repairs the phone and copies again.
+    fn check_next_copy(mut self, when: &str) {
+        {
+            let mut state = self.phone.state();
+            state.sending.on_send = None;
+            state.stuck = false;
+            state.broken = false;
+            state.hangs = false;
+            state.faults.clear();
+            state.free = Some(GIB);
+            assert_eq!(state.sending.holding(), 0, "{when}");
+        }
+        fs::write(self.mac.path().join("a.jpg"), photo()).unwrap();
+        if !self.session.is_open() {
+            self.session = connect(&self.phone);
+        }
+        let earlier: Vec<_> = self
+            .names()
+            .into_iter()
+            .filter(|name| recognise(name).is_some())
+            .collect();
+        self.on_conflict = OnConflict::Replace;
+        let mut report = self.push("a.jpg").unwrap();
+        let mut found: Vec<_> = std::mem::take(&mut report.earlier_leftovers)
+            .into_iter()
+            .map(|left| left.path.split().unwrap().1.to_owned())
+            .collect();
+        found.sort();
+        assert_eq!(found, earlier, "{when}");
+        let file = only(report);
+        assert!(file.leftovers.is_empty(), "{when}: {file:?}");
+        copy(file);
+        assert!(self.files().contains(&("a.jpg".into(), photo())), "{when}");
+        // What was left before is never touched.
+        for name in earlier {
+            assert!(self.names().contains(&name), "{when}");
+        }
+    }
+}
+
+fn only(mut report: PushReport) -> PushedFile {
+    assert_eq!(report.files.len(), 1);
+    report.files.remove(0)
+}
+
+fn copy(file: PushedFile) -> VerifiedUpload {
+    match file.result {
+        PushResult::Complete(copy) => copy,
+        other => panic!("not copied: {other:?}"),
+    }
+}
+
+fn error(file: &PushedFile) -> PushError {
+    match &file.result {
+        PushResult::NotCopied(error) => error.clone(),
+        other => panic!("not an error: {other:?}"),
+    }
+}
+
+/// Runs a test with a new and with a replaced file, sent in parts and in one piece.
+fn for_each_way(test: impl Fn(Setup, bool, &str)) {
+    for is_replacing in [false, true] {
+        for in_one_piece in [false, true] {
+            for keeps_stopped in [false, true] {
+                let setup = if is_replacing {
+                    setup_replace()
+                } else {
+                    setup()
+                };
+                {
+                    let mut state = setup.phone.state();
+                    state.sending.in_one_piece = in_one_piece;
+                    state.sending.keeps_stopped = keeps_stopped;
+                }
+                let way = format!("{is_replacing} {in_one_piece} {keeps_stopped}");
+                test(setup, is_replacing, &way);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_file_is_sent_under_a_temporary_name_and_then_renamed() {
+    for_each_way(|setup, is_replacing, way| {
+        setup.on_send(|state, _| {
+            let names = state.folders[&DCIM].iter().filter_map(|item| match item {
+                Item::Known(ObjectId(id), entry) => (*id != OLD).then(|| entry.name.clone()),
+                Item::Unreadable => None,
+            });
+            assert!(names.into_iter().all(|name| is_temporary(&name)));
+        });
+        let report = setup.push("a.jpg").unwrap();
+        assert!(report.is_complete());
+        let copy = copy(only(report));
+        assert_eq!(copy.path().to_string(), "/DCIM/a.jpg");
+        assert_eq!(copy.size(), photo().len() as u64);
+        assert!(copy.date_kept());
+        assert_eq!(setup.files(), [("a.jpg".into(), photo())], "{way}");
+        let changes = setup.phone.state().changes.len();
+        assert_eq!(changes, if is_replacing { 3 } else { 1 });
+    });
+}
+
+#[test]
+fn unplugging_at_any_point_leaves_nothing_that_looks_complete() {
+    for moment in MOMENTS {
+        for_each_way(|setup, is_replacing, way| {
+            let when = format!("{way} {moment}");
+            setup.on_send(move |state, sent| state.broken |= sent == moment);
+            let file = setup.push_photo();
+            assert_eq!(error(&file), Error::Disconnected.into());
+            assert_eq!(file.leftovers.len(), 1);
+            assert_eq!(file.leftovers[0].kind, LeftoverKind::Incomplete);
+            // Nothing is deleted without asking the phone.
+            assert_eq!(setup.phone.state().changes, [""; 0]);
+            setup.check_leftovers(&file, &when);
+            setup.check_safe(is_replacing, &when);
+            setup.check_next_copy(&when);
+        });
+    }
+}
+
+#[test]
+fn stopping_at_any_point_removes_the_incomplete_file() {
+    for moment in MOMENTS {
+        for_each_way(|setup, is_replacing, way| {
+            let when = format!("{way} {moment}");
+            let stop = Stop::new();
+            setup.on_send({
+                let stop = stop.clone();
+                move |_, sent| {
+                    assert!(sent <= moment, "still sending");
+                    if sent == moment {
+                        stop.stop();
+                    }
+                }
+            });
+            let file = only(setup.push_until("a.jpg", &stop).unwrap());
+            assert_eq!(error(&file), PushError::Stopped, "{when}");
+            assert_eq!(file.leftovers, [], "{when}");
+            assert!(block_on(setup.session.storages()).is_ok());
+            assert_eq!(setup.files().len(), usize::from(is_replacing), "{when}");
+            setup.check_safe(is_replacing, &when);
+            setup.check_next_copy(&when);
+        });
+    }
+}
+
+#[test]
+fn dropping_the_future_at_any_point_is_safe() {
+    let into = DevicePath::new("/DCIM").unwrap();
+    for_each_way(|_, is_replacing, way| {
+        let (_, rest) = way.split_once(' ').unwrap();
+        for polls in 1.. {
+            let when = format!("{way} after {polls}");
+            let setup = if is_replacing {
+                setup_replace()
+            } else {
+                setup()
+            };
+            setup.phone.state().sending.in_one_piece = rest.starts_with("true");
+            let (stop, mut progress) = (Stop::new(), |_: Progress| {});
+            let mut context = Context::from_waker(Waker::noop());
+            let is_done = {
+                let request = setup.request("a.jpg", &into);
+                let mut push = pin!(setup.session.push(request, &stop, &mut progress));
+                (0..polls).any(|_| push.as_mut().poll(&mut context).is_ready())
+            };
+            setup.check_safe(is_replacing, &when);
+            assert!(setup.session.sending.lock().unwrap().is_empty());
+            assert!(setup.session.changing.try_lock().is_some());
+            // The phone answers, and by then a file that was cut off is gone.
+            assert!(block_on(setup.session.storages()).is_ok(), "{when}");
+            for (name, contents) in setup.files() {
+                assert!(!is_temporary(&name) || contents == photo(), "{when}");
+            }
+            setup.check_safe(is_replacing, &when);
+            setup.check_next_copy(&when);
+            if is_done {
+                // Each piece, the end and each change take at least one.
+                assert!(polls > 6, "{polls}");
+                break;
+            }
+        }
+    });
+}
+
+#[test]
+fn a_replacement_that_goes_wrong_at_any_step_keeps_a_complete_file() {
+    let faults = [
+        Fault::Refused,
+        Fault::LostBefore,
+        Fault::LostAfter,
+        Fault::MadeButRefused,
+        Fault::Pretended,
+    ];
+    for fault in faults {
+        for second in [None, Some(Fault::Refused), Some(Fault::LostAfter)] {
+            for step in 0..3 {
+                let when = format!("{fault:?} at {step}, then {second:?}");
+                let setup = setup_replace();
+                setup.phone.state().faults.insert(step, fault);
+                if let Some(second) = second {
+                    setup.phone.state().faults.insert(step + 1, second);
+                }
+                let file = setup.push_photo();
+                setup.check_safe(true, &when);
+                // A phone that lies about a deletion is found out by the next copy.
+                if (fault, step) != (Fault::Pretended, 2) {
+                    setup.check_leftovers(&file, &when);
+                }
+                // The proof is only for a file that has its name.
+                let has_name = setup.files().contains(&("a.jpg".into(), photo()));
+                let is_complete = matches!(file.result, PushResult::Complete(_));
+                assert!(!is_complete || has_name, "{when}");
+                if step == 2 {
+                    assert!(is_complete, "{when}");
+                }
+                setup.check_next_copy(&when);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_refused_replacement_puts_everything_back() {
+    for step in [0, 1] {
+        let setup = setup_replace();
+        setup.phone.state().faults.insert(step, Fault::Refused);
+        let file = setup.push_photo();
+        assert_eq!(error(&file), Error::AccessDenied.into());
+        assert_eq!(file.leftovers, []);
+        assert_eq!(setup.files(), [("a.jpg".into(), OLD_PHOTO.to_vec())]);
+    }
+}
+
+#[test]
+fn an_old_file_that_cannot_be_deleted_is_kept_and_reported() {
+    for can_try in [true, false] {
+        let setup = setup_replace();
+        if can_try {
+            setup.phone.state().faults.insert(2, Fault::Refused);
+        } else {
+            setup.phone.state().abilities = Some(Abilities {
+                read_only: false,
+                create_folder: true,
+                rename: true,
+                move_items: false,
+                delete: false,
+            });
+        }
+        let file = setup.push_photo();
+        let left = Leftover {
+            path: DevicePath::new("/DCIM/a.tether-old.jpg").unwrap(),
+            kind: LeftoverKind::Replaced,
+        };
+        assert_eq!(file.leftovers, [left]);
+        copy(file);
+        let old = ("a.tether-old.jpg".into(), OLD_PHOTO.to_vec());
+        assert_eq!(setup.files(), [("a.jpg".into(), photo()), old]);
+    }
+}
+
+#[test]
+fn a_replaced_file_that_changed_its_id_or_contents_is_not_deleted() {
+    // After the old file is set aside, something else gets its ID.
+    let setup = setup_replace();
+    setup.on_send(|state, sent| {
+        if sent == photo().len() as u64 {
+            on_child(state, move |state| {
+                if state.changes.len() == 2 {
+                    state.put(DCIM, OLD, "holiday.jpg", None, OLD_PHOTO);
+                    return true;
+                }
+                false
+            });
+        }
+    });
+    let file = setup.push_photo();
+    copy(file);
+    assert!(setup.names().contains(&"holiday.jpg".into()));
+}
+
+/// Runs `action` after every question about an object, until it returns `true`.
+fn on_child(state: &mut State, mut action: impl FnMut(&mut State) -> bool + Send + 'static) {
+    state.after_child = Some(Box::new(move |state: &mut State| {
+        if !action(state) {
+            on_child(state, action);
+        }
+    }));
+}
+
+#[test]
+fn an_incomplete_file_is_only_deleted_if_it_is_certainly_ours() {
+    // The ID now means a file with another name, in another folder, or that is larger.
+    for change in 0..3 {
+        let (setup, stop) = (setup(), Stop::new());
+        setup.on_send({
+            let stop = stop.clone();
+            move |state, sent| {
+                if sent == PIECE {
+                    stop.stop();
+                }
+                if sent != PIECE {
+                    return;
+                }
+                let items = state.folders.get_mut(&DCIM).unwrap();
+                let index = items.len() - 1;
+                let Item::Known(_, entry) = &mut items[index] else {
+                    panic!("expected a file");
+                };
+                match change {
+                    0 => entry.name = "mine.jpg".into(),
+                    1 => {
+                        let item = items.remove(index);
+                        state.folders.get_mut(&None).unwrap().push(item);
+                    }
+                    _ => {}
+                }
+            }
+        });
+        if change == 2 {
+            setup.phone.state().sending.keeps_stopped = true;
+            setup.phone.state().sending.in_one_piece = true;
+            grow_after_stop(&setup, &stop);
+            continue;
+        }
+        let file = only(setup.push_until("a.jpg", &stop).unwrap());
+        assert_eq!(error(&file), PushError::Stopped);
+        assert_eq!(setup.phone.state().changes, [""; 0], "{change}");
+    }
+}
+
+fn grow_after_stop(setup: &Setup, stop: &Stop) {
+    // The size is asked again right before the deletion.
+    let file = {
+        let phone = setup.phone.clone();
+        let mut progress = move |_: Progress| {
+            let mut state = phone.state();
+            let longer = photo().len() + 1;
+            state.sending.grows_to = Some(longer as u64);
+        };
+        let into = DevicePath::new("/DCIM").unwrap();
+        let request = setup.request("a.jpg", &into);
+        only(block_on(setup.session.push(request, stop, &mut progress)).unwrap())
+    };
+    assert_eq!(error(&file), PushError::Stopped);
+    assert_eq!(file.leftovers.len(), 1);
+    assert_eq!(setup.phone.state().changes, [""; 0]);
+}
+
+#[test]
+fn a_phone_that_fills_up_keeps_nothing_incomplete() {
+    let vague = SendFailure::Device(Error::Device {
+        detail: "general error".into(),
+    });
+    for failure in [SendFailure::Full, vague] {
+        for moment in MOMENTS {
+            for_each_way(|setup, is_replacing, way| {
+                let when = format!("{way} {moment} {failure:?}");
+                let failure = failure.clone();
+                setup.on_send(move |state, sent| {
+                    if sent == moment {
+                        state.sending.error = Some(failure.clone());
+                        state.free = Some(0);
+                    }
+                });
+                let file = setup.push_photo();
+                // At the very end nothing is missing, so space wasn't the reason.
+                if failure_is_clear(&error(&file), moment) {
+                    assert_eq!(error(&file), PushError::DeviceFull, "{when}");
+                }
+                assert_eq!(file.leftovers, [], "{when}");
+                assert_eq!(setup.files().len(), usize::from(is_replacing), "{when}");
+                setup.check_safe(is_replacing, &when);
+                setup.check_next_copy(&when);
+            });
+        }
+    }
+}
+
+fn failure_is_clear(error: &PushError, moment: u64) -> bool {
+    moment < photo().len() as u64 || !matches!(error, PushError::Device(_))
+}
+
+#[test]
+fn an_original_that_changes_is_never_complete() {
+    type Change = fn(&std::path::Path);
+    let changes: [Change; 5] = [
+        // Another date.
+        |path| {
+            let file = File::options().write(true).open(path).unwrap();
+            file.set_modified(UNIX_EPOCH).unwrap();
+        },
+        |path| {
+            let file = File::options().write(true).open(path).unwrap();
+            file.set_len(photo().len() as u64 - 1).unwrap();
+        },
+        |path| {
+            let file = File::options().write(true).open(path).unwrap();
+            file.set_len(photo().len() as u64 + 1).unwrap();
+        },
+        |path| fs::remove_file(path).unwrap(),
+        // Another file with the same size and date.
+        |path| {
+            let date = fs::metadata(path).unwrap().modified().unwrap();
+            fs::rename(path, path.with_extension("moved")).unwrap();
+            fs::write(path, photo()).unwrap();
+            let file = File::options().write(true).open(path).unwrap();
+            file.set_modified(date).unwrap();
+        },
+    ];
+    for (number, change) in changes.into_iter().enumerate() {
+        for moment in &MOMENTS[..4] {
+            for_each_way(|setup, is_replacing, way| {
+                let when = format!("{way} {moment} change {number}");
+                let (path, moment) = (setup.mac.path().join("a.jpg"), *moment);
+                setup.on_send(move |_, sent| {
+                    if sent == moment {
+                        change(&path);
+                    }
+                });
+                let file = setup.push_photo();
+                assert_eq!(error(&file), PushError::OriginalChanged, "{when}");
+                assert_eq!(file.leftovers, [], "{when}");
+                assert_eq!(setup.files().len(), usize::from(is_replacing), "{when}");
+                setup.check_safe(is_replacing, &when);
+                setup.check_next_copy(&when);
+            });
+        }
+    }
+}
+
+#[test]
+fn a_phone_that_reports_another_size_has_no_complete_copy() {
+    for_each_way(|setup, is_replacing, way| {
+        setup.phone.state().sending.loses = 1;
+        let file = setup.push_photo();
+        let expected = photo().len() as u64;
+        let actual = expected - 1;
+        assert_eq!(error(&file), PushError::WrongSize { expected, actual });
+        assert_eq!(setup.files().len(), usize::from(is_replacing), "{way}");
+        setup.check_safe(is_replacing, way);
+    });
+}
+
+#[test]
+fn a_file_that_disappears_from_the_phone_is_not_complete() {
+    // Someone deletes it on the phone, or moves it, before it gets its name.
+    for is_moved in [false, true] {
+        let setup = setup_replace();
+        setup.on_send(move |state, sent| {
+            if sent != photo().len() as u64 {
+                return;
+            }
+            on_child(state, move |state| {
+                let items = state.folders.get_mut(&DCIM).unwrap();
+                let is_new = |item: &Item| matches!(item, Item::Known(id, _) if id.0 > 1000);
+                let index = items.iter().position(is_new).unwrap();
+                let item = items.remove(index);
+                if is_moved {
+                    state.folders.get_mut(&None).unwrap().push(item);
+                }
+                true
+            });
+        });
+        let file = setup.push_photo();
+        assert_eq!(error(&file), Error::Changed.into());
+        assert_eq!(setup.files(), [("a.jpg".into(), OLD_PHOTO.to_vec())]);
+    }
+}
+
+#[test]
+fn existing_files_are_skipped_or_kept_next_to_the_copy() {
+    let mut setup = setup();
+    // The same name to a phone.
+    setup.phone.state().put(DCIM, OLD, "A.JPG", None, OLD_PHOTO);
+    let report = setup.push("a.jpg").unwrap();
+    assert!(!report.is_complete());
+    assert!(matches!(only(report).result, PushResult::Skipped));
+    assert_eq!(setup.phone.state().sending.started, 0);
+
+    setup.on_conflict = OnConflict::KeepBoth;
+    let path = |file| copy(file).path().to_string();
+    assert_eq!(path(setup.push_photo()), "/DCIM/a 2.jpg");
+    assert_eq!(path(setup.push_photo()), "/DCIM/a 3.jpg");
+
+    setup.on_conflict = OnConflict::Replace;
+    assert_eq!(path(setup.push_photo()), "/DCIM/a.jpg");
+    assert_eq!(setup.names(), ["a 2.jpg", "a 3.jpg", "a.jpg"]);
+}
+
+#[test]
+fn a_name_that_is_taken_while_the_file_is_sent_is_respected() {
+    for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth, OnConflict::Replace] {
+        let setup = Setup {
+            on_conflict,
+            ..setup()
+        };
+        setup.on_send(|state, sent| {
+            if sent == PIECE {
+                state.put(DCIM, OLD, "A.jpg", None, OLD_PHOTO);
+            }
+        });
+        let file = setup.push_photo();
+        assert_eq!(file.leftovers, []);
+        let old = ("A.jpg".to_owned(), OLD_PHOTO.to_vec());
+        let expected = match on_conflict {
+            OnConflict::Skip => {
+                assert!(matches!(file.result, PushResult::Skipped));
+                vec![old]
+            }
+            OnConflict::KeepBoth => vec![old, ("a 2.jpg".into(), photo())],
+            OnConflict::Replace => vec![("a.jpg".into(), photo())],
+        };
+        assert_eq!(setup.files(), expected);
+    }
+}
+
+#[test]
+fn a_file_and_a_folder_never_replace_each_other() {
+    let mut setup = setup();
+    setup.on_conflict = OnConflict::Replace;
+    {
+        let mut state = setup.phone.state();
+        let items = state.folders.get_mut(&DCIM).unwrap();
+        items.push(fake_folder(10, "A.jpg"));
+        state.put(Some(10), 11, "inside.jpg", None, b"inside");
+        state.put(DCIM, 12, "Trip", None, b"a file");
+    }
+    assert_eq!(error(&setup.push_photo()), NameError::Taken.into());
+    assert_eq!(setup.phone.state().sending.started, 0);
+
+    fs::create_dir(setup.mac.path().join("trip")).unwrap();
+    setup.write("trip/b.jpg", b"b");
+    let report = setup.push("trip").unwrap();
+    assert_eq!(
+        report.incomplete_folders()[0].reason,
+        NameError::Taken.into()
+    );
+    assert_eq!(error(&only(report)), NameError::Taken.into());
+    assert_eq!(setup.phone.state().changes, [""; 0]);
+}
+
+#[test]
+fn two_items_that_a_name_could_mean_are_not_replaced() {
+    let setup = setup_replace();
+    setup.phone.state().put(DCIM, 10, "A.JPG", None, OLD_PHOTO);
+    assert_eq!(error(&setup.push_photo()), NameError::Taken.into());
+    assert_eq!(setup.names(), ["A.JPG", "a.jpg"]);
+}
+
+#[test]
+fn names_that_are_equal_on_the_phone_never_replace_each_other() {
+    for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth, OnConflict::Replace] {
+        let setup = Setup {
+            on_conflict,
+            ..setup()
+        };
+        let trip = setup.mac.path().join("Trip");
+        fs::create_dir_all(trip.join("Day")).unwrap();
+        // Most Macs can't have two such names, but they take these for different.
+        for (name, contents) in [("caf\u{e9}", "one"), ("cafe\u{301}\u{200b}", "two")] {
+            fs::write(trip.join(name), contents).unwrap();
+        }
+        fs::create_dir(trip.join("Day\u{200b}")).unwrap();
+        fs::write(trip.join("Day/x"), "x").unwrap();
+        fs::write(trip.join("Day\u{200b}/x"), "y").unwrap();
+
+        let report = setup.push("Trip").unwrap();
+        assert!(!report.is_complete());
+        let copies: Vec<_> = report
+            .files()
+            .iter()
+            .filter_map(|file| match &file.result {
+                PushResult::Complete(copy) => Some(copy.path.to_string()),
+                _ => None,
+            })
+            .collect();
+        let expected = if on_conflict == OnConflict::KeepBoth {
+            3
+        } else {
+            2
+        };
+        assert_eq!(copies.len(), expected, "{on_conflict:?} {report:?}");
+        // The second folder isn't mixed into the first.
+        assert_eq!(report.incomplete_folders().len(), 1);
+        let reason = &report.incomplete_folders()[0].reason;
+        assert_eq!(*reason, NameError::Taken.into());
+        // Every proof still has its file.
+        let state = setup.phone.state();
+        let files = state.folders.values().flatten();
+        let files = files.filter(
+            |item| matches!(item, Item::Known(_, entry) if entry.kind != EntryKind::Folder),
+        );
+        assert_eq!(files.count(), expected);
+    }
+}
+
+#[test]
+fn a_folder_is_merged_and_everything_in_it_is_reported() {
+    let setup = setup();
+    let trip = setup.mac.path().join("trip");
+    fs::create_dir_all(trip.join("Day 1/empty")).unwrap();
+    fs::create_dir(trip.join("App.app")).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("secret"), "secret").unwrap();
+    for (name, contents) in [
+        ("b.jpg", "b"),
+        ("Day 1/c.jpg", "c"),
+        ("App.app/binary", "app"),
+        ("nothing", ""),
+        (".DS_Store", "x"),
+        ("._b.jpg", "x"),
+        (".tether-0123456789abcdef-0.partial", "x"),
+        ("a:b.jpg", "x"),
+        ("dot.", "x"),
+    ] {
+        fs::write(trip.join(name), contents).unwrap();
+    }
+    symlink(outside.path(), trip.join("link")).unwrap();
+    symlink(outside.path().join("secret"), trip.join("link.jpg")).unwrap();
+    let _socket = std::os::unix::net::UnixListener::bind(trip.join("socket")).unwrap();
+    // The phone has the folder with other capitals.
+    {
+        let mut state = setup.phone.state();
+        let items = state.folders.get_mut(&DCIM).unwrap();
+        items.push(fake_folder(10, "Trip"));
+        state.put(Some(10), 11, "there.jpg", None, b"there");
+    }
+
+    let report = setup.push("trip").unwrap();
+    assert!(!report.is_complete());
+    let mut results: Vec<_> = report
+        .files()
+        .iter()
+        .map(|file| {
+            let name = file.original.to_str().unwrap().to_owned();
+            let result = match &file.result {
+                PushResult::Complete(copy) => copy.path().to_string(),
+                PushResult::Skipped => "skipped".into(),
+                PushResult::LeftOut(reason) => format!("{reason:?}"),
+                PushResult::NotCopied(error) => error.to_string(),
+            };
+            (name, result)
+        })
+        .collect();
+    results.sort();
+    let expected = [
+        (".DS_Store", "MacOnly"),
+        ("._b.jpg", "MacOnly"),
+        (".tether-0123456789abcdef-0.partial", "Unfinished"),
+        ("App.app/binary", "/DCIM/Trip/App.app/binary"),
+        ("Day 1/c.jpg", "/DCIM/Trip/Day 1/c.jpg"),
+        ("a:b.jpg", "the name contains ':'"),
+        ("b.jpg", "/DCIM/Trip/b.jpg"),
+        ("dot.", "the name ends with a dot or a space"),
+        ("link", "Link"),
+        ("link.jpg", "Link"),
+        ("nothing", "/DCIM/Trip/nothing"),
+        ("socket", "Special"),
+    ];
+    let expected = expected.map(|(name, result)| (format!("trip/{name}"), result.to_owned()));
+    assert_eq!(results, expected);
+    assert!(report.incomplete_folders().is_empty());
+    let state = setup.phone.state();
+    let has = |name: &str| {
+        let mut items = state.folders.values().flatten();
+        items.any(|item| matches!(item, Item::Known(_, entry) if entry.name == name))
+    };
+    assert!(has("empty") && has("there.jpg"));
+    assert!(
+        !state
+            .contents
+            .values()
+            .any(|contents| contents == b"secret")
+    );
+}
+
+#[test]
+fn a_link_that_takes_the_place_of_a_folder_or_file_is_not_followed() {
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("z.jpg"), "secret").unwrap();
+    for is_folder in [true, false] {
+        let setup = setup();
+        let trip = setup.mac.path().join("trip");
+        fs::create_dir_all(trip.join("z")).unwrap();
+        fs::write(trip.join("a.jpg"), "a").unwrap();
+        fs::write(trip.join("z/z.jpg"), "z").unwrap();
+        let target = outside.path().to_owned();
+        setup.on_send(move |_, sent| {
+            if sent > 0 {
+                return;
+            }
+            let (place, target) = if is_folder {
+                (trip.join("z"), target.clone())
+            } else {
+                (trip.join("z/z.jpg"), target.join("z.jpg"))
+            };
+            if fs::symlink_metadata(&place).unwrap().is_symlink() {
+                return;
+            }
+            fs::rename(&place, trip.join("moved")).unwrap();
+            symlink(target, place).unwrap();
+        });
+        let report = setup.push("trip").unwrap();
+        let last = report.files().last().unwrap();
+        let expected = if is_folder {
+            PushError::OriginalChanged
+        } else {
+            PushError::OriginalMissing
+        };
+        assert_eq!(error(last), expected);
+        let contents = &setup.phone.state().contents;
+        assert!(!contents.values().any(|contents| contents == b"secret"));
+    }
+}
+
+#[test]
+fn what_cannot_be_read_is_reported() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let setup = setup();
+    let trip = setup.mac.path().join("trip");
+    fs::create_dir_all(trip.join("closed")).unwrap();
+    fs::write(trip.join("a.jpg"), "a").unwrap();
+    fs::write(trip.join("b.jpg"), "b").unwrap();
+    let permit = |name: &str, mode| {
+        fs::set_permissions(trip.join(name), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    permit("a.jpg", 0);
+    permit("closed", 0);
+    // The administrator can read everything.
+    if File::open(trip.join("a.jpg")).is_err() {
+        let report = setup.push("trip").unwrap();
+        assert!(matches!(error(&report.files()[0]), PushError::Disk { .. }));
+        assert!(matches!(report.files()[1].result, PushResult::Complete(_)));
+        let folder = &report.incomplete_folders()[0];
+        assert_eq!(folder.folder, PathBuf::from("trip/closed"));
+        assert!(matches!(folder.reason, PushError::Disk { .. }));
+        assert!(!report.is_complete());
+    }
+    permit("closed", 0o755);
+
+    for name in [
+        "missing.jpg",
+        "",
+        ".",
+        "..",
+        "../a.jpg",
+        "trip/b.jpg",
+        "a\0b",
+    ] {
+        let error = setup.push(name).unwrap_err();
+        assert_eq!(error, PushError::OriginalMissing, "{name:?}");
+    }
+}
+
+#[test]
+fn too_little_space_is_noticed_before_anything_is_sent() {
+    let trip = |setup: &Setup| {
+        let trip = setup.mac.path().join("trip");
+        fs::create_dir(&trip).unwrap();
+        fs::write(trip.join("a.jpg"), photo()).unwrap();
+        fs::write(trip.join("b.jpg"), photo()).unwrap();
+    };
+    let needed = 2 * photo().len() as u64;
+    let available = needed - 1;
+    for on_conflict in [OnConflict::Skip, OnConflict::Replace] {
+        let setup = Setup {
+            on_conflict,
+            ..setup()
+        };
+        trip(&setup);
+        {
+            let mut state = setup.phone.state();
+            let items = state.folders.get_mut(&DCIM).unwrap();
+            items.push(fake_folder(10, "trip"));
+            state.put(Some(10), 11, "a.jpg", None, &photo());
+            state.put(Some(10), 12, "other.jpg", None, &photo());
+            state.free = Some(available);
+        }
+        let result = setup.push("trip");
+        if on_conflict == OnConflict::Replace {
+            // The old and the new file are there at the same time.
+            let no_space = PushError::NotEnoughSpace { needed, available };
+            assert_eq!(result.unwrap_err(), no_space);
+            assert_eq!(setup.phone.state().sending.started, 0);
+            assert_eq!(setup.phone.state().changes, [""; 0]);
+            setup.phone.state().free = Some(needed);
+            assert!(setup.push("trip").unwrap().is_complete());
+        } else {
+            // One of the files is skipped and needs nothing.
+            let _ = result.unwrap();
+            assert_eq!(setup.phone.state().sending.started, 1);
+        }
+    }
+
+    // Others take the space after the first file.
+    let setup = setup();
+    trip(&setup);
+    setup.on_send(|state, _| state.free = Some(0));
+    let report = setup.push("trip").unwrap();
+    let no_space = PushError::NotEnoughSpace {
+        needed: photo().len() as u64,
+        available: 0,
+    };
+    assert!(matches!(report.files()[0].result, PushResult::Complete(_)));
+    assert_eq!(error(&report.files()[1]), no_space);
+    assert_eq!(setup.phone.state().sending.started, 1);
+}
+
+#[test]
+fn a_phone_that_cannot_rename_or_be_written_gets_nothing() {
+    let able = Abilities {
+        read_only: false,
+        create_folder: true,
+        rename: true,
+        move_items: true,
+        delete: true,
+    };
+    for (abilities, expected) in [
+        (
+            Abilities {
+                read_only: true,
+                ..able
+            },
+            PushError::ReadOnly,
+        ),
+        (
+            Abilities {
+                rename: false,
+                ..able
+            },
+            PushError::Unsupported,
+        ),
+        (
+            Abilities {
+                create_folder: false,
+                ..able
+            },
+            PushError::Unsupported,
+        ),
+    ] {
+        let setup = setup();
+        setup.phone.state().abilities = Some(abilities);
+        assert_eq!(setup.push("a.jpg").unwrap_err(), expected);
+        assert_eq!(setup.phone.state().sending.started, 0);
+    }
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_completely_gets_nothing() {
+    let setup = setup();
+    let mut state = setup.phone.state();
+    state.folders.get_mut(&DCIM).unwrap().push(Item::Unreadable);
+    state.put(DCIM, OLD, "other.jpg", None, OLD_PHOTO);
+    drop(state);
+    assert_eq!(error(&setup.push_photo()), PushError::IncompleteFolder);
+    assert_eq!(setup.phone.state().sending.started, 0);
+}
+
+#[test]
+fn a_date_that_is_lost_does_not_fail_the_copy() {
+    let setup = setup();
+    setup.phone.state().sending.drops_dates = true;
+    assert!(!copy(setup.push_photo()).date_kept());
+
+    let date = DateTime {
+        year: 2026,
+        month: 12,
+        day: 19,
+        hour: 8,
+        minute: 20,
+        second: 5,
+        utc_offset_minutes: None,
+    };
+    let other = |minute, second| DateTime {
+        minute,
+        second,
+        utc_offset_minutes: Some(60),
+        ..date
+    };
+    assert!(is_same_date(date, other(20, 4)));
+    assert!(is_same_date(date, other(20, 7)));
+    assert!(!is_same_date(date, other(21, 5)));
+}
+
+#[test]
+fn one_failed_file_does_not_stop_the_folder_but_a_lost_phone_does() {
+    let create = |setup: &Setup| {
+        let trip = setup.mac.path().join("trip");
+        fs::create_dir(&trip).unwrap();
+        for number in 0..20 {
+            fs::write(trip.join(format!("{number:02}")), "more").unwrap();
+        }
+    };
+    let setup = setup();
+    create(&setup);
+    setup.phone.state().sending.error = Some(SendFailure::Device(Error::AccessDenied));
+    let report = setup.push("trip").unwrap();
+    assert_eq!(error(&report.files()[0]), Error::AccessDenied.into());
+    let is_complete = |file: &PushedFile| matches!(file.result, PushResult::Complete(_));
+    assert!(report.files()[1..].iter().all(is_complete));
+
+    let setup = self::setup();
+    create(&setup);
+    setup.on_send(|state, _| state.broken = true);
+    let report = setup.push("trip").unwrap();
+    assert_eq!(report.files().len(), 20);
+    for file in report.files() {
+        assert_eq!(error(file), Error::Disconnected.into());
+    }
+    let left: Vec<_> = report.files().iter().map(|f| f.leftovers.len()).collect();
+    assert_eq!(left.iter().sum::<usize>(), 1);
+
+    // The upload, and the question whether the phone still answers.
+    let setup = self::setup();
+    create(&setup);
+    setup.on_send(|state, _| state.hangs = true);
+    let report = setup.push("trip").unwrap();
+    assert!(!report.is_complete());
+    assert_eq!(setup.phone.state().timeouts, 2);
+
+    // A phone that locks often says something else first.
+    let setup = self::setup();
+    create(&setup);
+    setup.on_send(|state, _| {
+        state.sending.error = Some(SendFailure::Device(Error::AccessDenied));
+        state.locked = true;
+    });
+    let report = setup.push("trip").unwrap();
+    for file in report.files() {
+        assert_eq!(error(file), Error::NotReady.into());
+    }
+}
+
+#[test]
+fn other_changes_wait_only_until_the_phone_has_created_the_file() {
+    for in_one_piece in [false, true] {
+        let setup = setup();
+        setup.phone.state().sending.in_one_piece = in_one_piece;
+        let session = Arc::clone(&setup.session);
+        let seen = Arc::new(AtomicUsize::new(0));
+        setup.on_send({
+            let seen = Arc::clone(&seen);
+            move |_, sent| {
+                let is_free = session.changing.try_lock().is_some();
+                assert_eq!(is_free, sent > 0, "at {sent}");
+                seen.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        copy(setup.push_photo());
+        assert_eq!(seen.load(Ordering::Relaxed), MOMENTS.len());
+    }
+
+    // An empty file is only created at its end.
+    let setup = setup();
+    setup.write("empty", b"");
+    let session = Arc::clone(&setup.session);
+    setup.on_send(move |_, _| assert!(session.changing.try_lock().is_none()));
+    copy(only(setup.push("empty").unwrap()));
+}
+
+#[test]
+fn a_rename_and_a_copy_never_get_the_same_name() {
+    let setup = setup();
+    setup.phone.state().put(DCIM, OLD, "b.jpg", None, OLD_PHOTO);
+    let into = DevicePath::new("/DCIM").unwrap();
+    let old = DevicePath::new("/DCIM/b.jpg").unwrap();
+    // The rename starts after any number of steps of the copy.
+    for polls in 0.. {
+        let (stop, mut progress) = (Stop::new(), |_: Progress| {});
+        let mut context = Context::from_waker(Waker::noop());
+        let request = setup.request("a.jpg", &into);
+        let mut push = pin!(setup.session.push(request, &stop, &mut progress));
+        let mut early = None;
+        for _ in 0..polls {
+            if let Poll::Ready(report) = push.as_mut().poll(&mut context) {
+                early = Some(report);
+                break;
+            }
+        }
+        let is_done = early.is_some();
+        let rename = setup.session.rename(STORAGE, &old, "A.JPG");
+        let (report, renamed) = if let Some(report) = early {
+            (report, block_on(rename))
+        } else {
+            block_on(async { futures_util::join!(push, rename) })
+        };
+        let is_copied = report.unwrap().is_complete();
+        assert_ne!(is_copied, renamed.is_ok(), "after {polls}");
+        let expected = if is_copied {
+            vec!["a.jpg", "b.jpg"]
+        } else {
+            vec!["A.JPG"]
+        };
+        assert_eq!(setup.names(), expected);
+        let mut state = setup.phone.state();
+        state.folders.insert(DCIM, Vec::new());
+        state.put(DCIM, OLD, "b.jpg", None, OLD_PHOTO);
+        if is_done {
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_copy_that_is_running_is_not_reported_as_a_leftover() {
+    let setup = setup();
+    setup.write("b.jpg", b"b");
+    let into = DevicePath::new("/DCIM").unwrap();
+    let (stop, mut progress) = (Stop::new(), |_: Progress| {});
+    let mut first = Box::pin(setup.session.push(
+        setup.request("a.jpg", &into),
+        &stop,
+        &mut progress,
+    ));
+    let mut context = Context::from_waker(Waker::noop());
+    while setup.names().is_empty() {
+        assert!(first.as_mut().poll(&mut context).is_pending());
+    }
+    assert!(first.as_mut().poll(&mut context).is_pending());
+    assert!(first.as_mut().poll(&mut context).is_pending());
+    let report = setup.push("b.jpg").unwrap();
+    assert!(report.is_complete());
+    assert_eq!(report.earlier_leftovers(), []);
+    assert!(block_on(first).unwrap().is_complete());
+    assert_eq!(setup.names(), ["a.jpg", "b.jpg"]);
+}
+
+#[test]
+fn leftovers_are_recognised_by_their_names() {
+    let name = temporary_name();
+    assert_ne!(name, temporary_name());
+    assert_eq!(check_name(&name, []), Ok(()));
+    assert_eq!(recognise(&name), Some(LeftoverKind::Incomplete));
+    for (name, number, expected) in [
+        ("a.jpg", 1, "a.tether-old.jpg"),
+        ("a.jpg", 2, "a.tether-old-2.jpg"),
+        ("README", 1, "README.tether-old"),
+        (".nomedia", 3, ".nomedia.tether-old-3"),
+    ] {
+        let old = old_name(name, number);
+        assert_eq!(old, expected);
+        assert_eq!(recognise(&old), Some(LeftoverKind::Replaced));
+        assert_eq!(recognise(name), None);
+    }
+    for name in ["tether-old", "a.tether-older.jpg", ".tether-a", "x.partial"] {
+        assert_eq!(recognise(name), None, "{name}");
+    }
+    let long = format!("{}.jpg", "a".repeat(250));
+    assert_eq!(check_name(&long, []), Ok(()));
+    assert_eq!(check_name(&old_name(&long, 1), []), Ok(()));
+    assert_eq!(check_name(&numbered(&long, 2, MAX_NAME), []), Ok(()));
+}
+
+#[test]
+fn progress_never_passes_the_total_and_the_phone_counts_as_busy() {
+    let setup = setup();
+    let trip = setup.mac.path().join("trip");
+    fs::create_dir(&trip).unwrap();
+    fs::write(trip.join("a.jpg"), b"short").unwrap();
+    fs::write(trip.join("b.jpg"), photo()).unwrap();
+    let longer = trip.join("a.jpg");
+    let mut reports = Vec::new();
+    let phone = setup.phone.clone();
+    // The first file grows after its size was added up.
+    setup.phone.state().after_child = Some(Box::new(move |_| fs::write(longer, photo()).unwrap()));
+    let mut progress = |progress: Progress| {
+        // A question to the phone would have to wait, so the answer is an older one.
+        let free = GIB + progress.bytes + 1;
+        phone.state().free = Some(free);
+        let storages = setup.session.storages_without_waiting().now_or_never();
+        assert_ne!(storages.unwrap().unwrap()[0].free, free);
+        reports.push(progress);
+    };
+    let into = DevicePath::new("/DCIM").unwrap();
+    let stop = Stop::new();
+    let push = setup
+        .session
+        .push(setup.request("trip", &into), &stop, &mut progress);
+    let _ = block_on(push).unwrap();
+    let total_bytes = photo().len() as u64 + 5;
+    assert!(reports.is_sorted_by_key(|progress| progress.bytes));
+    for progress in &reports {
+        assert_eq!(progress.total_bytes, total_bytes);
+        assert!(progress.bytes <= total_bytes);
+    }
+    let last = reports.last().unwrap();
+    assert_eq!((last.bytes, last.files), (total_bytes, 2));
+}
+
+#[test]
+fn a_file_over_4_gb_is_sent_in_small_pieces() {
+    const SIZE: u64 = 4 * GIB + 3;
+    let setup = setup();
+    // The hole takes no space.
+    let film = File::create(setup.mac.path().join("film.mp4")).unwrap();
+    film.set_len(SIZE).unwrap();
+    {
+        let mut state = setup.phone.state();
+        state.sending.forgets_contents = true;
+        state.free = Some(SIZE - 1);
+    }
+    let error = setup.push("film.mp4").unwrap_err();
+    assert!(matches!(
+        error,
+        PushError::NotEnoughSpace { needed: SIZE, .. }
+    ));
+    setup.phone.state().free = Some(SIZE);
+    let copy = copy(only(setup.push("film.mp4").unwrap()));
+    assert_eq!(copy.size(), SIZE);
+    let largest = setup.phone.state().sending.largest_piece;
+    assert_eq!(largest as u64, PIECE);
+}
+
+#[test]
+fn a_date_is_sent_as_the_macs_local_time() {
+    let setup = setup();
+    let date = SystemTime::now() - Duration::from_hours(9600);
+    let file = File::options()
+        .write(true)
+        .open(setup.mac.path().join("a.jpg"));
+    file.unwrap().set_modified(date).unwrap();
+    assert!(copy(setup.push_photo()).date_kept());
+    let state = setup.phone.state();
+    let Item::Known(_, entry) = &state.folders[&DCIM][0] else {
+        panic!("expected a file");
+    };
+    let zone = jiff::tz::TimeZone::system();
+    let expected = zone.to_datetime(jiff::Timestamp::try_from(date).unwrap());
+    let sent = entry.modified.unwrap();
+    assert_eq!(i16::try_from(sent.year).unwrap(), expected.year());
+    assert_eq!(i8::try_from(sent.hour).unwrap(), expected.hour());
+    assert_eq!(sent.utc_offset_minutes, None);
+}
+
+#[test]
+fn a_copy_can_run_on_any_thread() {
+    fn check(_: impl Send) {}
+    let (setup, stop) = (setup(), Stop::new());
+    let into = DevicePath::new("/DCIM").unwrap();
+    let mut progress = |_: Progress| {};
+    let request = setup.request("a.jpg", &into);
+    check(setup.session.push(request, &stop, &mut progress));
+}
+
+#[test]
+fn a_pipe_that_takes_the_place_of_a_file_is_not_opened() {
+    let setup = setup();
+    let trip = setup.mac.path().join("trip");
+    fs::create_dir(&trip).unwrap();
+    fs::write(trip.join("a.jpg"), "a").unwrap();
+    fs::write(trip.join("z.jpg"), "z").unwrap();
+    let path = trip.join("z.jpg");
+    setup.on_send(move |_, sent| {
+        if sent == 0 {
+            fs::remove_file(&path).unwrap();
+            let status = std::process::Command::new("mkfifo").arg(&path).status();
+            assert!(status.unwrap().success());
+        }
+    });
+    let report = setup.push("trip").unwrap();
+    assert_eq!(error(&report.files()[1]), PushError::OriginalMissing);
+    assert_eq!(setup.phone.state().sending.started, 1);
+}

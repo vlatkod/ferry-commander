@@ -13,8 +13,23 @@ use crate::change::{Abilities, Answer, Modify};
 use crate::transport::{BoxFuture, Item, ObjectId};
 use crate::{Error, StorageId};
 
+/// How a single change goes wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fault {
+    /// The phone says no.
+    Refused,
+    /// The phone is unplugged before the change is made.
+    LostBefore,
+    /// The change is made, but the phone is unplugged before it answers.
+    LostAfter,
+    /// The change is made, but the phone says that it wasn't.
+    MadeButRefused,
+    /// The phone says that it made the change, but didn't.
+    Pretended,
+}
+
 /// Gives another change the chance to run in between.
-async fn yield_once() {
+pub(super) async fn yield_once() {
     let mut yielded = false;
     poll_fn(|context| {
         if std::mem::replace(&mut yielded, true) {
@@ -29,7 +44,7 @@ async fn yield_once() {
 
 impl State {
     /// Removes an item from whichever folder holds it.
-    fn take(&mut self, object: ObjectId) -> Option<Item> {
+    pub(super) fn take(&mut self, object: ObjectId) -> Option<Item> {
         self.folders.values_mut().find_map(|items| {
             let is_it = |item: &Item| matches!(item, Item::Known(id, _) if *id == object);
             let index = items.iter().position(is_it)?;
@@ -45,8 +60,28 @@ impl FakeConnection {
         make: impl FnOnce(&mut State) + Send,
     ) -> Result<Answer, Error> {
         yield_once().await;
+        let answer = self.make(change, make)?;
+        // The change is made, but nobody has the answer yet.
+        yield_once().await;
+        Ok(answer)
+    }
+
+    fn make(&self, change: String, make: impl FnOnce(&mut State)) -> Result<Answer, Error> {
         let mut state = self.state()?;
+        let fault = state.changes.len();
+        let fault = state.faults.remove(&fault);
         state.changes.push(change);
+        if let Some(fault) = fault {
+            if matches!(fault, Fault::LostAfter | Fault::MadeButRefused) {
+                make(&mut state);
+            }
+            state.broken |= matches!(fault, Fault::LostBefore | Fault::LostAfter);
+            return match fault {
+                Fault::LostBefore | Fault::LostAfter => Err(Error::Disconnected),
+                Fault::Refused | Fault::MadeButRefused => Ok(Err(Error::AccessDenied)),
+                Fault::Pretended => Ok(Ok(())),
+            };
+        }
         let answer = state.answer.take().unwrap_or(Ok(Ok(())));
         if answer == Err(Error::Disconnected) {
             state.broken = true;
@@ -81,8 +116,10 @@ impl Modify for FakeConnection {
             let parent = parent.map(|parent| parent.0);
             let change = format!("create {parent:?} {name}");
             self.change(change, |state| {
+                let id = 5000 + state.changes.len() as u64;
                 let items = state.folders.entry(parent).or_default();
-                items.push(folder(1000, name));
+                items.push(folder(id, name));
+                state.folders.insert(Some(id), Vec::new());
             })
             .await
         })

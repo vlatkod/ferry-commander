@@ -131,7 +131,7 @@ fn outcome(answer: Result<Answer, Error>) -> Result<(), ChangeError> {
 }
 
 /// One item along a path, as it was looked up.
-struct Step {
+pub(crate) struct Step {
     folder: Folder,
     name: String,
     found: Seen,
@@ -297,7 +297,7 @@ impl Session {
     /// Runs a lookup, and if an ID went out of date on the way, runs it once
     /// more. Nothing may be changed in a lookup. It is passed twice because a
     /// future can't be run again, and an unused one does nothing.
-    async fn looked_up<T>(
+    pub(crate) async fn looked_up<T>(
         &self,
         first: impl Future<Output = Result<T, ChangeError>>,
         again: impl Future<Output = Result<T, ChangeError>>,
@@ -394,7 +394,7 @@ impl Session {
     }
 
     /// Finds the folder at a path, and the steps that led there.
-    async fn trace(
+    pub(crate) async fn trace(
         self: &Arc<Self>,
         storage: StorageId,
         path: &DevicePath,
@@ -415,7 +415,7 @@ impl Session {
     /// Asks the device by ID whether each step is still where it was, under the
     /// same name, and still a file or a folder as before. It never reads a folder: a lookup may have taken IDs from a
     /// listing of a folder whose own ID had gone to another folder meanwhile.
-    async fn confirm(&self, steps: &[Step]) -> Result<(), Error> {
+    pub(crate) async fn confirm(&self, steps: &[Step]) -> Result<(), Error> {
         for step in steps {
             let (storage, parent) = step.folder;
             let child = self.connection().child(storage, parent, step.found.object);

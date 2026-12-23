@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Writes copies into folders on the Mac.
+//! Writes copies into folders on the Mac, and reads files from there.
 //!
 //! Everything is opened relative to a folder that is already open, one name at a
 //! time and without following symbolic links. So no name from a device can lead
@@ -15,6 +15,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use jiff::Timestamp;
 use jiff::civil;
 use jiff::tz::{Offset, TimeZone};
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, Stat, XattrFlags};
@@ -22,6 +23,10 @@ use rustix::io::Errno;
 
 use crate::device::stable_hash;
 use crate::{DateTime, DeviceId, DevicePath, OnConflict, PullError, StorageId};
+
+mod read;
+
+pub(crate) use read::{MacItem, Original, Version, is_same_date};
 
 /// The extended attribute of a temporary file that says what it is a copy of.
 #[cfg(target_vendor = "apple")]
@@ -36,7 +41,7 @@ const SAVE_EVERY: u64 = 256 * 1024 * 1024;
 /// The longest name that every Mac file system can store, in bytes.
 const MAX_NAME: usize = 255;
 
-/// A folder on the Mac to copy into.
+/// A folder on the Mac to copy into, or from.
 ///
 /// It stays the same folder if it is renamed or moved while it is in use.
 #[derive(Debug)]
@@ -88,6 +93,18 @@ impl MacFolder {
     pub(crate) fn has(&self, name: &str) -> Result<bool, PullError> {
         check_name(name)?;
         Ok(self.stat(name).map_err(name_error)?.is_some())
+    }
+
+    /// The file that a copy called `name` would replace. Anything else with that name
+    /// is in the way.
+    pub(crate) fn replaceable(&self, name: &str) -> Result<Option<Stat>, PullError> {
+        check_name(name)?;
+        match self.stat(name).map_err(name_error)? {
+            Some(stat) if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile => {
+                Err(PullError::NameTaken)
+            }
+            found => Ok(found),
+        }
     }
 
     /// Tells this folder apart from all others that exist at the same time.
@@ -484,8 +501,12 @@ impl Partial<'_> {
             {
                 Ok(()) => break,
                 Err(Errno::EXIST) if on_conflict == OnConflict::Skip => return Ok(None),
+                Err(Errno::EXIST) if on_conflict == OnConflict::Replace => {
+                    self.replace(&name, size)?;
+                    break;
+                }
                 Err(Errno::EXIST) if number < 10_000 => {
-                    name = numbered(&original, number);
+                    name = numbered(&original, number, MAX_NAME);
                     number += 1;
                 }
                 Err(error) => return Err(name_error(error)),
@@ -505,6 +526,81 @@ impl Partial<'_> {
             });
         }
         Ok(Some(Placed { name, date_kept }))
+    }
+
+    /// Puts the checked copy in the place of the file called `name`.
+    ///
+    /// The two files trade their names in one step, so at every moment one of them
+    /// has the final name and is complete. The old one is deleted at the very end.
+    fn replace(&self, name: &str, size: u64) -> Result<(), PullError> {
+        let folder = self.folder;
+        // Nothing is there if only the name's companion was in the way.
+        let old = folder.replaceable(name)?.ok_or(PullError::NameTaken)?;
+        #[cfg(test)]
+        faults::reach(faults::Moment::Replacing);
+        let exchange = || {
+            #[cfg(test)]
+            if faults::NO_EXCHANGE.get() {
+                return Err(Errno::NOTSUP);
+            }
+            #[cfg(test)]
+            if faults::ONLY_CLAIMS_EXCHANGE.get() {
+                return rustix::fs::renameat(&folder.0, &*self.name, &folder.0, name);
+            }
+            rustix::fs::renameat_with(
+                &folder.0,
+                &*self.name,
+                &folder.0,
+                name,
+                RenameFlags::EXCHANGE,
+            )
+        };
+        // Not every disk can undo this, so make sure right before.
+        let now = folder.replaceable(name)?;
+        if !now.is_some_and(|now| is_same_file(&now, &old)) {
+            return Err(PullError::NameTaken);
+        }
+        #[cfg(test)]
+        faults::reach(faults::Moment::Exchanging);
+        match exchange() {
+            // On exFAT and some network drives, the new file can only take the name.
+            // It is on the disk already, so if that is interrupted, it is complete
+            // under one name or the other.
+            Err(error) if is_unsupported(error) => {
+                rustix::fs::renameat(&folder.0, &*self.name, &folder.0, name)?;
+                return Ok(());
+            }
+            result => result?,
+        }
+        let displaced = folder.stat(&self.name);
+        if matches!(displaced, Ok(None)) {
+            // macOS claims to exchange files on FAT32, but only renames there. The
+            // caller checks that the new file is in its place.
+            return Ok(());
+        }
+        // Someone else's file could have taken the name since it was looked at.
+        let is_old = matches!(displaced, Ok(Some(now)) if is_same_file(&now, &old));
+        if !is_old {
+            exchange()?;
+            return Err(PullError::NameTaken);
+        }
+        if let Err(error) = folder.flush() {
+            exchange()?;
+            return Err(error);
+        }
+        #[cfg(test)]
+        faults::reach(faults::Moment::Exchanged);
+        if self.file.metadata()?.len() != size || !folder.is_at(name, &self.file)? {
+            return Err(PullError::Disk {
+                detail: format!(
+                    "the finished copy was changed or moved, and the old file is now called {}",
+                    self.name
+                ),
+            });
+        }
+        // The new file is safe, so failing to delete the old one costs only space.
+        let _ = rustix::fs::unlinkat(&folder.0, &*self.name, AtFlags::empty());
+        Ok(())
     }
 
     fn cut(&mut self, len: u64) -> Result<(), PullError> {
@@ -586,14 +682,28 @@ fn name_error(error: Errno) -> PullError {
     }
 }
 
-/// The name for "Keep Both", such as `photo 2.jpg`.
-fn numbered(name: &str, number: u32) -> String {
+/// Whether two answers are about the same file with the same contents.
+fn is_same_file(a: &Stat, b: &Stat) -> bool {
+    let version = |stat: &Stat| {
+        let modified = (stat.st_mtime, stat.st_mtime_nsec);
+        (stat.st_dev, stat.st_ino, stat.st_size, modified)
+    };
+    version(a) == version(b)
+}
+
+/// The name for "Keep Both", such as `photo 2.jpg`, with at most `max` bytes.
+pub(crate) fn numbered(name: &str, number: u32, max: usize) -> String {
+    with_suffix(name, &format!(" {number}"), max)
+}
+
+/// Adds something to a name before its extension.
+pub(crate) fn with_suffix(name: &str, suffix: &str, max: usize) -> String {
     let (stem, extension) = match name.rfind('.') {
         Some(dot) if dot > 0 => name.split_at(dot),
         _ => (name, ""),
     };
-    let end = format!(" {number}{extension}");
-    let stem = &stem[..stem.floor_char_boundary(MAX_NAME.saturating_sub(end.len()))];
+    let end = format!("{suffix}{extension}");
+    let stem = &stem[..stem.floor_char_boundary(max.saturating_sub(end.len()))];
     format!("{stem}{end}")
 }
 
@@ -616,6 +726,20 @@ fn flush(file: impl rustix::fd::AsFd) -> Result<(), PullError> {
         result => return Ok(result?),
     }
     Ok(rustix::fs::fsync(&file)?)
+}
+
+/// The reverse of [`system_time`]: what a clock in this time zone showed.
+fn local_time(time: SystemTime, zone: &TimeZone) -> Option<DateTime> {
+    let civil = zone.to_datetime(Timestamp::try_from(time).ok()?);
+    Some(DateTime {
+        year: u16::try_from(civil.year()).ok()?,
+        month: u8::try_from(civil.month()).ok()?,
+        day: u8::try_from(civil.day()).ok()?,
+        hour: u8::try_from(civil.hour()).ok()?,
+        minute: u8::try_from(civil.minute()).ok()?,
+        second: u8::try_from(civil.second()).ok()?,
+        utc_offset_minutes: None,
+    })
 }
 
 /// Phones usually give the local time without a time zone. It is read as the
@@ -666,6 +790,12 @@ pub(crate) mod faults {
         Checked,
         /// The copy has its final name.
         Renamed,
+        /// The file to replace was looked at.
+        Replacing,
+        /// They are about to trade their names.
+        Exchanging,
+        /// The new and the old file have traded their names.
+        Exchanged,
     }
 
     type Action = Box<dyn FnOnce()>;
@@ -700,6 +830,10 @@ pub(crate) mod faults {
         pub(crate) static NO_NOTES: Cell<bool> = const { Cell::new(false) };
         /// As on exFAT.
         pub(crate) static NO_EXCLUSIVE_RENAME: Cell<bool> = const { Cell::new(false) };
+        /// As on exFAT.
+        pub(crate) static NO_EXCHANGE: Cell<bool> = const { Cell::new(false) };
+        /// The disk says that it exchanges two files, but replaces one.
+        pub(crate) static ONLY_CLAIMS_EXCHANGE: Cell<bool> = const { Cell::new(false) };
     }
 }
 
@@ -979,11 +1113,11 @@ mod tests {
 
     #[test]
     fn numbers_go_before_the_extension_and_names_stay_short_enough() {
-        assert_eq!(numbered("photo.jpg", 2), "photo 2.jpg");
-        assert_eq!(numbered("a.b.c", 10), "a.b 10.c");
-        assert_eq!(numbered(".nomedia", 2), ".nomedia 2");
-        assert_eq!(numbered("README", 2), "README 2");
-        let long = numbered(&format!("{}.jpg", "é".repeat(125)), 2);
+        assert_eq!(numbered("photo.jpg", 2, MAX_NAME), "photo 2.jpg");
+        assert_eq!(numbered("a.b.c", 10, MAX_NAME), "a.b 10.c");
+        assert_eq!(numbered(".nomedia", 2, MAX_NAME), ".nomedia 2");
+        assert_eq!(numbered("README", 2, MAX_NAME), "README 2");
+        let long = numbered(&format!("{}.jpg", "é".repeat(125)), 2, MAX_NAME);
         assert_eq!(long, format!("{}.jpg", "é".repeat(124) + " 2"));
         assert!(long.len() <= MAX_NAME);
     }

@@ -97,7 +97,7 @@ pub(crate) fn is_taken<'a>(name: &str, others: impl IntoIterator<Item = &'a str>
 /// A name as case-insensitive storage sees it: letter case, the two ways of
 /// writing an accented letter, and invisible characters make no difference.
 /// Where real storage keeps two such names apart, one is refused needlessly.
-fn fold(name: &str) -> String {
+pub(crate) fn fold(name: &str) -> String {
     let visible: String = name
         .chars()
         .filter(|&character| !is_ignorable(character))

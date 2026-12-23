@@ -242,6 +242,24 @@ fn a_file_over_4_gb_continues_after_4_gb() {
     });
 }
 
+/// Copies files that are there already and replaces them.
+#[expect(clippy::unwrap_used, reason = "a failed copy should fail the test")]
+async fn replace(session: &Arc<Session>, storage: StorageId, disk: &Path, paths: &[&str]) {
+    let into = MacFolder::open(disk).unwrap();
+    for path in paths {
+        let path = DevicePath::new(path).unwrap();
+        let request = PullRequest {
+            storage,
+            path: &path,
+            into: &into,
+            on_conflict: OnConflict::Replace,
+        };
+        let (stop, mut progress) = (Stop::new(), |_: Progress| {});
+        let report = session.pull(request, &stop, &mut progress).await.unwrap();
+        assert!(report.is_complete(), "{report:?}");
+    }
+}
+
 /// Formats a disk image of 40 MB and passes the folder it is mounted in to `test`.
 #[expect(clippy::unwrap_used, reason = "a failed setup should fail the test")]
 fn with_disk(format: &str, test: impl FnOnce(&Path)) {
@@ -312,6 +330,12 @@ fn copies_to_other_file_systems_and_to_a_disk_that_fills_up() {
                 let distance = modified.duration_since(date()).unwrap_or_default();
                 // FAT32 only stores every second second.
                 assert!(distance <= Duration::from_secs(2), "{distance:?}");
+
+                replace(&session, storage, disk, &["/Photo.jpg", "/video.mp4"]).await;
+                assert_eq!(fs::read(disk.join("photo.jpg")).unwrap(), b"photo");
+                assert!(fs::read(disk.join("video.mp4")).unwrap() == video);
+                assert_eq!(fs::read(disk.join("._kept")).unwrap(), b"mine");
+                assert_eq!(hidden(disk), 0);
 
                 // Another program takes the space once the copy has started.
                 fs::remove_file(disk.join("video.mp4")).unwrap();
