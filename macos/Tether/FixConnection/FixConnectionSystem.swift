@@ -46,16 +46,20 @@ struct MacSystem: FixConnectionSystem {
         StoppableService.camera.stop(process)
     }
 
-    /// Photos and Image Capture use phones through the service, so they never hold one
-    /// themselves.
+    /// Photos and Image Capture. They use phones through the service, so they never hold one
+    /// themselves. A mistake here would allow stopping the service during an import.
+    static let importerIdentifiers = ["com.apple.Photos", "com.apple.Image_Capture"]
+
     private static func importers() -> [String] {
-        ["com.apple.Photos", "com.apple.Image_Capture"].compactMap {
+        importerIdentifiers.compactMap {
             NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.localizedName
         }
     }
 
     /// `nil` if it isn't certain what this process is.
     static func program(_ id: pid_t) -> PhoneHolder? {
+        // Tether itself isn't “another app”. Tests can't show this: they run in a tool without
+        // windows, which isn't named anyway.
         guard id != getpid() else { return nil }
         if StoppableService.canStop, let process = StoppableService.camera.process(id) { return .service(process) }
         var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))

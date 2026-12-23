@@ -22,7 +22,8 @@ struct StoppableService: Sendable {
     /// The process with this number, if it is this service and belongs to this user.
     func process(_ id: pid_t) -> ServiceProcess? {
         guard var token = Self.token(of: id), Self.path(of: &token) == path,
-              // The fields of a token are, in this order: audit user, effective user and
+              // macOS doesn't even give out the token of another user's process, so tests can't
+              // reach this check of the user. The fields of a token are, in this order: audit user, effective user and
               // group, real user and group, process, session, and version of the process.
               token.val.1 == geteuid(), token.val.3 == getuid(),
               isSigned(token)

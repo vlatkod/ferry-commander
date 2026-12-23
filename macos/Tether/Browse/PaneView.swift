@@ -54,7 +54,7 @@ struct PaneView: View {
         }
     }
 
-    private func message(_ screen: PaneModel.Screen) -> PaneMessage? {
+    func message(_ screen: PaneModel.Screen) -> PaneMessage? {
         let name = pane.deviceName ?? ""
         #if HOMEBREW
             if screen == .device(.inUse), let device = pane.device,
@@ -74,7 +74,8 @@ struct PaneView: View {
         return devices.isChecking(device)
     }
 
-    private func act(_ action: PaneMessage.Action?) {
+    /// What the button of a message does.
+    func act(_ action: PaneMessage.Action?) {
         switch action {
         case .tryAgain:
             if case .device = pane.screen { devices.tryAgain() } else { pane.refresh() }

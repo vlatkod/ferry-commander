@@ -21,6 +21,8 @@ struct PaneMessage: Equatable {
     /// What the last “Try Again” came to.
     var result: String?
     var action: Action?
+    /// The button is there, but can't be used yet.
+    var isActionOff = false
     /// The app is working on it.
     var isBusy = false
 }

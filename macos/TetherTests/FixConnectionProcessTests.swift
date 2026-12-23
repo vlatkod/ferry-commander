@@ -13,9 +13,11 @@ struct FixConnectionProcessTests {
     private let sleep = StoppableService(path: path, signingIdentifier: "com.apple.sleep")
 
     /// Starts a process, and ends it whatever happens.
-    private func withSleep(_ test: (Process) async throws -> Void) async throws {
+    private func withSleep(
+        _ program: URL = URL(filePath: path), _ test: (Process) async throws -> Void
+    ) async throws {
         let process = Process()
-        process.executableURL = URL(filePath: Self.path)
+        process.executableURL = program
         process.arguments = ["300"]
         try process.run()
         defer {
@@ -58,6 +60,21 @@ struct FixConnectionProcessTests {
         }
         // The first process belongs to the system.
         #expect(StoppableService(path: "/sbin/launchd", signingIdentifier: "com.apple.xpc.launchd").process(1) == nil)
+    }
+
+    @Test("adb and the terminal app are recognised by the name of their file", arguments: [
+        ("adb", PhoneHolder.adb), ("tether", .terminalApp), ("adb-helper", nil), ("Tether", nil),
+    ] as [(String, PhoneHolder?)])
+    func programs(name: String, holder: PhoneHolder?) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let program = folder.appending(path: name)
+        try FileManager.default.copyItem(at: URL(filePath: Self.path), to: program)
+        try await withSleep(program) { process in
+            #expect(MacSystem.program(process.processIdentifier) == holder)
+            #expect(process.isRunning)
+        }
     }
 
     @Test("The service is where this version of macOS has it, signed as expected")

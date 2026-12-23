@@ -20,7 +20,9 @@ struct FixConnectionTests {
     init() {
         let (core, mac, spoken) = (core, mac, spoken)
         list = DeviceList(core: core)
-        fix = FixConnection(devices: list, system: mac, announce: { spoken.texts.append($0) }) { _ in
+        fix = FixConnection(devices: list, system: mac, announce: { spoken.texts.append($0) }) { time in
+            // How long a new button can't be used.
+            if time == .seconds(1) { return try await mac.notEarly() }
             await mac.timePassed()
             // Nobody waits for real time to pass.
             try await Task.sleep(for: .milliseconds(1))
@@ -37,7 +39,7 @@ struct FixConnectionTests {
     private func connect(_ use: PhoneUse) async throws {
         mac.use = use
         core.send([phone(.inUse, location: 7)])
-        try await waitUntil { fix.uses[id] == use }
+        try await waitUntil { fix.uses[id] == use && (mac.isEarly || !fix.isNew(id)) }
     }
 
     private func service(_ number: UInt32) -> PhoneUse { PhoneUse(holder: .service(StandInMac.process(number))) }
@@ -82,6 +84,88 @@ struct FixConnectionTests {
         #expect(mac.stopped.count == 2 && list.isReady(id))
     }
 
+    @Test("A phone that stays in use for an unknown reason is not passed over in silence")
+    func stillInUse() async throws {
+        mac.staysInUse = true
+        try await connect(service(1))
+        await fix.fix(id)
+        #expect(mac.stopped.count == 1 && fix.uses[id]?.holder == .unknown(adbHasDevice: false))
+        #expect(fix.problems[id] == .takenAgain && message?.result == FixConnectionWording.text(.takenAgain))
+        #expect(message?.steps.count == 3 && spoken.texts == [FixConnectionWording.text(.takenAgain)])
+    }
+
+    @Test("Tether connects only after the service has let go")
+    func waitsForRelease() async throws {
+        mac.releaseTakes = 5
+        mac.onRelease = { [core] in #expect(core.checks == 0) }
+        try await connect(service(1))
+        await fix.fix(id)
+        #expect(mac.releaseTakes == 0 && mac.stopped.count == 1 && core.checks == 1 && list.isReady(id))
+    }
+
+    @Test("A second click while the first one is carried out does nothing")
+    func doubleClick() async throws {
+        try await connect(service(1))
+        mac.onStop = { [mac, fix, id] in
+            mac.onStop = {}
+            #expect(fix.isFixing(id))
+            await fix.fix(id)
+        }
+        await fix.fix(id)
+        #expect(mac.stopped.count == 1 && list.isReady(id))
+    }
+
+    @Test("A click meant for “Try Again” doesn't stop anything when the button has just changed")
+    func newButton() async throws {
+        mac.isEarly = true
+        try await connect(PhoneUse(holder: .service(StandInMac.process(1)), importers: ["Photos"]))
+        #expect(message?.action == .tryAgain && message?.isActionOff == false)
+        mac.use = service(1)
+        try await waitUntil { fix.canFix(id) }
+        #expect(message?.action == .fixConnection && message?.isActionOff == true)
+        await fix.fix(id)
+        #expect(mac.stopped.isEmpty)
+        mac.isEarly = false
+        try await waitUntil { message?.isActionOff == false }
+        await fix.fix(id)
+        #expect(mac.stopped.count == 1)
+    }
+
+    @Test("The browser looks who holds a phone, and the button of the pane fixes the connection")
+    func wiring() async throws {
+        let defaults = try TemporaryFolder()
+        // This one looks at the real Mac, where nothing is plugged in at 0.
+        let ownCore = StandInCore()
+        let browser = BrowserModel(core: ownCore, defaults: defaults.defaults) { _ in }
+        browser.start()
+        ownCore.send([phone(.inUse)])
+        try await waitUntil { browser.fix.uses[id] != nil }
+
+        let preferences = BrowsePreferences(defaults: defaults.defaults)
+        let pane = PaneModel(devices: list, preferences: preferences)
+        list.onChange(pane.devicesChanged)
+        try await connect(service(1))
+        let view = PaneView(pane: pane, devices: list, preferences: preferences, fix: fix)
+        let action = try #require(view.message(pane.screen)?.action)
+        #expect(action == .fixConnection)
+        view.act(action)
+        try await waitUntil { list.isReady(id) }
+        #expect(mac.stopped.count == 1)
+    }
+
+    @Test("What was seen at the old place says nothing about a phone that has moved")
+    func moved() async throws {
+        mac.use = service(1)
+        mac.onUse = { [mac, core, list, fix, id] in
+            mac.onUse = {}
+            core.send([phone(.inUse, location: 8)])
+            try? await waitUntil { list.devices.first?.location == 8 }
+            mac.onNextUse = { #expect(fix.uses[id] == nil) }
+        }
+        core.send([phone(.inUse, location: 7)])
+        try await waitUntil { mac.places.contains(8) && fix.uses[id] != nil }
+    }
+
     @Test("A service that doesn't end is not called a success")
     func doesNotStop() async throws {
         for refuses in [true, false] {
@@ -91,6 +175,16 @@ struct FixConnectionTests {
             await fix.fix(id)
             #expect(fix.problems[id] == .notStopped && message?.result == FixConnectionWording.text(.notStopped))
             #expect(mac.stopped.allSatisfy { $0 == StandInMac.process(1) })
+        }
+    }
+
+    @Test("After “Try Again” in vain, no message speaks of apps that it doesn't list")
+    func triedAgain() async throws {
+        let usual = PaneMessage(.device(.inUse), device: "Pixel", stillFails: true)?.result
+        for holder in [PhoneHolder.app(name: "Other"), .adb, .terminalApp, .unknown(adbHasDevice: false)] {
+            try await connect(PhoneUse(holder: holder))
+            let message = FixConnectionWording.message(fix, id, device: "Pixel", stillFails: true)
+            #expect(message?.result != nil && (message?.result == usual) == (message?.steps.isEmpty == false))
         }
     }
 
@@ -198,6 +292,12 @@ struct FixConnectionTests {
         #expect(USBOwners.process(owner) == id)
     }
 
+    @Test("Photos and Image Capture are recognised by their real identifiers")
+    func importers() {
+        let apps = ["Photos", "Image Capture"].map { Bundle(path: "/System/Applications/\($0).app")?.bundleIdentifier }
+        #expect(apps == MacSystem.importerIdentifiers)
+    }
+
     @Test("Looking at this Mac works, and finds nothing where nothing is plugged in")
     func noDevice() async {
         #expect(USBOwners(ofDeviceAt: 0) == USBOwners())
@@ -218,19 +318,46 @@ private final class StandInMac: FixConnectionSystem {
     var restarts = 0
     var refuses = false
     var ignoresSignal = false
+    /// The phone stays in use after the service let go.
+    var staysInUse = false
+    /// How many looks the service still holds the phone after it was stopped.
+    var releaseTakes = 0
+    var onRelease: () -> Void = {}
+    /// A new button can't be used yet.
+    var isEarly = false
     private(set) var stopped: [ServiceProcess] = []
+    /// Where somebody looked.
+    private(set) var places: Set<UInt64> = []
+    var onUse: () async -> Void = {}
+    var onNextUse: () -> Void = {}
     var onLook: () -> Void = {}
     var onStop: () async -> Void = {}
 
-    var isFree: Bool { use.holder == .unknown(adbHasDevice: false) }
+    var isFree: Bool { use.holder == .unknown(adbHasDevice: false) && !staysInUse }
 
     nonisolated static func process(_ number: UInt32) -> ServiceProcess { ServiceProcess(id: 1000, version: number) }
 
     func timePassed() { onLook() }
 
+    func notEarly() async throws { try await waitUntil { !isEarly } }
+
     nonisolated func use(ofPhoneAt location: UInt64) async -> PhoneUse {
-        #expect(location == 7)
-        return await use
+        await look(at: location)
+    }
+
+    private func look(at location: UInt64) async -> PhoneUse {
+        places.insert(location)
+        let seen = use
+        onNextUse()
+        await onUse()
+        if releaseTakes > 0, !stopped.isEmpty {
+            releaseTakes -= 1
+            if releaseTakes == 0 {
+                onRelease()
+                use.holder = .unknown(adbHasDevice: false)
+            }
+        }
+        return seen
     }
 
     nonisolated func stop(_ process: ServiceProcess) async -> Bool { await stopNow(process) }
@@ -238,7 +365,7 @@ private final class StandInMac: FixConnectionSystem {
     private func stopNow(_ process: ServiceProcess) async -> Bool {
         stopped.append(process)
         await onStop()
-        guard !refuses, !ignoresSignal else { return !refuses }
+        guard !refuses, !ignoresSignal, releaseTakes == 0 else { return !refuses }
         if restarts > 0 {
             restarts -= 1
             use.holder = .service(Self.process(UInt32(stopped.count + 1)))

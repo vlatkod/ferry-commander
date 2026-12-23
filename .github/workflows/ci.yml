@@ -136,10 +136,9 @@ jobs:
       - run: hardware-kit/start.sh check
 
       # Xcode builds the core for the app and for its tests, with build-core.sh.
-      # Nothing is signed, so no Apple account or key is needed. One version is
-      # built for tests and the other as released, for both processors: that
-      # covers everything without building each version twice. The Homebrew
-      # version is the one to test, because only it has "Fix Connection".
+      # Nothing is signed, so no Apple account or key is needed. The tests run in the
+      # Homebrew version, because only it has "Fix Connection". Both versions are then
+      # built as released, for both processors.
       - name: Build the Homebrew version of the Mac app and run its tests
         run: >
           xcodebuild test -quiet -project macos/Tether.xcodeproj -scheme Tether-Homebrew
@@ -151,23 +150,35 @@ jobs:
         run: |
           macos/sync-text.sh
           git diff --exit-code -- '*.xcstrings'
-      - name: Build the App Store version of the Mac app
-        run: >
-          xcodebuild build -quiet -project macos/Tether.xcodeproj -scheme Tether-AppStore
-          -configuration Release-AppStore -destination 'generic/platform=macOS'
-          -derivedDataPath build CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
-      # The first check makes sure that the second one looks for the right name.
+      - name: Build both versions of the Mac app as released
+        run: |
+          for version in AppStore Homebrew; do
+            xcodebuild build -quiet -project macos/Tether.xcodeproj -scheme "Tether-$version" \
+              -configuration "Release-$version" -destination 'generic/platform=macOS' \
+              -derivedDataPath build CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+          done
+      # The first check makes sure that the others look for the right name.
       - name: Check that only the tests contain the virtual phone
         run: |
           products=build/Build/Products
           grep -q VirtualPhone "$products/Debug-Homebrew/TetherTests.xctest/Contents/MacOS/TetherTests"
-          if grep -q -e VirtualPhone -e virtual_device \
-            "$products/Release-AppStore/Tether.app/Contents/MacOS/Tether"
-          then
-            echo "::error::The virtual phone is in the released app."
-            exit 1
-          fi
-      - name: Check that the App Store version can't stop other processes
-        run: >
-          macos/check-app-store.sh build/Build/Products/Release-AppStore/Tether.app
-          build/Build/Products/Debug-Homebrew/Tether.app
+          for version in AppStore Homebrew; do
+            app="$products/Release-$version/Tether.app/Contents/MacOS/Tether"
+            test -f "$app"
+            if grep -q -e VirtualPhone -e virtual_device "$app"; then
+              echo "::error::The virtual phone is in the released app ($version)."
+              exit 1
+            fi
+          done
+      # The check itself has to fail for an app that isn't there, and for the wrong one.
+      - name: Check that the App Store version has nothing of "Fix Connection"
+        run: |
+          products=build/Build/Products
+          homebrew="$products/Release-Homebrew/Tether.app"
+          macos/check-app-store.sh "$products/Release-AppStore/Tether.app" "$homebrew"
+          for wrong in "$products/missing/Tether.app" "$homebrew"; do
+            if macos/check-app-store.sh "$wrong" "$homebrew" 2>/dev/null; then
+              echo "::error::check-app-store.sh accepts $wrong."
+              exit 1
+            fi
+          done

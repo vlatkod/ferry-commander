@@ -36,8 +36,11 @@
     "Quit Android Studio and similar tools. If that doesn’t help, run “adb kill-server” in Terminal. Tether then connects by itself." : {
       "comment" : "Below “… is in use by the Android tool adb”. “adb kill-server” is a command and stays as it is. “Tether” is the app’s name."
     },
-    "That didn’t help, because macOS took the device again. Try the steps above instead." : {
+    "That didn’t help. The device is still in use. Try the steps above instead." : {
       "comment" : "Appears after “Fix Connection” didn’t help. The device is a phone. Three steps are shown above it."
+    },
+    "The device is still in use." : {
+      "comment" : "Appears after “Try Again” if another app still uses the phone. The text above says which app to quit."
     },
     "The macOS service didn’t stop. Try the steps above instead." : {
       "comment" : "Appears after “Fix Connection” didn’t help. Three steps are shown above it."

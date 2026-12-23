@@ -304,7 +304,8 @@ to its number, so it can't reach another process that got the same number. That 
 
 **Photos and Image Capture** import through that service. While one of them is open, there
 is no button, only the advice to quit it when the import is finished. Tether can't tell
-whether other apps are importing, so the text above the button mentions it.
+whether other apps are importing, so the text above the button mentions it. When Photos is
+quit, the button replaces "Try Again", so it can't be used in its first second.
 
 **After stopping it**, the app connects at once, because macOS can start the service again
 at any time. After three tries it says that this didn't help, and shows the steps. The core
@@ -312,8 +313,8 @@ goes on trying by itself all the time.
 
 **Left out of the App Store version:** all of it is in files called `FixConnection…`, with
 a string catalog of their own. `AppStore.xcconfig` excludes them, and `#if HOMEBREW` marks
-the places that use them. CI searches the built app with `macos/check-app-store.sh`. To
-remove the feature, delete those files and places.
+the places that use them. CI searches the built app with `macos/check-app-store.sh`, whose
+comment says what that proves. To remove the feature, delete those files and places.
 
 ## Access to Mac folders
 

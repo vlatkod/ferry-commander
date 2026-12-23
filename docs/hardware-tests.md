@@ -60,6 +60,11 @@ rest has to be [tried by hand](#fix-connection-by-hand).
 
 Use the Homebrew version of the Mac app, and nothing else that uses the phone.
 
+**First make sure that no app is importing** from a camera, an iPhone or a memory card. The
+button stops the service that does this, for all devices.
+
+If `adb` is running, quit Android Studio and similar apps, and end it with `killall adb`.
+
 1. **Without other apps.** Quit Photos and Image Capture. Unlock the phone, plug it in and
    choose File transfer. Wait 15 seconds. If Tether connects, unplug the phone and try up to
    five times. Note what Tether says when it doesn't connect.
@@ -78,7 +83,7 @@ Use the Homebrew version of the Mac app, and nothing else that uses the phone.
 5. **With Photos.** Open Photos, plug the phone in and open Tether. There must be no "Fix
    Connection", only the advice to quit Photos. Quit it. Note whether Tether connects
    by itself. Do the same with Image Capture.
-6. **With adb.** Turn on USB debugging and run `adb devices`. Note whether Tether connects,
+6. **With adb.** Turn on USB debugging and run `adb devices`, which starts `adb` again. Note whether Tether connects,
    and what it says if it doesn't.
 
 ## The tests

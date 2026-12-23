@@ -12,10 +12,17 @@ enum FixConnectionWording {
     static func message(_ fix: FixConnection, _ id: DeviceId, device: String, stillFails: Bool) -> PaneMessage? {
         guard let use = fix.uses[id] else { return nil }
         // Has the steps, and the result of “Try Again”.
-        guard var message = PaneMessage(.device(.inUse), device: device, stillFails: stillFails) else { return nil }
+        guard let usual = PaneMessage(.device(.inUse), device: device, stillFails: stillFails) else { return nil }
+        var message = usual
         let name = SafeText.quoted(device)
-        let steps = message.steps
         message.steps = []
+        // The usual result speaks of the apps in the steps.
+        if message.result != nil {
+            message.result = String(
+                localized: "The device is still in use.", table: "FixConnection", bundle: #bundle,
+                comment: "Appears after “Try Again” if another app still uses the phone. The text above says which app to quit."
+            )
+        }
         switch use.holder {
         case .service where use.importers.isEmpty:
             message.title = usedByMacOS(name)
@@ -24,9 +31,9 @@ enum FixConnectionWording {
                 table: "FixConnection", bundle: #bundle,
                 comment: "Says what the button “Fix Connection” will do, before the user clicks it. Use the same words as the button."
             )
-            message.result = fix.problems[id].map(text)
-            if message.result != nil { message.steps = steps }
+            message.result = nil
             message.action = .fixConnection
+            message.isActionOff = fix.isNew(id)
         case .service:
             let apps = use.importers.map(SafeText.shown).formatted(.list(type: .and))
             message.title = usedByMacOS(name)
@@ -67,13 +74,22 @@ enum FixConnectionWording {
                 comment: "Below “… is in use by the terminal app”. “Tether” is the name of both apps."
             )
         case .unknown(let adbHasDevice):
-            message.steps = steps
+            message = usual
             guard adbHasDevice else { break }
             message.steps.append(String(
                 localized: "If it’s still in use, run “adb kill-server” in Terminal. The Android tool adb has the device open too.",
                 table: "FixConnection", bundle: #bundle,
                 comment: "Last step for a phone that another app uses. “adb kill-server” is a command and stays as it is."
             ))
+        }
+        if let problem = fix.problems[id] {
+            switch use.holder {
+            case .service, .unknown:
+                message.result = text(problem)
+                if message.steps.isEmpty { message.steps = usual.steps }
+            case .app, .adb, .terminalApp:
+                break
+            }
         }
         return message
     }
@@ -95,7 +111,7 @@ enum FixConnectionWording {
             )
         case .takenAgain:
             String(
-                localized: "That didn’t help, because macOS took the device again. Try the steps above instead.",
+                localized: "That didn’t help. The device is still in use. Try the steps above instead.",
                 table: "FixConnection", bundle: #bundle,
                 comment: "Appears after “Fix Connection” didn’t help. The device is a phone. Three steps are shown above it."
             )

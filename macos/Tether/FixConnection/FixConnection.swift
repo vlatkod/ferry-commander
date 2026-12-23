@@ -15,7 +15,8 @@ final class FixConnection {
     enum Problem {
         /// The service doesn't end.
         case notStopped
-        /// The service started again and was faster.
+        /// The service ended, but the phone is in use again. Usually the service started again
+        /// and was faster.
         case takenAgain
     }
 
@@ -24,6 +25,8 @@ final class FixConnection {
     /// Why fixing didn't help the last time.
     private(set) var problems: [DeviceId: Problem] = [:]
     private var fixing: Set<DeviceId> = []
+    /// Runs for a moment after fixing becomes possible. See `isNew`.
+    private var arming: [DeviceId: Task<Void, Never>] = [:]
 
     private let devices: DeviceList
     private let system: any FixConnectionSystem
@@ -85,13 +88,27 @@ final class FixConnection {
         let use = await system.use(ofPhoneAt: device.location)
         // It may be free or somewhere else by now.
         guard let now = devices[id], now.status == .inUse, now.location == device.location else { return nil }
+        let couldFix = canFix(id)
         if uses[id] != use { uses[id] = use }
+        if canFix(id), !couldFix, !isFixing(id) { arm(id) }
         return use
+    }
+
+    private func arm(_ id: DeviceId) {
+        arming[id]?.cancel()
+        arming[id] = Task { [weak self, pause] in
+            try? await pause(.seconds(1))
+            if !Task.isCancelled { self?.arming[id] = nil }
+        }
     }
 
     // MARK: Fixing
 
     func isFixing(_ id: DeviceId) -> Bool { fixing.contains(id) }
+
+    /// Fixing became possible only just now. The button replaces “Try Again” when Photos is
+    /// quit, and a click or key meant for that must not stop anything.
+    func isNew(_ id: DeviceId) -> Bool { arming[id] != nil }
 
     /// Whether the macOS service holds the phone, and nothing speaks against stopping it. If
     /// Photos or Image Capture is open, the user may be importing, so only they can decide
@@ -108,25 +125,35 @@ final class FixConnection {
     /// Stops the macOS service that holds the phone, and connects. Only for a click on the
     /// button that says so. The core goes on trying by itself, whatever comes of this.
     func fix(_ id: DeviceId) async {
-        guard canFix(id), !isFixing(id) else { return }
+        guard canFix(id), !isNew(id), !isFixing(id) else { return }
         fixing.insert(id)
         defer { fixing.remove(id) }
         problems[id] = nil
 
         var held: [ServiceProcess] = []
+        var hasStopped = false
         for _ in 0..<Self.tries {
             // What was known when the user clicked may be out of date.
             guard let use = await look(at: id) else { return }
             if let process = Self.service(in: use) {
                 held.append(process)
                 // It may have ended by itself, so the phone is tried in any case.
-                _ = await system.stop(process)
+                if await system.stop(process) { hasStopped = true }
                 await waitUntilReleased(id, by: process)
             }
             guard await connects(id) == false else { return }
         }
-        guard let use = await look(at: id), let process = Self.service(in: use) else { return }
-        let problem = held.contains { $0 != process } ? Problem.takenAgain : .notStopped
+        guard let use = await look(at: id) else { return }
+        let problem: Problem
+        switch use.holder {
+        case .service(let process) where !held.isEmpty:
+            problem = held.contains { $0 != process } ? .takenAgain : .notStopped
+        case .unknown where hasStopped:
+            problem = .takenAgain
+        case .service, .unknown, .app, .adb, .terminalApp:
+            // Nothing was tried, or the pane says who has the phone now.
+            return
+        }
         problems[id] = problem
         announce(FixConnectionWording.text(problem))
     }
