@@ -19,6 +19,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building or releasing guide yet |
 | `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders and changes. No copying or queue yet |
+| `hardware-kit/` | Rust: runs the [hardware tests](hardware-kit.md) on real phones. For development only, never released | Exists. No results from real phones yet |
 | `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones in one pane, and has folder access in Settings. No copying, changes to files or second pane yet |
 | `.github/` | Workflows, website link check, issue and pull request templates | Started. No release workflow yet |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
@@ -310,6 +311,12 @@ both versions of the app.
 Core tests use the virtual device in `mtp-rs`. It cannot stand in for real phones
 when it comes to connecting, locking or speed, so those are covered by the
 [hardware tests](requirements.md#hardware-tests).
+
+`hardware-kit/` runs those. It makes every change through the core, and uses `mtp-rs`
+directly only to read what the core can't yet: previews, parts of a file and the phone's
+model. Its own tests run it from start to finish with a virtual phone.
+`hardware-kit/start.sh sandboxed` puts it into an app with the entitlements of the App Store
+version, signed for one Mac. Results go to [hardware-tests.md](hardware-tests.md).
 
 The Mac app's unit tests run without starting the app: the test target compiles
 the app's source files itself, except `TetherApp.swift`. Code that keeps settings

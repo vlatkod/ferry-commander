@@ -14,7 +14,7 @@ replacing or deleting needs a test that fails when the protection is broken.
 
 ## Ways to help
 
-- **Try your phone.** Send a
+- **Try your phone.** Run the [hardware tests](docs/hardware-kit.md), or send a
   [device report](https://github.com/vlatkod/tether-commander/issues/new?template=device-report.yml).
   No programming needed.
 - **Fix or build something.** Look through the
@@ -85,6 +85,16 @@ cargo test --locked -p tether-core --test devices
 The virtual device cannot show how real phones connect, lock or how fast they
 are. If your change depends on that, mark the assumption in a comment and say in
 the pull request that it is not verified on hardware.
+
+[docs/hardware-kit.md](docs/hardware-kit.md) says how to run the hardware tests on a real
+phone. This runs the same tool with a virtual one, also inside the App Sandbox:
+
+```sh
+hardware-kit/start.sh check
+```
+
+It lists the USB devices of your Mac, like the tests with the virtual device, but works only
+with the virtual phone. You can leave a real one connected.
 
 ## The Mac app
 

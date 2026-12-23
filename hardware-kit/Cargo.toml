@@ -1,0 +1,40 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# For development only. It is never released and no app contains it.
+[package]
+name = "tether-hardware-kit"
+description = "Runs the hardware tests of Tether on a real phone and writes a report"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# A phone made of a folder, and somebody who answers every question. Refused in
+# release builds, which are what people run with real phones.
+virtual-phone = ["mtp-rs/virtual-device", "dep:tempfile"]
+
+[dependencies]
+clap.workspace = true
+futures-executor.workspace = true
+# For what the core can't do yet: thumbnails, reading a part of a file, and what the
+# phone says about itself. The kit only reads with it. Every change goes through the
+# core, with its protections.
+mtp-rs.workspace = true
+rustix = { workspace = true, features = ["termios"] }
+serde.workspace = true
+serde_json.workspace = true
+tempfile = { workspace = true, optional = true }
+tether-core.workspace = true
+
+[dev-dependencies]
+mtp-rs = { workspace = true, features = ["virtual-device"] }
+rustix = { workspace = true, features = ["pty"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true
