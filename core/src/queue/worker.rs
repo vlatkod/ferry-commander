@@ -4,7 +4,7 @@
 
 //! Copies and moves on a thread of its own, one transfer after the other for one device.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -19,7 +19,8 @@ use super::record::{OriginalIs, SavedFile, Unfinished};
 use super::{QueueLeftover, Route, TransferError};
 use crate::follow::{Follow, Stamp, Survey, Temporary, Version};
 use crate::guard::{
-    Answer, Found, Guard, Ledger, Locate, Located, MacCopy, Numbers, place_on_device, storage_key,
+    DeviceCopy, Findings, Found, Guard, Ledger, Locate, Located, MacCopy, Numbers, Twin,
+    storage_key,
 };
 use crate::mac_folder::{MacItem, Replaceable};
 use crate::moving::delete_empty_mac_folder;
@@ -140,12 +141,12 @@ impl Worker<'_> {
                 }
             }
             Task::Run(job) => {
-                let mut seen = Answer::new();
-                let end = self.run(&job, &mut seen).await;
+                let mut findings = Findings::default();
+                let end = self.run(&job, &mut findings).await;
                 if let Err(end) = &end {
                     self.report(job.id, end);
                 }
-                self.shared.board().finish(job.id, end, seen);
+                self.shared.board().finish(job.id, end, findings);
             }
         }
     }
@@ -204,7 +205,7 @@ impl Worker<'_> {
                 total: (1, 0),
                 target: Target::Device(self.device.clone(), storage.id),
                 free: 0,
-                seen: Answer::new(),
+                findings: Findings::default(),
             });
         }
         let shared = self.shared;
@@ -221,7 +222,7 @@ impl Worker<'_> {
                 let folder = self.open(into)?;
                 let (into_path, into) = (into, &folder.folder);
                 let mut done = job.files.clone();
-                for file in self.settle(job, original, (into_path, into)) {
+                for file in self.settle(job, original, (into_path, into), &guard) {
                     done.insert(file.path.clone(), file);
                 }
                 let plan = plan_pull(&link.session, storage.id, original, *kind, *modified, job);
@@ -238,21 +239,30 @@ impl Worker<'_> {
                 let is_single = matches!(kind, EntryKind::File { .. }) && !done.is_empty();
                 let is_done = |file: &Version| is_single || is_same(done.get(&file.path), file);
                 let survey = link.session.survey_pull(request, &plan, &is_done, &guard)?;
+                let mut findings = guard.into_findings();
+                if job.is_first_look {
+                    let is_there = |twin: &Twin| match twin {
+                        Twin::Mac(copy) => is_in_place(copy, locate(copy)),
+                        Twin::Device(_) => false,
+                    };
+                    let twins = &mut findings.twins;
+                    twins.retain(|_, twins| !twins.iter().all(is_there));
+                }
                 Ok(Prepared {
                     survey,
                     total: plan.total(),
                     target: Target::Mac(into.identity()?.0),
                     free: into.free()?,
-                    seen: guard.into_seen(),
+                    findings,
                 })
             }
             Route::ToDevice { original, into } => {
-                let prepared = |survey, total, seen| Prepared {
+                let prepared = |survey, total, findings| Prepared {
                     survey,
                     total,
                     target: Target::Device(self.device.clone(), storage.id),
                     free: storage.free,
-                    seen,
+                    findings,
                 };
                 let is_done = |file: &Version| is_same(job.files.get(&file.path), file);
                 let opened = self.open_original(original).map_err(End::Failed);
@@ -262,7 +272,7 @@ impl Worker<'_> {
                 let (plan, from, name) = match plan {
                     Ok(plan) => plan,
                     Err(error) if is_moved_away(job, &error) => {
-                        return Ok(prepared(Survey::default(), (0, 0), Answer::new()));
+                        return Ok(prepared(Survey::default(), (0, 0), Findings::default()));
                     }
                     Err(error) => return Err(error),
                 };
@@ -277,13 +287,17 @@ impl Worker<'_> {
                 let known = Some(&mut self.known);
                 let survey = session.survey_push(request, &plan, &is_done, &guard, known);
                 let (survey, _) = survey.await?;
-                Ok(prepared(survey, plan.total(), guard.into_seen()))
+                let mut findings = guard.into_findings();
+                if job.is_first_look {
+                    drop_twins_in_place(session, storage.id, &mut findings).await?;
+                }
+                Ok(prepared(survey, plan.total(), findings))
             }
         }
     }
 
     #[expect(clippy::too_many_lines, reason = "two directions, step by step")]
-    async fn run(&mut self, job: &Job, seen: &mut Answer) -> Result<(), End> {
+    async fn run(&mut self, job: &Job, findings: &mut Findings) -> Result<(), End> {
         if job.is_complete() {
             return Ok(());
         }
@@ -337,7 +351,7 @@ impl Worker<'_> {
                         &mut follower,
                     )
                     .await?;
-                *seen = guard.into_seen();
+                *findings = guard.into_findings();
                 if let Some(file) = follower.wrong_original.take() {
                     let route = Route::ToMac {
                         original: original.clone(),
@@ -388,7 +402,7 @@ impl Worker<'_> {
                         Some(&mut self.known),
                     )
                     .await?;
-                *seen = guard.into_seen();
+                *findings = guard.into_findings();
                 for folder in report.incomplete_folders() {
                     let path = folder.folder.to_string_lossy().into_owned();
                     follower.add_problem(path, folder.reason.clone().into());
@@ -419,6 +433,7 @@ impl Worker<'_> {
         job: &Job,
         original: &DevicePath,
         (into_path, into): (&Path, &MacFolder),
+        guard: &Guard<'_>,
     ) -> Vec<Version> {
         let mut settled = Vec::new();
         if job.decision == Some(OnConflict::KeepBoth) {
@@ -456,14 +471,15 @@ impl Worker<'_> {
             if left.len() != usize::from(has_old) {
                 continue;
             }
+            // Another transfer has put it there.
+            if guard.is_known(folder, &name, &file) {
+                continue;
+            }
             if has_old {
                 let path = &copy.original.path;
                 self.shared.board().keep_unfinished(job.id, path);
             }
-            let numbers = Numbers {
-                folder: place,
-                file: file.identity(),
-            };
+            let numbers = Numbers::new(place, &file);
             let copied = MacCopy {
                 into: into_path.into(),
                 folders: folders.clone(),
@@ -471,19 +487,26 @@ impl Worker<'_> {
                 numbers,
             };
             let ledger = Arc::clone(&self.shared.board().ledger);
-            ledger.add_on_mac(copied, file.is_empty());
+            ledger.add_on_mac(copied);
             let path = [folders, vec![name]].concat().join("/");
-            self.add_settled(job, copy, path, Some(numbers));
+            self.add_settled(job, copy, path, (Some(numbers), None));
             settled.push(copy.original.clone());
         }
         settled
     }
 
-    fn add_settled(&self, job: &Job, copy: &Unfinished, path: String, numbers: Option<Numbers>) {
+    fn add_settled(
+        &self,
+        job: &Job,
+        copy: &Unfinished,
+        path: String,
+        (numbers, modified): (Option<Numbers>, Option<DateTime>),
+    ) {
         let file = SavedFile {
             original: copy.original.clone(),
             copy: path,
             numbers,
+            modified,
             original_is: if job.moves {
                 OriginalIs::Kept(KeptReason::Interrupted)
             } else {
@@ -589,19 +612,30 @@ impl Worker<'_> {
             && !names.contains_key(name)
         {
             // It has its final name, or it was never there.
-            let is_complete = names.get(file).is_some_and(|seen| {
+            let seen = names.get(file).filter(|seen| {
                 !seen.is_folder
                     && !seen.is_duplicate
                     && seen.size == copy.original.size
                     && !old.is_some_and(|old| old.is(&Found::on_device(seen)))
             });
             let keeps_both = job.decision == Some(OnConflict::KeepBoth);
-            if is_complete && !keeps_both && !job.is_over && has_original {
-                let path = into.child(file)?.to_string();
-                let place = storage_key(self.device, &job.storage);
-                let ledger = Arc::clone(&self.shared.board().ledger);
-                ledger.add_on_device(place_on_device(&place, &path));
-                self.add_settled(job, copy, path, None);
+            let path = into.child(file)?.to_string();
+            let place = storage_key(self.device, &job.storage);
+            let ledger = Arc::clone(&self.shared.board().ledger);
+            if let Some(seen) = seen
+                && !keeps_both
+                && !job.is_over
+                && has_original
+                // Another transfer has put it there.
+                && !ledger.has_on_device(&place, &path)
+            {
+                let copied = DeviceCopy {
+                    path: path.clone(),
+                    size: seen.size,
+                    modified: seen.modified,
+                };
+                ledger.add_on_device(&place, copied);
+                self.add_settled(job, copy, path, (None, seen.modified));
             }
         } else if has_original {
             self.known = None;
@@ -703,7 +737,7 @@ impl Follower<'_> {
     async fn note_copy(
         &mut self,
         original: Version,
-        (copy, numbers): (String, Option<Numbers>),
+        (copy, numbers, modified): (String, Option<Numbers>, Option<DateTime>),
         delete: impl Future<Output = Result<(), KeptReason>>,
     ) {
         let id = self.job.id;
@@ -711,6 +745,7 @@ impl Follower<'_> {
             original,
             copy,
             numbers,
+            modified,
             original_is: if self.job.moves {
                 OriginalIs::Leaving
             } else {
@@ -739,7 +774,7 @@ impl Follower<'_> {
         let mut board = self.shared.board();
         board.note(self.job.id, |outcome| {
             outcome.skipped += 1;
-            if self.job.decision.is_none() {
+            if self.job.decision != Some(OnConflict::Skip) {
                 outcome.first_conflict.get_or_insert(path);
             }
         });
@@ -853,7 +888,7 @@ impl Follow<PulledFile> for Follower<'_> {
                         let copies = copies.ok_or(KeptReason::Problem)?;
                         session.delete_original(copy, copies).await
                     };
-                    let place = (place.join("/"), Some(copy.copy().numbers));
+                    let place = (place.join("/"), Some(copy.copy().numbers), None);
                     self.note_copy(copy.version(), place, delete).await;
                 }
                 FileResult::Skipped => {
@@ -913,8 +948,12 @@ impl Follow<PushedFile> for Follower<'_> {
                             .await
                     };
                     let place = copy.path().to_string();
-                    self.note_copy(copy.version(&file.original), (place, None), delete)
-                        .await;
+                    self.note_copy(
+                        copy.version(&file.original),
+                        (place, None, copy.modified),
+                        delete,
+                    )
+                    .await;
                 }
                 PushResult::Skipped => self.note_skipped(path),
                 PushResult::LeftOut(LeftOut::MacOnly) => {}
@@ -1010,6 +1049,49 @@ fn open_below(folder: &MacFolder, names: &[String]) -> Result<Below, PullError> 
 }
 
 /// Looks for a copy that this queue has made.
+/// Whether a copy is still where it was made, so that a file somewhere else isn't it.
+fn is_in_place(copy: &MacCopy, now: Option<Located>) -> bool {
+    let file = now.and_then(|now| now.file);
+    file.is_some_and(|file| file.1 == copy.numbers.file.1)
+}
+
+/// Like [`is_in_place`], for copies on the device.
+async fn drop_twins_in_place(
+    session: &Arc<Session>,
+    storage: StorageId,
+    findings: &mut Findings,
+) -> Result<(), End> {
+    let mut folders = HashMap::new();
+    let twins = std::mem::take(&mut findings.twins);
+    for (original, copies) in twins {
+        let mut is_there = true;
+        for copy in &copies {
+            let path = match copy {
+                Twin::Device(path) => DevicePath::new(path)?,
+                Twin::Mac(_) => continue,
+            };
+            let Some((folder, name)) = path.split() else {
+                continue;
+            };
+            let key = folder.to_string();
+            if !folders.contains_key(&key) {
+                let names = match session.find_folder(storage, &folder).await {
+                    Ok(folder) => session.names(folder).await?,
+                    Err(Error::NotFound) => None,
+                    Err(error) => return Err(error.into()),
+                };
+                folders.insert(key.clone(), names);
+            }
+            let names = folders.get(&key).and_then(Option::as_ref);
+            is_there &= names.is_some_and(|names| names.contains_key(name));
+        }
+        if !is_there {
+            findings.twins.insert(original, copies);
+        }
+    }
+    Ok(())
+}
+
 fn locate(shared: &Shared, copy: &MacCopy) -> Option<Located> {
     let into = open_folder(shared, &copy.into).ok()?;
     let Ok(Below::Folder(folder)) = open_below(&into.folder, &copy.folders) else {

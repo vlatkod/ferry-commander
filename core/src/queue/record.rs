@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::{Route, TransferOutcome, TransferState};
 use crate::follow::{Temporary, Version};
 use crate::guard::{Answer, Numbers};
-use crate::{DeviceId, KeptReason, OnConflict, Storage};
+use crate::{DateTime, DeviceId, KeptReason, OnConflict, Storage};
 
 /// One line of the file.
 #[derive(Clone, Serialize, Deserialize)]
@@ -48,6 +48,8 @@ pub(super) struct Saved {
     pub(super) asks: bool,
     /// What to do about them, as far as it is known.
     pub(super) decision: Option<OnConflict>,
+    /// The number of the latest question, or 0.
+    pub(super) asked: u64,
     pub(super) state: SavedState,
     /// Unfinished copies that may still be there.
     pub(super) unfinished: Vec<Unfinished>,
@@ -87,6 +89,7 @@ impl From<TransferState> for SavedState {
         match state {
             TransferState::Queued
             | TransferState::Asking
+            | TransferState::EarlierCopyMissing
             | TransferState::Running
             | TransferState::Verifying
             | TransferState::Interrupted
@@ -108,6 +111,8 @@ pub(super) struct SavedFile {
     pub(super) copy: String,
     /// To recognise it on the Mac.
     pub(super) numbers: Option<Numbers>,
+    /// The date that the device gave it.
+    pub(super) modified: Option<DateTime>,
     pub(super) original_is: OriginalIs,
 }
 
@@ -126,7 +131,8 @@ impl Saved {
     /// The file can be damaged or changed by someone else, so what it says has to make
     /// sense before anything is done with it.
     pub(super) fn is_valid(&self) -> bool {
-        self.id != 0 && self.id != u64::MAX && self.route.is_valid()
+        let numbers = [self.id, self.operation, self.asked];
+        self.id != 0 && !numbers.contains(&u64::MAX) && self.route.is_valid()
     }
 }
 

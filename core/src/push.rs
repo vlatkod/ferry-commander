@@ -28,7 +28,7 @@ use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
 use crate::follow::{Alone, Follow, Stamp, Survey, Temporary, Version};
-use crate::guard::{Found, Guard, Ledger, Verdict};
+use crate::guard::{DeviceCopy, Found, Guard, Ledger, Verdict};
 use crate::mac_folder::{Copied, MacItem, Original, is_same_date, numbered, with_suffix};
 use crate::name::{fold, is_same_name, is_taken};
 use crate::pull::{MAX_DEPTH, Meter};
@@ -175,6 +175,8 @@ pub struct VerifiedUpload {
     object: ObjectId,
     path: DevicePath,
     date_kept: bool,
+    /// The date that the device gives the copy.
+    pub(crate) modified: Option<DateTime>,
 }
 
 impl VerifiedUpload {
@@ -633,7 +635,7 @@ impl Session {
                             Verdict::Replace => {}
                             // It fails later, and says why.
                             Verdict::Keep => continue,
-                            Verdict::Ask => survey.add_conflict(&original),
+                            Verdict::Ask | Verdict::Missing => survey.add_conflict(&original),
                         }
                         if can_delete { seen.size } else { 0 }
                     }
@@ -1185,7 +1187,7 @@ fn target(
             match verdict(old, &seen) {
                 Verdict::Replace => {}
                 Verdict::Keep => return Err(NameError::Taken),
-                Verdict::Ask => return Ok(Target::Skip),
+                Verdict::Ask | Verdict::Missing => return Ok(Target::Skip),
             }
             Ok(Target::Replace(Old {
                 seen,
@@ -1450,7 +1452,11 @@ impl Run<'_> {
             };
             let result = match result {
                 Ok(Some(copy)) => {
-                    self.job.guard.add_on_device(&copy.path.to_string());
+                    self.job.guard.add_on_device(DeviceCopy {
+                        path: copy.path.to_string(),
+                        size: copy.size(),
+                        modified: copy.modified,
+                    });
                     PushResult::Complete(copy)
                 }
                 Ok(None) => PushResult::Skipped,
@@ -1811,6 +1817,7 @@ impl Run<'_> {
         let date = original.version.date();
         Ok(Some(VerifiedUpload {
             date_kept: date.is_some_and(is_kept),
+            modified: entry.modified,
             original,
             storage: folder.0,
             object,

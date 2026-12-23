@@ -6,8 +6,8 @@
 //!
 //! The rule: "Replace" may only replace a file that was there when the question it
 //! answers was looked up, that is still the same file, and that no transfer of this queue
-//! put there. If that isn't certain, the user is asked again. After a move, a copy is the
-//! only one there is, so replacing it would lose a file.
+//! put there. If that isn't certain, nothing is replaced. After a move, a copy is the only
+//! one there is, so replacing it would lose a file.
 //!
 //! This needs two things. [`Ledger`] knows every copy that the queue has made, by its
 //! folder and name and by the number of the file: a copy that was edited can have another
@@ -17,6 +17,10 @@
 //! No number is compared with one that was saved earlier unless that is safe. A Mac
 //! numbers a drive anew each time it is connected, and a phone its files and storages. So
 //! the copies are looked up again, and phones and storages count by what they are.
+//!
+//! A copy that somebody moved to another drive, or anywhere on a phone, can't be
+//! recognised. But a file with its size and date looks like it. An answer that was given
+//! before there was a question doesn't cover such a file.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -29,7 +33,7 @@ use crate::follow::Stamp;
 use crate::mac_folder::{MacFolder, Replaceable};
 use crate::name::fold;
 use crate::session::Seen;
-use crate::{DeviceId, Storage};
+use crate::{DateTime, DeviceId, Storage};
 
 /// What to do with a file that has the name of a copy, after "Replace".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,8 +41,10 @@ pub(crate) enum Verdict {
     Replace,
     /// It is a copy that has to stay.
     Keep,
-    /// The answer doesn't cover this file, or nobody can tell where it comes from.
+    /// The answer doesn't cover this file.
     Ask,
+    /// An earlier copy can't be looked up, and this could be it.
+    Missing,
 }
 
 /// A file that was in the way when somebody looked.
@@ -103,10 +109,54 @@ pub(crate) struct MacCopy {
     pub(crate) numbers: Numbers,
 }
 
+/// What tells a copy on the Mac apart from other files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) struct Numbers {
     pub(crate) folder: Identity,
     pub(crate) file: Identity,
+    size: u64,
+    /// In seconds.
+    modified: i64,
+}
+
+impl Numbers {
+    pub(crate) fn new(folder: Identity, file: &Replaceable) -> Self {
+        let (size, (modified, _)) = file.version();
+        Self {
+            folder,
+            file: file.identity(),
+            size,
+            modified,
+        }
+    }
+}
+
+/// A copy on a device, as it was when it was made.
+#[derive(Debug, Clone)]
+pub(crate) struct DeviceCopy {
+    pub(crate) path: String,
+    pub(crate) size: u64,
+    pub(crate) modified: Option<DateTime>,
+}
+
+/// An earlier copy that looks like a file in the way.
+#[derive(Debug)]
+pub(crate) enum Twin {
+    Mac(Arc<MacCopy>),
+    /// Its path on the same device and storage.
+    Device(String),
+}
+
+/// What a guard has noticed, by the path of the original.
+#[derive(Debug, Default)]
+pub(crate) struct Findings {
+    /// The files in the way that the answer doesn't cover. The next question is about
+    /// these.
+    pub(crate) files: Answer,
+    /// Those that could be an earlier copy that can't be looked up.
+    pub(crate) missing: HashSet<String>,
+    /// Those that look like an earlier copy.
+    pub(crate) twins: HashMap<String, Vec<Twin>>,
 }
 
 /// The folder of a copy, and the file that has its name, as they are now.
@@ -126,10 +176,15 @@ pub(crate) struct Ledger(Mutex<Copies>);
 #[derive(Default)]
 struct Copies {
     /// By [`fold`]ed name, which finds more names equal than any disk does.
-    names: HashMap<String, Vec<MacCopy>>,
+    names: HashMap<String, Vec<Arc<MacCopy>>>,
     /// The same ones by the number of the file, without empty ones.
-    numbers: HashMap<u64, Vec<MacCopy>>,
+    numbers: HashMap<u64, Vec<Arc<MacCopy>>>,
+    /// The same ones by size.
+    sizes: HashMap<u64, Vec<Arc<MacCopy>>>,
+    /// From [`place_on_device`].
     on_device: HashSet<String>,
+    /// By storage and size, without empty ones.
+    device_sizes: HashMap<(String, u64), Vec<DeviceCopy>>,
 }
 
 impl Ledger {
@@ -137,13 +192,26 @@ impl Ledger {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn add_on_mac(&self, copy: MacCopy, is_empty: bool) {
-        self.copies().add(copy, is_empty);
+    pub(crate) fn add_on_mac(&self, copy: MacCopy) {
+        self.copies().add(copy);
     }
 
-    /// `place` is from [`place_on_device`].
-    pub(crate) fn add_on_device(&self, place: String) {
-        self.copies().on_device.insert(place);
+    /// `storage` is from [`storage_key`].
+    pub(crate) fn add_on_device(&self, storage: &str, copy: DeviceCopy) {
+        let mut copies = self.copies();
+        copies
+            .on_device
+            .insert(place_on_device(storage, &copy.path));
+        if copy.size > 0 {
+            let same = copies.device_sizes.entry((storage.into(), copy.size));
+            same.or_default().push(copy);
+        }
+    }
+
+    /// Whether the file with this path on a device is a copy.
+    pub(crate) fn has_on_device(&self, storage: &str, path: &str) -> bool {
+        let place = place_on_device(storage, path);
+        self.copies().on_device.contains(&place)
     }
 
     pub(crate) fn forget(&self) {
@@ -152,19 +220,41 @@ impl Ledger {
 }
 
 impl Copies {
-    fn add(&mut self, copy: MacCopy, is_empty: bool) {
-        if !is_empty {
-            let same = self.numbers.entry(copy.numbers.file.1).or_default();
-            same.push(copy.clone());
+    fn add(&mut self, copy: MacCopy) {
+        let copy = Arc::new(copy);
+        let Numbers { file, size, .. } = copy.numbers;
+        if size > 0 {
+            let same = self.numbers.entry(file.1).or_default();
+            same.push(Arc::clone(&copy));
+            let same = self.sizes.entry(size).or_default();
+            same.push(Arc::clone(&copy));
         }
         self.names.entry(fold(&copy.name)).or_default().push(copy);
     }
 
     /// The copies that a file could be.
-    fn candidates(&self, name: &str, number: Option<u64>) -> impl Iterator<Item = &MacCopy> {
+    fn candidates(&self, name: &str, number: Option<u64>) -> impl Iterator<Item = &Arc<MacCopy>> {
         let names = self.names.get(&fold(name));
         let numbers = number.and_then(|number| self.numbers.get(&number));
         names.into_iter().chain(numbers).flatten()
+    }
+
+    /// The copies that look like this file.
+    fn twins_on_mac(&self, file: &Replaceable) -> Vec<Twin> {
+        let (size, (modified, _)) = file.version();
+        let same = self.sizes.get(&size).into_iter().flatten();
+        // FAT32 only stores every second second.
+        let same = same.filter(|copy| copy.numbers.modified.abs_diff(modified) <= 2);
+        same.map(|copy| Twin::Mac(Arc::clone(copy))).collect()
+    }
+
+    fn twins_on_device(&self, storage: &str, file: &Seen) -> Vec<Twin> {
+        let same = self.device_sizes.get(&(storage.into(), file.size));
+        let same = same.into_iter().flatten().filter(|copy| {
+            let dates = copy.modified.zip(file.modified);
+            dates.is_none_or(|(copy, file)| copy == file)
+        });
+        same.map(|copy| Twin::Device(copy.path.clone())).collect()
     }
 }
 
@@ -181,7 +271,7 @@ pub(crate) fn storage_key(device: &DeviceId, storage: &Storage) -> String {
 }
 
 /// What a file on a device is called here.
-pub(crate) fn place_on_device(storage: &str, path: &str) -> String {
+fn place_on_device(storage: &str, path: &str) -> String {
     format!("{storage} {}", fold(path))
 }
 
@@ -196,9 +286,7 @@ pub(crate) struct Guard<'a> {
     storage: String,
     /// `None` if nothing can have changed since the copies were made.
     locate: Option<&'a Locate<'a>>,
-    /// The files in the way that the answer doesn't cover. The next question is about
-    /// these.
-    seen: Mutex<Answer>,
+    findings: Mutex<Findings>,
 }
 
 impl<'a> Guard<'a> {
@@ -210,7 +298,7 @@ impl<'a> Guard<'a> {
             into: Path::new("").into(),
             storage: String::new(),
             locate: None,
-            seen: Mutex::default(),
+            findings: Mutex::default(),
         }
     }
 
@@ -227,31 +315,58 @@ impl<'a> Guard<'a> {
             into,
             storage,
             locate: Some(locate),
-            seen: Mutex::default(),
+            findings: Mutex::default(),
         }
     }
 
     /// Notes a file that is in the way.
     pub(crate) fn see(&self, original: &str, found: Found) {
-        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        seen.insert(original.into(), found);
+        self.note(original, found, false, Vec::new());
     }
 
-    pub(crate) fn into_seen(self) -> Answer {
-        self.seen
+    /// What was noticed last about an original counts.
+    fn note(&self, original: &str, found: Found, is_missing: bool, twins: Vec<Twin>) {
+        let findings = self.findings.lock();
+        let mut findings = findings.unwrap_or_else(PoisonError::into_inner);
+        findings.files.insert(original.into(), found);
+        if is_missing {
+            findings.missing.insert(original.into());
+        } else {
+            findings.missing.remove(original);
+        }
+        if twins.is_empty() {
+            findings.twins.remove(original);
+        } else {
+            findings.twins.insert(original.into(), twins);
+        }
+    }
+
+    pub(crate) fn into_findings(self) -> Findings {
+        self.findings
             .into_inner()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether the answer covers this file.
-    fn is_covered(&self, original: &str, found: Found) -> Verdict {
+    /// Whether the answer covers this file. `twins` are the copies that look like it.
+    fn is_covered(
+        &self,
+        original: &str,
+        found: Found,
+        twins: impl FnOnce() -> Vec<Twin>,
+    ) -> Verdict {
         let Some(answer) = self.answer else {
             return Verdict::Replace;
         };
-        if answer.get(original).is_some_and(|asked| asked.is(&found)) {
+        let asked = answer.get(original).filter(|asked| asked.is(&found));
+        if asked.is_some_and(|asked| asked.number == found.number) {
             return Verdict::Replace;
         }
-        self.see(original, found);
+        let twins = twins();
+        // It has another number, but nothing else could have taken its place.
+        if asked.is_some() && twins.is_empty() {
+            return Verdict::Replace;
+        }
+        self.note(original, found, false, twins);
         Verdict::Ask
     }
 
@@ -302,16 +417,21 @@ impl<'a> Guard<'a> {
 
     /// `path` is the file that would be replaced.
     pub(crate) fn verdict_on_device(&self, path: &str, original: &str, old: &Seen) -> Verdict {
-        let place = place_on_device(&self.storage, path);
-        if self.ledger.copies().on_device.contains(&place) {
+        if self.ledger.has_on_device(&self.storage, path) {
             return Verdict::Keep;
         }
-        self.is_covered(original, Found::on_device(old))
+        self.is_covered(original, Found::on_device(old), || {
+            self.ledger.copies().twins_on_device(&self.storage, old)
+        })
     }
 
-    pub(crate) fn add_on_device(&self, path: &str) {
-        self.ledger
-            .add_on_device(place_on_device(&self.storage, path));
+    pub(crate) fn add_on_device(&self, copy: DeviceCopy) {
+        self.ledger.add_on_device(&self.storage, copy);
+    }
+
+    /// Whether the file with this name is a copy that is known already, or could be one.
+    pub(crate) fn is_known(&self, folder: &MacFolder, name: &str, file: &Replaceable) -> bool {
+        self.lock(folder, name).find(folder, name, file) != Some(false)
     }
 }
 
@@ -319,7 +439,7 @@ impl<'a> Guard<'a> {
 pub(crate) struct Locked<'a> {
     guard: &'a Guard<'a>,
     copies: MutexGuard<'a, Copies>,
-    located: HashMap<MacCopy, Option<Located>>,
+    located: HashMap<Arc<MacCopy>, Option<Located>>,
 }
 
 impl Locked<'_> {
@@ -330,23 +450,33 @@ impl Locked<'_> {
         original: &str,
         old: &Replaceable,
     ) -> Verdict {
-        let Ok(here) = folder.identity() else {
-            return Verdict::Ask;
-        };
+        let found = Found::on_mac(old);
+        match self.find(folder, name, old) {
+            Some(true) => Verdict::Keep,
+            Some(false) => {
+                let twins = || self.copies.twins_on_mac(old);
+                self.guard.is_covered(original, found, twins)
+            }
+            None => {
+                self.guard.note(original, found, true, Vec::new());
+                Verdict::Missing
+            }
+        }
+    }
+
+    /// Whether `old`, which has this name in this folder, is any copy of the queue. `None`
+    /// if nobody can tell.
+    fn find(&self, folder: &MacFolder, name: &str, old: &Replaceable) -> Option<bool> {
+        let here = folder.identity().ok()?;
         let mut is_certain = true;
         for copy in self.copies.candidates(name, Some(old.identity().1)) {
             match self.is_copy(copy, folder, here, name, old) {
-                Some(true) => return Verdict::Keep,
+                Some(true) => return Some(true),
                 Some(false) => {}
                 None => is_certain = false,
             }
         }
-        let found = Found::on_mac(old);
-        if !is_certain {
-            self.guard.see(original, found);
-            return Verdict::Ask;
-        }
-        self.guard.is_covered(original, found)
+        is_certain.then_some(false)
     }
 
     /// Whether `old`, which has this name in this folder, is a copy of the queue. `None`
@@ -383,13 +513,80 @@ impl Locked<'_> {
     }
 
     /// Notes a copy that has its final name.
-    pub(crate) fn add(&mut self, folders: &[String], name: &str, numbers: Numbers, is_empty: bool) {
+    pub(crate) fn add(&mut self, folders: &[String], name: &str, numbers: Numbers) {
         let copy = MacCopy {
             into: Arc::clone(&self.guard.into),
             folders: folders.to_vec(),
             name: name.into(),
             numbers,
         };
-        self.copies.add(copy, is_empty);
+        self.copies.add(copy);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// The user has said "Replace" about the file `name`. An earlier copy is known.
+    fn verdict(folder: &Path, copy: MacCopy, name: &str) -> (Verdict, Findings) {
+        let ledger = Ledger::default();
+        ledger.add_on_mac(copy);
+        let here = MacFolder::open(folder).unwrap();
+        let old = here.replaceable(name).unwrap().unwrap();
+        let answer = Answer::from([("original".into(), Found::on_mac(&old))]);
+        let locate = |copy: &MacCopy| {
+            let folder = MacFolder::open(&copy.into).ok()?;
+            let file = folder.replaceable(&copy.name).ok()?;
+            Some(Located {
+                folder: folder.identity().ok()?,
+                file: file.map(|file| file.identity()),
+            })
+        };
+        let guard = Guard::new(&ledger, &answer, folder.into(), String::new(), &locate);
+        let verdict = guard.verdict_on_mac(&here, name, "original", &old);
+        (verdict, guard.into_findings())
+    }
+
+    fn copy(folder: &Path, name: &str) -> MacCopy {
+        let here = MacFolder::open(folder).unwrap();
+        let file = here.replaceable(name).unwrap().unwrap();
+        MacCopy {
+            into: folder.into(),
+            folders: Vec::new(),
+            name: name.into(),
+            numbers: Numbers::new(here.identity().unwrap(), &file),
+        }
+    }
+
+    #[test]
+    fn a_name_that_can_not_be_compared_is_not_replaced() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path();
+        fs::write(path.join("a.jpg"), "copy").unwrap();
+        let copy = copy(path, "a.jpg");
+        // Somebody has saved the copy anew, and nobody may open it now.
+        fs::remove_file(path.join("a.jpg")).unwrap();
+        fs::write(path.join("A.jpg"), "edited").unwrap();
+        let forbid = fs::Permissions::from_mode(0o000);
+        fs::set_permissions(path.join("A.jpg"), forbid).unwrap();
+        let (verdict, findings) = verdict(path, copy, "A.jpg");
+        assert_eq!(verdict, Verdict::Missing);
+        assert_eq!(findings.missing, HashSet::from(["original".into()]));
+        assert_eq!(findings.files.len(), 1);
+    }
+
+    #[test]
+    fn a_copy_with_another_name_in_another_folder_is_not_replaced() {
+        let [first, second] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        let [a, b] = [&first, &second].map(|folder| folder.path().join("a.jpg"));
+        fs::write(&a, "copy").unwrap();
+        let copy = copy(first.path(), "a.jpg");
+        fs::hard_link(&a, &b).unwrap();
+        let (verdict, _) = verdict(second.path(), copy, "a.jpg");
+        assert_eq!(verdict, Verdict::Keep);
     }
 }

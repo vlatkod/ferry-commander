@@ -62,8 +62,8 @@ pub use push::{
 };
 pub use queue::{
     AddError, CopiedFile, FailedFile, FolderAccess, KeptOriginal, NewOperation, OperationId,
-    OriginalDate, Queue, QueueApp, QueueError, QueueLeftover, QueueOptions, QueueSnapshot, Route,
-    Transfer, TransferError, TransferId, TransferOutcome, TransferState,
+    OriginalDate, QuestionId, Queue, QueueApp, QueueError, QueueLeftover, QueueOptions,
+    QueueSnapshot, Route, Transfer, TransferError, TransferId, TransferOutcome, TransferState,
 };
 pub use session::{Listing, Session};
 pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};

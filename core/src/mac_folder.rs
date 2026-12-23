@@ -753,12 +753,9 @@ impl<'a> Partial<'a> {
             });
         }
         let file = Replaceable(rustix::fs::fstat(&self.file)?);
-        let numbers = Numbers {
-            folder: self.folder.identity()?,
-            file: file.identity(),
-        };
+        let numbers = Numbers::new(self.folder.identity()?, &file);
         if let Some((guarded, copies)) = guarded.zip(copies.as_mut()) {
-            copies.add(guarded.folders, &name, numbers, file.is_empty());
+            copies.add(guarded.folders, &name, numbers);
         }
         Ok(Some(Placed {
             name,
@@ -785,7 +782,7 @@ impl<'a> Partial<'a> {
         match verdict(&old) {
             Verdict::Replace => {}
             Verdict::Keep => return Err(PullError::NameTaken),
-            Verdict::Ask => return Ok(false),
+            Verdict::Ask | Verdict::Missing => return Ok(false),
         }
         #[cfg(test)]
         faults::reach(faults::Moment::Replacing);

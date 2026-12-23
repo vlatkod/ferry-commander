@@ -613,7 +613,7 @@ impl Session {
                             Verdict::Replace => {}
                             // It fails later, and says why.
                             Verdict::Keep => continue,
-                            Verdict::Ask => survey.add_conflict(&original),
+                            Verdict::Ask | Verdict::Missing => survey.add_conflict(&original),
                         }
                         freed = old.space();
                     }
@@ -901,7 +901,7 @@ impl Run<'_> {
                 match old.map(|old| guard.verdict_on_mac(into, name, &original, &old)) {
                     None | Some(Verdict::Replace) => {}
                     Some(Verdict::Keep) => return Err(PullError::NameTaken),
-                    Some(Verdict::Ask) => return Ok(None),
+                    Some(Verdict::Ask | Verdict::Missing) => return Ok(None),
                 }
             }
             _ => {}

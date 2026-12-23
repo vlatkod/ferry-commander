@@ -138,6 +138,10 @@ pub enum AddError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TransferId(u64);
 
+/// Identifies a question to the user. Each has another number, also after a restart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct QuestionId(u64);
+
 /// Identifies the transfers that were added together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct OperationId(u64);
@@ -159,7 +163,8 @@ pub struct NewOperation {
     /// this operation is copied: see [`TransferState::Asking`].
     ///
     /// [`Replace`](OnConflict::Replace) covers the files that are there when the queue
-    /// first looks at the transfer. The user is still asked about later ones.
+    /// first looks at the transfer. The user is still asked about later ones, and about
+    /// those that look like something this queue has copied and somebody moved.
     pub on_conflict: Option<OnConflict>,
     /// What to copy. Each of these becomes one transfer.
     pub items: Vec<Route>,
@@ -222,6 +227,9 @@ pub struct Transfer {
     pub moves: bool,
     /// What it is doing.
     pub state: TransferState,
+    /// What [`Queue::decide`] needs, as long as the state
+    /// [wants an answer](TransferState::wants_answer).
+    pub question: Option<QuestionId>,
     /// The user has paused or canceled it, and the device still has to finish something.
     /// That takes about two seconds.
     pub is_stopping: bool,
@@ -257,7 +265,7 @@ pub struct TransferOutcome {
     pub left_out: usize,
     /// Originals that stayed although they were copied and were to be moved.
     pub kept: usize,
-    /// Names that are taken, while the state is [`Asking`](TransferState::Asking).
+    /// Names that are taken, while the state [wants an answer](TransferState::wants_answer).
     pub conflicts: usize,
     /// The path of the first original whose name is taken.
     pub first_conflict: Option<String>,
@@ -435,19 +443,25 @@ impl Queue {
 
     /// Tries again what has failed. Files that were copied aren't copied again. If the
     /// user was asked about conflicts, that is done anew.
+    ///
+    /// After [`EarlierCopyMissing`](TransferState::EarlierCopyMissing), the user's answer
+    /// still counts.
     pub fn retry(&self, transfers: &[TransferId]) {
         self.0.change(|board| board.retry(transfers));
     }
 
-    /// Answers transfers that are [`Asking`](TransferState::Asking). For a folder, the
-    /// answer is for everything in it.
+    /// Answers the [questions](Transfer::question) of transfers. For a folder, the answer
+    /// is for everything in it.
+    ///
+    /// Give the numbers that the user saw. If a question was answered already, or there is
+    /// a newer one, nothing happens. So a second click never answers what nobody has read.
     ///
     /// [`Replace`](OnConflict::Replace) only covers the files that the question was about,
     /// as they were then. The user is asked again about any others. A copy that this queue
     /// has made is never replaced as long as anything in it is unfinished: that is
     /// [`TransferError::NameTaken`].
-    pub fn decide(&self, transfers: &[TransferId], on_conflict: OnConflict) {
-        self.0.change(|board| board.decide(transfers, on_conflict));
+    pub fn decide(&self, questions: &[(TransferId, QuestionId)], answer: OnConflict) {
+        self.0.change(|board| board.decide(questions, answer));
     }
 
     /// The files that a transfer has copied and checked so far, without those that were

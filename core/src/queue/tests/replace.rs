@@ -5,9 +5,13 @@
 //! "Replace" only replaces what the user was asked about, and never a copy that the queue
 //! has made. In most of these tests such a copy is the only one there is.
 
+use std::os::unix::fs::MetadataExt;
 use std::time::SystemTime;
 
+use super::super::journal::Journal;
+use super::super::record::{Record, Unfinished};
 use super::*;
+use crate::follow::{Temporary, Version};
 
 /// Moves `items` with the user's answer given in advance.
 fn move_all(items: Vec<Route>, on_conflict: Option<OnConflict>) -> NewOperation {
@@ -36,8 +40,7 @@ impl Queue {
     fn wait_for_answer(&self, id: TransferId) -> Transfer {
         let snapshot = self.wait_for(|snapshot| {
             let mut transfers = snapshot.transfers.iter();
-            transfers
-                .any(|t| t.id == id && (t.state.is_finished() || t.state == TransferState::Asking))
+            transfers.any(|t| t.id == id && (t.state.is_finished() || t.state.wants_answer()))
         });
         let mut transfers = snapshot.transfers.iter();
         transfers.find(|t| t.id == id).unwrap().clone()
@@ -51,13 +54,23 @@ impl Queue {
             if transfer.state != TransferState::Asking {
                 return transfer;
             }
-            self.decide(&[id], OnConflict::Replace);
+            self.answer(id, OnConflict::Replace);
         }
         self.wait_for_answer(id)
     }
 
+    /// Answers the question that is open now.
+    pub(super) fn answer(&self, id: TransferId, answer: OnConflict) {
+        let question = self.question(id).unwrap();
+        self.decide(&[(id, question)], answer);
+    }
+
+    fn question(&self, id: TransferId) -> Option<QuestionId> {
+        self.0.board().question(id)
+    }
+
     fn last(&self) -> TransferId {
-        TransferId(self.0.board().next_id() - 1)
+        self.0.board().last()
     }
 }
 
@@ -162,14 +175,14 @@ fn an_answer_only_covers_the_file_that_the_user_saw() {
         let id = queue.last();
         assert_eq!(queue.wait_for_answer(id).state, TransferState::Asking);
         change(b"newer");
-        queue.decide(&[id], OnConflict::Replace);
+        queue.answer(id, OnConflict::Replace);
         let transfer = queue.wait_for_answer(id);
         assert_eq!(transfer.state, TransferState::Asking);
         assert_eq!(transfer.outcome.conflicts, 1);
         assert_kept(&world, b"newer");
         // Now it is what the user was asked about, also after a restart.
         world.source.remove(&super::id(0));
-        queue.decide(&[id], OnConflict::Replace);
+        queue.answer(id, OnConflict::Replace);
         let queue = restart(&world, queue);
         world.report(0, true);
         assert_eq!(queue.wait_for_answer(id).state, TransferState::Done);
@@ -192,10 +205,10 @@ fn check_changed(to_device: bool, old: impl FnOnce(&World), change: impl FnOnce(
     let id = queue.last();
     assert_eq!(queue.wait_for_answer(id).state, TransferState::Asking);
     change(&world);
-    queue.decide(&[id], OnConflict::Replace);
+    queue.answer(id, OnConflict::Replace);
     assert_eq!(queue.wait_for_answer(id).state, TransferState::Asking);
     assert_kept(&world, b"new");
-    queue.decide(&[id], OnConflict::Replace);
+    queue.answer(id, OnConflict::Replace);
     assert_eq!(queue.wait_for_answer(id).state, TransferState::Done);
     queue.end();
 }
@@ -279,8 +292,13 @@ fn nothing_is_replaced_while_an_earlier_copy_can_not_be_found() {
             fs::create_dir(&old).unwrap();
         }
         queue.resume(&[second]);
-        assert_eq!(queue.replace(second).state, TransferState::Asking);
-        queue.decide(&[second], OnConflict::KeepBoth);
+        let transfer = queue.replace(second);
+        assert_eq!(transfer.state, TransferState::EarlierCopyMissing);
+        // "Replace" isn't an answer to this one.
+        queue.answer(second, OnConflict::Replace);
+        let state = queue.0.board().state(second.0);
+        assert_eq!(state, Some(TransferState::EarlierCopyMissing));
+        queue.answer(second, OnConflict::KeepBoth);
         let transfer = queue.wait_for_answer(second);
         assert_eq!(transfer.state, TransferState::Done);
         queue.end();
@@ -314,7 +332,7 @@ fn an_answer_in_advance_only_covers_what_is_there_at_first() {
     ];
     assert_eq!(world.mac_files(), map(expected));
     // One question is enough.
-    queue.decide(&[transfer.id], OnConflict::Replace);
+    queue.answer(transfer.id, OnConflict::Replace);
     let transfer = queue.wait_for_answer(transfer.id);
     assert_eq!(transfer.state, TransferState::Done);
     queue.end();
@@ -373,7 +391,7 @@ fn an_answer_counts_although_the_phone_numbers_its_files_anew() {
     assert_eq!(queue.wait_for_answer(id).state, TransferState::Asking);
     queue.pause(&[id]);
     world.source.remove(&super::id(0));
-    queue.decide(&[id], OnConflict::Replace);
+    queue.answer(id, OnConflict::Replace);
     let queue = restart(&world, queue);
     world.state().folders.insert(CAMERA, Vec::new());
     world.put(21, "a.jpg", b"old");
@@ -587,4 +605,385 @@ pub(super) fn damage(world: &World, is_wanted: impl Fn(&str) -> bool) {
     assert!(count > 0);
     lines.push(last);
     fs::write(world.queue_file(), lines.join("\n") + "\n").unwrap();
+}
+
+/// The user clicks twice, and the second click comes when there is a new question.
+#[test]
+fn a_second_click_does_not_answer_the_next_question() {
+    let world = World::new();
+    let item = add_second_folder(&world);
+    world.write("a.jpg", b"old");
+    let queue = world.open();
+    queue.add(copy_all(vec![item])).unwrap();
+    let id = queue.last();
+    let old = queue.wait_for_answer(id).question.unwrap();
+    world.write("a.jpg", b"newer");
+    queue.decide(&[(id, old)], OnConflict::Replace);
+    let new = queue.wait_for_answer(id).question.unwrap();
+    assert_ne!(new, old);
+    let check = |queue: &Queue| {
+        let answers = [OnConflict::Replace, OnConflict::Skip, OnConflict::KeepBoth];
+        for answer in answers {
+            queue.decide(&[(id, old), (id, old)], answer);
+        }
+        queue.wait_until_idle();
+        assert_eq!(queue.wait_for_answer(id).state, TransferState::Asking);
+        assert_kept(&world, b"newer");
+    };
+    check(&queue);
+    // After a restart there is a new question, and none of the earlier ones counts.
+    let queue = restart(&world, queue);
+    let newest = queue.wait_for_answer(id).question.unwrap();
+    assert!(newest != new && newest != old);
+    queue.decide(&[(id, new)], OnConflict::Replace);
+    check(&queue);
+    queue.decide(&[(id, newest)], OnConflict::Replace);
+    assert_eq!(queue.wait_for_answer(id).state, TransferState::Done);
+    assert_eq!(queue.question(id), None);
+    queue.end();
+}
+
+/// Also not after a transfer was removed from the list, or its line can't be read.
+#[test]
+fn no_number_of_a_question_is_used_twice() {
+    for is_damaged in [false, true] {
+        let world = World::new();
+        let item = add_second_folder(&world);
+        world.write("a.jpg", b"old");
+        let queue = world.open();
+        world.source.remove(&id(0));
+        queue.add(copy_all(vec![item.clone()])).unwrap();
+        let first = queue.last();
+        let mut other = copy_all(vec![item.clone()]);
+        other.device = DeviceId::new("nobody".into());
+        queue.add(other).unwrap();
+        let other = queue.last();
+        world.report(0, true);
+        let old = queue.wait_for_answer(first).question.unwrap();
+        // So the last line doesn't have the number of the question.
+        queue.pause(&[other]);
+        if is_damaged {
+            queue.end();
+            // Everything that holds the number.
+            let number = format!(r#""asked":{}"#, old.0);
+            damage(&world, |record| record.contains(&number));
+        } else {
+            queue.cancel(&[first, other]);
+            queue.clear(&[first, other]);
+            queue.wait_for(|s| s.transfers.is_empty());
+            queue.end();
+        }
+        let queue = world.open();
+        assert_eq!(queue.damaged_file().is_some(), is_damaged);
+        queue.add(copy_all(vec![item])).unwrap();
+        let second = queue.last();
+        assert!(second.0 > old.0);
+        let new = queue.wait_for_answer(second).question.unwrap();
+        assert!(new.0 > old.0);
+        queue.end();
+    }
+}
+
+/// The folder of an earlier copy is away, like one on a drive that was unplugged.
+#[test]
+fn a_replace_counts_once_the_earlier_copy_can_be_found() {
+    for (in_advance, goes_late) in [(true, false), (false, false), (true, true)] {
+        let world = World::new();
+        world.put(10, "a.jpg", &contents(1));
+        let mut second = add_second_folder(&world);
+        world.source.remove(&id(0));
+        let [old, new, away] = ["Old", "New", "Away"].map(|name| world.mac(name));
+        fs::create_dir(&old).unwrap();
+        world.write("New/a.jpg", b"old");
+        let mut first = world.file_to_mac("a.jpg");
+        for (item, folder) in [(&mut first, &old), (&mut second, &new)] {
+            let Route::ToMac { into, .. } = item else {
+                panic!("a copy to the Mac")
+            };
+            into.clone_from(folder);
+        }
+        let queue = world.open();
+        queue.add(move_all(vec![first], None)).unwrap();
+        let on_conflict = in_advance.then_some(OnConflict::Replace);
+        queue.add(move_all(vec![second], on_conflict)).unwrap();
+        let second = queue.last();
+        queue.pause(&[second]);
+        world.report(0, true);
+        queue.wait_for(|s| s.transfers[0].state == TransferState::Done);
+
+        if goes_late {
+            // After the first look.
+            let (old, away) = (old.clone(), away.clone());
+            world.state().on_read = Some(Box::new(move |_, _| {
+                let _ = fs::rename(&old, &away);
+            }));
+        } else {
+            fs::rename(&old, &away).unwrap();
+        }
+        queue.resume(&[second]);
+        if !in_advance {
+            assert_eq!(queue.wait_for_answer(second).state, TransferState::Asking);
+            queue.answer(second, OnConflict::Replace);
+        }
+        // Nobody is asked about something that can't be done.
+        let transfer = queue.wait_for_answer(second);
+        assert_eq!(transfer.state, TransferState::EarlierCopyMissing);
+        assert_eq!(transfer.outcome.conflicts, 1);
+        let conflict = transfer.outcome.first_conflict.as_deref();
+        assert_eq!(conflict, Some("/DCIM/Other/a.jpg"));
+        world.state().on_read = None;
+        // Still away, also after a restart.
+        queue.retry(&[second]);
+        let state = TransferState::EarlierCopyMissing;
+        assert_eq!(queue.wait_for_answer(second).state, state);
+        let queue = restart(&world, queue);
+        assert_eq!(queue.wait_for_answer(second).state, state);
+        assert_kept(&world, b"old");
+
+        fs::rename(&away, &old).unwrap();
+        queue.retry(&[second]);
+        assert_eq!(queue.wait_for_answer(second).state, TransferState::Done);
+        queue.end();
+        let files = [("New/a.jpg", contents(9)), ("Old/a.jpg", contents(1))];
+        assert_eq!(world.mac_files(), map(files));
+    }
+}
+
+/// What the user does with the copy of `a.jpg` before `b.jpg` is moved to its folder.
+#[derive(Clone, Copy, PartialEq)]
+enum Fate {
+    /// It is moved to the place of `b.jpg`, in a way that nobody can follow.
+    Moved,
+    /// The same, and the phone gives no dates.
+    MovedWithoutDate,
+    /// It stays, and there was a file with the same contents in the place of `b.jpg`.
+    HasTwin,
+}
+
+/// Returns how often the user was asked.
+fn check_moved_copy(to_device: bool, fate: Fate) -> usize {
+    let world = World::new();
+    let date = (fate != Fate::MovedWithoutDate).then_some(DATE);
+    let items = if to_device {
+        world.write("Out/a.jpg", &contents(1));
+        world.write("Out/b.jpg", &contents(2));
+        ["Out/a.jpg", "Out/b.jpg"].map(|path| world.to_device(path))
+    } else {
+        world.put(10, "a.jpg", &contents(1));
+        world.put(11, "b.jpg", &contents(2));
+        ["a.jpg", "b.jpg"].map(|name| world.file_to_mac(name))
+    };
+    world.source.remove(&id(0));
+    let queue = world.open();
+    for item in items {
+        let operation = move_all(vec![item], Some(OnConflict::Replace));
+        queue.add(operation).unwrap();
+    }
+    let second = queue.last();
+    queue.pause(&[second]);
+    world.report(0, true);
+    queue.wait_for(|s| s.transfers[0].state == TransferState::Done);
+    if to_device {
+        let mut state = world.state();
+        let items = state.folders.get_mut(&CAMERA).unwrap();
+        let given = items.iter().find_map(|item| match item {
+            Item::Known(_, entry) if entry.name == "a.jpg" => Some(entry.modified),
+            _ => None,
+        });
+        if fate != Fate::HasTwin {
+            items.clear();
+        }
+        let given = date.and(given.unwrap());
+        state.put(CAMERA, 50, "b.jpg", given, &contents(1));
+    } else {
+        let [a, b] = ["a.jpg", "b.jpg"].map(|name| world.mac(name));
+        let time = fs::metadata(&a).unwrap().modified().unwrap();
+        fs::copy(&a, &b).unwrap();
+        let file = fs::File::options().write(true).open(&b).unwrap();
+        file.set_modified(time).unwrap();
+        if fate != Fate::HasTwin {
+            fs::remove_file(&a).unwrap();
+        }
+    }
+    queue.resume(&[second]);
+    let mut count = 0;
+    while queue.wait_for_answer(second).state == TransferState::Asking {
+        assert_kept(&world, &contents(1));
+        count += 1;
+        assert!(count < 5, "the answer never counts");
+        queue.answer(second, OnConflict::Replace);
+    }
+    assert_eq!(queue.wait_for_answer(second).state, TransferState::Done);
+    queue.end();
+    count
+}
+
+#[test]
+fn a_file_that_looks_like_a_moved_copy_is_asked_about_once() {
+    for to_device in [false, true] {
+        assert_eq!(check_moved_copy(to_device, Fate::Moved), 1);
+        // The copy is still where it was, so this is another file.
+        assert_eq!(check_moved_copy(to_device, Fate::HasTwin), 0);
+    }
+    assert_eq!(check_moved_copy(true, Fate::MovedWithoutDate), 1);
+}
+
+/// The app was killed after a copy had its name, before that was noted. Two transfers want
+/// the same name there.
+fn after_unnoted_copy(to_device: bool) -> (World, Queue) {
+    let mut world = World::new();
+    let (first, second) = if to_device {
+        world.write("1/a.jpg", &contents(1));
+        world.write("2/a.jpg", &contents(9));
+        (world.to_device("1/a.jpg"), world.to_device("2/a.jpg"))
+    } else {
+        world.put(10, "a.jpg", &contents(1));
+        (world.file_to_mac("a.jpg"), add_second_folder(&world))
+    };
+    world.source.remove(&id(0));
+    let picture = Arc::new(Mutex::new(Vec::new()));
+    let (file, shared) = (world.queue_file(), Arc::clone(&picture));
+    world.hooks.on_step = Some(Arc::new(move |_| {
+        let text = fs::read(&file).unwrap_or_default();
+        if !String::from_utf8_lossy(&text).contains(r#"{"File":{"id""#) {
+            *shared.lock().unwrap() = text;
+        }
+    }));
+    let queue = world.open();
+    queue.add(copy_all(vec![first])).unwrap();
+    queue
+        .add(move_all(vec![second], Some(OnConflict::Replace)))
+        .unwrap();
+    queue.pause(&[queue.last()]);
+    world.report(0, true);
+    queue.wait_for(|s| s.transfers[0].state == TransferState::Done);
+    queue.end();
+    world.hooks.on_step = None;
+    let picture = std::mem::take(&mut *picture.lock().unwrap());
+    assert!(String::from_utf8_lossy(&picture).contains(r#"{"Begin":"#));
+    fs::write(world.queue_file(), picture).unwrap();
+    let queue = world.open();
+    (world, queue)
+}
+
+#[test]
+fn a_copy_that_is_recognised_after_a_crash_is_protected_too() {
+    for to_device in [false, true] {
+        let (world, queue) = after_unnoted_copy(to_device);
+        let ids = queue.ids();
+        assert_eq!(queue.wait_for_answer(ids[0]).state, TransferState::Done);
+        queue.resume(&ids[1..]);
+        let transfer = queue.wait_for_answer(ids[1]);
+        assert_eq!(transfer.state, TransferState::Failed);
+        let failure = &transfer.outcome.failures[0];
+        assert_eq!(failure.error, TransferError::NameTaken);
+        queue.end();
+        if to_device {
+            assert_eq!(world.phone_files()["/DCIM/Camera/a.jpg"], contents(1));
+        } else {
+            assert_eq!(world.mac_files()["a.jpg"], contents(1));
+        }
+    }
+}
+
+/// After a crash, a file with the right name, size and date is there, but another transfer
+/// has put it there.
+#[test]
+fn a_copy_of_another_transfer_does_not_count_as_ones_own() {
+    let other = vec![7; contents(9).len()];
+    for to_device in [false, true] {
+        let world = World::new();
+        let (first, second, original) = if to_device {
+            world.write("1/a.jpg", &other);
+            world.write("2/a.jpg", &contents(9));
+            let path = world.mac("2/a.jpg");
+            let modified = fs::metadata(path).unwrap();
+            let stamp = Stamp::Mac(modified.mtime(), modified.mtime_nsec());
+            let [first, second] = ["1/a.jpg", "2/a.jpg"].map(|path| world.to_device(path));
+            (first, second, ("a.jpg", stamp))
+        } else {
+            world.put(10, "a.jpg", &other);
+            let first = world.file_to_mac("a.jpg");
+            let original = ("/DCIM/Other/a.jpg", Stamp::Device(DATE));
+            (first, add_second_folder(&world), original)
+        };
+        world.source.remove(&id(0));
+        let queue = world.open();
+        queue.add(copy_all(vec![first])).unwrap();
+        queue.add(copy_all(vec![second])).unwrap();
+        let second = queue.last();
+        queue.pause(&[second]);
+        world.report(0, true);
+        queue.wait_for(|s| s.transfers[0].state == TransferState::Done);
+        queue.end();
+        // The second one was being copied when the app was killed. Nothing is left of it.
+        let copy = Unfinished {
+            original: Version {
+                path: original.0.into(),
+                size: contents(9).len() as u64,
+                stamp: original.1,
+            },
+            temporary: if to_device {
+                Temporary::Device {
+                    folder: "/DCIM/Camera".into(),
+                    name: ".tether-0123456789abcdef.partial".into(),
+                }
+            } else {
+                Temporary::Mac { place: 1 }
+            },
+            is_repeated: false,
+        };
+        let folder = world.files.path().join("queue");
+        let (mut journal, loaded) = Journal::open(&folder, world.app.file_name()).unwrap();
+        let begin = Record::Begin { id: second.0, copy };
+        let records = loaded.records.into_iter().chain([begin]);
+        journal.rewrite(records).unwrap();
+        drop(journal);
+
+        let queue = world.open();
+        queue.resume(&[second]);
+        let transfer = queue.wait_for_answer(second);
+        assert_eq!(transfer.state, TransferState::Asking);
+        assert_eq!(transfer.outcome.copied, 0);
+        queue.end();
+    }
+}
+
+/// The old file on the phone is another one than in the list that was read last, although
+/// it still has the same size.
+#[test]
+fn a_file_that_changes_right_before_it_is_replaced_stays() {
+    let mut world = World::new();
+    world.write("a.jpg", &contents(1));
+    world.put(20, "a.jpg", b"old");
+    let phone = world.phones[0].clone();
+    world.hooks.on_step = Some(Arc::new(move |step| {
+        if step != "the phone has a whole file" {
+            return;
+        }
+        let mut state = phone.state();
+        let mut later = state.folders.clone();
+        for item in later.get_mut(&CAMERA).unwrap() {
+            if let Item::Known(id, entry) = item
+                && id.0 == 20
+            {
+                entry.modified = Some(DateTime { second: 6, ..DATE });
+            }
+        }
+        state.folders_later = Some(later);
+    }));
+    let queue = world.open();
+    let item = world.to_device("a.jpg");
+    let operation = NewOperation {
+        on_conflict: Some(OnConflict::Replace),
+        ..copy_all(vec![item])
+    };
+    queue.add(operation).unwrap();
+    let transfer = queue.wait_for_answer(queue.last());
+    assert_eq!(transfer.state, TransferState::Asking);
+    queue.end();
+    assert_eq!(
+        world.phone_files(),
+        map([("/DCIM/Camera/a.jpg", b"old".into())])
+    );
 }

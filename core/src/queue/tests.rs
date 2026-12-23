@@ -83,6 +83,7 @@ impl FakeSource {
                 },
                 connections,
                 checks: watched.checks,
+                location: 0,
             };
             watched.devices.insert(id.key().into(), device);
         });
@@ -513,7 +514,7 @@ fn a_taken_name_is_asked_about_before_anything_is_copied() {
         queue.wait_for(|s| s.transfers.len() == 3 && s.transfers[2].state == TransferState::Done);
     assert_eq!(snapshot.transfers[0].state, TransferState::Queued);
 
-    queue.decide(&[asking.id], OnConflict::Replace);
+    queue.answer(asking.id, OnConflict::Replace);
     queue.wait_for_all(TransferState::Done);
     let expected = [
         ("a.jpg", contents(1)),
@@ -538,7 +539,7 @@ fn a_new_file_with_a_taken_name_is_asked_about_too() {
     assert_eq!(snapshot.transfers[0].state, TransferState::Done);
     assert_eq!(fs::read(world.mac("b.jpg")).unwrap(), b"new");
     world.state().on_read = None;
-    queue.decide(&[snapshot.transfers[1].id], OnConflict::KeepBoth);
+    queue.answer(snapshot.transfers[1].id, OnConflict::KeepBoth);
     queue.wait_for_all(TransferState::Done);
     assert_eq!(world.mac_files()["b 2.jpg"], contents(2));
     queue.end();

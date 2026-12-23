@@ -13,6 +13,13 @@ pub enum TransferState {
     /// [`Queue::decide`](crate::Queue::decide), and so does the rest of its operation if
     /// that hasn't begun.
     Asking,
+    /// The user has said "Replace", but a file in the way could be one that this queue has
+    /// copied before. The drive or folder with that copy isn't there, so nobody can tell.
+    ///
+    /// Once it is back, [`Queue::retry`](crate::Queue::retry) continues with the same
+    /// answer. [`Queue::decide`](crate::Queue::decide) takes "keep both" and "skip" at
+    /// any time, but not "Replace". The rest of its operation waits like for `Asking`.
+    EarlierCopyMissing,
     /// Bytes are moving.
     Running,
     /// All bytes are there. The copy is being checked and named, and after a move the
@@ -40,9 +47,10 @@ pub enum TransferState {
 impl TransferState {
     /// Every state.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Queued,
         Self::Asking,
+        Self::EarlierCopyMissing,
         Self::Running,
         Self::Verifying,
         Self::Paused,
@@ -52,6 +60,12 @@ impl TransferState {
         Self::Canceled,
         Self::Done,
     ];
+
+    /// Whether it waits for the user to say what to do about names that are taken.
+    #[must_use]
+    pub fn wants_answer(self) -> bool {
+        matches!(self, Self::Asking | Self::EarlierCopyMissing)
+    }
 
     /// Whether the transfer is using its device now.
     #[must_use]
@@ -77,6 +91,8 @@ pub(super) enum Event {
     Fail,
     /// A name is taken, and nobody has decided about it.
     Conflict,
+    /// An earlier copy can't be looked up.
+    Miss,
     Decide,
     Pause,
     Resume,
@@ -98,6 +114,7 @@ pub(super) const CHANGES: &[(TransferState, Event, TransferState)] = {
     &[
         (S::Queued, E::Start, S::Running),
         (S::Queued, E::Conflict, S::Asking),
+        (S::Queued, E::Miss, S::EarlierCopyMissing),
         (S::Queued, E::Fail, S::Failed),
         (S::Queued, E::Pause, S::Paused),
         (S::Queued, E::Cancel, S::Canceled),
@@ -105,10 +122,14 @@ pub(super) const CHANGES: &[(TransferState, Event, TransferState)] = {
         (S::Queued, E::Lock, S::Locked),
         (S::Asking, E::Decide, S::Queued),
         (S::Asking, E::Cancel, S::Canceled),
+        (S::EarlierCopyMissing, E::Decide, S::Queued),
+        (S::EarlierCopyMissing, E::Retry, S::Queued),
+        (S::EarlierCopyMissing, E::Cancel, S::Canceled),
         (S::Running, E::Arrive, S::Verifying),
         (S::Running, E::Finish, S::Done),
         (S::Running, E::Fail, S::Failed),
         (S::Running, E::Conflict, S::Asking),
+        (S::Running, E::Miss, S::EarlierCopyMissing),
         (S::Running, E::Pause, S::Paused),
         (S::Running, E::Cancel, S::Canceled),
         (S::Running, E::Unplug, S::Interrupted),
@@ -117,6 +138,7 @@ pub(super) const CHANGES: &[(TransferState, Event, TransferState)] = {
         (S::Verifying, E::Finish, S::Done),
         (S::Verifying, E::Fail, S::Failed),
         (S::Verifying, E::Conflict, S::Asking),
+        (S::Verifying, E::Miss, S::EarlierCopyMissing),
         (S::Verifying, E::Pause, S::Paused),
         (S::Verifying, E::Cancel, S::Canceled),
         (S::Verifying, E::Unplug, S::Interrupted),

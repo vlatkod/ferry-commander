@@ -17,11 +17,11 @@ use super::record::{OriginalIs, Record, Saved, SavedFile, SavedState, Unfinished
 use super::state::{Event, after};
 use super::{
     AddError, CopiedFile, FailedFile, KeptOriginal, MAX_DETAILS, NewOperation, OperationId,
-    QueueApp, QueueLeftover, QueueSnapshot, Route, Transfer, TransferError, TransferId,
+    QuestionId, QueueApp, QueueLeftover, QueueSnapshot, Route, Transfer, TransferError, TransferId,
     TransferOutcome, TransferState,
 };
 use crate::follow::{Space, Survey, Temporary, Version};
-use crate::guard::{Answer, Ledger, MacCopy, place_on_device, storage_key};
+use crate::guard::{Answer, DeviceCopy, Findings, Ledger, MacCopy, storage_key};
 use crate::{
     DeviceId, DeviceSnapshot, DeviceStatus, EntryKind, KeptReason, OnConflict, Progress, Stop,
     Storage, StorageId,
@@ -148,6 +148,7 @@ pub(super) enum Task {
 }
 
 /// What a worker has to know about a transfer.
+#[expect(clippy::struct_excessive_bools, reason = "independent facts")]
 pub(super) struct Job {
     pub(super) id: u64,
     pub(super) storage: Storage,
@@ -156,6 +157,8 @@ pub(super) struct Job {
     pub(super) decision: Option<OnConflict>,
     /// The files that the decision is about.
     pub(super) answer: Arc<Answer>,
+    /// The user said "Replace" before there was a question, and nobody has looked yet.
+    pub(super) is_first_look: bool,
     pub(super) unfinished: Vec<Unfinished>,
     pub(super) is_emptied: bool,
     /// Nothing will continue its unfinished copies.
@@ -173,8 +176,7 @@ pub(super) struct Prepared {
     pub(super) target: Target,
     /// Free bytes there.
     pub(super) free: u64,
-    /// The files in the way that weren't decided about.
-    pub(super) seen: Answer,
+    pub(super) findings: Findings,
 }
 
 impl Entry {
@@ -277,6 +279,7 @@ impl Entry {
             moves: self.saved.moves,
             decision: self.saved.decision,
             answer: self.question.clone().unwrap_or_default(),
+            is_first_look: self.is_first_look(),
             unfinished: self.saved.unfinished.clone(),
             is_emptied: self.saved.is_emptied,
             is_over: self.is_over(),
@@ -286,6 +289,11 @@ impl Entry {
             stop: Stop::new(),
             cell: Cell::default(),
         }
+    }
+
+    fn is_first_look(&self) -> bool {
+        let saved = &self.saved;
+        saved.decision == Some(OnConflict::Replace) && !saved.asks && self.question.is_none()
     }
 
     fn is_waiting(&self) -> bool {
@@ -309,6 +317,7 @@ impl Entry {
             route: Arc::clone(&self.saved.route),
             moves: self.saved.moves,
             state: self.state,
+            question: (self.state.wants_answer()).then_some(QuestionId(self.saved.asked)),
             is_stopping: self.run.as_ref().is_some_and(|run| run.wish.is_some()),
             bytes: self.bytes.min(self.saved.total_bytes),
             total_bytes: self.saved.total_bytes,
@@ -397,6 +406,8 @@ impl Board {
         let is_paused = app == QueueApp::Terminal || loaded.damaged.is_some();
         board.load(loaded.records, is_paused);
         if loaded.damaged.is_some() {
+            // What is unreadable may have used some of the next numbers.
+            board.next_id = board.next_id.saturating_add(1 << 32);
             board.ask_again();
         }
         board.forget_if_over();
@@ -412,6 +423,9 @@ impl Board {
                 Record::Next { id } => self.next_id = self.next_id.max(id),
                 Record::Transfer(saved) => {
                     let id = saved.id;
+                    // Even if it is removed later: no number is used twice.
+                    let used = id.max(saved.operation).max(saved.asked);
+                    self.next_id = self.next_id.max(used.saturating_add(1));
                     let known = self.entries.remove(&id);
                     let question = known.as_ref().and_then(|entry| entry.question.clone());
                     let known = known.map(|entry| entry.files);
@@ -455,9 +469,7 @@ impl Board {
             }
         }
 
-        for (id, entry) in &mut self.entries {
-            let used = (*id).max(entry.saved.operation);
-            self.next_id = self.next_id.max(used.saturating_add(1));
+        for entry in self.entries.values_mut() {
             self.devices.insert(entry.saved.device.clone());
 
             // The proof was only in memory, so the original stays if it is still there.
@@ -693,6 +705,7 @@ impl Board {
                 moves: operation.moves,
                 asks: operation.on_conflict.is_none(),
                 decision: operation.on_conflict,
+                asked: 0,
                 state: SavedState::Waiting,
                 unfinished: Vec::new(),
                 outcome: Arc::default(),
@@ -780,13 +793,16 @@ impl Board {
 
     pub(super) fn retry(&mut self, ids: &[TransferId]) {
         self.change_each(ids, |board, id| {
+            // The user has answered this one, but it couldn't be done.
+            let is_answered = |entry: &Entry| entry.state == TransferState::EarlierCopyMissing;
+            let is_answered = board.entries.get(&id).is_some_and(is_answered);
             if !board.apply(id, Event::Retry) {
                 return false;
             }
             if let Some(entry) = board.entry(id) {
                 entry.attempts = 0;
                 entry.start_outcome_again();
-                if entry.saved.asks {
+                if entry.saved.asks && !is_answered {
                     entry.saved.decision = None;
                 }
             }
@@ -795,13 +811,27 @@ impl Board {
         });
     }
 
-    pub(super) fn decide(&mut self, ids: &[TransferId], on_conflict: OnConflict) {
-        self.change_each(ids, |board, id| {
+    /// An answer only counts for the question that the user has seen, not for a later one.
+    pub(super) fn decide(&mut self, questions: &[(TransferId, QuestionId)], answer: OnConflict) {
+        let is_open = |(id, question): &&(TransferId, QuestionId)| {
+            self.entries.get(&id.0).is_some_and(|entry| {
+                let is_possible = entry.state == TransferState::Asking
+                    || entry.state == TransferState::EarlierCopyMissing
+                        && answer != OnConflict::Replace;
+                entry.saved.asked == question.0 && is_possible
+            })
+        };
+        let ids: Vec<_> = questions
+            .iter()
+            .filter(is_open)
+            .map(|(id, _)| *id)
+            .collect();
+        self.change_each(&ids, |board, id| {
             if !board.apply(id, Event::Decide) {
                 return false;
             }
             if let Some(entry) = board.entry(id) {
-                entry.saved.decision = Some(on_conflict);
+                entry.saved.decision = Some(answer);
                 entry.start_outcome_again();
             }
             board.follow_link(id);
@@ -932,7 +962,7 @@ impl Board {
                 (operation, first, is_asking) = (entry.saved.operation, None, false);
             }
             match entry.state {
-                TransferState::Asking => is_asking = true,
+                state if state.wants_answer() => is_asking = true,
                 TransferState::Queued if entry.prepared.is_some() => first = first.or(Some(*id)),
                 TransferState::Queued if unprepared.len() < BATCH => unprepared.push(*id),
                 _ => {}
@@ -1051,7 +1081,7 @@ impl Board {
             total,
             target,
             free,
-            seen,
+            findings,
         } = match result {
             Ok(prepared) => prepared,
             Err(End::Failed(error)) => return self.fail(id, error),
@@ -1070,20 +1100,31 @@ impl Board {
         };
         (entry.saved.total_files, entry.saved.total_bytes) = total;
         let is_open = matches!(entry.saved.decision, None | Some(OnConflict::Replace));
-        if is_open && survey.conflicts > 0 {
-            // Whoever answered before there was a question means what is there now.
-            let is_answered =
-                entry.saved.decision.is_some() && !entry.saved.asks && entry.question.is_none();
-            if !is_answered {
-                let outcome = entry.outcome();
-                outcome.conflicts = survey.conflicts;
-                outcome.first_conflict = survey.first_conflict;
-                return self.ask(id, seen);
-            }
+        // Whoever answered before there was a question means what is there now, except what
+        // could be a copy.
+        let is_first_look = entry.is_first_look();
+        let missing = findings.missing.len();
+        let is_missing = missing > 0
+            && if is_first_look {
+                findings.twins.is_empty()
+            } else {
+                missing == survey.conflicts
+            };
+        if is_open && is_missing {
+            let outcome = entry.outcome();
+            outcome.conflicts = missing;
+            outcome.first_conflict = findings.missing.into_iter().min();
+            return self.miss(id, is_first_look.then_some(findings.files));
+        }
+        if is_open && survey.conflicts > 0 && !(is_first_look && findings.twins.is_empty()) {
+            let outcome = entry.outcome();
+            outcome.conflicts = survey.conflicts;
+            outcome.first_conflict = survey.first_conflict;
+            return self.ask(id, findings.files);
         }
         // From now on, nothing else is covered.
         if entry.saved.decision == Some(OnConflict::Replace) && entry.question.is_none() {
-            self.set_question(id, seen);
+            self.set_question(id, findings.files);
         }
         let mut all = reserved.get(&target).copied().unwrap_or_default();
         all.follow_with(survey.space);
@@ -1119,10 +1160,32 @@ impl Board {
         if let Some(entry) = self.entries.get_mut(&id) {
             entry.saved.decision = None;
         }
+        self.number_question(id);
         // Before the question, so that a crash can't leave it with the older answer.
         self.save_entries(&[id]);
         self.set_question(id, files);
         true
+    }
+
+    /// Waits until an earlier copy can be looked up. The answer still counts, and is about
+    /// `files` if nobody has looked before. Returns whether something has to be saved.
+    fn miss(&mut self, id: u64, files: Option<Answer>) -> bool {
+        if !self.apply(id, Event::Miss) {
+            return false;
+        }
+        if let Some(files) = files {
+            self.set_question(id, files);
+        }
+        self.number_question(id);
+        true
+    }
+
+    fn number_question(&mut self, id: u64) {
+        let number = self.next_id;
+        if let Some(entry) = self.entry(id) {
+            entry.saved.asked = number;
+            self.next_id += 1;
+        }
     }
 
     fn fail(&mut self, id: u64, error: TransferError) -> bool {
@@ -1210,8 +1273,7 @@ impl Board {
     }
 
     /// A transfer that had its turn is over, for now or for good.
-    /// `seen` are the files in the way that weren't decided about.
-    pub(super) fn finish(&mut self, id: u64, end: Result<(), End>, seen: Answer) {
+    pub(super) fn finish(&mut self, id: u64, end: Result<(), End>, findings: Findings) {
         self.read_progress(id, None);
         self.running.remove(&id);
         let Some(entry) = self.entry(id) else {
@@ -1232,7 +1294,11 @@ impl Board {
         let event = match end {
             Ok(()) if is_open && outcome.skipped > 0 => {
                 outcome.conflicts = std::mem::take(&mut outcome.skipped);
-                Event::Conflict
+                if findings.missing.len() == outcome.conflicts {
+                    Event::Miss
+                } else {
+                    Event::Conflict
+                }
             }
             Ok(()) if outcome.failed > 0 => Event::Fail,
             Ok(()) => Event::Finish,
@@ -1255,11 +1321,11 @@ impl Board {
             (Some(Wish::Pause), Event::Quit | Event::Unplug | Event::Lock) => Event::Pause,
             (_, event) => event,
         };
-        if event == Event::Conflict {
-            self.ask(id, seen);
-        } else {
-            self.apply(id, event);
-        }
+        match event {
+            Event::Conflict => self.ask(id, findings.files),
+            Event::Miss => self.miss(id, None),
+            event => self.apply(id, event),
+        };
         self.follow_link(id);
         self.save_entries(&[id]);
         self.forget_if_over();
@@ -1273,7 +1339,7 @@ impl Board {
                 self.finish(
                     *id,
                     Err(End::Failed(TransferError::Internal)),
-                    Answer::new(),
+                    Findings::default(),
                 );
                 continue;
             }
@@ -1316,13 +1382,18 @@ impl Board {
     }
 
     #[cfg(test)]
+    pub(super) fn question(&self, id: TransferId) -> Option<QuestionId> {
+        self.entries.get(&id.0)?.transfer().question
+    }
+
+    #[cfg(test)]
     pub(super) fn state(&self, id: u64) -> Option<TransferState> {
         self.entries.get(&id).map(|entry| entry.state)
     }
 
     #[cfg(test)]
-    pub(super) fn next_id(&self) -> u64 {
-        self.next_id
+    pub(super) fn last(&self) -> TransferId {
+        TransferId(*self.entries.keys().last().unwrap())
     }
 
     /// Whether nothing happens until something changes.
@@ -1370,12 +1441,17 @@ fn remember(ledger: &Ledger, saved: &Saved, file: &SavedFile) {
                     name,
                     numbers,
                 };
-                ledger.add_on_mac(copy, file.original.size == 0);
+                ledger.add_on_mac(copy);
             }
         }
         Route::ToDevice { .. } => {
             let storage = storage_key(&saved.device, &saved.storage);
-            ledger.add_on_device(place_on_device(&storage, &file.copy));
+            let copy = DeviceCopy {
+                path: file.copy.clone(),
+                size: file.original.size,
+                modified: file.modified,
+            };
+            ledger.add_on_device(&storage, copy);
         }
     }
 }
