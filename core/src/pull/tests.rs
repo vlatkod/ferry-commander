@@ -1249,18 +1249,43 @@ fn a_replacement_keeps_the_permissions_and_tags() {
 }
 
 #[test]
-fn a_replacement_that_more_people_could_read_is_refused() {
+fn an_unfinished_copy_becomes_as_private_as_the_file_it_replaces() {
     use std::os::unix::fs::PermissionsExt;
 
-    let setup = setup_replace();
-    let path = setup.mac.path().join("a.jpg");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-    faults::NO_MODES.set(true);
-    let result = error(setup.pull_photo());
-    faults::NO_MODES.set(false);
-    assert!(matches!(result, PullError::Disk { .. }));
-    assert_eq!(setup.read("a.jpg"), b"old");
-    assert_eq!(setup.phone.state().reads, [0; 0]);
+    for can_change in [true, false] {
+        // Nothing was to be replaced yet, so others may read what has arrived.
+        let mut setup = interrupted();
+        setup.on_conflict = OnConflict::Replace;
+        let (temporary, _) = all_names(setup.mac.path());
+        let temporary = setup.mac.path().join(&temporary[0]);
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        fs::set_permissions(&temporary, fs::Permissions::from_mode(0o644)).unwrap();
+        let path = setup.mac.path().join("a.jpg");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let reads = setup.phone.state().reads.len();
+        let seen = Arc::new(AtomicUsize::new(0));
+        setup.on_read({
+            let seen = Arc::clone(&seen);
+            move |_, _| {
+                seen.fetch_or(mode(&temporary) as usize, Ordering::Relaxed);
+            }
+        });
+        faults::NO_MODES.set(!can_change);
+        let result = setup.pull_photo();
+        faults::NO_MODES.set(false);
+        assert_eq!(mode(&path), 0o600);
+        if can_change {
+            copy(result);
+            assert_eq!(setup.read("a.jpg"), photo());
+            assert_eq!(seen.load(Ordering::Relaxed), 0o600);
+        } else {
+            assert!(matches!(error(result), PullError::Disk { .. }));
+            assert_eq!(setup.read("a.jpg"), b"old");
+            assert_eq!(setup.phone.state().reads.len(), reads);
+        }
+    }
 }
 
 #[test]
@@ -1305,7 +1330,38 @@ fn space_for_replacements_is_counted_file_by_file() {
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("a.jpg"), photo()).unwrap();
     fs::hard_link(folder.join("a.jpg"), setup.mac.path().join("link")).unwrap();
-    faults::FREE.set(Some(2 * size - 1));
-    assert!(setup.pull("/DCIM").is_err());
+    let needed = 2 * size;
+    let no_space = PullError::NotEnoughSpace {
+        needed,
+        available: needed - 1,
+    };
+    faults::FREE.set(Some(needed - 1));
+    assert_eq!(setup.pull("/DCIM").unwrap_err(), no_space);
+    // Not even if both names are replaced.
+    fs::hard_link(folder.join("a.jpg"), folder.join("b.jpg")).unwrap();
+    assert_eq!(setup.pull("/DCIM").unwrap_err(), no_space);
+    faults::FREE.set(Some(needed));
+    assert!(setup.pull("/DCIM").unwrap().is_complete());
     faults::FREE.set(None);
+}
+
+#[test]
+fn a_replacement_is_private_from_the_moment_it_is_created() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let setup = setup_replace();
+    let folder = setup.mac.path().to_owned();
+    let seen = Arc::new(AtomicUsize::new(0));
+    let action = {
+        let seen = Arc::clone(&seen);
+        move || {
+            let (temporary, _) = all_names(&folder);
+            let file = fs::metadata(folder.join(&temporary[0])).unwrap();
+            assert_eq!(file.permissions().mode() & 0o777, 0o600);
+            seen.store(1, Ordering::Relaxed);
+        }
+    };
+    faults::AT.set(Some((Moment::Created, Box::new(action))));
+    copy(setup.pull_photo());
+    assert_eq!(seen.load(Ordering::Relaxed), 1);
 }

@@ -148,11 +148,19 @@ impl MacFolder {
         Ok(self.find_unfinished(source)?.map_or(0, |(_, _, kept)| kept))
     }
 
-    /// Continues the unfinished copy of this source, or starts a new one.
-    pub(crate) fn partial(&self, source: Source) -> Result<Partial<'_>, PullError> {
+    /// Continues the unfinished copy of this source, or starts a new one. `old` is the
+    /// file that it will replace.
+    pub(crate) fn partial(
+        &self,
+        source: Source,
+        old: Option<&Replaceable>,
+    ) -> Result<Partial<'_>, PullError> {
+        // Whoever opens the file in time can read everything that is written to it
+        // later. So at first it is private if the old file may be.
+        let mode = Mode::from_raw_mode(if old.is_some() { 0o600 } else { 0o666 });
         let (name, file, len) = match self.find_unfinished(&source)? {
             Some(found) => found,
-            None => self.create_unfinished(&source)?,
+            None => self.create_unfinished(&source, mode)?,
         };
         let mut partial = Partial {
             folder: self,
@@ -163,6 +171,9 @@ impl MacFolder {
             saved: 0,
             fate: Fate::Keep,
         };
+        if let Some(old) = old {
+            partial.hide_like(old)?;
+        }
         partial.cut(len)?;
         // Without the note, which some file systems can't store, the file can't be
         // recognised later.
@@ -209,7 +220,11 @@ impl MacFolder {
         Ok(empty)
     }
 
-    fn create_unfinished(&self, source: &Source) -> Result<(String, File, u64), PullError> {
+    fn create_unfinished(
+        &self,
+        source: &Source,
+        mode: Mode,
+    ) -> Result<(String, File, u64), PullError> {
         let flags = OFlags::RDWR
             | OFlags::CREATE
             | OFlags::EXCL
@@ -218,8 +233,7 @@ impl MacFolder {
             | OFlags::CLOEXEC;
         for number in 0..100 {
             let name = source.temporary_name(number);
-            let file = match rustix::fs::openat(&self.0, &*name, flags, Mode::from_raw_mode(0o666))
-            {
+            let file = match rustix::fs::openat(&self.0, &*name, flags, mode) {
                 Ok(file) => File::from(file),
                 Err(Errno::EXIST) => continue,
                 Err(error) => return Err(error.into()),
@@ -351,10 +365,15 @@ impl Replaceable {
         self.0.st_size == 0
     }
 
+    /// Whether the same file has other names too.
+    pub(crate) fn has_links(&self) -> bool {
+        self.0.st_nlink > 1
+    }
+
     /// The bytes that become free when it is deleted. After "Duplicate" on APFS it
     /// can be less, which only shows at the next check of the free space.
     pub(crate) fn space(&self) -> u64 {
-        if self.0.st_nlink > 1 {
+        if self.has_links() {
             return 0;
         }
         let stored = u64::try_from(self.0.st_blocks).unwrap_or(0);
@@ -684,9 +703,10 @@ impl Partial<'_> {
         Ok(())
     }
 
-    /// Makes sure that while it arrives, nobody can read it who couldn't read the
-    /// file that it will replace.
-    pub(crate) fn hide_like(&self, old: &Replaceable) -> Result<(), PullError> {
+    /// Makes sure that while it arrives, its permissions let nobody read it who
+    /// couldn't read the file that it will replace. An access control list can still
+    /// do that, as [`take_attributes`](Self::take_attributes) explains.
+    fn hide_like(&self, old: &Replaceable) -> Result<(), PullError> {
         // Continuing it later needs both.
         let mode = old.mode() | Mode::RUSR | Mode::WUSR;
         self.set_access(old, mode)
@@ -695,8 +715,13 @@ impl Partial<'_> {
     /// Takes over who may read the file that is replaced, and its Finder tags.
     ///
     /// Other extended attributes, such as where it was downloaded from, describe the
-    /// old contents and are lost. So are access control lists, which can't be read
-    /// here. The new file has those that its folder hands down.
+    /// old contents and are lost.
+    ///
+    /// The old file's access control list is lost too, because it can't be read here.
+    /// The new file has the entries that its folder hands down to new files, from the
+    /// moment it is created. macOS checks them before the permissions. So someone whom
+    /// the old list kept out, or whom the folder's list lets in, may be able to read
+    /// the new file although the permissions are the same.
     fn take_attributes(&self, name: &str, old: &Replaceable) -> Result<(), PullError> {
         let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
         // Losing the tags is no reason to fail.
@@ -918,6 +943,7 @@ fn system_time(date: DateTime, zone: &TimeZone) -> Option<SystemTime> {
 #[cfg(test)]
 pub(crate) mod faults {
     use std::cell::{Cell, RefCell};
+    use std::time::Duration;
 
     use rustix::io::Errno;
 
@@ -982,6 +1008,8 @@ pub(crate) mod faults {
         /// An empty file has another number each time, as on exFAT.
         pub(crate) static RENUMBERS_EMPTY: Cell<bool> = const { Cell::new(false) };
         static NEXT_NUMBER: Cell<u64> = const { Cell::new(0) };
+        /// How far the clock is ahead when an original is opened.
+        pub(crate) static CLOCK_AHEAD: Cell<Duration> = const { Cell::new(Duration::ZERO) };
         /// The disk refuses to change permissions.
         pub(crate) static NO_MODES: Cell<bool> = const { Cell::new(false) };
         /// The disk says that it exchanges two files, but replaces one.
@@ -1026,7 +1054,7 @@ mod tests {
 
     /// Leaves an unfinished copy of three bytes and returns its path.
     fn interrupt(directory: &tempfile::TempDir, folder: &MacFolder) -> std::path::PathBuf {
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         partial.write(b"abc").unwrap();
         let path = directory.path().join(&partial.name);
         drop(partial);
@@ -1061,7 +1089,7 @@ mod tests {
         }
 
         // A new version replaces the old one's leftovers.
-        let partial = folder.partial(source(6)).unwrap();
+        let partial = folder.partial(source(6), None).unwrap();
         assert_eq!(partial.len(), 0);
         assert_eq!(std::fs::read(&path).unwrap(), b"");
         drop(partial);
@@ -1074,7 +1102,7 @@ mod tests {
         let path = interrupt(&directory, &folder);
         let longer = File::options().append(true).open(&path);
         longer.unwrap().write_all(b"\0\0\0").unwrap();
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         assert_eq!(partial.tail(2).unwrap(), b"bc");
         partial.write(b"de").unwrap();
         let placed = partial.finish("a.jpg", 5, None, OnConflict::Skip);
@@ -1095,7 +1123,7 @@ mod tests {
     fn after_a_failed_flush_nothing_is_trusted_any_more() {
         let (directory, folder) = folder();
         interrupt(&directory, &folder);
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         partial.write(b"d").unwrap();
         faults::FAIL_FLUSH.set(Some((0, Errno::IO)));
         assert!(partial.save().is_err());
@@ -1119,7 +1147,7 @@ mod tests {
 
         std::fs::remove_file(directory.path().join(source(5).temporary_name(2))).unwrap();
         (0..100).for_each(create);
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         partial.write(b"abc").unwrap();
         drop(partial);
         assert_eq!(folder.unfinished(&source(5)), Ok(3));
@@ -1135,7 +1163,7 @@ mod tests {
         let link = directory.path().join(source(5).temporary_name(1));
         std::os::unix::fs::symlink(outside.path(), link).unwrap();
 
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         partial.write(b"abc").unwrap();
         drop(partial);
         assert_eq!(std::fs::read(foreign).unwrap(), b"mine");
@@ -1153,7 +1181,7 @@ mod tests {
         };
         std::fs::rename(path, directory.path().join(other.temporary_name(0))).unwrap();
         assert_eq!(folder.unfinished(&other), Ok(0));
-        assert_eq!(folder.partial(other).unwrap().len(), 0);
+        assert_eq!(folder.partial(other, None).unwrap().len(), 0);
     }
 
     #[test]
@@ -1161,7 +1189,11 @@ mod tests {
         let (directory, folder) = folder();
         let path = interrupt(&directory, &folder);
         std::fs::hard_link(path, directory.path().join("kept")).unwrap();
-        folder.partial(source(5)).unwrap().write(b"xyz").unwrap();
+        folder
+            .partial(source(5), None)
+            .unwrap()
+            .write(b"xyz")
+            .unwrap();
         assert_eq!(
             std::fs::read(directory.path().join("kept")).unwrap(),
             b"abc"
@@ -1172,8 +1204,8 @@ mod tests {
     fn two_copies_never_share_a_temporary_file() {
         let (directory, folder) = folder();
         interrupt(&directory, &folder);
-        let mut first = folder.partial(source(5)).unwrap();
-        let mut second = folder.partial(source(5)).unwrap();
+        let mut first = folder.partial(source(5), None).unwrap();
+        let mut second = folder.partial(source(5), None).unwrap();
         assert_ne!(first.name, second.name);
         assert_eq!((first.len(), second.len()), (3, 0));
         first.write(b"de").unwrap();
@@ -1192,13 +1224,13 @@ mod tests {
             let other = MacFolder::open(directory.path()).unwrap();
             let size = contents.len() as u64;
             let action = move || {
-                let mut partial = other.partial(source(size)).unwrap();
+                let mut partial = other.partial(source(size), None).unwrap();
                 partial.write(contents).unwrap();
                 let placed = partial.finish("a.jpg", size, None, OnConflict::Skip);
                 assert!(placed.unwrap().is_some());
             };
             faults::AT.set(Some((faults::Moment::Created, Box::new(action))));
-            let mut partial = folder.partial(source(size)).unwrap();
+            let mut partial = folder.partial(source(size), None).unwrap();
             assert_eq!(partial.len(), 0);
             partial.write(b"xy").unwrap();
             let finished = std::fs::read(directory.path().join("a.jpg"));
@@ -1211,11 +1243,11 @@ mod tests {
         let (directory, folder) = folder();
         let other = MacFolder::open(directory.path()).unwrap();
         let action = move || {
-            let mut partial = other.partial(source(5)).unwrap();
+            let mut partial = other.partial(source(5), None).unwrap();
             partial.write(b"abc").unwrap();
         };
         faults::AT.set(Some((faults::Moment::Created, Box::new(action))));
-        let partial = folder.partial(source(5)).unwrap();
+        let partial = folder.partial(source(5), None).unwrap();
         assert_eq!(partial.name, source(5).temporary_name(1));
         drop(partial);
         assert_eq!(folder.unfinished(&source(5)), Ok(3));
@@ -1225,7 +1257,7 @@ mod tests {
     #[test]
     fn a_failed_write_removes_the_file() {
         let (directory, folder) = folder();
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         partial.write(b"abc").unwrap();
         faults::FULL_AT.set(Some(3));
         assert_eq!(partial.write(b"de"), Err(PullError::DiskFull));
@@ -1237,7 +1269,7 @@ mod tests {
     #[test]
     fn a_replaced_temporary_file_never_gets_the_final_name() {
         let (directory, folder) = folder();
-        let mut partial = folder.partial(source(3)).unwrap();
+        let mut partial = folder.partial(source(3), None).unwrap();
         partial.write(b"abc").unwrap();
         let path = directory.path().join(&partial.name);
         std::fs::remove_file(&path).unwrap();
@@ -1251,7 +1283,7 @@ mod tests {
     #[test]
     fn a_file_that_is_too_short_on_the_disk_is_noticed() {
         let (directory, folder) = folder();
-        let mut partial = folder.partial(source(3)).unwrap();
+        let mut partial = folder.partial(source(3), None).unwrap();
         partial.write(b"abc").unwrap();
         partial.file.set_len(2).unwrap();
         let placed = partial.finish("a.jpg", 3, None, OnConflict::Skip);

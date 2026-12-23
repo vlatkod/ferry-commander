@@ -9,7 +9,7 @@ use std::fs::{File, Metadata};
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jiff::tz::TimeZone;
 use rustix::fs::{Dir, FileType, Mode, OFlags};
@@ -160,24 +160,51 @@ impl Original {
 pub(crate) struct Copied {
     pub(crate) version: Version,
     changed: (i64, i64),
+    /// Nothing had touched the file for a while when it was opened.
+    is_settled: bool,
 }
+
+/// FAT32 only stores every second second, and HFS+ every second. Within that time, a
+/// second change leaves the same dates as the first.
+const SETTLING: Duration = Duration::from_secs(2);
 
 impl Copied {
     fn new(metadata: &Metadata) -> Self {
         Self {
             version: Version::new(metadata),
             changed: (metadata.ctime(), metadata.ctime_nsec()),
+            is_settled: [metadata.mtime(), metadata.ctime()]
+                .into_iter()
+                .all(is_past),
         }
     }
 
     /// Whether the file with this name is still exactly what was copied. A link
-    /// isn't followed.
+    /// isn't followed. Always `false` if the file was changed less than about two
+    /// seconds before it was opened, because another change right after that could go
+    /// unnoticed.
     pub(crate) fn is_at(&self, folder: &MacFolder, name: &str) -> Result<bool, Errno> {
         let Some(now) = folder.original(name)? else {
             return Ok(false);
         };
-        Ok(now.copied == *self)
+        let Self {
+            version, changed, ..
+        } = now.copied;
+        Ok(self.is_settled && (version, changed) == (self.version, self.changed))
     }
+}
+
+/// Whether a time in seconds is so far from now that a change made now gets another.
+fn is_past(seconds: i64) -> bool {
+    let now = SystemTime::now();
+    #[cfg(test)]
+    let now = now + super::faults::CLOCK_AHEAD.get();
+    let Ok(now) = now.duration_since(UNIX_EPOCH) else {
+        return false;
+    };
+    // A date in the future is as good as an old one, unless it is about to come.
+    let now = i64::try_from(now.as_secs()).unwrap_or(i64::MAX);
+    now.abs_diff(seconds) > SETTLING.as_secs()
 }
 
 /// Whether a device that was given `sent` as a file's date has kept it.

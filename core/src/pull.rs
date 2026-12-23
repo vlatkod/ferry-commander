@@ -536,8 +536,12 @@ impl Session {
             let mut freed = 0;
             if request.on_conflict == OnConflict::Replace {
                 match here.replaceable(&file.name) {
-                    // The second of two files with the same name is refused.
-                    Ok(Some(old)) if !replaced.insert(old.identity()) => continue,
+                    // The second of two files with the same name is refused. If the
+                    // old file has several names, these can be two of them, and then
+                    // both are replaced.
+                    Ok(Some(old)) if !replaced.insert(old.identity()) && !old.has_links() => {
+                        continue;
+                    }
                     Ok(Some(old)) => freed = old.space(),
                     Ok(None) => {}
                     Err(_) => continue,
@@ -744,10 +748,7 @@ impl Run<'_> {
         };
         let modified = entry.modified;
         let source = Source::new(self.session.device(), storage, &path, size, modified);
-        let mut partial = into.partial(source)?;
-        if let Some(old) = &old {
-            partial.hide_like(old)?;
-        }
+        let mut partial = into.partial(source, old.as_ref())?;
         check_space(into, size.saturating_sub(partial.len()))?;
 
         let received = self.receive(object, size, modified, &mut partial).await;

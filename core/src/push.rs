@@ -127,8 +127,9 @@ pub struct PushedFile {
 pub enum PushResult {
     /// The copy is complete and checked.
     Complete(VerifiedUpload),
-    /// Not copied, because the device already has something with this name. That can
-    /// be a different file.
+    /// Not copied, because the device already had something with this name. That can be
+    /// a different file. A folder is read before its first file is copied, so it may
+    /// also be something that has been deleted since then.
     Skipped,
     /// Never copied, because of what it is.
     LeftOut(LeftOut),

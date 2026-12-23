@@ -16,6 +16,7 @@ use futures_util::future::maybe_done;
 
 use super::*;
 use crate::fake::{FakePhone, Fault, STORAGE, State, folder as fake_folder};
+use crate::mac_folder::faults;
 use crate::transport::Item;
 use crate::{Abilities, DeviceManager};
 
@@ -1614,10 +1615,14 @@ fn an_original_is_compared_again_before_it_is_deleted() {
     fs::create_dir(setup.mac.path().join("trip")).unwrap();
     setup.write("trip/a.jpg", b"original");
     let path = setup.mac.path().join("trip/a.jpg");
+    let ahead = |seconds| faults::CLOCK_AHEAD.set(Duration::from_secs(seconds));
+    ahead(60);
     let file = only(setup.push("trip").unwrap());
     let original = file.original.clone();
     let copy = copy(file);
     let is_there = || copy.has_original(&setup.from, &original).unwrap();
+    assert!(is_there());
+    ahead(0);
     assert!(is_there());
 
     // The same size and date, which only the change time tells apart.
@@ -1634,5 +1639,40 @@ fn an_original_is_compared_again_before_it_is_deleted() {
     assert!(!is_there());
     for path in ["../trip/a.jpg", "/a.jpg", ""] {
         assert_eq!(copy.has_original(&setup.from, path.as_ref()), Ok(false));
+    }
+}
+
+#[test]
+fn an_original_that_was_just_changed_is_never_deleted() {
+    // On HFS+, another change in the same second would leave the same dates.
+    for (clock_ahead, date_ahead, is_settled) in [
+        // Changed just now, whatever its date says.
+        (0, 0, false),
+        (0, -1000, false),
+        // Its date is new, although it was put there earlier.
+        (60, 60, false),
+        (60, 61, false),
+        (60, 0, true),
+        (60, 1000, true),
+    ] {
+        let setup = Setup {
+            on_conflict: OnConflict::KeepBoth,
+            ..setup()
+        };
+        let now = SystemTime::now();
+        let distance = Duration::from_secs(i64::unsigned_abs(date_ahead));
+        let date = if date_ahead < 0 {
+            now - distance
+        } else {
+            now + distance
+        };
+        let path = setup.mac.path().join("a.jpg");
+        let file = File::options().write(true).open(path).unwrap();
+        file.set_modified(date).unwrap();
+        faults::CLOCK_AHEAD.set(Duration::from_secs(clock_ahead));
+        let copy = copy(setup.push_photo());
+        faults::CLOCK_AHEAD.set(Duration::ZERO);
+        let is_there = copy.has_original(&setup.from, "a.jpg".as_ref());
+        assert_eq!(is_there, Ok(is_settled), "{clock_ahead} {date_ahead}");
     }
 }

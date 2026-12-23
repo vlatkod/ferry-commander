@@ -101,6 +101,9 @@ pub(crate) fn fold(name: &str) -> String {
     let visible: String = name
         .chars()
         .filter(|&character| !is_ignorable(character))
+        // Before the case changes, because the capital form of U+0345 is a letter,
+        // which the accents behind it would then belong to.
+        .nfd()
         .collect();
     // Lower, upper, lower: "ẞ" only reaches "SS" by way of "ß", and both Greek
     // sigmas match. This also counts the Turkish "ı" as "i", which refuses a
@@ -194,6 +197,15 @@ mod tests {
             "Pho\u{200b}to.jpg",
         ] {
             assert_eq!(check(name), Err(NameError::Taken), "{name:?}");
+        }
+        // Three ways to write the same two marks on one letter.
+        let marks = [
+            "\u{3ac}\u{345}",
+            "\u{3b1}\u{301}\u{345}",
+            "\u{3b1}\u{345}\u{301}",
+        ];
+        for name in marks {
+            assert!(is_taken(name, [marks[2]]), "{name:?}");
         }
         for (a, b, is_same) in [
             ("A.JPG", "a.jpg", true),

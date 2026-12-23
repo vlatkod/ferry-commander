@@ -192,7 +192,7 @@ device, two names must be the same apart from upper and lower case and the way a
 accent is written. If the device could confuse them in other ways, such as "ß" and
 "ss", nothing is replaced. On the Mac, the disk decides. The new file there keeps the
 old one's permissions and Finder tags, but not its access control list or other
-attributes.
+attributes. Its folder may hand down a list that lets in more people.
 
 Looking up a free name and using it is one step for the session: creating, renaming,
 moving and copying wait for each other. A copy lets the others go on as soon as the
