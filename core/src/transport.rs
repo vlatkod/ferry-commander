@@ -76,7 +76,9 @@ pub(crate) trait Connection: Send + Sync {
 /// The contents of one folder, read bit by bit.
 pub(crate) trait Items: Send {
     /// Returns the next item, or `None` at the end. An error ends the reading.
-    /// Dropping the future loses no item.
+    ///
+    /// If the future is dropped before it finishes, drop the reader too. It can
+    /// hold an unfinished request, which blocks every other request.
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>>;
 }
 

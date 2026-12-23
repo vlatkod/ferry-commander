@@ -12,6 +12,11 @@ use crate::Error;
 /// without a serial number of its own is identified by its USB port instead, and
 /// gets a new ID when it is plugged in elsewhere.
 ///
+/// Some makers give many phones the same serial number. While two of those are
+/// connected, their IDs differ, but after unplugging, one can get the ID that the
+/// other had before. So the ID alone doesn't prove that it is the same phone:
+/// before resuming a copy or deleting anything, check the files as well.
+///
 /// The `Debug` output shows only the short form, to keep serial numbers out of
 /// logs.
 #[derive(Clone, PartialEq, Eq, Hash)]

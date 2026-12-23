@@ -22,6 +22,8 @@ pub(crate) struct FakePhone(Arc<Mutex<State>>);
 #[expect(clippy::struct_excessive_bools, reason = "independent test switches")]
 pub(crate) struct State {
     pub(crate) folders: HashMap<Option<u64>, Vec<Item>>,
+    /// Replaces the folders right after the next one is read.
+    pub(crate) folders_later: Option<HashMap<Option<u64>, Vec<Item>>>,
     pub(crate) locked: bool,
     /// Requests don't get an answer until this is turned off.
     pub(crate) stuck: bool,
@@ -163,6 +165,9 @@ impl Connection for FakeConnection {
             }
             let items = state.folders.get(&folder.map(|folder| folder.0));
             let items = items.cloned().ok_or(Error::Changed)?;
+            if let Some(folders) = state.folders_later.take() {
+                state.folders = folders;
+            }
             Ok(Box::new(FakeItems {
                 phone: self.phone.clone(),
                 items: items.into(),

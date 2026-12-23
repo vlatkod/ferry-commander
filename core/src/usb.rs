@@ -302,13 +302,18 @@ fn from_mtp(error: mtp_rs::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::time::Duration;
+
     use futures_executor::block_on;
+    use futures_util::FutureExt;
     use mtp_rs::virtual_device::{
         VirtualDeviceConfig, VirtualStorageConfig, force_object_info_error,
         register_virtual_device, unregister_virtual_device,
     };
 
     use super::*;
+    use crate::{DevicePath, Session};
 
     #[test]
     fn device_problems_keep_their_meaning() {
@@ -369,25 +374,74 @@ mod tests {
         assert_ne!(ids(&[other], &mut last), both[1..]);
     }
 
-    #[test]
-    fn moved_and_vanished_files_are_noticed() {
+    fn two_files() -> tempfile::TempDir {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("a"), "").unwrap();
         std::fs::write(folder.path().join("b"), "").unwrap();
-        let info = register_virtual_device(&VirtualDeviceConfig {
-            serial: "usb-vanish".into(),
+        folder
+    }
+
+    fn phone(serial: &str, folder: &Path) -> MtpDeviceInfo {
+        register_virtual_device(&VirtualDeviceConfig {
+            serial: serial.into(),
             storages: vec![VirtualStorageConfig {
                 description: "Internal".into(),
                 capacity: 1,
-                backing_dir: folder.path().into(),
+                backing_dir: folder.into(),
                 read_only: false,
             }],
             watch_backing_dirs: false,
+            long_operation_answer_delay: Duration::from_millis(50),
             ..Default::default()
+        })
+    }
+
+    #[test]
+    fn a_dropped_page_does_not_block_the_phone() {
+        let folder = two_files();
+        let info = phone("usb-dropped", folder.path());
+        let (done, answer) = std::sync::mpsc::channel();
+        // On its own thread, so that a blocked phone fails the test instead of
+        // stopping it for ever.
+        std::thread::spawn(move || {
+            block_on(async {
+                let device = MtpDevice::open_by_location(info.location_id).await.unwrap();
+                let direct = device.storages().await.unwrap().remove(0);
+                let objects = direct.list_objects(None).await.unwrap();
+                let session = Arc::new(Session::new(Box::new(UsbConnection(Mutex::new(Some(
+                    Opened {
+                        device,
+                        storages: HashMap::new(),
+                    },
+                ))))));
+                let storage = StorageId(direct.id().0);
+                let root = DevicePath::new("/").unwrap();
+                let mut listing = session.list(storage, &root).await.unwrap();
+
+                // The phone still owes an answer to this, so the page has to wait.
+                let delete = direct.delete(objects[1].handle);
+                assert!(delete.now_or_never().is_none());
+                assert_eq!(listing.next_page().now_or_never(), None);
+
+                let storages = session.storages().await;
+                let page = listing.next_page().await;
+                done.send((storages.is_ok(), page)).unwrap();
+            });
         });
+        let answer = answer.recv_timeout(Duration::from_secs(10));
+        assert_eq!(answer, Ok((true, Err(Error::Changed))));
+        unregister_virtual_device(info.location_id);
+    }
+
+    #[test]
+    fn moved_and_vanished_files_are_noticed() {
+        let folder = two_files();
+        let info = phone("usb-vanish", folder.path());
         block_on(async {
             let connection = Usb::default().connect(info.location_id).await.unwrap();
-            let storage = connection.storages().await.unwrap()[0].id;
+            let storages = connection.storages().await.unwrap();
+            assert!(!storages[0].removable);
+            let storage = storages[0].id;
             let mut items = connection.list(storage, None).await.unwrap();
             let Some(Ok(Item::Known(first, _))) = items.next().await else {
                 panic!("expected a file");

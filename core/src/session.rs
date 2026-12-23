@@ -112,12 +112,10 @@ impl Session {
         storage: StorageId,
         path: &DevicePath,
     ) -> Result<Listing, Error> {
-        let mut listing = self.start_at(storage, path).await;
-        if matches!(listing, Err(Error::Changed)) {
-            // An ID went out of date on the way. Start again from the top.
-            lock(&self.seen).clear();
-            listing = self.start_at(storage, path).await;
-        }
+        let listing = match self.find_folder(storage, path).await {
+            Ok(folder) => self.start(folder).await,
+            Err(error) => Err(error),
+        };
         if matches!(listing, Err(Error::NotFound | Error::AccessDenied)) {
             // A phone that was locked in the meantime may answer like this too.
             self.storages().await?;
@@ -125,11 +123,27 @@ impl Session {
         listing
     }
 
-    async fn start_at(
+    /// Finds the folder at a path. If an ID goes out of date on the way, starts
+    /// again from the top once.
+    async fn find_folder(
         self: &Arc<Self>,
         storage: StorageId,
         path: &DevicePath,
-    ) -> Result<Listing, Error> {
+    ) -> Result<Folder, Error> {
+        match self.walk(storage, path).await {
+            Err(Error::Changed) => {
+                lock(&self.seen).clear();
+                self.walk(storage, path).await
+            }
+            result => result,
+        }
+    }
+
+    async fn walk(
+        self: &Arc<Self>,
+        storage: StorageId,
+        path: &DevicePath,
+    ) -> Result<Folder, Error> {
         let mut folder = (storage, None);
         for name in path.components() {
             let found = self.locate(folder, name).await?;
@@ -138,7 +152,7 @@ impl Session {
             }
             folder.1 = Some(found.object);
         }
-        self.start(folder).await
+        Ok(folder)
     }
 
     /// Finds a file or folder by name, and makes sure that the device means the
@@ -186,7 +200,6 @@ impl Session {
             session: Arc::clone(self),
             folder,
             state: State::Reading(items),
-            page: Vec::new(),
             names: Arc::default(),
             unreadable: 0,
         })
@@ -235,9 +248,6 @@ pub struct Listing {
     session: Arc<Session>,
     folder: Folder,
     state: State,
-    /// Entries for the next page. Kept here so that none are lost if a call to
-    /// `next_page` is dropped halfway.
-    page: Vec<Entry>,
     /// Everything read so far. The session gets it only once it is complete.
     names: Arc<Names>,
     unreadable: usize,
@@ -258,33 +268,47 @@ impl Listing {
     /// Returns an error if the device can't be read any further. The listing is
     /// then over, what it returned so far is incomplete, and calling this again
     /// returns the same error.
+    ///
+    /// Dropping the future before it finishes ends the listing too. The next call
+    /// then returns [`Error::Changed`], because entries may be missing.
     pub async fn next_page(&mut self) -> Result<Option<Vec<Entry>>, Error> {
-        while self.page.len() < PAGE_SIZE {
-            let items = match &mut self.state {
-                State::Reading(items) => items,
-                State::Complete => break,
-                State::Failed(error) => return Err(error.clone()),
-            };
+        // An unfinished request blocks the whole device until it is continued or
+        // dropped, and the reader holds on to it. So the reader is taken out while
+        // it is used: if this future is dropped, the reader goes with it.
+        let taken = std::mem::replace(&mut self.state, State::Failed(Error::Changed));
+        let mut page = Vec::new();
+        self.state = match taken {
+            State::Reading(items) => self.read(items, &mut page).await,
+            finished => finished,
+        };
+        if let State::Failed(error) = &self.state {
+            return Err(error.clone());
+        }
+        Ok((!page.is_empty()).then_some(page))
+    }
+
+    /// Fills a page and returns the state that the listing is in afterwards.
+    async fn read(&mut self, mut items: Box<dyn Items>, page: &mut Vec<Entry>) -> State {
+        while page.len() < PAGE_SIZE {
             let item = async { items.next().await.transpose() };
             match self.session.request(item).await {
                 Ok(Some(Item::Known(object, entry))) => {
                     self.remember(object, &entry);
-                    self.page.push(entry);
+                    page.push(entry);
                 }
                 Ok(Some(Item::Unreadable)) => self.unreadable += 1,
                 // Showing this as an empty folder would look like data loss.
                 Ok(None) if self.names.is_empty() && self.unreadable > 0 => {
-                    self.state = State::Failed(unreadable());
+                    return State::Failed(unreadable());
                 }
                 Ok(None) => {
-                    self.state = State::Complete;
                     lock(&self.session.seen).insert(self.folder, Arc::clone(&self.names));
+                    return State::Complete;
                 }
-                Err(error) => self.state = State::Failed(error),
+                Err(error) => return State::Failed(error),
             }
         }
-        let page = std::mem::take(&mut self.page);
-        Ok((!page.is_empty()).then_some(page))
+        State::Reading(items)
     }
 
     fn remember(&mut self, object: ObjectId, entry: &Entry) {
@@ -377,6 +401,20 @@ mod tests {
 
         phone.state().folders = [(None, vec![])].into();
         assert_eq!(names(&session, "/DCIM/Camera"), Err(Error::NotFound));
+    }
+
+    #[test]
+    fn folders_renumbered_during_a_lookup_are_found_again() {
+        let (phone, session) = phone(&[(None, &[folder(1, "DCIM")])]);
+        phone.state().folders_later = Some(
+            [
+                (None, vec![folder(11, "DCIM")]),
+                (Some(11), vec![folder(12, "Camera")]),
+                (Some(12), vec![file(13, "a.jpg")]),
+            ]
+            .into(),
+        );
+        assert_eq!(names(&session, "/DCIM/Camera").unwrap(), ["a.jpg"]);
     }
 
     #[test]
@@ -495,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dropped_call_loses_no_entries() {
+    fn a_dropped_call_ends_the_listing() {
         let (phone, session) = phone(&[(None, &[file(1, "a"), file(2, "b"), file(3, "c")])]);
         block_on(async {
             let root = DevicePath::new("/").unwrap();
@@ -503,7 +541,8 @@ mod tests {
             phone.state().stuck_after = Some(2);
             assert_eq!(listing.next_page().now_or_never(), None);
             phone.state().stuck_after = None;
-            assert_eq!(listing.next_page().await.unwrap().unwrap().len(), 3);
+            assert_eq!(listing.next_page().await, Err(Error::Changed));
+            assert_eq!(listing.next_page().await, Err(Error::Changed));
         });
     }
 
