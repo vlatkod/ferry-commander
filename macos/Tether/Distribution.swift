@@ -4,8 +4,9 @@
 
 /// Where this copy of the app comes from.
 ///
-/// The build setting is read only here. Everything else that differs between the
-/// two versions asks `Distribution.current`.
+/// What differs between the two versions asks `Distribution.current`. The only exception
+/// is `FixConnection`, which must not even be in the App Store version. It is behind
+/// `#if HOMEBREW` instead.
 enum Distribution {
     /// Runs in the App Sandbox, so it can't stop other apps.
     case appStore

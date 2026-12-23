@@ -91,6 +91,9 @@ pub struct WatchedDevice {
     pub connections: u64,
     /// The last call to [`DeviceWatch::check_now`] that this status answers.
     pub checks: u64,
+    /// Where it is plugged in, as the system numbers it. On a Mac, this is the
+    /// `locationID` in the I/O Registry, which tells who else uses the device.
+    pub location: u64,
 }
 
 /// Follows all connected devices, from [`DeviceManager::watch`].
@@ -661,6 +664,7 @@ impl Watcher {
             },
             connections: watched.connections,
             checks: watched.checks,
+            location: watched.found.address,
         });
         let last = self.last.as_ref();
         let mut snapshot = DeviceSnapshot {

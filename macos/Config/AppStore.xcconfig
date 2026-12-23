@@ -9,5 +9,9 @@
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = APP_STORE
 SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug*] = APP_STORE DEBUG
 
+// “Fix Connection” stops a process of macOS, which App Store apps must not do. Its
+// files, texts and tests are left out by their names. CI searches the built app.
+EXCLUDED_SOURCE_FILE_NAMES = FixConnection*
+
 // Read by App.xcconfig, because only the app has entitlements.
 APP_ENTITLEMENTS = Config/AppStore.entitlements

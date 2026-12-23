@@ -29,6 +29,7 @@ impl From<tether_core::WatchedDevice> for Device {
             status: watched.device.status.into(),
             connections: watched.connections,
             checks: watched.checks,
+            location: watched.location,
         }
     }
 }

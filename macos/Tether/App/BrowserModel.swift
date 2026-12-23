@@ -14,6 +14,9 @@ final class BrowserModel {
     let preferences: BrowsePreferences
     let shortcuts: ShortcutFinder
     let pane: PaneModel
+    #if HOMEBREW
+        let fix: FixConnection
+    #endif
     /// The search field is in use.
     var isSearching = false
 
@@ -27,6 +30,10 @@ final class BrowserModel {
         shortcuts = ShortcutFinder(devices: devices)
         pane = PaneModel(devices: devices, preferences: preferences)
         self.announce = announce
+        #if HOMEBREW
+            fix = FixConnection(devices: devices, system: MacSystem(), announce: announce)
+            devices.onChange { [fix] in fix.devicesChanged() }
+        #endif
 
         preferences.onChange = { [pane] in pane.preferencesChanged() }
         // The pane comes first, so that its folder is read before the shortcuts.

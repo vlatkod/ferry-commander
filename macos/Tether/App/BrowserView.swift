@@ -53,7 +53,13 @@ struct BrowserView: View {
                 ScrollView { waiting }
             }
         } else {
-            PaneView(pane: browser.pane, devices: browser.devices, preferences: browser.preferences)
+            #if HOMEBREW
+                PaneView(
+                    pane: browser.pane, devices: browser.devices, preferences: browser.preferences, fix: browser.fix
+                )
+            #else
+                PaneView(pane: browser.pane, devices: browser.devices, preferences: browser.preferences)
+            #endif
         }
     }
 

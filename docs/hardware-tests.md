@@ -53,9 +53,33 @@ limits themselves are assumptions.
 
 Otherwise it can be the phone. One that no longer answers also gives "failed", after 30 tries.
 
-For the button "Fix Connection" (CON-2), test 2 shows which program holds the phone. Two
-things have to be tried by hand: whether stopping that program frees the phone and how
-soon it starts again, and whether Photos and Image Capture still work afterwards.
+For the button "Fix Connection" (CON-2), test 2 shows which program holds the phone. The
+rest has to be [tried by hand](#fix-connection-by-hand).
+
+## Fix Connection by hand
+
+Use the Homebrew version of the Mac app, and nothing else that uses the phone.
+
+1. **Without other apps.** Quit Photos and Image Capture. Unlock the phone, plug it in and
+   choose File transfer. Wait 15 seconds. If Tether connects, unplug the phone and try up to
+   five times. Note what Tether says when it doesn't connect.
+2. **Compare.** If it says that the phone is in use, run this and note the names after
+   `pid`. "macOS is using …" is right only if `ptpcamerad` holds the part called MTP:
+
+   ```sh
+   ioreg -r -c IOUSBHostDevice -l -w 0 | grep -E 'kUSBString|bInterfaceClass|UsbExclusiveOwner'
+   ```
+
+3. **The button.** Run `pgrep -l ptpcamerad`, click "Fix Connection", and run it again at
+   once and after 10 seconds. Note whether Tether connects, how long it takes, and whether
+   there is a new number. Repeat this five times, unplugging the phone in between.
+4. **Afterwards.** Quit Tether. Open Image Capture, then Photos. Note whether each one
+   shows the phone, at once or after plugging it in again.
+5. **With Photos.** Open Photos, plug the phone in and open Tether. There must be no "Fix
+   Connection", only the advice to quit Photos. Quit it. Note whether Tether connects
+   by itself. Do the same with Image Capture.
+6. **With adb.** Turn on USB debugging and run `adb devices`. Note whether Tether connects,
+   and what it says if it doesn't.
 
 ## The tests
 

@@ -216,7 +216,7 @@ struct CoreTests {
             let states = storages.map { DeviceStatus.ready(storages: [$0]) }
             #expect(states[0] != states[1])
             let devices = names.map {
-                Device(id: phone.device.id, name: $0, status: .notReady, connections: 1, checks: 0)
+                Device(id: phone.device.id, name: $0, status: .notReady, connections: 1, checks: 0, location: 0)
             }
             #expect(devices[0] != devices[1])
             let snapshots = devices.map { DeviceSnapshot(devices: [$0], error: nil) }
