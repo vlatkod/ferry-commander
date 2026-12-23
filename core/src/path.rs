@@ -31,6 +31,11 @@ impl DevicePath {
             .try_fold(top, Self::into_child)
     }
 
+    /// The top folder, `/`.
+    pub(crate) fn top() -> Self {
+        Self(String::new())
+    }
+
     /// The path of an item in this folder.
     ///
     /// # Errors

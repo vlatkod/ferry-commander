@@ -10,10 +10,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::StreamExt;
 use mtp_rs::mtp::{HotplugEvent, watch_devices};
-use mtp_rs::{ListingItem, MtpDevice, MtpDeviceInfo, ObjectHandle, ObjectListing, StorageType};
+use mtp_rs::{
+    ByteRange, DEFAULT_CANCEL_TIMEOUT, FileDownload, ListingItem, MtpDevice, MtpDeviceInfo,
+    ObjectHandle, ObjectListing, StorageType,
+};
 
 use crate::transport::{
-    BoxFuture, Change, Changes, Connection, Discovered, Item, Items, ObjectId, Transport,
+    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, Transport,
 };
 use crate::{DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
 
@@ -232,6 +235,42 @@ impl Connection for UsbConnection {
         })
     }
 
+    fn read(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        size: u64,
+        from: u64,
+    ) -> BoxFuture<'_, Result<Option<Box<dyn Contents>>, Error>> {
+        Box::pin(async move {
+            // A device without partial reads refuses. One with only the old kind
+            // can't start past 4 GiB.
+            let device = self.device()?;
+            if from > 0 && !device.capabilities().supports_partial_download {
+                return Ok(None);
+            }
+            let storage = self.storage(storage).await?;
+            let file = ObjectHandle(file.0);
+            // `mtp-rs` also returns this size when a larger file's real size can't
+            // be read. The copy would then end too early and still look complete.
+            if size == UNKNOWN_SIZE {
+                let beyond = storage.read_range(file, UNKNOWN_SIZE, 1).await;
+                if !beyond.is_ok_and(|bytes| bytes.is_empty()) {
+                    return Err(Error::Device {
+                        detail: "the device doesn't tell the size of this large file".into(),
+                    });
+                }
+            }
+            let download = match storage.download(file, ByteRange::From(from)).await {
+                Err(mtp_rs::Error::Unsupported | mtp_rs::Error::InvalidData { .. }) if from > 0 => {
+                    return Ok(None);
+                }
+                download => download.map_err(from_mtp)?,
+            };
+            Ok(Some(Box::new(UsbContents(download)) as Box<dyn Contents>))
+        })
+    }
+
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {
             let opened = self.opened().take();
@@ -244,6 +283,41 @@ impl Connection for UsbConnection {
 
     fn release(&self) {
         self.opened().take();
+    }
+}
+
+/// The largest size that the standard file description can hold.
+const UNKNOWN_SIZE: u64 = u32::MAX as u64;
+
+/// `mtp-rs` reads a file in parts of about two seconds each, and lets other
+/// requests have their turn in between.
+struct UsbContents(FileDownload);
+
+impl Contents for UsbContents {
+    fn size(&self) -> u64 {
+        self.0.size()
+    }
+
+    fn modified(&self) -> Option<DateTime> {
+        self.0.modified().map(date)
+    }
+
+    fn next(&mut self) -> BoxFuture<'_, Option<Result<Vec<u8>, Error>>> {
+        Box::pin(async {
+            let chunk = self.0.next_chunk().await?;
+            Some(chunk.map(Into::into).map_err(from_mtp))
+        })
+    }
+
+    fn stop(&mut self) -> BoxFuture<'_, Result<(), Error>> {
+        // On Android this reads the current part to its end, because the usual way
+        // to cancel makes some phones stop answering.
+        Box::pin(async {
+            self.0
+                .cancel(DEFAULT_CANCEL_TIMEOUT)
+                .await
+                .map_err(from_mtp)
+        })
     }
 }
 
@@ -310,16 +384,20 @@ fn entry(object: mtp_rs::ObjectInfo) -> Entry {
         } else {
             EntryKind::File { size: object.size }
         },
-        modified: object.modified.map(|date| DateTime {
-            year: date.year,
-            month: date.month,
-            day: date.day,
-            hour: date.hour,
-            minute: date.minute,
-            second: date.second,
-            utc_offset_minutes: date.offset.map(mtp_rs::mtp::UtcOffset::minutes),
-        }),
+        modified: object.modified.map(date),
         name: object.filename,
+    }
+}
+
+fn date(date: mtp_rs::DateTime) -> DateTime {
+    DateTime {
+        year: date.year,
+        month: date.month,
+        day: date.day,
+        hour: date.hour,
+        minute: date.minute,
+        second: date.second,
+        utc_offset_minutes: date.offset.map(mtp_rs::mtp::UtcOffset::minutes),
     }
 }
 
@@ -353,7 +431,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{DevicePath, Session};
+    use crate::{DevicePath, MacFolder, OnConflict, Progress, PullRequest, Session, Stop};
 
     #[test]
     fn device_problems_keep_their_meaning() {
@@ -459,12 +537,13 @@ mod tests {
                 let device = MtpDevice::open_by_location(info.location_id).await.unwrap();
                 let direct = device.storages().await.unwrap().remove(0);
                 let objects = direct.list_objects(None).await.unwrap();
-                let session = Arc::new(Session::new(Box::new(UsbConnection(Mutex::new(Some(
-                    Opened {
+                let session = Arc::new(Session::new(
+                    DeviceId::new("usb-dropped".into()),
+                    Box::new(UsbConnection(Mutex::new(Some(Opened {
                         device,
                         storages: HashMap::new(),
-                    },
-                ))))));
+                    })))),
+                ));
                 let storage = StorageId(direct.id().0);
                 let root = DevicePath::new("/").unwrap();
                 let mut listing = session.list(storage, &root).await.unwrap();
@@ -517,6 +596,130 @@ mod tests {
 
             let child = connection.child(storage, None, first).await;
             assert_eq!(child, Err(Error::Changed));
+        });
+        unregister_virtual_device(info.location_id);
+    }
+
+    #[test]
+    fn the_phone_answers_after_a_stopped_and_after_a_dropped_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let contents: Vec<u8> = (0..3_000_000_u32).flat_map(u32::to_le_bytes).collect();
+        std::fs::write(folder.path().join("a"), &contents).unwrap();
+        let info = phone("usb-read", folder.path());
+        let (done, answer) = std::sync::mpsc::channel();
+        // On its own thread, for the same reason as above.
+        std::thread::spawn(move || {
+            block_on(async {
+                let connection = Usb::default().connect(info.location_id).await.unwrap();
+                let storage = connection.storages().await.unwrap()[0].id;
+                let mut items = connection.list(storage, None).await.unwrap();
+                let Some(Ok(Item::Known(file, _))) = items.next().await else {
+                    panic!("expected a file");
+                };
+                drop(items);
+                let size = contents.len() as u64;
+                for is_stopped in [true, false] {
+                    let reader = connection.read(storage, file, size, 0).await.unwrap();
+                    let mut reader = reader.unwrap();
+                    let first = reader.next().await.unwrap().unwrap();
+                    assert!(contents.starts_with(&first));
+                    // The rest of the first part is still on its way.
+                    if is_stopped {
+                        reader.stop().await.unwrap();
+                    } else {
+                        drop(reader);
+                    }
+                    assert!(connection.storages().await.is_ok());
+
+                    // Later bytes are not mixed up with the ones left over.
+                    let from = first.len() as u64;
+                    let reader = connection.read(storage, file, size, from).await.unwrap();
+                    let mut reader = reader.unwrap();
+                    let mut rest = Vec::new();
+                    while let Some(chunk) = reader.next().await {
+                        rest.extend(chunk.unwrap());
+                    }
+                    assert!(rest == contents[first.len()..]);
+                }
+                done.send(()).unwrap();
+            });
+        });
+        assert_eq!(answer.recv_timeout(Duration::from_secs(20)), Ok(()));
+        unregister_virtual_device(info.location_id);
+    }
+
+    #[test]
+    fn a_dropped_copy_that_waits_for_the_phone_does_not_block_it() {
+        let folder = two_files();
+        let mac = tempfile::tempdir().unwrap();
+        let info = phone("usb-dropped-copy", folder.path());
+        let (done, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            block_on(async {
+                let device = MtpDevice::open_by_location(info.location_id).await.unwrap();
+                let direct = device.storages().await.unwrap().remove(0);
+                let objects = direct.list_objects(None).await.unwrap();
+                let kept = objects
+                    .iter()
+                    .find(|object| object.filename == "a")
+                    .unwrap();
+                let deleted = objects
+                    .iter()
+                    .find(|object| object.filename == "b")
+                    .unwrap();
+                let session = Arc::new(Session::new(
+                    DeviceId::new("usb-dropped-copy".into()),
+                    Box::new(UsbConnection(Mutex::new(Some(Opened {
+                        device,
+                        storages: HashMap::new(),
+                    })))),
+                ));
+                let path = DevicePath::new("/").unwrap().child(&kept.filename).unwrap();
+                let destination = MacFolder::open(mac.path()).unwrap();
+                let request = PullRequest {
+                    storage: StorageId(direct.id().0),
+                    path: &path,
+                    into: &destination,
+                    on_conflict: OnConflict::Skip,
+                };
+                let (stop, mut progress) = (Stop::new(), |_: Progress| {});
+
+                // The phone still owes an answer to this, so the copy has to wait.
+                assert!(direct.delete(deleted.handle).now_or_never().is_none());
+                let pull = session.pull(request, &stop, &mut progress);
+                assert!(pull.now_or_never().is_none());
+                assert_eq!(std::fs::read_dir(mac.path()).unwrap().count(), 0);
+
+                let report = session.pull(request, &stop, &mut progress).await;
+                done.send(report.unwrap().is_complete()).unwrap();
+            });
+        });
+        assert_eq!(answer.recv_timeout(Duration::from_secs(20)), Ok(true));
+        unregister_virtual_device(info.location_id);
+    }
+
+    #[test]
+    fn a_large_file_must_have_a_known_size() {
+        let folder = tempfile::tempdir().unwrap();
+        let create = |name: &str, size: u64| {
+            let file = std::fs::File::create(folder.path().join(name)).unwrap();
+            file.set_len(size).unwrap();
+        };
+        create("exact", UNKNOWN_SIZE);
+        create("larger", UNKNOWN_SIZE + 1);
+        let info = phone("usb-size", folder.path());
+        block_on(async {
+            let connection = Usb::default().connect(info.location_id).await.unwrap();
+            let storage = connection.storages().await.unwrap()[0].id;
+            let mut items = connection.list(storage, None).await.unwrap();
+            while let Some(item) = items.next().await {
+                let Ok(Item::Known(file, entry)) = item else {
+                    panic!("expected a file");
+                };
+                // As a phone would say that can't tell more than this.
+                let reader = connection.read(storage, file, UNKNOWN_SIZE, 0).await;
+                assert_eq!(reader.is_ok(), entry.name == "exact");
+            }
         });
         unregister_virtual_device(info.location_id);
     }

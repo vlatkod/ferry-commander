@@ -27,22 +27,29 @@ impl DeviceId {
         Self(key)
     }
 
+    /// The whole ID. It can hold the serial number, so don't log or store it.
+    pub(crate) fn key(&self) -> &str {
+        &self.0
+    }
+
     /// Four hexadecimal digits that people can type.
     ///
     /// Two phones can share a short ID, though it is very unlikely. Compare
     /// whole [`DeviceId`] values to tell devices apart.
     #[must_use]
     pub fn short(&self) -> String {
-        // FNV-1a. Unlike the standard library's hasher, its result is fixed, so
-        // a short ID used in a script keeps working after an update.
-        let hash = self
-            .0
-            .bytes()
-            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-            });
+        let hash = stable_hash(&self.0);
         format!("{:04x}", hash & 0xffff)
     }
+}
+
+/// A hash that never changes, unlike the standard library's. A short ID used in a
+/// script, or an unfinished copy, is still recognised after an update.
+pub(crate) fn stable_hash(text: &str) -> u64 {
+    // FNV-1a.
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 impl fmt::Debug for DeviceId {

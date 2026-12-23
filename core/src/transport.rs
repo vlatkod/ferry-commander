@@ -13,7 +13,7 @@ use std::pin::Pin;
 use futures_util::Stream;
 
 use crate::change::Modify;
-use crate::{Entry, Error, FoundDevice, Storage, StorageId};
+use crate::{DateTime, Entry, Error, FoundDevice, Storage, StorageId};
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -83,6 +83,21 @@ pub(crate) trait Connection: Modify + Send + Sync {
         object: ObjectId,
     ) -> BoxFuture<'_, Result<Option<Entry>, Error>>;
 
+    /// Starts reading a file at byte `from`. Returns `None` if the device can only
+    /// read this file from the start.
+    ///
+    /// `size` is the file's size as the device last reported it, and `from` is at
+    /// most that. The caller compares it with [`Contents::size`].
+    ///
+    /// Returns [`Error::Changed`] if the file's ID is no longer valid.
+    fn read(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        size: u64,
+        from: u64,
+    ) -> BoxFuture<'_, Result<Option<Box<dyn Contents>>, Error>>;
+
     /// Tells the device that the connection ends, then releases it.
     fn close(&self) -> BoxFuture<'_, ()>;
 
@@ -98,6 +113,26 @@ pub(crate) trait Items: Send {
     /// If the future is dropped before it finishes, drop the reader too. It can
     /// hold an unfinished request, which blocks every other request.
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>>;
+}
+
+/// The contents of one file, read bit by bit.
+pub(crate) trait Contents: Send {
+    /// The file's size in bytes when the reading started.
+    fn size(&self) -> u64;
+
+    /// The file's modification date when the reading started.
+    fn modified(&self) -> Option<DateTime>;
+
+    /// Returns the next bytes, in small pieces, or `None` at the end. An error ends
+    /// the reading. The end can come too early, so count the bytes.
+    ///
+    /// If the future is dropped before it finishes, drop the reader too, for the
+    /// same reason as in [`Items::next`].
+    fn next(&mut self) -> BoxFuture<'_, Option<Result<Vec<u8>, Error>>>;
+
+    /// Ends the reading and leaves the device ready for the next request. Does
+    /// nothing if the reading is over.
+    fn stop(&mut self) -> BoxFuture<'_, Result<(), Error>>;
 }
 
 /// One item in a folder.
