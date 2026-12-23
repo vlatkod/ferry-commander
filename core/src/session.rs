@@ -75,6 +75,13 @@ impl Session {
         self.connection.close().await;
     }
 
+    /// Ends the session of a device that is gone. Running requests end by
+    /// themselves.
+    pub(crate) fn abandon(&self) {
+        self.open.store(false, Ordering::Release);
+        self.connection.release();
+    }
+
     /// Reads the storages with their current free space. The list is never empty.
     ///
     /// # Errors
@@ -250,8 +257,7 @@ impl Session {
         let _running = Running::new(&self.requests);
         let result = request.await;
         if matches!(result, Err(Error::Disconnected)) {
-            self.open.store(false, Ordering::Release);
-            self.connection.release();
+            self.abandon();
         }
         result
     }

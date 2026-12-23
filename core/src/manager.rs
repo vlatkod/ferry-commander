@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as SyncMutex, PoisonError};
 
 use futures_util::future::join_all;
@@ -10,11 +11,16 @@ use futures_util::lock::Mutex;
 
 use crate::transport::{Discovered, Transport};
 use crate::usb::Usb;
-use crate::{Device, DeviceId, DeviceStatus, Error, FoundDevice, Session};
+use crate::{Device, DeviceId, DeviceStatus, DeviceWatch, Error, FoundDevice, Session, Storage};
 
-/// The open session of one device, if there is one. The lock is held while the
-/// device is opened, so it can't be opened twice.
-type Slot = Arc<Mutex<Option<Arc<Session>>>>;
+#[derive(Default)]
+struct Slot {
+    /// The open session of one device, if there is one. The lock is held while
+    /// the device is opened, so it can't be opened twice.
+    session: Mutex<Option<Arc<Session>>>,
+    /// How often the app closed the device. It changes only under the lock.
+    closes: AtomicU64,
+}
 
 /// Finds devices and keeps one session open for each.
 ///
@@ -22,7 +28,7 @@ type Slot = Arc<Mutex<Option<Arc<Session>>>>;
 /// manager would report the first one's devices as in use.
 pub struct DeviceManager {
     transport: Box<dyn Transport>,
-    slots: SyncMutex<HashMap<DeviceId, Slot>>,
+    slots: SyncMutex<HashMap<DeviceId, Arc<Slot>>>,
 }
 
 impl DeviceManager {
@@ -39,6 +45,16 @@ impl DeviceManager {
         }
     }
 
+    /// Follows the devices from now on. See [`DeviceWatch`]. One watch is enough
+    /// for the whole app.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Discovery`] if the system can't start a thread for it.
+    pub fn watch(self: &Arc<Self>) -> Result<DeviceWatch, Error> {
+        DeviceWatch::start(Arc::clone(self))
+    }
+
     /// Lists the connected devices without opening them, so it is quick and
     /// disturbs nothing.
     ///
@@ -46,8 +62,13 @@ impl DeviceManager {
     ///
     /// Returns [`Error::Discovery`] if USB devices can't be listed.
     pub async fn discover(&self) -> Result<Vec<FoundDevice>, Error> {
-        let found = self.transport.discover().await?;
+        let found = self.locate().await?;
         Ok(found.into_iter().map(|found| found.device).collect())
+    }
+
+    /// Like [`discover`](Self::discover), but also says where each device is.
+    pub(crate) async fn locate(&self) -> Result<Vec<Discovered>, Error> {
+        self.transport.discover().await
     }
 
     /// Lists the connected devices with their status and storages.
@@ -81,7 +102,7 @@ impl DeviceManager {
     async fn status(&self, found: &Discovered) -> Option<DeviceStatus> {
         let slot = self.slot(&found.device.id);
         loop {
-            let mut current = slot.lock().await;
+            let mut current = slot.session.lock().await;
             let Some(session) = current.clone() else {
                 // Still locked, so that nobody opens the device at the same time.
                 return self.probe(found.address).await;
@@ -138,34 +159,102 @@ impl DeviceManager {
     /// to be opened, or another error if it can't be opened.
     pub async fn open(&self, id: &DeviceId) -> Result<Arc<Session>, Error> {
         let slot = self.slot(id);
-        let mut slot = slot.lock().await;
-        if let Some(session) = slot.as_ref().filter(|session| session.is_open()) {
+        let mut current = slot.session.lock().await;
+        if let Some(session) = current.as_ref().filter(|session| session.is_open()) {
             return Ok(Arc::clone(session));
         }
-        *slot = None;
+        self.reopen(id, &mut current).await
+    }
 
+    async fn reopen(
+        &self,
+        id: &DeviceId,
+        current: &mut Option<Arc<Session>>,
+    ) -> Result<Arc<Session>, Error> {
+        *current = None;
         let found = self.transport.discover().await?;
         let found = found
             .iter()
             .find(|found| found.device.id == *id)
             .ok_or(Error::Disconnected)?;
         let session = Arc::new(self.connect(found.address).await?);
-        *slot = Some(Arc::clone(&session));
+        *current = Some(Arc::clone(&session));
         Ok(session)
     }
 
     /// Ends the device's session, if there is one, so other apps can use the
     /// device. Anything still using that session gets [`Error::Disconnected`]. The
     /// device is free once running requests have ended and listings are dropped.
+    ///
+    /// A [`DeviceWatch`] leaves the device alone from then on, until it is plugged
+    /// in again or [`open`](Self::open) is called.
     pub async fn close(&self, id: &DeviceId) {
         let slot = self.slot(id);
-        let session = slot.lock().await.take();
+        let session = {
+            let mut current = slot.session.lock().await;
+            slot.closes.fetch_add(1, Ordering::AcqRel);
+            current.take()
+        };
         if let Some(session) = session {
             session.close().await;
         }
     }
 
-    fn slot(&self, id: &DeviceId) -> Slot {
+    /// How often the app closed the device.
+    pub(crate) fn closes(&self, id: &DeviceId) -> u64 {
+        self.slot(id).closes.load(Ordering::Acquire)
+    }
+
+    /// Reads the storages for a [`DeviceWatch`], without waiting behind other
+    /// requests. Opens the device if necessary and keeps it open.
+    ///
+    /// Returns `None` if the app closed the device, which shows in a number of
+    /// closes other than `closes`, and didn't open it again. Otherwise returns the
+    /// current number too.
+    pub(crate) async fn check(
+        &self,
+        id: &DeviceId,
+        closes: u64,
+    ) -> Option<(u64, Result<Vec<Storage>, Error>)> {
+        let slot = self.slot(id);
+        let mut current = slot.session.lock().await;
+        let now = slot.closes.load(Ordering::Acquire);
+        let session = match &*current {
+            Some(session) if session.is_open() => Ok(Arc::clone(session)),
+            Some(_) => {
+                *current = None;
+                Err(Error::Disconnected)
+            }
+            None if now != closes => return None,
+            None => self.reopen(id, &mut current).await,
+        };
+        // The answer can take a while. Others may open or close the device.
+        drop(current);
+        let storages = match session {
+            Ok(session) => session.storages_without_waiting().await,
+            Err(error) => Err(error),
+        };
+        if storages == Err(Error::Disconnected) {
+            // Reported now, so the next check starts afresh.
+            let mut current = slot.session.lock().await;
+            current.take_if(|session| !session.is_open());
+        }
+        Some((now, storages))
+    }
+
+    /// Lets go of a device that is no longer connected, so that its old session
+    /// isn't used when it comes back.
+    pub(crate) fn forget(&self, id: &DeviceId) {
+        let slot = self.slot(id);
+        // If the lock is taken, the device is being opened right now. That fails by
+        // itself, and an old session does so when it is used.
+        let session = slot.session.try_lock().and_then(|mut slot| slot.take());
+        if let Some(session) = session {
+            session.abandon();
+        }
+    }
+
+    fn slot(&self, id: &DeviceId) -> Arc<Slot> {
         let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
         Arc::clone(slots.entry(id.clone()).or_default())
     }

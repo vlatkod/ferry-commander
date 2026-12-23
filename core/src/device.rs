@@ -92,6 +92,12 @@ pub enum DeviceStatus {
         /// Technical detail for logs.
         detail: String,
     },
+    /// The device is being opened. Only a [`DeviceWatch`](crate::DeviceWatch)
+    /// reports this.
+    Connecting,
+    /// The app closed the device, so that it can be unplugged or used by another
+    /// app. Only a [`DeviceWatch`](crate::DeviceWatch) reports this.
+    Closed,
 }
 
 impl From<Result<Vec<Storage>, Error>> for DeviceStatus {

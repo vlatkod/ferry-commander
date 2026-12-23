@@ -47,6 +47,9 @@ pub(crate) struct State {
     pub(crate) refuses: bool,
     /// Requests fail as if the phone had been unplugged and plugged in again.
     pub(crate) broken: bool,
+    pub(crate) unplugged: bool,
+    /// Used instead of the usual ID.
+    pub(crate) id: Option<DeviceId>,
     pub(crate) connects: usize,
     pub(crate) connected: usize,
     pub(crate) lists: usize,
@@ -56,6 +59,8 @@ pub(crate) struct State {
     pub(crate) changes: Vec<String>,
     /// How the next change is answered instead of being made.
     pub(crate) answer: Option<Result<Result<(), Error>, Error>>,
+    /// Requests for the storages that were driven to their end.
+    pub(crate) answers: usize,
 }
 
 impl FakePhone {
@@ -104,12 +109,16 @@ fn item(id: u64, name: &str, kind: EntryKind) -> Item {
 /// The connected phones.
 impl Transport for Vec<FakePhone> {
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
-        let found = (0..).zip(self).map(|(address, _)| Discovered {
-            device: FoundDevice {
-                id: DeviceId::new(format!("fake-{address}")),
-                name: Some("Fake".into()),
-            },
-            address,
+        let found = (0..).zip(self).filter_map(|(address, phone)| {
+            let state = phone.state();
+            let id = state.id.clone();
+            (!state.unplugged).then(|| Discovered {
+                device: FoundDevice {
+                    id: id.unwrap_or_else(|| DeviceId::new(format!("fake-{address}"))),
+                    name: Some("Fake".into()),
+                },
+                address,
+            })
         });
         let found = found.collect();
         Box::pin(async { Ok(found) })
@@ -144,7 +153,7 @@ struct FakeConnection {
 impl FakeConnection {
     fn state(&self) -> Result<MutexGuard<'_, State>, Error> {
         let state = self.phone.state();
-        if state.broken || *self.released.lock().unwrap() {
+        if state.broken || state.unplugged || *self.released.lock().unwrap() {
             return Err(Error::Disconnected);
         }
         Ok(state)
@@ -155,6 +164,7 @@ impl Connection for FakeConnection {
     fn storages(&self) -> BoxFuture<'_, Result<Vec<Storage>, Error>> {
         Box::pin(async {
             self.phone.answer().await;
+            self.phone.state().answers += 1;
             if self.state()?.refuses {
                 return Err(Error::AccessDenied);
             }
@@ -246,10 +256,14 @@ impl Items for FakeItems {
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>> {
         Box::pin(async {
             self.phone.answer().await;
-            if self.phone.state().broken {
-                return Some(Err(Error::Disconnected));
-            }
-            if self.phone.state().stuck_after == Some(self.returned) {
+            let stuck_after = {
+                let state = self.phone.state();
+                if state.broken || state.unplugged {
+                    return Some(Err(Error::Disconnected));
+                }
+                state.stuck_after
+            };
+            if stuck_after == Some(self.returned) {
                 std::future::pending::<()>().await;
             }
             self.returned += 1;

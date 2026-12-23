@@ -70,6 +70,29 @@ The full wording is in [requirements.md](requirements.md#core-architecture-arc).
   (ARC-7).
 - The queue and the import history survive quitting and crashes (ARC-8).
 
+## Following devices
+
+`DeviceManager::watch` starts one background thread that looks for devices every
+second, opens each one and keeps its session open. The apps read complete
+snapshots from it and never ask devices themselves.
+
+| Snapshot | Meaning (states from [requirements.md](requirements.md#connection-con)) |
+|---|---|
+| No devices | Waiting, or Unplugged if there was one before |
+| `Connecting` | Connecting. Also covers the moment when macOS itself holds a phone that was just plugged in |
+| `Ready` | Ready, with storages and free space |
+| `NotReady` | Locked, or "File transfer" isn't selected |
+| `InUse` | In use by another app. The watch keeps trying |
+| `Unavailable` | Any other problem. Unplugging the phone and plugging it back in helps |
+| `Closed` | Ejected in the app. Left alone until it is plugged in again |
+
+Two numbers complete the picture. `connections` goes up when a device with the same
+ID comes back. `checks` shows that "Try Again" was carried out, even if the phone is
+still in use.
+
+A running request is never abandoned, because some phones then stop answering. So
+stopping the watch lets the last request finish first.
+
 ## The two Mac app versions
 
 Both versions are one app target built from the same code. Each difference is a
