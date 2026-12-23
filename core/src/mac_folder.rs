@@ -158,25 +158,14 @@ impl MacFolder {
             if file.try_lock().is_err() {
                 continue;
             }
-            let stat = rustix::fs::fstat(&file)?;
-            // Before it was locked, another copy may have given it its final name.
-            // A second name means that someone else relies on the contents.
-            if !self.is_at(&name, &file)?
-                || FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
-                || stat.st_nlink != 1
-            {
+            let Some(size) = self.size_if_temporary(&name, &file)? else {
                 continue;
+            };
+            let record = read_note(&file);
+            if let Some(kept) = record.and_then(|record| source.trusted_len(&record)) {
+                return Ok(Some((name, file, if kept <= size { kept } else { 0 })));
             }
-            let mut record = [0; 256];
-            let record = rustix::fs::fgetxattr(&file, RECORD, &mut record)
-                .ok()
-                .and_then(|len| record.get(..len))
-                .and_then(|record| std::str::from_utf8(record).ok());
-            if let Some(kept) = record.and_then(|record| source.trusted_len(record)) {
-                let is_whole = u64::try_from(stat.st_size).is_ok_and(|len| kept <= len);
-                return Ok(Some((name, file, if is_whole { kept } else { 0 })));
-            }
-            if stat.st_size == 0 {
+            if size == 0 {
                 empty = empty.or(Some((name, file, 0)));
             }
         }
@@ -198,14 +187,31 @@ impl MacFolder {
                 Err(Errno::EXIST) => continue,
                 Err(error) => return Err(error.into()),
             };
+            #[cfg(test)]
+            faults::reach(faults::Moment::Created);
             // Another copy has found it already and uses it. Without support for
             // locks nobody can lock it, so nobody else uses it.
             if let Err(TryLockError::WouldBlock) = file.try_lock() {
                 continue;
             }
-            return Ok((name, file, 0));
+            // Or that copy is done with it already.
+            if self.size_if_temporary(&name, &file)? == Some(0) {
+                return Ok((name, file, 0));
+            }
         }
         Err(PullError::NameTaken)
+    }
+
+    /// The size of a file that was just locked, or `None` if it isn't a temporary
+    /// file any more. Before it was locked, another copy may have filled it and
+    /// given it its final name. So check this before changing anything in it.
+    fn size_if_temporary(&self, name: &str, file: &File) -> Result<Option<u64>, PullError> {
+        let stat = rustix::fs::fstat(file)?;
+        // A second name means that someone else relies on the contents.
+        let is_temporary = self.is_at(name, file)?
+            && FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile
+            && stat.st_nlink == 1;
+        Ok(u64::try_from(stat.st_size).ok().filter(|_| is_temporary))
     }
 
     fn stat(&self, name: &str) -> Result<Option<Stat>, Errno> {
@@ -226,8 +232,11 @@ impl MacFolder {
 
     /// Gives a file its final name. Returns `EXIST` if anything has that name, even
     /// if it appeared just now.
-    fn rename_to_free_name(&self, from: &str, to: &str) -> Result<(), Errno> {
-        if self.stat(&companion(from))?.is_some() {
+    fn rename_to_free_name(&self, file: &File, from: &str, to: &str) -> Result<(), Errno> {
+        // Only a note that isn't in a file of its own shows that the disk can store
+        // attributes. In any doubt, the name's companion counts.
+        let stores_attributes = read_note(file).is_some() && self.stat(&companion(from))?.is_none();
+        if !stores_attributes {
             self.check_companion(to)?;
         }
         let rename =
@@ -390,11 +399,13 @@ impl Partial<'_> {
     }
 
     pub(crate) fn write(&mut self, bytes: &[u8]) -> Result<(), PullError> {
+        let written = self.file.write_all(bytes);
         #[cfg(test)]
-        if faults::FULL_AT.get().is_some_and(|full| self.len >= full) {
-            return Err(Errno::NOSPC.into());
-        }
-        if let Err(error) = self.file.write_all(bytes) {
+        let written = match faults::FULL_AT.get() {
+            Some(full) if self.len >= full => Err(Errno::NOSPC.into()),
+            _ => written,
+        };
+        if let Err(error) = written {
             self.fate = Fate::Remove;
             return Err(error.into());
         }
@@ -467,7 +478,10 @@ impl Partial<'_> {
         let original = name.clone();
         let mut number = 2;
         loop {
-            match self.folder.rename_to_free_name(&self.name, &name) {
+            match self
+                .folder
+                .rename_to_free_name(&self.file, &self.name, &name)
+            {
                 Ok(()) => break,
                 Err(Errno::EXIST) if on_conflict == OnConflict::Skip => return Ok(None),
                 Err(Errno::EXIST) if number < 10_000 => {
@@ -517,6 +531,10 @@ impl Partial<'_> {
     }
 
     fn note(&self, len: u64) -> Result<(), PullError> {
+        #[cfg(test)]
+        if faults::NO_NOTES.get() {
+            return Err(Errno::NOTSUP.into());
+        }
         let record = self.source.record(len);
         rustix::fs::fsetxattr(&self.file, RECORD, record.as_bytes(), XattrFlags::empty())?;
         Ok(())
@@ -538,6 +556,13 @@ impl Drop for Partial<'_> {
             let _ = rustix::fs::unlinkat(&self.folder.0, &*self.name, AtFlags::empty());
         }
     }
+}
+
+/// Reads the note that says what a temporary file is a copy of.
+fn read_note(file: &File) -> Option<String> {
+    let mut note = [0; 256];
+    let len = rustix::fs::fgetxattr(file, RECORD, &mut note).ok()?;
+    String::from_utf8(note.get(..len)?.to_vec()).ok()
 }
 
 /// Refuses names that would lead somewhere else, or that a Mac can't store.
@@ -630,10 +655,12 @@ pub(crate) mod faults {
 
     use rustix::io::Errno;
 
-    /// A step of giving a file its final name.
+    /// A step at which something else can happen.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum Moment {
-        /// The name is reserved by an empty file.
+        /// A temporary file was created but isn't locked yet.
+        Created,
+        /// The final name is reserved by an empty file.
         Reserved,
         /// That file was found to be untouched.
         Checked,
@@ -669,6 +696,8 @@ pub(crate) mod faults {
         pub(crate) static FREE: Cell<Option<u64>> = const { Cell::new(None) };
         /// The disk is full once a file has this size.
         pub(crate) static FULL_AT: Cell<Option<u64>> = const { Cell::new(None) };
+        /// Temporary files can't get a note.
+        pub(crate) static NO_NOTES: Cell<bool> = const { Cell::new(false) };
         /// As on exFAT.
         pub(crate) static NO_EXCLUSIVE_RENAME: Cell<bool> = const { Cell::new(false) };
     }
@@ -868,6 +897,55 @@ mod tests {
             assert!(placed.unwrap().is_some());
         }
         assert_eq!(names(&directory), ["a 2.jpg", "a.jpg"]);
+    }
+
+    #[test]
+    fn a_new_file_that_another_copy_finishes_first_is_left_alone() {
+        for contents in [&b"abcde"[..], b""] {
+            let (directory, folder) = folder();
+            let other = MacFolder::open(directory.path()).unwrap();
+            let size = contents.len() as u64;
+            let action = move || {
+                let mut partial = other.partial(source(size)).unwrap();
+                partial.write(contents).unwrap();
+                let placed = partial.finish("a.jpg", size, None, OnConflict::Skip);
+                assert!(placed.unwrap().is_some());
+            };
+            faults::AT.set(Some((faults::Moment::Created, Box::new(action))));
+            let mut partial = folder.partial(source(size)).unwrap();
+            assert_eq!(partial.len(), 0);
+            partial.write(b"xy").unwrap();
+            let finished = std::fs::read(directory.path().join("a.jpg"));
+            assert_eq!(finished.unwrap(), contents);
+        }
+    }
+
+    #[test]
+    fn a_new_file_that_another_copy_fills_first_is_left_alone() {
+        let (directory, folder) = folder();
+        let other = MacFolder::open(directory.path()).unwrap();
+        let action = move || {
+            let mut partial = other.partial(source(5)).unwrap();
+            partial.write(b"abc").unwrap();
+        };
+        faults::AT.set(Some((faults::Moment::Created, Box::new(action))));
+        let partial = folder.partial(source(5)).unwrap();
+        assert_eq!(partial.name, source(5).temporary_name(1));
+        drop(partial);
+        assert_eq!(folder.unfinished(&source(5)), Ok(3));
+        assert_eq!(names(&directory).len(), 1);
+    }
+
+    #[test]
+    fn a_failed_write_removes_the_file() {
+        let (directory, folder) = folder();
+        let mut partial = folder.partial(source(5)).unwrap();
+        partial.write(b"abc").unwrap();
+        faults::FULL_AT.set(Some(3));
+        assert_eq!(partial.write(b"de"), Err(PullError::DiskFull));
+        faults::FULL_AT.set(None);
+        drop(partial);
+        assert_eq!(names(&directory), [""; 0]);
     }
 
     #[test]

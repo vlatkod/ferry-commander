@@ -517,8 +517,16 @@ fn a_reserved_name_that_others_use_is_left_to_them() {
 
 #[test]
 fn files_that_belong_to_another_name_are_not_replaced_with_it() {
-    // On exFAT, "._a.jpg" holds the attributes of "a.jpg".
-    faults::NO_EXCLUSIVE_RENAME.set(true);
+    // On exFAT, "._a.jpg" holds the attributes of "a.jpg". FAT32 is the same, but
+    // has the exclusive rename. A disk that stores no note could be like that too.
+    for fault in [&faults::NO_EXCLUSIVE_RENAME, &faults::NO_NOTES] {
+        fault.set(true);
+        check_names_of_companions();
+        fault.set(false);
+    }
+}
+
+fn check_names_of_companions() {
     let mut setup = setup();
     fs::write(setup.mac.path().join("._a.jpg"), "mine").unwrap();
     setup
@@ -531,7 +539,6 @@ fn files_that_belong_to_another_name_are_not_replaced_with_it() {
     setup.on_conflict = OnConflict::KeepBoth;
     assert_eq!(copy(setup.pull_photo()).name(), "a 2.jpg");
     assert_eq!(setup.read("._a.jpg"), b"mine");
-    faults::NO_EXCLUSIVE_RENAME.set(false);
 }
 
 #[test]
