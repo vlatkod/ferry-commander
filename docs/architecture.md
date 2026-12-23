@@ -19,7 +19,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building or releasing guide yet |
 | Swift binding crate | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Planned |
-| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. One static screen, and the core is not linked yet |
+| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. A static screen and folder access in Settings. The core is not linked yet |
 | `.github/` | Workflows, website link check, issue and pull request templates | Started. No release workflow yet |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
 
@@ -119,7 +119,8 @@ The Homebrew version runs outside the sandbox because a sandboxed app can't stop
 the macOS process that holds the phone, which "Fix Connection" has to do (CON-2).
 It still asks for folders in the same way as the App Store version and uses only
 the folders the user chose, so there is one flow to build and test (ACC-6). macOS
-does not enforce that outside the sandbox, so the app has to.
+does not enforce that outside the sandbox, so the app has to:
+[folder access](#access-to-mac-folders) describes how.
 
 Both use the bundle identifier set in `macos/Config/Shared.xcconfig`, so a Mac
 treats them as the same app. Install one or the other:
@@ -138,6 +139,25 @@ Release builds and archives have it. Make releases with `xcodebuild archive`:
 
 The app icon and the menu bar symbol in `macos/Tether/Assets.xcassets` are copies
 of the files in `design/icon/`, so the build reads nothing from `design/`.
+
+## Access to Mac folders
+
+`FolderAccess` in `macos/Tether/Folders/` is the only way to files on the Mac, in
+both versions of the app.
+
+- **Paths:** file operations get their path from a `FolderLocation`, which is always
+  inside a chosen folder. Names such as `..` and symbolic links that lead out of the
+  folder are refused. A path built in any other way skips these checks.
+- **How long access lasts:** as long as a `FolderSession`, or a `FolderLocation` from
+  it, exists. A copy keeps its location until it ends, so it can finish even if the
+  user removes the folder from the list meanwhile.
+- **Remembering:** a security-scoped bookmark per folder. When macOS can't find the
+  original folder, a bookmark can lead to another one at the same path, or on
+  another drive with the same name. Tether therefore also compares the drive, the
+  position on it and the folder's file number, and asks again if they differ (ACC-3).
+- **Asking:** `requestAccess` opens the standard dialog if there is no access
+  (ACC-5). Its result says if the user chose a different folder than the one needed.
+  Nothing may be saved there without saying so.
 
 ## Testing
 

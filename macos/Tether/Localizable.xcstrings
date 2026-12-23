@@ -1,20 +1,83 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A different folder is now in this place. Choose it again if you want to use it." : {
+      "comment" : "Why a folder can’t be used: it was deleted or moved, and another folder has its name."
+    },
+    "Choose" : {
+      "comment" : "Button in the macOS dialog for choosing a folder."
+    },
+    "Choose Again…" : {
+      "comment" : "Button next to a folder that can’t be used any more. It opens the macOS dialog for choosing a folder."
+    },
+    "Choose Folder…" : {
+      "comment" : "Button that opens the macOS dialog for choosing a folder."
+    },
     "Connect it to this Mac with a USB cable." : {
       "comment" : "Step 1 of 3 for connecting a phone. “It” is the Android device."
     },
     "Connect your Android device" : {
       "comment" : "Title of the screen shown while no phone is connected."
     },
+    "Folder access" : {
+      "comment" : "Heading in Settings above the folders that Tether may use."
+    },
+    "No folders chosen yet" : {
+      "comment" : "Shown in Settings instead of the list of folders that Tether may use."
+    },
+    "Remove" : {
+      "comment" : "Button that takes a folder off the list. The folder itself stays."
+    },
+    "Remove access to %@" : {
+      "comment" : "Spoken by VoiceOver for the button “Remove”. The variable is the name of a folder."
+    },
     "Tap the USB notification and choose File transfer." : {
       "comment" : "Step 3 of 3 for connecting a phone. “File transfer” is an option on the phone: use Android’s own wording."
+    },
+    "Tether can open and save files in the folder you choose, and in the folders inside it." : {
+      "comment" : "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name."
+    },
+    "Tether can’t open “%@” yet." : {
+      "comment" : "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name. The variable is the name of a folder."
+    },
+    "Tether can’t use this folder" : {
+      "comment" : "Title of the message after choosing a folder that can’t be used. “Tether” is the app’s name."
     },
     "Tether connects over USB. Wi‑Fi transfers are coming in a future update." : {
       "comment" : "Note below the steps for connecting a phone. “Tether” is the app’s name."
     },
+    "Tether lost its access to this folder. Choose it again." : {
+      "comment" : "Why a folder can’t be used: the saved permission is damaged. “Tether” is the app’s name."
+    },
+    "Tether only opens the folders you choose, and the folders inside them." : {
+      "comment" : "Note in Settings below the folders that Tether may use. “Tether” is the app’s name."
+    },
+    "This folder is in the Trash. Put it back, or choose another one." : {
+      "comment" : "Why a folder can’t be used. “Put it back” means taking it out of the Trash."
+    },
+    "This folder no longer exists. Choose another one." : {
+      "comment" : "Why a folder can’t be used."
+    },
+    "This folder was moved or renamed. Choose it again to keep using it." : {
+      "comment" : "Why a folder can’t be used."
+    },
+    "To save here, Tether needs access to “%@”." : {
+      "comment" : "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name. The variable is the name of a folder."
+    },
     "Unlock the device." : {
       "comment" : "Step 2 of 3 for connecting a phone."
+    },
+    "You can copy files from this folder, but not save files in it." : {
+      "comment" : "Shown for a folder that can only be read."
+    },
+    "macOS doesn’t let Tether open this folder. Choose it again, or choose another one." : {
+      "comment" : "Why a folder can’t be used. “Tether” is the app’s name."
+    },
+    "macOS only lets Tether open the folders you choose." : {
+      "comment" : "Why a folder can’t be opened. “Tether” is the app’s name."
+    },
+    "“%@” is not connected. Connect it, or choose another folder." : {
+      "comment" : "Why a folder can’t be used. The variable is the name of an external drive or a network drive."
     }
   },
   "version" : "1.0"
