@@ -10,7 +10,8 @@
 //!
 //! Start with a [`DeviceManager`]. It finds devices and opens one [`Session`]
 //! for each, which stays open between operations. Everything that reads or
-//! changes files goes through that session.
+//! changes files goes through that session. An app that stays open follows the
+//! devices with a [`DeviceWatch`].
 //!
 //! `mtp-rs` types stay inside this crate, in the `usb` module, so the library
 //! can be upgraded or replaced without changing the apps. The rest of the crate
@@ -28,6 +29,7 @@ mod path;
 mod session;
 mod transport;
 mod usb;
+mod watch;
 
 pub use change::{Abilities, ChangeError};
 pub use device::{Device, DeviceId, DeviceStatus, FoundDevice, Storage, StorageId};
@@ -37,3 +39,4 @@ pub use manager::DeviceManager;
 pub use name::{NameError, check_name};
 pub use path::DevicePath;
 pub use session::{Listing, Session};
+pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};

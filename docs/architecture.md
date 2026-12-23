@@ -70,6 +70,39 @@ The full wording is in [requirements.md](requirements.md#core-architecture-arc).
   (ARC-7).
 - The queue and the import history survive quitting and crashes (ARC-8).
 
+## Following devices
+
+`DeviceManager::watch` starts one background thread that opens each device and keeps
+its session open. The apps read complete snapshots from it and never ask devices
+themselves.
+
+It looks for devices when the system reports a change, when a session is lost, when
+the user chooses "Try Again", and otherwise only every 30 seconds. After a device
+disappears, it looks every second for about three seconds, because a quick return may
+not be reported. Looking all the time would disturb other hardware: `mtp-rs` opens every USB device that doesn't say what it
+is, to find out whether it is a phone. It does the same when it opens a phone.
+
+| Snapshot | Meaning (states from [requirements.md](requirements.md#connection-con)) |
+|---|---|
+| No devices | Waiting, or Unplugged if there was one before |
+| `Connecting` | Connecting. Also covers the moment when macOS itself holds a phone that was just plugged in, and the pause after a connection broke |
+| `Ready` | Ready, with storages and free space |
+| `NotReady` | Locked, or "File transfer" isn't selected |
+| `InUse` | In use by another app. The watch keeps trying |
+| `Unavailable` | Any other problem. Unplugging the phone and plugging it back in helps |
+| `Closed` | Ejected in the app. Left alone until it is plugged in again, after at least three seconds, or the app opens it |
+
+Three numbers complete the picture. `revision` goes up with every change, so each
+reader can ask for whatever is newer than what it has. `connections` goes up when the
+device is opened again after it was unplugged or its connection broke. `checks` shows
+that "Try Again" was carried out, even if the phone is still in use.
+
+A phone that stops answering keeps its last status for up to 30 seconds, until the
+request to it fails. `checks` doesn't change during that time either.
+
+A running request is never abandoned, because some phones then stop answering. So
+stopping the watch lets the last request finish first.
+
 ## The two Mac app versions
 
 Both versions are one app target built from the same code. Each difference is a
