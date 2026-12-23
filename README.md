@@ -28,11 +28,21 @@ You need a Mac with the Xcode Command Line Tools and
 [rustup](https://rustup.rs). No Apple developer account, signing key or paid
 service is needed.
 
+If the Command Line Tools are not installed yet, run this first. It only opens an
+installer window, so wait for the installation to finish before you go on. Skip
+this step if you already have the tools.
+
 ```sh
-xcode-select --install   # skip if the tools are already installed
+xcode-select --install
+```
+
+Then fetch the code, install the Rust version named in `rust-toolchain.toml` and
+run the command:
+
+```sh
 git clone https://github.com/vlatkod/tether-commander.git
 cd tether-commander
-rustup toolchain install # the Rust version named in rust-toolchain.toml
+rustup toolchain install
 cargo run --locked -p tether-cli -- devices
 ```
 

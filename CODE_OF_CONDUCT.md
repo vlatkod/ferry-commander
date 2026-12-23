@@ -36,7 +36,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at the [private report form](https://github.com/vlatkod/tether-commander/security/advisories/new), with a title that starts with "Conduct". All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at the [private report form](https://github.com/vlatkod/tether-commander/security/advisories/new), with a title that starts with "Conduct". This is GitHub's security report form. Describe what happened, and write 'not applicable' in fields that only fit security problems. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

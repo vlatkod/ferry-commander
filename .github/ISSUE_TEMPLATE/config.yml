@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
   - name: Security problem
     url: https://github.com/vlatkod/tether-commander/security/advisories/new

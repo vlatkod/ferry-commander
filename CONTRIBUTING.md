@@ -91,7 +91,7 @@ the pull request that it is not verified on hardware.
 3. Open the pull request and fill in the template. Mention the requirement IDs it
    affects, such as `TRF-4`.
 4. CI must pass, and a maintainer reviews the change before merging it. If you
-   hear nothing for a week, leave a comment on the pull request.
+   hear nothing, leave a comment.
 
 Never include serial numbers, private file names or other personal data in code,
 tests, logs, issues or pull requests.
