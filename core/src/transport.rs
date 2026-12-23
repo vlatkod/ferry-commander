@@ -10,6 +10,7 @@
 
 use std::pin::Pin;
 
+use crate::change::Modify;
 use crate::{Entry, Error, FoundDevice, Storage, StorageId};
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -42,7 +43,7 @@ pub(crate) struct Discovered {
 ///
 /// A device handles one request at a time. The connection queues requests made
 /// at the same time, so callers don't need a lock.
-pub(crate) trait Connection: Send + Sync {
+pub(crate) trait Connection: Modify + Send + Sync {
     /// Reads the storages. A device that shares none returns an empty list.
     fn storages(&self) -> BoxFuture<'_, Result<Vec<Storage>, Error>>;
 
