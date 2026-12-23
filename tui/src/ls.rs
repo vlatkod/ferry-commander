@@ -11,7 +11,7 @@ use tether_core::{DeviceId, DeviceManager, Entry, EntryKind, Storage};
 use crate::failure::{FAILED, Failure, WRONG_USE};
 use crate::phone_path::{self, Phone, Problem};
 use crate::text::{self, printable};
-use crate::{Options, Terminal, WAITING, json};
+use crate::{Options, Terminal, json, repeat_while};
 
 pub async fn run(
     manager: &DeviceManager,
@@ -20,19 +20,12 @@ pub async fn run(
     terminal: &mut Terminal<'_>,
 ) -> Result<(), Failure> {
     let mut opened = None;
-    let mut has_waited = false;
-    let result = loop {
-        match read(manager, phone_path, &mut opened).await {
-            Err(failure) if options.wait && failure.can_wait() => {
-                if !has_waited {
-                    terminal.note(WAITING);
-                    has_waited = true;
-                }
-                (terminal.pause)();
-            }
-            result => break result,
-        }
-    };
+    let result = repeat_while(terminal, async || {
+        let result = read(manager, phone_path, &mut opened).await;
+        let can_wait = result.as_ref().is_err_and(Failure::can_wait);
+        (result, options.wait && can_wait)
+    })
+    .await;
     if let Some(id) = opened {
         manager.close(&id).await;
     }

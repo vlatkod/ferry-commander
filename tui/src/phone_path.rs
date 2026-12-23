@@ -114,8 +114,7 @@ fn target((phone, storage): Found<'_>, path: &str) -> Result<Target, Problem> {
 /// Fails with the number of storages that match.
 pub fn storage<'a>(storages: &'a [Storage], name: Option<&str>) -> Result<&'a Storage, usize> {
     let Some(name) = name else {
-        let internal = storages.iter().find(|storage| !storage.removable);
-        return internal.or(storages.first()).ok_or(0);
+        return Storage::internal(storages).ok_or(0);
     };
     let mut matching = storages
         .iter()

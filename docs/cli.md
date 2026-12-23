@@ -35,7 +35,9 @@ add its name, as shown by `tether devices`:
 tether ls "b81c/SD card:/Movies"
 ```
 
-- Names must match exactly, including upper and lower case.
+- Names must match exactly, including upper and lower case. An accented letter can be
+  stored in two ways that look the same, so if a name isn't found, copy it from
+  `tether ls`.
 - If two connected phones have the same name, the command stops and asks for the
   ID. An ID always wins over a name.
 - Folder names may contain `:`. The first `:/` after the name of a connected phone

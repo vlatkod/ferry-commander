@@ -22,7 +22,8 @@ pub(crate) struct ObjectId(pub(crate) u64);
 
 /// Finds devices and connects to them.
 pub(crate) trait Transport: Send + Sync {
-    /// Lists the connected devices without opening them. Every ID is different.
+    /// Lists the connected devices without opening them. Every ID is different,
+    /// and a device keeps its ID for as long as it stays connected.
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>>;
 
     /// Opens a device. The caller makes sure it isn't open already.
@@ -54,6 +55,16 @@ pub(crate) trait Connection: Send + Sync {
         folder: Option<ObjectId>,
     ) -> BoxFuture<'_, Result<Box<dyn Items>, Error>>;
 
+    /// Asks the device about one object. Returns `None` if the object is now
+    /// somewhere else than in this folder, or [`Error::Changed`] if its ID is no
+    /// longer valid.
+    fn child(
+        &self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+        object: ObjectId,
+    ) -> BoxFuture<'_, Result<Option<Entry>, Error>>;
+
     /// Tells the device that the connection ends, then releases it.
     fn close(&self) -> BoxFuture<'_, ()>;
 
@@ -65,6 +76,7 @@ pub(crate) trait Connection: Send + Sync {
 /// The contents of one folder, read bit by bit.
 pub(crate) trait Items: Send {
     /// Returns the next item, or `None` at the end. An error ends the reading.
+    /// Dropping the future loses no item.
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>>;
 }
 

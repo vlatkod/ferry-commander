@@ -9,8 +9,11 @@ copy files yet.
 
 ## What works today
 
-One command, `tether devices`, which lists the connected phones with their
-storages and free space. You have to build it yourself.
+Two commands, described in [docs/cli.md](docs/cli.md). You have to build them
+yourself.
+
+- `tether devices` lists the connected phones with their storages and free space.
+- `tether ls "Pixel 9 Pro:/Download"` lists a folder on a phone.
 
 The tests use a virtual phone. How real phones behave is still to be measured
 with the [hardware tests](docs/requirements.md#hardware-tests). If you try it

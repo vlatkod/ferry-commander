@@ -25,15 +25,30 @@ impl DevicePath {
         if !path.starts_with('/') {
             return Err(Error::InvalidPath);
         }
-        let mut clean = String::with_capacity(path.len());
-        for name in path.split('/').filter(|name| !name.is_empty()) {
-            if name == "." || name == ".." {
-                return Err(Error::InvalidPath);
-            }
-            clean.push('/');
-            clean.push_str(name);
+        let top = Self(String::with_capacity(path.len()));
+        path.split('/')
+            .filter(|name| !name.is_empty())
+            .try_fold(top, Self::into_child)
+    }
+
+    /// The path of an item in this folder.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidPath`] if the name is empty, `.` or `..`, or
+    /// contains `/`. Names come from the device, and such a name would lead
+    /// somewhere else.
+    pub fn child(&self, name: &str) -> Result<Self, Error> {
+        self.clone().into_child(name)
+    }
+
+    fn into_child(mut self, name: &str) -> Result<Self, Error> {
+        if matches!(name, "" | "." | "..") || name.contains('/') {
+            return Err(Error::InvalidPath);
         }
-        Ok(Self(clean))
+        self.0.push('/');
+        self.0.push_str(name);
+        Ok(self)
     }
 
     /// The names along the path, from the top. Empty for the top folder.
@@ -64,6 +79,15 @@ mod tests {
             let path = DevicePath::new(text).unwrap();
             assert_eq!(path.to_string(), shown);
             assert_eq!(path.components().collect::<Vec<_>>(), names);
+        }
+    }
+
+    #[test]
+    fn a_name_cannot_lead_out_of_its_folder() {
+        let folder = DevicePath::new("/DCIM").unwrap();
+        assert_eq!(folder.child("a:b").unwrap().to_string(), "/DCIM/a:b");
+        for name in ["", ".", "..", "/", "a/b", "../x"] {
+            assert_eq!(folder.child(name), Err(Error::InvalidPath), "{name}");
         }
     }
 

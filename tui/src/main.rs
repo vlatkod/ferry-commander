@@ -120,28 +120,22 @@ async fn list_devices(
     options: &Options,
     terminal: &mut Terminal<'_>,
 ) -> Result<(), Failure> {
-    let mut has_waited = false;
-    let devices = loop {
-        let devices = manager
-            .devices()
-            .await
-            .map_err(|error| Failure::from_core(&error, "the phone", None))?;
-        if !options.wait || !should_wait(&devices) {
-            break devices;
-        }
-        // Keep locked phones open, because opening them again and again can
-        // confuse them.
-        for device in &devices {
-            if device.status == DeviceStatus::NotReady {
-                let _ = manager.open(&device.id).await;
+    let devices = repeat_while(terminal, async || {
+        let devices = manager.devices().await;
+        let wait = options.wait && devices.as_ref().is_ok_and(|found| should_wait(found));
+        if wait {
+            // Keep locked phones open, because opening them again and again can
+            // confuse them.
+            for device in devices.iter().flatten() {
+                if device.status == DeviceStatus::NotReady {
+                    let _ = manager.open(&device.id).await;
+                }
             }
         }
-        if !has_waited {
-            terminal.note(WAITING);
-            has_waited = true;
-        }
-        (terminal.pause)();
-    };
+        (devices, wait)
+    })
+    .await
+    .map_err(|error| Failure::from_core(&error, "the phone", None))?;
     for device in &devices {
         manager.close(&device.id).await;
     }
@@ -165,11 +159,43 @@ async fn list_devices(
 const WAITING: &str =
     "Waiting for a phone. Connect the cable, unlock the phone and choose File transfer.";
 
-/// Whether no phone can be used yet, but connecting or unlocking one would help.
+/// Tries something until it no longer asks to wait, with a pause in between.
+/// Returns the last result.
+async fn repeat_while<T>(
+    terminal: &mut Terminal<'_>,
+    mut attempt: impl AsyncFnMut() -> (T, bool),
+) -> T {
+    let mut has_waited = false;
+    loop {
+        let (result, wait) = attempt().await;
+        if !wait {
+            return result;
+        }
+        if !has_waited {
+            terminal.note(WAITING);
+            has_waited = true;
+        }
+        (terminal.pause)();
+    }
+}
+
 fn should_wait(devices: &[Device]) -> bool {
-    let any = |wanted: fn(&DeviceStatus) -> bool| devices.iter().any(|d| wanted(&d.status));
-    !any(|status| matches!(status, DeviceStatus::Ready { .. }))
-        && (devices.is_empty() || any(|status| *status == DeviceStatus::NotReady))
+    none_usable_yet(devices.iter().map(|device| &device.status))
+}
+
+/// Whether no phone can be used yet, but connecting or unlocking one would help.
+fn none_usable_yet<'a>(statuses: impl IntoIterator<Item = &'a DeviceStatus>) -> bool {
+    let mut is_empty = true;
+    let mut can_unlock = false;
+    for status in statuses {
+        is_empty = false;
+        match status {
+            DeviceStatus::Ready { .. } => return false,
+            DeviceStatus::NotReady => can_unlock = true,
+            _ => {}
+        }
+    }
+    is_empty || can_unlock
 }
 
 fn device_rows(devices: &[Device]) -> Vec<[String; 5]> {
@@ -238,22 +264,29 @@ mod tests {
 
     impl Phone {
         fn connect(name: &str, serial: &str, storages: &[(&str, &Path)]) -> Self {
-            let info = register_virtual_device(&VirtualDeviceConfig {
-                model: name.into(),
-                serial: serial.into(),
-                storages: storages
-                    .iter()
-                    .map(|(name, folder)| VirtualStorageConfig {
-                        description: (*name).into(),
-                        capacity: 1_000_000,
-                        backing_dir: folder.to_path_buf(),
-                        read_only: false,
-                    })
-                    .collect(),
-                watch_backing_dirs: false,
-                ..Default::default()
-            });
-            Self(info.location_id)
+            Self::register(&config(name, serial, storages))
+        }
+
+        fn register(config: &VirtualDeviceConfig) -> Self {
+            Self(register_virtual_device(config).location_id)
+        }
+    }
+
+    fn config(name: &str, serial: &str, storages: &[(&str, &Path)]) -> VirtualDeviceConfig {
+        VirtualDeviceConfig {
+            model: name.into(),
+            serial: serial.into(),
+            storages: storages
+                .iter()
+                .map(|(name, folder)| VirtualStorageConfig {
+                    description: (*name).into(),
+                    capacity: 1_000_000,
+                    backing_dir: folder.to_path_buf(),
+                    read_only: false,
+                })
+                .collect(),
+            watch_backing_dirs: false,
+            ..Default::default()
         }
     }
 
@@ -389,5 +422,56 @@ mod tests {
         let (code, _, err) = tether(&["ls", "--wait", "Download"]);
         assert_eq!(code, 2);
         assert!(err.contains("Pixel 9 Pro:/Download"), "{err}");
+    }
+
+    #[test]
+    fn waiting_stops_once_a_phone_is_ready_or_cannot_become_ready() {
+        let ready = DeviceStatus::Ready {
+            storages: Vec::new(),
+        };
+        let (locked, in_use) = (DeviceStatus::NotReady, DeviceStatus::InUse);
+        assert!(none_usable_yet([]));
+        assert!(none_usable_yet([&locked]));
+        assert!(none_usable_yet([&in_use, &locked]));
+        assert!(!none_usable_yet([&in_use]));
+        assert!(!none_usable_yet([&locked, &ready]));
+    }
+
+    #[test]
+    fn waiting_continues_until_the_phone_is_unlocked() {
+        let mut answers = [failure::NOT_READY, failure::NOT_READY, failure::IN_USE].into_iter();
+        let (mut out, mut err, mut pauses) = (Vec::new(), Vec::new(), 0);
+        let last = futures_executor::block_on(repeat_while(
+            &mut Terminal {
+                out: &mut out,
+                err: &mut err,
+                pause: &mut || pauses += 1,
+            },
+            async || {
+                let failure = Failure::new(answers.next().unwrap(), "");
+                let wait = failure.can_wait();
+                (failure.code, wait)
+            },
+        ));
+        assert_eq!((last, pauses), (failure::IN_USE, 2));
+        assert_eq!(String::from_utf8(err).unwrap(), format!("{WAITING}\n"));
+    }
+
+    #[test]
+    fn ls_fails_if_the_list_is_incomplete() {
+        let folder = tempfile::tempdir().unwrap();
+        file(&folder.path().join("good"), 1, 0);
+        file(&folder.path().join("bad"), 1, 0);
+        let mut config = config("Partial Phone", "partial-1", &[("Internal", folder.path())]);
+        config.undescribable_objects = vec!["bad".into()];
+        let _phone = Phone::register(&config);
+
+        let (code, out, err) = tether(&["ls", "Partial Phone:/"]);
+        assert_eq!(code, 1);
+        assert!(
+            out.ends_with("  good\n") && out.lines().count() == 1,
+            "{out}"
+        );
+        assert!(err.contains("could not describe 1 more"), "{err}");
     }
 }

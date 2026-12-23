@@ -50,3 +50,16 @@ pub enum Error {
         detail: String,
     },
 }
+
+impl Error {
+    /// For requests about the device as a whole. There, "access denied" means
+    /// that the phone is locked, not that one folder is protected.
+    ///
+    /// Provisional: how real phones report being locked still has to be measured.
+    pub(crate) fn or_not_ready(self) -> Self {
+        match self {
+            Self::AccessDenied => Self::NotReady,
+            other => other,
+        }
+    }
+}

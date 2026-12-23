@@ -7,21 +7,33 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use mtp_rs::{ListingItem, MtpDevice, MtpDeviceInfo, ObjectHandle, ObjectListing};
+use mtp_rs::{ListingItem, MtpDevice, MtpDeviceInfo, ObjectHandle, ObjectListing, StorageType};
 
 use crate::transport::{BoxFuture, Connection, Discovered, Item, Items, ObjectId, Transport};
 use crate::{DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
 
 /// Connects over USB.
-pub(crate) struct Usb;
+#[derive(Default)]
+pub(crate) struct Usb {
+    /// The devices found last time, by address.
+    last: Mutex<HashMap<u64, Identity>>,
+}
+
+#[derive(Clone)]
+struct Identity {
+    /// What the device says about itself, if it has a serial number.
+    key: Option<String>,
+    id: DeviceId,
+}
 
 impl Transport for Usb {
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
         Box::pin(async {
+            let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
             let found = MtpDevice::list_devices().map_err(|error| Error::Discovery {
                 detail: error.to_string(),
             })?;
-            Ok(identify(&found))
+            Ok(identify(&found, &mut last))
         })
     }
 
@@ -38,7 +50,8 @@ impl Transport for Usb {
     }
 }
 
-fn identify(found: &[MtpDeviceInfo]) -> Vec<Discovered> {
+/// Gives each device its ID, and remembers them in `last` for the next time.
+fn identify(found: &[MtpDeviceInfo], last: &mut HashMap<u64, Identity>) -> Vec<Discovered> {
     let keys: Vec<_> = found
         .iter()
         // The product ID is left out because phones change it with the USB mode.
@@ -47,21 +60,35 @@ fn identify(found: &[MtpDeviceInfo]) -> Vec<Discovered> {
             _ => None,
         })
         .collect();
-    let id = |index: usize, port: u64| {
+    let identify = |info: &MtpDeviceInfo, key: &Option<String>| {
+        // Sessions and transfers know a device by its ID, so it must not change
+        // while the device stays connected. The key makes sure it is the same one.
+        if let Some(known) = last.get(&info.location_id)
+            && known.key == *key
+        {
+            return known.id.clone();
+        }
         // Some makers give every phone the same serial number. Two of those must
         // not be taken for one phone, so they are told apart by their USB ports.
-        let unique = keys.iter().filter(|key| **key == keys[index]).count() == 1;
-        match &keys[index] {
-            Some(key) if unique => DeviceId::new(key.clone()),
-            _ => DeviceId::new(format!("port:{port:x}")),
+        let is_unique = keys.iter().filter(|other| *other == key).count() == 1;
+        match key {
+            Some(key) if is_unique => DeviceId::new(key.clone()),
+            _ => DeviceId::new(format!("port:{:x}", info.location_id)),
         }
     };
-    found
-        .iter()
-        .enumerate()
-        .map(|(index, info)| Discovered {
+    let identities: Vec<_> = std::iter::zip(found, &keys)
+        .map(|(info, key)| Identity {
+            key: key.clone(),
+            id: identify(info, key),
+        })
+        .collect();
+
+    let addresses = found.iter().map(|info| info.location_id);
+    *last = addresses.zip(identities.iter().cloned()).collect();
+    std::iter::zip(found, identities)
+        .map(|(info, identity)| Discovered {
             device: FoundDevice {
-                id: id(index, info.location_id),
+                id: identity.id,
                 name: info.product.clone().filter(|name| !name.trim().is_empty()),
             },
             address: info.location_id,
@@ -133,7 +160,35 @@ impl Connection for UsbConnection {
                 .list_objects_stream(folder.map(|folder| ObjectHandle(folder.0)))
                 .await
                 .map_err(from_mtp)?;
-            Ok(Box::new(UsbItems(listing)) as Box<dyn Items>)
+            Ok(Box::new(UsbItems {
+                listing,
+                is_empty: true,
+            }) as Box<dyn Items>)
+        })
+    }
+
+    fn child(
+        &self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+        object: ObjectId,
+    ) -> BoxFuture<'_, Result<Option<Entry>, Error>> {
+        Box::pin(async move {
+            let device_storage = self.storage(storage).await?;
+            let info = device_storage
+                .get_object_info(ObjectHandle(object.0))
+                .await
+                .map_err(from_mtp)?;
+            let is_there = info.storage_id.0 == storage.0
+                && match folder {
+                    Some(folder) => info.parent.0 == folder.0,
+                    // Some devices give the storage as the parent at the top.
+                    None => {
+                        [ObjectHandle::ROOT, ObjectHandle::ALL].contains(&info.parent)
+                            || info.parent.0 == storage.0
+                    }
+                };
+            Ok(is_there.then(|| entry(info)))
         })
     }
 
@@ -152,12 +207,22 @@ impl Connection for UsbConnection {
     }
 }
 
-struct UsbItems(ObjectListing);
+struct UsbItems {
+    listing: ObjectListing,
+    /// Whether nothing was returned yet, not even an unreadable item.
+    is_empty: bool,
+}
 
 impl Items for UsbItems {
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>> {
         Box::pin(async {
-            Some(match self.0.next().await? {
+            let Some(item) = self.listing.next().await else {
+                return check_end(self.listing.total(), self.is_empty)
+                    .err()
+                    .map(Err);
+            };
+            self.is_empty = false;
+            Some(match item {
                 Ok(ListingItem::Object(object)) => {
                     Ok(Item::Known(ObjectId(object.handle.0), entry(object)))
                 }
@@ -172,17 +237,30 @@ impl Items for UsbItems {
     }
 }
 
-fn storage(storage: &mtp_rs::Storage) -> Storage {
-    use mtp_rs::mtp::StorageType::{RemovableRam, RemovableRom};
+/// `mtp-rs` leaves out objects that say they are in another folder. If that was
+/// all of them, the folder isn't empty, the device just contradicts itself.
+fn check_end(total: usize, is_empty: bool) -> Result<(), Error> {
+    if is_empty && total > 0 {
+        return Err(Error::Device {
+            detail: format!("none of the {total} items in a folder say they are in it"),
+        });
+    }
+    Ok(())
+}
 
+fn storage(storage: &mtp_rs::Storage) -> Storage {
     let info = storage.info();
     Storage {
         id: StorageId(storage.id().0),
         name: info.description.clone(),
-        removable: matches!(info.storage_type, RemovableRam | RemovableRom),
+        removable: is_removable(info.storage_type),
         capacity: info.total_capacity,
         free: info.free_space,
     }
+}
+
+fn is_removable(kind: StorageType) -> bool {
+    matches!(kind, StorageType::RemovableRam | StorageType::RemovableRom)
 }
 
 fn entry(object: mtp_rs::ObjectInfo) -> Entry {
@@ -224,32 +302,117 @@ fn from_mtp(error: mtp_rs::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use futures_executor::block_on;
     use mtp_rs::virtual_device::{
-        VirtualDeviceConfig, register_virtual_device, unregister_virtual_device,
+        VirtualDeviceConfig, VirtualStorageConfig, force_object_info_error,
+        register_virtual_device, unregister_virtual_device,
     };
 
     use super::*;
 
     #[test]
-    fn a_device_held_by_another_app_is_in_use() {
+    fn device_problems_keep_their_meaning() {
         assert_eq!(from_mtp(mtp_rs::Error::ExclusiveAccess), Error::InUse);
+        assert_eq!(from_mtp(mtp_rs::Error::Busy), Error::NotReady);
+        assert_eq!(from_mtp(mtp_rs::Error::DeviceReset), Error::Disconnected);
+    }
+
+    #[test]
+    fn an_sd_card_is_removable() {
+        assert!(is_removable(StorageType::RemovableRam));
+        assert!(!is_removable(StorageType::FixedRam));
+    }
+
+    #[test]
+    fn a_folder_whose_items_were_all_left_out_is_not_empty() {
+        assert_eq!(check_end(0, true), Ok(()));
+        assert_eq!(check_end(3, false), Ok(()));
+        assert!(check_end(3, true).is_err());
+    }
+
+    fn found(serial: &str) -> MtpDeviceInfo {
+        let info = register_virtual_device(&VirtualDeviceConfig {
+            serial: serial.into(),
+            ..Default::default()
+        });
+        unregister_virtual_device(info.location_id);
+        info
+    }
+
+    fn ids(found: &[MtpDeviceInfo], last: &mut HashMap<u64, Identity>) -> Vec<DeviceId> {
+        let found = identify(found, last);
+        found.into_iter().map(|found| found.device.id).collect()
     }
 
     #[test]
     fn phones_with_the_same_serial_number_are_told_apart() {
-        let info = |serial: &str| {
-            let info = register_virtual_device(&VirtualDeviceConfig {
-                serial: serial.into(),
-                ..Default::default()
-            });
-            unregister_virtual_device(info.location_id);
-            info
-        };
-        let found = identify(&[info("same"), info("other"), info("same"), info("")]);
-        let id = |index: usize| found[index].device.id.clone();
+        let found = ["same", "other", "same", ""].map(found);
+        let ids = ids(&found, &mut HashMap::new());
+        assert_ne!(ids[0], ids[2]);
+        assert_ne!(ids[0], ids[3]);
+        assert_eq!(ids[1], DeviceId::new("ffff:other".into()));
+    }
 
-        assert_ne!(id(0), id(2));
-        assert_ne!(id(0), id(3));
-        assert_eq!(id(1), DeviceId::new("ffff:other".into()));
+    #[test]
+    fn a_phone_keeps_its_id_while_it_stays_connected() {
+        let [first, second] = ["same", "same"].map(found);
+        let mut last = HashMap::new();
+        let alone = ids(std::slice::from_ref(&first), &mut last);
+        let both = ids(&[first.clone(), second.clone()], &mut last);
+        assert_eq!(both[0], alone[0]);
+        assert_ne!(both[1], alone[0]);
+        assert_eq!(ids(std::slice::from_ref(&second), &mut last), both[1..]);
+
+        // Another phone in the same port is not the same phone.
+        let mut other = found("other");
+        other.location_id = second.location_id;
+        assert_ne!(ids(&[other], &mut last), both[1..]);
+    }
+
+    #[test]
+    fn moved_and_vanished_files_are_noticed() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("a"), "").unwrap();
+        std::fs::write(folder.path().join("b"), "").unwrap();
+        let info = register_virtual_device(&VirtualDeviceConfig {
+            serial: "usb-vanish".into(),
+            storages: vec![VirtualStorageConfig {
+                description: "Internal".into(),
+                capacity: 1,
+                backing_dir: folder.path().into(),
+                read_only: false,
+            }],
+            watch_backing_dirs: false,
+            ..Default::default()
+        });
+        block_on(async {
+            let connection = Usb::default().connect(info.location_id).await.unwrap();
+            let storage = connection.storages().await.unwrap()[0].id;
+            let mut items = connection.list(storage, None).await.unwrap();
+            let Some(Ok(Item::Known(first, _))) = items.next().await else {
+                panic!("expected a file");
+            };
+
+            let here = connection.child(storage, None, first).await.unwrap();
+            assert!(here.is_some());
+            let elsewhere = connection.child(storage, Some(ObjectId(12345)), first);
+            assert_eq!(elsewhere.await, Ok(None));
+
+            // 0x2009 is Invalid_ObjectHandle.
+            let handle = ObjectHandle(first.0);
+            assert!(force_object_info_error("usb-vanish", handle, Some(0x2009)));
+            let mut items = connection.list(storage, None).await.unwrap();
+            let mut results = Vec::new();
+            while let Some(item) = items.next().await {
+                results.push(item.unwrap());
+            }
+            let unreadable = |item: &&Item| matches!(item, Item::Unreadable);
+            assert_eq!(results.len(), 2);
+            assert_eq!(results.iter().filter(unreadable).count(), 1);
+
+            let child = connection.child(storage, None, first).await;
+            assert_eq!(child, Err(Error::Changed));
+        });
+        unregister_virtual_device(info.location_id);
     }
 }

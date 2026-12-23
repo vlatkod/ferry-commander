@@ -93,9 +93,7 @@ impl From<Result<Vec<Storage>, Error>> for DeviceStatus {
     fn from(storages: Result<Vec<Storage>, Error>) -> Self {
         match storages {
             Ok(storages) => Self::Ready { storages },
-            // Provisional: how real phones report being locked still has to be
-            // measured.
-            Err(Error::NotReady | Error::AccessDenied) => Self::NotReady,
+            Err(Error::NotReady) => Self::NotReady,
             Err(Error::InUse) => Self::InUse,
             Err(Error::Device { detail }) => Self::Unavailable { detail },
             Err(other) => Self::Unavailable {
@@ -127,6 +125,16 @@ pub struct Storage {
     pub free: u64,
 }
 
+impl Storage {
+    /// Picks the storage to use when none is named: the first one that can't be
+    /// taken out, which on a phone is the internal storage.
+    #[must_use]
+    pub fn internal(storages: &[Self]) -> Option<&Self> {
+        let fixed = storages.iter().find(|storage| !storage.removable);
+        fixed.or(storages.first())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +147,21 @@ mod tests {
     fn short_id_never_changes_between_releases() {
         // Reference value computed separately from the FNV-1a definition.
         assert_eq!(id("18d1:SERIAL").short(), "ce27");
+    }
+
+    #[test]
+    fn the_internal_storage_is_preferred_to_an_sd_card() {
+        let storage = |id, removable| Storage {
+            id: StorageId(id),
+            name: String::new(),
+            removable,
+            capacity: 0,
+            free: 0,
+        };
+        let storages = [storage(1, true), storage(2, false)];
+        assert_eq!(Storage::internal(&storages), Some(&storages[1]));
+        assert_eq!(Storage::internal(&storages[..1]), Some(&storages[0]));
+        assert_eq!(Storage::internal(&[]), None);
     }
 
     #[test]
