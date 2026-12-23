@@ -15,6 +15,10 @@ yourself.
 - `tether devices` lists the connected phones with their storages and free space.
 - `tether ls "Pixel 9 Pro:/Download"` lists a folder on a phone.
 
+The Mac app has only its first screen, which explains how to connect a phone. It
+does not look for phones yet. To see the plan for the rest, open the prototype
+`design/index.html` in a browser.
+
 The tests use a virtual phone. How real phones behave is still to be measured
 with the [hardware tests](docs/requirements.md#hardware-tests). If you try it
 with your phone, please
@@ -22,8 +26,7 @@ with your phone, please
 whether it worked or not.
 
 Everything else described in [docs/requirements.md](docs/requirements.md) is a
-goal for version 1.0. That includes the Mac app, which is so far only a
-prototype: open `design/index.html` in a browser.
+goal for version 1.0.
 
 ## Build and run
 
@@ -52,12 +55,16 @@ cargo run --locked -p tether-cli -- devices
 Connect the phone with a cable, unlock it and choose File transfer on it. With no
 phone connected, the command says so and exits with code 3.
 
+For the Mac app you need Xcode 26.6 or later. Open `macos/Tether.xcodeproj`, choose
+the scheme `Tether-Homebrew` or `Tether-AppStore` and run it.
+
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `core/` | Rust library for devices and MTP, with no user interface |
 | `tui/` | The `tether` command |
+| `macos/` | The Mac app |
 | `design/` | Prototypes of both apps, interface text and icon |
 | `site/` | Website |
 | `docs/` | [Architecture](docs/architecture.md) and [requirements](docs/requirements.md) |

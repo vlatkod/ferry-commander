@@ -1,0 +1,14 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The Homebrew version. It runs outside the App Sandbox, because a sandboxed
+// app can't stop the macOS process that holds the phone (CON-2).
+
+#include "Shared.xcconfig"
+
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = HOMEBREW
+SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug*] = HOMEBREW DEBUG
+
+// It needs no entitlements.
+APP_ENTITLEMENTS =

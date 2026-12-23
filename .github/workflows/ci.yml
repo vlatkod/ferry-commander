@@ -128,3 +128,17 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       # The runner is Apple silicon and runs the Intel tests through Rosetta.
       - run: cargo test --locked --workspace --target aarch64-apple-darwin --target x86_64-apple-darwin
+
+      # Nothing is signed, so no Apple account or key is needed. One version is
+      # built for tests and the other as released, for both processors: that
+      # covers everything without building each version twice.
+      - name: Build the App Store version of the Mac app and run its tests
+        run: >
+          xcodebuild test -quiet -project macos/Tether.xcodeproj -scheme Tether-AppStore
+          -destination 'platform=macOS,arch=arm64' -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+      - name: Build the Homebrew version of the Mac app
+        run: >
+          xcodebuild build -quiet -project macos/Tether.xcodeproj -scheme Tether-Homebrew
+          -configuration Release-Homebrew -destination 'generic/platform=macOS'
+          -derivedDataPath build CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
