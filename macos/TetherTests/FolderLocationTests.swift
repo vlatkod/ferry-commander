@@ -108,6 +108,25 @@ struct FolderLocationTests {
         #expect(system.now.starts == 2)
     }
 
+    @Test("Work in the background holds nothing any more when it is done")
+    func releasesAtOnce() async {
+        final class Resource: Sendable {}
+        // Without that, only a few in a thousand would still be held.
+        for _ in 0..<5000 {
+            weak var leftover: Resource?
+            func use() async {
+                let resource = Resource()
+                leftover = resource
+                _ = await offMain { withExtendedLifetime(resource) { true } }
+            }
+            await use()
+            if leftover != nil {
+                Issue.record("Still held")
+                return
+            }
+        }
+    }
+
     @Test("Access stays open during asynchronous work")
     func asynchronousWork() async throws {
         let system = FakeFolderSystem()

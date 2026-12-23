@@ -74,8 +74,10 @@ final class FolderContents {
     @ObservationIgnored private var current = Listing()
     @ObservationIgnored private var incoming: [PhoneItem]?
     /// What `shown` was made from. It can be older than `current`.
-    @ObservationIgnored private var arranged = Listing()
+    @ObservationIgnored private(set) var arranged = Listing()
     @ObservationIgnored private var readings = 0
+    /// Nothing from this reading or an earlier one may be selected any more.
+    @ObservationIgnored private var lastDropped = 0
     @ObservationIgnored private var remembered: RememberedSelection?
     @ObservationIgnored private var reader: Task<Void, Never>?
     /// Goes up when `current` changes, and when they are dropped.
@@ -149,6 +151,7 @@ final class FolderContents {
             position = nil
             remembered = nil
             selection = []
+            lastDropped = readings
         }
         reading = .notRead
         unreadable = 0
@@ -193,15 +196,20 @@ final class FolderContents {
 
     // MARK: Selecting
 
-    func select(_ ids: Set<ItemID>) {
+    /// `list` is the one that the user sees. It can be older than `shown` for a moment, and
+    /// the same ID may have meant another file in it.
+    func select(_ ids: Set<ItemID>, in list: Listing? = nil) {
+        let list = list ?? arranged
+        // Dropped because it may be from another phone or card.
+        guard list.reading == 0 || list.reading > lastDropped else { return }
         remembered = nil
-        guard ids != selection else { return }
-        if arranged.reading == current.reading, ids.allSatisfy({ rows[$0] != nil }) {
+        if list.reading == current.reading, ids.allSatisfy({ rows[$0] != nil }) {
+            guard ids != selection else { return }
             selection = ids
         } else {
             // Selected in a list that was replaced a moment ago, or before the item was read.
             selection = []
-            remembered = RememberedSelection(ids: ids, list: arranged)
+            remembered = RememberedSelection(ids: ids, list: list)
             restoreSelection()
         }
         updateSelectedItems()
@@ -294,7 +302,7 @@ final class FolderContents {
 }
 
 /// What was read of a folder, in any order.
-private struct Listing {
+struct Listing {
     /// Which reading it is from. 0 is none.
     var reading = 0
     var isComplete = false

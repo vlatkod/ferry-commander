@@ -212,6 +212,34 @@ struct PaneModelTests {
         #expect(pane.contents?.position == nil)
     }
 
+    @Test("A card that was swapped while the phone was locked is noticed", arguments: [
+        ("Card", UInt64(64), true), ("Card", 128, false), ("Other", 64, false),
+    ])
+    func cardSwappedWhileLocked(name: String, capacity: UInt64, isSame: Bool) async throws {
+        func ready(_ name: String, _ capacity: UInt64, free: UInt64) -> Device {
+            let card = DeviceStorage(
+                id: storage(2).id, name: name, isRemovable: true, capacity: capacity, free: free
+            )
+            return phone(.ready(storages: [storage(), card]))
+        }
+        core.set(folder("/", storage: 2), ["c"])
+        try await connect(ready("Card", 64, free: 9))
+        try await settled("/")
+        pane.open(folder("/", storage: 2))
+        try await waitUntil { pane.contents?.shown.count == 1 }
+        pane.contents?.select([try item("c").id])
+        let old = pane.contents?.arranged
+        let selected = try item("c").id
+
+        try await connect(phone(.notReady))
+        try await connect(ready(name, capacity, free: 8))
+        try await waitUntil { pane.contents?.isSettled == true && pane.contents?.shown.count == 1 }
+        #expect(pane.contents?.selection == (isSame ? [selected] : []))
+        // A late click on the list of the old card counts as little.
+        pane.contents?.select([selected], in: old)
+        #expect(pane.contents?.selection == (isSame ? [selected] : []))
+    }
+
     @Test("Unplugging one of two phones leaves the other alone, and the pane says what happened")
     func twoPhones() async throws {
         core.set(folder("/", on: "tablet"), ["t"])

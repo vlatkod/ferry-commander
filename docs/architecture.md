@@ -217,7 +217,7 @@ The models get the core as a `PhoneCore`, so tests can use a stand-in.
 `Ready`. As soon as it isn't, its items are dropped, so nothing old is on the screen.
 When it is back, the pane returns to the same folder if there is one. After a new
 connection nothing stays selected, because it may be another phone. The same goes for a
-card that was taken out.
+card that was taken out, or has another name or size after the phone was locked.
 
 **Items** are told apart by folder and exact name, and by a number if a phone has several
 with the same name. The number is only good for one reading: the next one can give it to

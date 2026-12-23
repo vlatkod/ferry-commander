@@ -166,6 +166,47 @@ struct FileListTests {
         #expect(contents.selectedItems.count == 3)
     }
 
+    @Test("A click on a row that is out of date never selects another item", arguments: [
+        ([file("a", size: 2), file("a", size: 1)], false),
+        ([directory("a"), file("a", size: 2)], false),
+        ([file("0"), file("a", size: 1), file("a", size: 2)], true),
+    ])
+    func staleRow(next: [FolderEntry], isFound: Bool) async throws {
+        for isTable in [true, false] {
+            let contents = try await read([file("a", size: 1), file("a", size: 2)])
+            let list: FileListController = isTable ? FileTable() : FileGrid()
+            show(list, contents)
+            core.set(place, .init(pages: [next]))
+            contents.read()
+            try await waitUntil { contents.isSettled }
+            // The same numbers are selected in the new list, but not in the one in sight.
+            contents.select([contents.shown[0].id])
+
+            // The new list isn't shown yet, so this is the file of one byte.
+            let row = try #require(list.items.firstIndex { $0.entry == file("a", size: 1) })
+            if let table = (list as? FileTable)?.table {
+                table.selectRowIndexes([row], byExtendingSelection: false)
+            } else if let grid = (list as? FileGrid)?.grid {
+                let path = IndexPath(item: row, section: 0)
+                grid.selectionIndexPaths = [path]
+                grid.delegate?.collectionView?(grid, didSelectItemsAt: [path])
+            }
+            #expect(contents.selectedItems.map(\.entry) == (isFound ? [file("a", size: 1)] : []))
+        }
+    }
+
+    @Test("A click on a file that became a folder selects nothing")
+    func fileBecameFolder() async throws {
+        let contents = try await read([file("a")])
+        let table = FileTable()
+        show(table, contents)
+        core.set(place, .init(pages: [[directory("a")]]))
+        contents.read()
+        try await waitUntil { contents.isSettled }
+        table.table.selectRowIndexes([0], byExtendingSelection: false)
+        #expect(contents.shown.count == 1 && contents.selection.isEmpty)
+    }
+
     @Test("New items above don't move the ones in sight, and coming back finds the same place", arguments: [true, false])
     func position(isTable: Bool) async throws {
         let entries = (1000..<3000).map { file("\($0)") }

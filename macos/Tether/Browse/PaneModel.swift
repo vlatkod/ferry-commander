@@ -92,7 +92,20 @@ final class PaneModel {
     private func connected(_ device: Device, _ storages: [DeviceStorage]) {
         let old = known[device.id]
         known[device.id] = Known(connections: device.connections, storages: storages)
-        guard let old, old.connections != device.connections else { return }
+        guard let old else { return }
+        guard old.connections != device.connections else {
+            // While the phone was locked, another card may have got the ID of the first one.
+            for visit in visits where visit.folder.device == device.id {
+                func find(_ storages: [DeviceStorage]) -> DeviceStorage? {
+                    storages.first { $0.id == visit.folder.storage }
+                }
+                if let before = find(old.storages), let now = find(storages),
+                   ExactText(before.name) != ExactText(now.name) || before.capacity != now.capacity {
+                    visit.forget(keepingPlace: false)
+                }
+            }
+            return
+        }
 
         // It is probably the same phone, but that isn't certain. So the pane returns to the
         // same folders, but nothing stays selected in them. The storages may have new IDs.

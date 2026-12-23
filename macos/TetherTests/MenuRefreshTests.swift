@@ -21,6 +21,8 @@ struct MenuRefreshTests {
 
     @Test("A command that was disabled at first follows its shortcut")
     func enabledLater() {
+        // Menus do nothing before there is an application.
+        _ = NSApplication.shared
         let lazy = LazyMenu()
         let menu = NSMenu()
         menu.autoenablesItems = false

@@ -135,6 +135,24 @@ struct FolderContentsTests {
         #expect(sizes(contents.selectedItems) == (isKept ? [1] : []))
     }
 
+    @Test("A newer selection replaces one that still waits")
+    func newerSelection() async throws {
+        core.set(place, .init(pages: [[file("a")]], error: .Disconnected))
+        let contents = contents()
+        contents.read()
+        try await waitUntil { contents.isSettled }
+        contents.select([contents.shown[0].id])
+
+        core.set(place, .init(pages: [[file("a"), file("b")]], isHeld: true))
+        contents.read()
+        core.deliver(place)
+        try await waitUntil { contents.shown.count == 2 }
+        contents.select([contents.shown[1].id])
+        core.deliver(place)
+        try await waitUntil { contents.isSettled }
+        #expect(contents.selectedItems.map(\.entry.name) == ["b"])
+    }
+
     @Test("A selection made while a folder is read stays when more items arrive")
     func selectionWhileReading() async throws {
         core.set(place, .init(pages: [[file("a", size: 1)], [file("a", size: 2)]], isHeld: true))

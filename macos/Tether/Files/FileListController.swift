@@ -36,6 +36,8 @@ class FileListController: NSObject {
 
     private var contents: FolderContents?
     private var revision = -1
+    /// What `items` are from. The folder may have a newer list that isn't shown yet.
+    private var list = Listing()
     /// The list changes by itself, not because of the user.
     private var isUpdating = false
     private var size = NSSize.zero
@@ -71,7 +73,7 @@ class FileListController: NSObject {
     final func selectionChanged(to rows: IndexSet) {
         guard !isUpdating, let contents else { return }
         contents.pendingPosition = nil
-        contents.select(Set(rows.map { items[$0].id }))
+        contents.select(Set(rows.map { items[$0].id }), in: list)
     }
 
     final func sortChanged(to sort: ItemSort) {
@@ -101,6 +103,7 @@ class FileListController: NSObject {
         let position = isNew ? nil : currentPosition
         self.contents = contents
         revision = contents.revision
+        list = contents.arranged
         setItems(contents.shown)
         select(contents)
         if contents.pendingPosition != nil {
