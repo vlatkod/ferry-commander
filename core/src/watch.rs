@@ -67,7 +67,7 @@ const GONE: Duration = Duration::from_secs(3);
 #[non_exhaustive]
 pub struct DeviceSnapshot {
     /// Goes up with every change. Give it to [`DeviceWatch::next`] to wait for the
-    /// next one. The first is 1.
+    /// next one. The first one of each watch is 1.
     pub revision: u64,
     /// Empty while no device is connected.
     pub devices: Vec<WatchedDevice>,
@@ -121,9 +121,10 @@ impl DeviceWatch {
         Ok(watch)
     }
 
-    /// Returns the current state as soon as its revision is higher than `after`. So
-    /// 0 returns it at once, or as soon as the devices are known, and the revision
-    /// of the last snapshot waits for the next change.
+    /// Returns the current state as soon as its revision isn't `after`. So 0 returns
+    /// it at once, or as soon as the devices are known, and the revision of the last
+    /// snapshot waits for the next change. A new watch counts from 1 again, so start
+    /// with 0 there.
     ///
     /// Changes that happen between two calls are combined, so a slow reader never
     /// falls behind. There can be several readers, and dropping the future is safe.
@@ -136,8 +137,8 @@ impl DeviceWatch {
             if state.ended {
                 return Poll::Ready(None);
             }
-            let newer = state.latest.as_ref().filter(|now| now.revision > after);
-            if let Some(snapshot) = newer {
+            let other = state.latest.as_ref().filter(|now| now.revision != after);
+            if let Some(snapshot) = other {
                 return Poll::Ready(Some(snapshot.clone()));
             }
             if !state.readers.iter().any(|r| r.will_wake(context.waker())) {
@@ -318,8 +319,8 @@ struct Watcher {
     devices: Vec<Watched>,
     /// `None` if the system can't report changes.
     changes: Option<Changes>,
-    /// The devices that the app closed and that are missing, and since when.
-    missing: HashMap<DeviceId, Duration>,
+    /// The devices that were connected or closed by the app, and are not there now.
+    missing: HashMap<DeviceId, Missing>,
     /// The state as last reported.
     last: Option<DeviceSnapshot>,
     looking: Option<BoxFuture<'static, Result<Vec<Discovered>, Error>>>,
@@ -331,6 +332,13 @@ struct Watcher {
     next_key: u64,
     /// Calls to `check_now` so far.
     checks: u64,
+}
+
+struct Missing {
+    /// When a look missed it for the first time.
+    since: Duration,
+    /// Another look missed it at least [`GONE`] later, so it was really unplugged.
+    is_gone: bool,
 }
 
 struct Watched {
@@ -408,7 +416,8 @@ impl Watcher {
             if let Some(found) = found {
                 self.update(now, found);
                 self.look_at = now
-                    + if !self.missing.is_empty() {
+                    // A device that is back after a moment may not be reported.
+                    + if self.missing.values().any(|missing| !missing.is_gone) {
                         SOON
                     } else if self.changes.is_some() && self.error.is_none() {
                         LOOK
@@ -504,7 +513,7 @@ impl Watcher {
             }
         };
         self.error = None;
-        self.update_missing(now, &found);
+        let mut left = Vec::new();
         self.devices.retain(|known| {
             // With the same ID in another place, it was unplugged in between.
             let is_here = !known.has_left
@@ -513,9 +522,11 @@ impl Watcher {
                 });
             if !is_here {
                 self.manager.forget(&known.found.device.id);
+                left.push(known.found.device.id.clone());
             }
             is_here
         });
+        self.update_missing(now, left, &found);
         for found in found {
             let id = &found.device.id;
             let known = self
@@ -552,17 +563,23 @@ impl Watcher {
         }
     }
 
-    /// Finds out which devices that the app closed have been unplugged since.
-    fn update_missing(&mut self, now: Duration, found: &[Discovered]) {
-        let mut before = std::mem::take(&mut self.missing);
-        for id in self.manager.closed() {
-            let since = before.remove(&id).unwrap_or(now);
-            if now >= since + GONE {
-                self.manager.allow(&id);
-            } else if !found.iter().any(|found| found.device.id == id) {
-                self.missing.insert(id, since);
-            }
+    /// Finds out which devices were really unplugged. If the app closed one of them,
+    /// even afterwards, it can be used the next time it is plugged in.
+    fn update_missing(&mut self, now: Duration, left: Vec<DeviceId>, found: &[Discovered]) {
+        for id in left.into_iter().chain(self.manager.closed()) {
+            self.missing.entry(id).or_insert(Missing {
+                since: now,
+                is_gone: false,
+            });
         }
+        self.missing.retain(|id, missing| {
+            let is_missing = !found.iter().any(|found| found.device.id == *id);
+            missing.is_gone |= is_missing && now >= missing.since + GONE;
+            if missing.is_gone {
+                self.manager.allow(id);
+            }
+            is_missing
+        });
     }
 
     /// Starts a request to each device that is due.
@@ -595,6 +612,9 @@ impl Watcher {
                 device.is_lost = storages == Err(Error::Disconnected);
                 if device.is_lost {
                     self.look_at = now;
+                    // This answers "Try Again" too if it was chosen in the meantime.
+                    // Otherwise that would cut the pause short.
+                    device.asked = self.checks;
                     if device.is_open() {
                         // Nothing is reported until it is known whether it is still
                         // there.
@@ -1023,6 +1043,93 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_that_disappears_without_a_report_is_found_again() {
+        let phone = FakePhone::default();
+        phone.state().locked = true;
+        let mut test = Test::new(&[&phone]);
+        test.at(0);
+        phone.state().unplugged = true;
+        assert_eq!(test.at(2), []);
+        phone.state().unplugged = false;
+        assert_eq!(test.status_at(3), DeviceStatus::NotReady);
+
+        // Once it is really gone, looking often ends.
+        phone.unplug();
+        for seconds in 4..10 {
+            test.at(seconds);
+        }
+        let looks = phone.state().looks;
+        for seconds in 10..30 {
+            test.at(seconds);
+        }
+        assert_eq!(phone.state().looks, looks);
+    }
+
+    #[test]
+    fn trying_again_does_not_cut_the_pause_short() {
+        let phone = FakePhone::default();
+        let mut test = Test::new(&[&phone]);
+        test.at(0);
+        phone.state().stuck = true;
+        test.at(5);
+        test.checks = 1;
+        assert_eq!(test.at(10)[0].checks, 0);
+        phone.state().broken = true;
+        phone.state().stuck = false;
+        let device = test.at(35).remove(0);
+        assert_eq!(device.device.status, DeviceStatus::Connecting);
+        assert_eq!((device.checks, phone.state().connects), (1, 1));
+        test.at(39);
+        assert_eq!(phone.state().connects, 1);
+        // Chosen now, it is wanted.
+        test.checks = 2;
+        assert!(is_ready(&test.status_at(39)));
+    }
+
+    #[test]
+    fn a_phone_that_breaks_off_while_connecting_gets_a_pause_too() {
+        let phone = FakePhone::default();
+        phone.state().stuck = true;
+        let mut test = Test::new(&[&phone]);
+        test.at(0);
+        phone.state().broken = true;
+        phone.state().stuck = false;
+        for seconds in 1..6 {
+            assert_eq!(test.status_at(seconds), DeviceStatus::Connecting);
+        }
+        assert_eq!(phone.state().connects, 1);
+        assert!(is_ready(&test.status_at(6)));
+    }
+
+    #[test]
+    fn a_phone_closed_after_unplugging_can_be_used_next_time() {
+        let phone = FakePhone::default();
+        let mut test = Test::new(&[&phone]);
+        test.at(0);
+        phone.unplug();
+        for seconds in 1..6 {
+            test.at(seconds);
+        }
+        block_on(test.manager.close(&FakePhone::id()));
+        phone.plug_in();
+        assert!(is_ready(&test.status_at(10)));
+    }
+
+    #[test]
+    fn a_late_look_does_not_open_a_closed_phone_again() {
+        let phone = FakePhone::default();
+        let mut test = Test::new(&[&phone]);
+        test.at(0);
+        block_on(test.manager.close(&FakePhone::id()));
+        phone.unplug();
+        assert_eq!(test.at(1), []);
+        phone.plug_in();
+        // The Mac was busy, so nobody looked in between.
+        assert_eq!(test.status_at(9), DeviceStatus::Closed);
+        assert_eq!(phone.state().connects, 1);
+    }
+
+    #[test]
     fn a_new_watch_leaves_a_closed_phone_alone() {
         let phone = FakePhone::default();
         let mut test = Test::new(&[&phone]);
@@ -1124,7 +1231,9 @@ mod tests {
             watch.next(last.revision).now_or_never(),
             Some(Some(other.clone()))
         );
-        assert_eq!(watch.next(0).now_or_never(), Some(Some(other)));
+        assert_eq!(watch.next(0).now_or_never(), Some(Some(other.clone())));
+        // A revision from an earlier watch.
+        assert_eq!(watch.next(1000).now_or_never(), Some(Some(other)));
     }
 
     #[test]

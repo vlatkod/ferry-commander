@@ -53,13 +53,7 @@ impl Transport for Usb {
                 detail: error.to_string(),
             })?;
             let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-            if listing > last.listing {
-                last.listing = listing;
-                Ok(identify(&found, &mut last.devices))
-            } else {
-                // A newer listing was faster. This one must not overwrite it.
-                Ok(identify(&found, &mut last.devices.clone()))
-            }
+            Ok(last.identify(listing, &found))
         })
     }
 
@@ -81,6 +75,18 @@ impl Transport for Usb {
                 storages: HashMap::new(),
             })))) as Box<dyn Connection>)
         })
+    }
+}
+
+impl Last {
+    fn identify(&mut self, listing: u64, found: &[MtpDeviceInfo]) -> Vec<Discovered> {
+        if listing > self.listing {
+            self.listing = listing;
+            identify(found, &mut self.devices)
+        } else {
+            // A newer listing was faster. This one must not overwrite it.
+            identify(found, &mut self.devices.clone())
+        }
     }
 }
 
@@ -406,6 +412,17 @@ mod tests {
         let mut other = found("other");
         other.location_id = second.location_id;
         assert_ne!(ids(&[other], &mut last), both[1..]);
+    }
+
+    #[test]
+    fn a_listing_that_ends_late_does_not_change_any_id() {
+        let [first, second] = ["same", "same"].map(found);
+        let mut last = Last::default();
+        let id = |found: &[Discovered]| found.last().unwrap().device.id.clone();
+        let alone = id(&last.identify(1, std::slice::from_ref(&second)));
+        last.identify(3, &[first.clone(), second.clone()]);
+        last.identify(2, std::slice::from_ref(&first));
+        assert_eq!(id(&last.identify(4, &[first, second])), alone);
     }
 
     fn two_files() -> tempfile::TempDir {

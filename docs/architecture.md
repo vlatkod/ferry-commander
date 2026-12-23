@@ -77,8 +77,9 @@ its session open. The apps read complete snapshots from it and never ask devices
 themselves.
 
 It looks for devices when the system reports a change, when a session is lost, when
-the user chooses "Try Again", and otherwise only every 30 seconds. Looking more often
-would disturb other hardware: `mtp-rs` opens every USB device that doesn't say what it
+the user chooses "Try Again", and otherwise only every 30 seconds. After a device
+disappears, it looks every second for about three seconds, because a quick return may
+not be reported. Looking all the time would disturb other hardware: `mtp-rs` opens every USB device that doesn't say what it
 is, to find out whether it is a phone. It does the same when it opens a phone.
 
 | Snapshot | Meaning (states from [requirements.md](requirements.md#connection-con)) |
