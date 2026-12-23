@@ -434,7 +434,8 @@ Run these with a small sandboxed Mac app and real phones, at least one Pixel and
 one Samsung. Write down the device, Android version, cable and result for each
 test. Run tests 1 to 3 first, because their results can change the architecture.
 
-None of them has been run yet.
+None of them has been run yet. [hardware-kit.md](hardware-kit.md) says how to run them, and
+[hardware-tests.md](hardware-tests.md) has the results.
 
 | # | Test | Passes when | If it fails |
 |---|---|---|---|

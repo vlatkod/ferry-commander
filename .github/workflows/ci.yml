@@ -131,6 +131,10 @@ jobs:
       # The runner is Apple silicon and runs the Intel tests through Rosetta.
       - run: cargo test --locked --workspace --target aarch64-apple-darwin --target x86_64-apple-darwin
 
+      # The tests above ran the hardware tests with a virtual phone. This also does so
+      # inside the App Sandbox, with the script that people use.
+      - run: hardware-kit/start.sh check
+
       # Xcode builds the core for the app and for its tests, with build-core.sh.
       # Nothing is signed, so no Apple account or key is needed. One version is
       # built for tests and the other as released, for both processors: that

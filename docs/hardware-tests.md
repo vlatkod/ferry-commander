@@ -1,0 +1,217 @@
+# Hardware tests: results
+
+Some of Tether's plans depend on how real phones behave. These tests measure that.
+[hardware-kit.md](hardware-kit.md) says how to run them. The tests come from
+[requirements.md](requirements.md#hardware-tests), which also says what happens if one
+fails.
+
+**No test has been run on a real phone yet.**
+
+## Results
+
+One row for each phone and run. Write "passed", "failed", "not decided", "not supported"
+or "not tested", as in the report. If a test has several answers, write the worst one
+that was tested. Leave out anything from a virtual phone: its reports say so in the title
+and in every result.
+
+| Phone | Android | Cable, speed | macOS, chip | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | Report |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| (none yet) | | | | | | | | | | | | | | | |
+
+Each phone also gets a section with its complete report:
+
+```
+### Model, Android version, date
+
+Paste the report here, without changes. Leave out serial numbers, file names and names
+of people if you add something.
+
+What we learned, and what changes because of it:
+```
+
+At least one Pixel and one Samsung are needed. Run the tests again when `mtp-rs`, macOS or
+Android has changed in a way that matters.
+
+## What the results mean
+
+- **Passed** and **Failed:** measured, with the limits below.
+- **Not decided:** measured, but the answer isn't clear, for example because there were too
+  few measurements or something else went wrong first.
+- **Not supported by the phone:** the phone said that it can't do this.
+- **Not tested:** nothing was measured, for example because it was skipped.
+
+A report first lists these conclusions and then everything that was measured, in the order
+in which it was measured. So anyone can check a conclusion, or draw another one. The
+limits themselves are assumptions.
+
+For the button "Fix Connection" (CON-2), test 2 shows which program holds the phone. Two
+things have to be tried by hand: whether stopping that program frees the phone and how
+soon it starts again, and whether Photos and Image Capture still work afterwards.
+
+## The tests
+
+### 0. Connecting, reading and small copies
+
+**Measures:** Whether the basics work on this phone, which all other tests need, and how fast folders are read.
+
+**How:** Reads the top folder. If you allow it, also counts what is in the folders DCIM/Camera, Download and Pictures, and measures the time. Copies a 3 MB test file to the phone and back, and compares every byte.
+
+**How often:** 3 times.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| Can folders be read? | Every try worked | A try failed | Never |
+| Does a small file arrive in both directions? | Every copy was the same as the original | A copy failed or was different | Never |
+
+### 1. USB access from inside the App Sandbox
+
+**Measures:** Whether macOS lets an app with the permissions of the App Store version use the phone.
+
+**How:** The same as test 0, but only in the sandboxed build of this tool, which has exactly the permissions of the App Store version. The tool first checks that the sandbox is really on.
+
+**How often:** 3 times.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| Can a sandboxed app read folders? | Every try worked inside the sandbox | A try failed inside the sandbox | It isn't clear whether the sandbox was on |
+| Can a sandboxed app copy a file in both directions? | Every copy was the same as the original | A copy failed or was different | It isn't clear whether the sandbox was on |
+
+### 2. When macOS or another app holds the phone (needs your hands)
+
+**Measures:** Which program takes the phone after it is plugged in, whether Tether notices, and whether the steps that Tether shows free it again.
+
+**How:** You plug the phone in with Photos and Image Capture closed, then with Photos open, then with Image Capture open. For 10 seconds the tool only looks at what macOS says about who uses the phone. Then it tries to connect once a second, up to 30 times. If the phone is still in use, you quit the other apps, and if that doesn't help, plug the phone in again. The tool never stops a program.
+
+**How often:** 2 times for each of the 3 situations.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| Is a phone that something else holds reported as "in use"? | Every failed try to connect, while something held the phone, said "in use" | A try said something else | Nothing held the phone while the tool tried to connect |
+| Can the program that holds the phone be named? | macOS named it at every failed try | macOS didn't name it at one or more tries | Nothing held the phone while the tool tried to connect |
+| Do the steps free the phone (quit the other apps, plug in again)? | They did every time the phone stayed in use | The phone was still in use afterwards | The phone never stayed in use for 30 tries |
+| Can the Homebrew version free the phone with one click? | - | - | Always "not tested": this tool never stops a program |
+
+### 3. Files over 4 GB
+
+**Measures:** Whether a file that is larger than 4 GiB arrives complete, and how fast.
+
+**How:** Copies a 4.4 GB test file to the phone and back to the Mac. Compares every byte with the original, which is stricter than opening the file.
+
+**How often:** 2 times in each direction.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| From the Mac to the phone? | Every copy was complete, and the same when it came back | A copy failed | The file that came back was different, which can be the fault of either direction, or the file was smaller than 4 GiB |
+| From the phone to the Mac? | Every copy was the same as the original | A copy failed or was different | No file could be sent to the phone first, or it was smaller than 4 GiB |
+
+### 4. Continuing a copy from the phone (needs your hands)
+
+**Measures:** Whether a copy that was interrupted by unplugging goes on where it stopped.
+
+**How:** You unplug the phone when half of the 4.4 GB file has arrived, and plug it in again. The tool copies the file again, notes at which byte it goes on, and compares every byte with the original.
+
+**How often:** 2 times.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| Does the copy go on where it stopped? | Every time | It started again, or couldn't be completed | The copy was already complete when the phone was unplugged |
+| Is the result the same as the original? | Every time | A result was different | No interrupted copy was completed |
+
+### 5. An interrupted copy to the phone (needs your hands)
+
+**Measures:** What an interrupted copy leaves on the phone, and whether copying again works.
+
+**How:** You unplug the phone when half of the 4.4 GB file has been sent, and plug it in again. The tool looks at what is left in its own folder, copies the file again, and reads it back to compare every byte.
+
+**How often:** 2 times.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| Is there never a file that only looks complete, and does copying again work? | Every time | An incomplete file had its final name, or the second copy failed or was different | The copy was already complete when the phone was unplugged |
+| Can the copy go on where it stopped? | - | - | Always "not tested": Tether starts such a file again |
+
+### 6. Previews and folders during a copy
+
+**Measures:** How long a preview and a folder take during a copy, and how much they slow it down.
+
+**How:** Reads the 4.4 GB file for 20 seconds without storing it, alternating between nothing else and a preview or a folder every 2 seconds. The previews are of the test pictures, and the folder is the tool's own.
+
+**How often:** 3 rounds with and 3 without, in turn.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| Does a preview arrive within 2 seconds? | All did | More than half took longer | There were fewer than 3 measurements, or they are on both sides of the limit |
+| Is a folder read within 2 seconds? | All were | More than half took longer | There were fewer than 3 measurements, or they are on both sides of the limit |
+| Does the copy slow down by less than 10%? | The middle speeds differ by less than 10% | They differ by 10% or more, and by more than the rounds without requests differ among themselves | The rounds without requests differ by more than 10% among themselves, so the effect can't be told from chance |
+
+### 7. Previews made by the phone
+
+**Measures:** For which kinds of files the phone returns a small preview, how large it is, and how long it takes.
+
+**How:** Sends one small test file of each kind and asks for its preview. If you allow it, also asks for the previews of up to 5 of your newest files of each kind in DCIM/Camera. It only counts them, and measures the time.
+
+**How often:** 3 times for each test file.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| JPEG? | The phone returned a picture every time | The phone returned something that isn't a picture | The phone returned one only sometimes, or the connection broke |
+| HEIC? | As for JPEG | As for JPEG | As for JPEG |
+| PNG? | As for JPEG | As for JPEG | As for JPEG |
+| MP4? | As for JPEG | As for JPEG | As for JPEG |
+
+### 8. Renaming, moving and deleting (needs your hands)
+
+**Measures:** Whether changes work on the internal storage and on an SD card or another second storage, and whether the phone shows them.
+
+**How:** Creates 3 small files in the tool's own folder. Renames one, moves one into another folder and deletes one, and then reads the folders again. Then you look at the folder with the phone's Files app.
+
+**How often:** 3 times for each storage. You look once for each.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| Do changes work on the internal storage? | Every change was there when the folder was read again | A change was refused or wasn't there, or the connection broke | Not all 3 rounds were done |
+| Does the phone itself show them? | You saw what the tool described | You saw something else | Never |
+| Do changes work on the SD card or second storage? | As for the internal storage | As for the internal storage | As for the internal storage |
+| Does the phone itself show them there? | As for the internal storage | As for the internal storage | Never |
+
+### 9. Locking the phone during a copy (needs your hands)
+
+**Measures:** What Tether sees when the phone is locked during a copy, compared with unplugging it.
+
+**How:** You lock the phone while the 4.4 GB file is copied to the Mac, and unlock it 20 seconds later. The tool notes whether the copy goes on, what the phone answers, and whether macOS still lists it. It compares this with what it saw when you unplugged the phone, in tests 4 and 5 or here.
+
+**How often:** 2 times each.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| Can locking be told apart from unplugging? | What the tool saw was different each time | It once looked the same | One of the two was not seen |
+
+### 10. Playing a large video from the phone
+
+**Measures:** Whether the phone delivers data fast enough to play a 4.4 GB video of 80 Mbit/s, which is more than most phones record in 4K at 60 frames per second.
+
+**How:** Reads what a player would read: the beginning, the end, then the first 2 seconds of the video, which is the time to start. Then 30 seconds of the video, and works out whether a player would have had to wait. Then 1 second of it at 5 other places. The test file is no real video, so nothing is played.
+
+**How often:** 3 times alone, and 3 times during a copy.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| Would it start within 3 seconds? | Every time | More than half took longer | There were fewer than 3 measurements, or they are on both sides of the limit |
+| Would it play without waiting? | Every time | In more than half of the rounds a player would have had to wait | In some rounds, but not in more than half, or there were fewer than 3 |
+| Would it go on within 3 seconds after jumping ahead? | Every time | More than half took longer | There were fewer than 3 measurements, or they are on both sides of the limit |
+| Would it also start in time and play without waiting during a copy? (Not needed to pass) | Every time | In more than half of the rounds it wouldn't | In some rounds, but not in more than half, or there were fewer than 3 |
+| Does a real video play in Tether? | - | - | Always "not tested": Tether has no player yet |
+
+### 11. Two apps and one phone
+
+**Measures:** What happens when a second app tries to connect while the first one is copying.
+
+**How:** While the 4.4 GB file is read and compared, a second copy of this tool tries to connect. It uses the same code as the terminal app and the Mac app. If the sandboxed build exists, it tries too. In the sandboxed build, you start the second one yourself.
+
+**How often:** 3 tries for each kind of second app.
+
+| Question | Passed | Failed | Not decided |
+|---|---|---|---|
+| Does the second app say "in use"? | At every try | It connected, or said something else | It couldn't be started |
+| Does the first app's copy go on undisturbed? | No error, and every byte was right | An error, or a wrong byte | There was no second app |
+| Can the second app name the first? | At every try | Not at every try | It never said "in use" |
