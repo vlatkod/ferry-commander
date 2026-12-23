@@ -8,7 +8,8 @@
 //! these moments. Each of them is then what a new queue finds.
 
 use std::collections::HashMap;
-use std::process::Command;
+
+use rustix::fs::XattrFlags;
 
 use super::*;
 
@@ -21,17 +22,40 @@ struct Remains {
 }
 
 /// Copies with dates, permissions and extended attributes.
+///
+/// `cp` could do that too. But a program that is just being started holds all locks of
+/// this one for a moment, so other tests would find their unfinished copies in use.
 fn copy_folder(from: &Path, to: &Path) {
-    let mut command = Command::new("cp");
-    // `-c` shares the blocks on APFS.
-    let flags = if cfg!(target_os = "macos") {
-        "-cRp"
-    } else {
-        "-a"
-    };
-    let from = from.join(".");
-    let status = command.arg(flags).arg(from).arg(to).status().unwrap();
-    assert!(status.success());
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let (from, to) = (entry.path(), to.join(entry.file_name()));
+        if entry.file_type().unwrap().is_dir() {
+            fs::create_dir_all(&to).unwrap();
+            copy_folder(&from, &to);
+        } else {
+            fs::copy(&from, &to).unwrap();
+            copy_attributes(&from, &to);
+        }
+        let metadata = fs::metadata(&from).unwrap();
+        let copy = fs::File::open(&to).unwrap();
+        copy.set_modified(metadata.modified().unwrap()).unwrap();
+        copy.set_permissions(metadata.permissions()).unwrap();
+    }
+}
+
+/// [`fs::copy`] does this only on the Mac.
+fn copy_attributes(from: &Path, to: &Path) {
+    let mut names = vec![0; 4096];
+    let len = rustix::fs::listxattr(from, &mut names).unwrap();
+    for name in names[..len].split(|byte| *byte == 0) {
+        let name = std::str::from_utf8(name).unwrap();
+        // Others belong to the system, which may refuse them.
+        if name.contains("dev.tether.") {
+            let mut value = vec![0; 4096];
+            let len = rustix::fs::getxattr(from, name, &mut value).unwrap();
+            rustix::fs::setxattr(to, name, &value[..len], XattrFlags::empty()).unwrap();
+        }
+    }
 }
 
 fn restore(world: &World, remains: &Remains) {
