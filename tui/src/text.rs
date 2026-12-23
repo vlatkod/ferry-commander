@@ -4,6 +4,7 @@
 
 //! Safe, aligned text for the terminal.
 
+use tether_core::DateTime;
 use unicode_width::UnicodeWidthStr;
 
 /// Makes control characters visible.
@@ -15,10 +16,18 @@ pub fn printable(text: &str) -> String {
         .map(|c| match c {
             '\0'..='\x1f' => char::from_u32(0x2400 + u32::from(c)).unwrap_or('\u{fffd}'),
             '\x7f' => '\u{2421}',
-            '\u{80}'..='\u{9f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '\u{fffd}',
+            _ if is_unsafe(c) => '\u{fffd}',
             _ => c,
         })
         .collect()
+}
+
+/// Whether a terminal could act on the character instead of showing it.
+pub fn is_unsafe(c: char) -> bool {
+    matches!(
+        c,
+        '\0'..='\x1f' | '\x7f'..='\u{9f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 /// Formats a size the way the terminal app shows it, such as `143G` or `2.4G`.
@@ -42,6 +51,25 @@ pub fn size(bytes: u64) -> String {
         }
     }
     format!("{bytes}B")
+}
+
+/// Formats a date in 12 columns, such as `Dec 19 08:20`. Another year than the
+/// current one takes the place of the time.
+pub fn date(date: &DateTime, current_year: u16) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let month = MONTHS
+        .get(usize::from(date.month).wrapping_sub(1))
+        .unwrap_or(&"???");
+    if date.year == current_year {
+        format!(
+            "{month} {:02} {:02}:{:02}",
+            date.day, date.hour, date.minute
+        )
+    } else {
+        format!("{month} {:02}  {:04}", date.day, date.year)
+    }
 }
 
 /// Lines up columns by the width they take on screen, not by character count.

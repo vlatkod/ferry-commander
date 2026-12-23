@@ -1,0 +1,560 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::transport::{Connection, Item, Items, ObjectId};
+use crate::{DevicePath, Entry, EntryKind, Error, Storage, StorageId};
+
+/// Items in one page of a listing. A phone that has to describe files one by one
+/// needs about a second for this many.
+const PAGE_SIZE: usize = 200;
+
+/// A folder as the device knows it. `None` is the top of the storage.
+type Folder = (StorageId, Option<ObjectId>);
+
+/// An open connection to one device, from
+/// [`DeviceManager::open`](crate::DeviceManager::open).
+///
+/// It can be used from several tasks at once. The device then handles their
+/// requests one after another.
+///
+/// Let a running request finish instead of dropping its future: some phones stop
+/// answering when a request is abandoned. Between two requests, such as two pages
+/// of a [`Listing`], stopping is always safe.
+pub struct Session {
+    connection: Box<dyn Connection>,
+    open: AtomicBool,
+    /// Requests being made right now.
+    requests: AtomicUsize,
+    /// The storages as last read, unless the device wasn't ready.
+    storages: Mutex<Option<Vec<Storage>>>,
+    /// The items of folders that were read to the end, so that a path is looked
+    /// up without reading every folder along it again.
+    ///
+    /// The device can delete, rename and renumber items at any time, so this is
+    /// only a hint. [`locate`](Self::locate) checks it before it is used.
+    seen: Mutex<HashMap<Folder, Arc<Names>>>,
+}
+
+/// The items of one folder by name.
+type Names = HashMap<String, Seen>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Seen {
+    object: ObjectId,
+    is_folder: bool,
+    /// Another item in the folder has the same name.
+    is_duplicate: bool,
+}
+
+impl Session {
+    pub(crate) fn new(connection: Box<dyn Connection>) -> Self {
+        Self {
+            connection,
+            open: AtomicBool::new(true),
+            requests: AtomicUsize::new(0),
+            storages: Mutex::default(),
+            seen: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.open.load(Ordering::Acquire)
+    }
+
+    pub(crate) async fn close(&self) {
+        self.open.store(false, Ordering::Release);
+        self.connection.close().await;
+    }
+
+    /// Reads the storages with their current free space. The list is never empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotReady`] if the device shares no storage, which usually
+    /// means it is locked.
+    pub async fn storages(&self) -> Result<Vec<Storage>, Error> {
+        let storages = match self.request(self.connection.storages()).await {
+            Ok(storages) if storages.is_empty() => Err(Error::NotReady),
+            Err(error) => Err(error.or_not_ready()),
+            storages => storages,
+        };
+        *lock(&self.storages) = storages.as_ref().ok().cloned();
+        storages
+    }
+
+    /// Like [`storages`](Self::storages), but doesn't wait behind other requests.
+    /// One of them can take minutes, such as sending a large file, so the
+    /// storages as last read are returned instead.
+    pub(crate) async fn storages_without_waiting(&self) -> Result<Vec<Storage>, Error> {
+        if self.requests.load(Ordering::Acquire) > 0 {
+            let known = lock(&self.storages).clone();
+            if let Some(storages) = known {
+                return Ok(storages);
+            }
+        }
+        self.storages().await
+    }
+
+    /// Starts reading a folder. [`Listing::next_page`] returns its contents.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotFound`] or [`Error::NotAFolder`] if the path doesn't
+    /// lead to a folder, [`Error::DuplicateName`] if it could mean several, or
+    /// another error if the device can't be read.
+    pub async fn list(
+        self: &Arc<Self>,
+        storage: StorageId,
+        path: &DevicePath,
+    ) -> Result<Listing, Error> {
+        let listing = match self.find_folder(storage, path).await {
+            Ok(folder) => self.start(folder).await,
+            Err(error) => Err(error),
+        };
+        if matches!(listing, Err(Error::NotFound | Error::AccessDenied)) {
+            // A phone that was locked in the meantime may answer like this too.
+            self.storages().await?;
+        }
+        listing
+    }
+
+    /// Finds the folder at a path. If an ID goes out of date on the way, starts
+    /// again from the top once.
+    async fn find_folder(
+        self: &Arc<Self>,
+        storage: StorageId,
+        path: &DevicePath,
+    ) -> Result<Folder, Error> {
+        match self.walk(storage, path).await {
+            Err(Error::Changed) => {
+                lock(&self.seen).clear();
+                self.walk(storage, path).await
+            }
+            result => result,
+        }
+    }
+
+    async fn walk(
+        self: &Arc<Self>,
+        storage: StorageId,
+        path: &DevicePath,
+    ) -> Result<Folder, Error> {
+        let mut folder = (storage, None);
+        for name in path.components() {
+            let found = self.locate(folder, name).await?;
+            if !found.is_folder {
+                return Err(Error::NotAFolder);
+            }
+            folder.1 = Some(found.object);
+        }
+        Ok(folder)
+    }
+
+    /// Finds a file or folder by name, and makes sure that the device means the
+    /// same item by its ID right now.
+    ///
+    /// Everything that changes or deletes an item must get its ID from here, for
+    /// every step of the path. A phone can give the ID of a deleted item to
+    /// another one.
+    async fn locate(self: &Arc<Self>, folder: Folder, name: &str) -> Result<Seen, Error> {
+        let known = lock(&self.seen)
+            .get(&folder)
+            .and_then(|names| names.get(name).copied());
+        if let Some(seen) = known.filter(|seen| !seen.is_duplicate) {
+            let (storage, parent) = folder;
+            let child = self.connection.child(storage, parent, seen.object);
+            match self.request(child).await {
+                Ok(Some(entry)) if entry.name == name => {
+                    return Ok(Seen {
+                        is_folder: entry.kind == EntryKind::Folder,
+                        ..seen
+                    });
+                }
+                Err(error @ (Error::Disconnected | Error::NotReady)) => return Err(error),
+                // Phones can renumber everything at once, so no other ID can be
+                // trusted either.
+                _ => lock(&self.seen).clear(),
+            }
+        }
+
+        let mut listing = self.start(folder).await?;
+        while listing.next_page().await?.is_some() {}
+        match listing.names.get(name) {
+            Some(seen) if seen.is_duplicate => Err(Error::DuplicateName),
+            Some(seen) => Ok(*seen),
+            None if listing.unreadable() > 0 => Err(unreadable()),
+            None => Err(Error::NotFound),
+        }
+    }
+
+    async fn start(self: &Arc<Self>, folder: Folder) -> Result<Listing, Error> {
+        let items = self
+            .request(self.connection.list(folder.0, folder.1))
+            .await?;
+        Ok(Listing {
+            session: Arc::clone(self),
+            folder,
+            state: State::Reading(items),
+            names: Arc::default(),
+            unreadable: 0,
+        })
+    }
+
+    /// Makes a request. If the device turns out to be gone, ends the session so
+    /// that the device can be opened again.
+    async fn request<T>(
+        &self,
+        request: impl Future<Output = Result<T, Error>>,
+    ) -> Result<T, Error> {
+        let _running = Running::new(&self.requests);
+        let result = request.await;
+        if matches!(result, Err(Error::Disconnected)) {
+            self.open.store(false, Ordering::Release);
+            self.connection.release();
+        }
+        result
+    }
+}
+
+/// Counts one request for as long as it runs, even if it is dropped.
+struct Running<'a>(&'a AtomicUsize);
+
+impl<'a> Running<'a> {
+    fn new(requests: &'a AtomicUsize) -> Self {
+        requests.fetch_add(1, Ordering::AcqRel);
+        Self(requests)
+    }
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The contents of one folder, delivered in pages.
+///
+/// To stop early, drop it between two pages.
+pub struct Listing {
+    session: Arc<Session>,
+    folder: Folder,
+    state: State,
+    /// Everything read so far. The session gets it only once it is complete.
+    names: Arc<Names>,
+    unreadable: usize,
+}
+
+enum State {
+    Reading(Box<dyn Items>),
+    Complete,
+    Failed(Error),
+}
+
+impl Listing {
+    /// Reads the next page, in the device's own order. `None` means the folder is
+    /// complete.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the device can't be read any further. The listing is
+    /// then over, what it returned so far is incomplete, and calling this again
+    /// returns the same error.
+    ///
+    /// Dropping the future before it finishes ends the listing too. The next call
+    /// then returns [`Error::Changed`], because entries may be missing.
+    pub async fn next_page(&mut self) -> Result<Option<Vec<Entry>>, Error> {
+        // An unfinished request blocks the whole device until it is continued or
+        // dropped, and the reader holds on to it. So the reader is taken out while
+        // it is used: if this future is dropped, the reader goes with it.
+        let taken = std::mem::replace(&mut self.state, State::Failed(Error::Changed));
+        let mut page = Vec::new();
+        self.state = match taken {
+            State::Reading(items) => self.read(items, &mut page).await,
+            finished => finished,
+        };
+        if let State::Failed(error) = &self.state {
+            return Err(error.clone());
+        }
+        Ok((!page.is_empty()).then_some(page))
+    }
+
+    /// Fills a page and returns the state that the listing is in afterwards.
+    async fn read(&mut self, mut items: Box<dyn Items>, page: &mut Vec<Entry>) -> State {
+        while page.len() < PAGE_SIZE {
+            let item = async { items.next().await.transpose() };
+            match self.session.request(item).await {
+                Ok(Some(Item::Known(object, entry))) => {
+                    self.remember(object, &entry);
+                    page.push(entry);
+                }
+                Ok(Some(Item::Unreadable)) => self.unreadable += 1,
+                // Showing this as an empty folder would look like data loss.
+                Ok(None) if self.names.is_empty() && self.unreadable > 0 => {
+                    return State::Failed(unreadable());
+                }
+                Ok(None) => {
+                    lock(&self.session.seen).insert(self.folder, Arc::clone(&self.names));
+                    return State::Complete;
+                }
+                Err(error) => return State::Failed(error),
+            }
+        }
+        State::Reading(items)
+    }
+
+    fn remember(&mut self, object: ObjectId, entry: &Entry) {
+        Arc::make_mut(&mut self.names)
+            .entry(entry.name.clone())
+            .and_modify(|seen| seen.is_duplicate |= seen.object != object)
+            .or_insert(Seen {
+                object,
+                is_folder: entry.kind == EntryKind::Folder,
+                is_duplicate: false,
+            });
+    }
+
+    /// How many items the device listed but couldn't describe, so far. They are
+    /// missing from the pages, so the folder must not be treated as complete, for
+    /// example when it is deleted after a copy.
+    #[must_use]
+    pub fn unreadable(&self) -> usize {
+        self.unreadable
+    }
+}
+
+fn unreadable() -> Error {
+    Error::Device {
+        detail: "the device could not describe the items in a folder".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_executor::block_on;
+    use futures_util::FutureExt;
+
+    use super::*;
+    use crate::DeviceManager;
+    use crate::fake::{FakePhone, STORAGE, file, folder};
+
+    fn phone(folders: &[(Option<u64>, &[Item])]) -> (FakePhone, Arc<Session>) {
+        let phone = FakePhone::default();
+        phone.state().folders = folders
+            .iter()
+            .map(|(id, items)| (*id, items.to_vec()))
+            .collect();
+        let manager = DeviceManager::with_transport(Box::new(vec![phone.clone()]));
+        let session = block_on(manager.open(&FakePhone::id())).unwrap();
+        (phone, session)
+    }
+
+    fn names(session: &Arc<Session>, path: &str) -> Result<Vec<String>, Error> {
+        block_on(async {
+            let path = DevicePath::new(path)?;
+            let mut listing = session.list(STORAGE, &path).await?;
+            let mut names = Vec::new();
+            while let Some(page) = listing.next_page().await? {
+                names.extend(page.into_iter().map(|entry| entry.name));
+            }
+            Ok(names)
+        })
+    }
+
+    #[test]
+    fn a_known_path_is_opened_without_reading_its_parents_again() {
+        let (phone, session) = phone(&[
+            (None, &[folder(1, "DCIM")]),
+            (Some(1), &[folder(2, "Camera")]),
+            (Some(2), &[file(3, "a.jpg")]),
+        ]);
+        assert_eq!(names(&session, "/DCIM/Camera").unwrap(), ["a.jpg"]);
+        assert_eq!(phone.state().lists, 3);
+        assert_eq!(names(&session, "/DCIM/Camera").unwrap(), ["a.jpg"]);
+        assert_eq!(phone.state().lists, 4);
+    }
+
+    #[test]
+    fn renumbered_folders_are_found_again() {
+        let (phone, session) = phone(&[
+            (None, &[folder(1, "DCIM")]),
+            (Some(1), &[folder(2, "Camera")]),
+            (Some(2), &[]),
+        ]);
+        names(&session, "/DCIM/Camera").unwrap();
+
+        phone.state().folders = [
+            (None, vec![folder(11, "DCIM")]),
+            (Some(11), vec![folder(12, "Camera")]),
+            (Some(12), vec![file(13, "new.jpg")]),
+        ]
+        .into();
+        assert_eq!(names(&session, "/DCIM/Camera").unwrap(), ["new.jpg"]);
+
+        phone.state().folders = [(None, vec![])].into();
+        assert_eq!(names(&session, "/DCIM/Camera"), Err(Error::NotFound));
+    }
+
+    #[test]
+    fn folders_renumbered_during_a_lookup_are_found_again() {
+        let (phone, session) = phone(&[(None, &[folder(1, "DCIM")])]);
+        phone.state().folders_later = Some(
+            [
+                (None, vec![folder(11, "DCIM")]),
+                (Some(11), vec![folder(12, "Camera")]),
+                (Some(12), vec![file(13, "a.jpg")]),
+            ]
+            .into(),
+        );
+        assert_eq!(names(&session, "/DCIM/Camera").unwrap(), ["a.jpg"]);
+    }
+
+    #[test]
+    fn a_name_shared_by_two_items_is_refused_as_a_path() {
+        let (phone, session) = phone(&[
+            (None, &[folder(1, "same"), folder(2, "same")]),
+            (Some(1), &[]),
+            (Some(2), &[]),
+        ]);
+        assert_eq!(names(&session, "/").unwrap(), ["same", "same"]);
+        assert_eq!(names(&session, "/same"), Err(Error::DuplicateName));
+
+        phone.state().folders.insert(None, vec![folder(2, "same")]);
+        assert_eq!(names(&session, "/same"), Ok(vec![]));
+    }
+
+    #[test]
+    fn unreadable_items_are_counted_and_never_look_like_an_empty_folder() {
+        let (phone, session) = phone(&[(None, &[file(1, "a"), Item::Unreadable])]);
+        block_on(async {
+            let root = DevicePath::new("/").unwrap();
+            let mut listing = session.list(STORAGE, &root).await.unwrap();
+            assert_eq!(listing.next_page().await.unwrap().unwrap().len(), 1);
+            assert_eq!(listing.next_page().await, Ok(None));
+            assert_eq!(listing.unreadable(), 1);
+        });
+        // The missing item could be the one asked for.
+        assert!(matches!(names(&session, "/b"), Err(Error::Device { .. })));
+
+        phone.state().folders.insert(None, vec![Item::Unreadable]);
+        assert!(matches!(names(&session, "/"), Err(Error::Device { .. })));
+    }
+
+    #[test]
+    fn a_locked_phone_is_not_reported_as_a_missing_folder() {
+        let (phone, session) = phone(&[(None, &[])]);
+        phone.state().locked = true;
+        assert_eq!(names(&session, "/"), Err(Error::NotReady));
+        phone.state().locked = false;
+        assert_eq!(names(&session, "/"), Ok(vec![]));
+    }
+
+    #[test]
+    fn unplugging_ends_a_listing_with_an_error() {
+        let many: Vec<_> = (1..=300).map(|id| file(id, &id.to_string())).collect();
+        let (phone, session) = phone(&[(None, &many)]);
+        block_on(async {
+            let root = DevicePath::new("/").unwrap();
+            let mut listing = session.list(STORAGE, &root).await.unwrap();
+            assert_eq!(listing.next_page().await.unwrap().unwrap().len(), PAGE_SIZE);
+            phone.state().broken = true;
+            assert_eq!(listing.next_page().await, Err(Error::Disconnected));
+        });
+        assert!(!session.is_open());
+        // Held on to, the phone couldn't be opened again.
+        assert_eq!(phone.state().connected, 0);
+    }
+
+    #[test]
+    fn a_known_id_that_now_means_another_folder_is_not_used() {
+        let (phone, session) = phone(&[
+            (None, &[folder(1, "A"), folder(9, "Other")]),
+            (Some(1), &[file(2, "a.jpg")]),
+            (Some(9), &[]),
+        ]);
+        assert_eq!(names(&session, "/A").unwrap(), ["a.jpg"]);
+
+        // Renamed, with a new folder in its place.
+        phone.state().folders = [
+            (None, vec![folder(1, "Old"), folder(5, "A")]),
+            (Some(1), vec![file(2, "a.jpg")]),
+            (Some(5), vec![file(6, "right.jpg")]),
+        ]
+        .into();
+        assert_eq!(names(&session, "/A").unwrap(), ["right.jpg"]);
+
+        // Moved into another folder, under the same name.
+        phone.state().folders = [
+            (None, vec![folder(7, "Other"), folder(8, "A")]),
+            (Some(7), vec![folder(5, "A")]),
+            (Some(5), vec![file(6, "right.jpg")]),
+            (Some(8), vec![file(10, "new.jpg")]),
+        ]
+        .into();
+        assert_eq!(names(&session, "/A").unwrap(), ["new.jpg"]);
+
+        // A file now.
+        phone.state().folders = [(None, vec![file(8, "A")])].into();
+        assert_eq!(names(&session, "/A"), Err(Error::NotAFolder));
+    }
+
+    #[test]
+    fn an_unfinished_listing_does_not_affect_lookups() {
+        let mut items: Vec<_> = (100..400).map(|id| file(id, &id.to_string())).collect();
+        items.insert(0, folder(1, "same"));
+        items.push(folder(2, "same"));
+        items.push(folder(3, "last"));
+        let (_, session) = phone(&[(None, &items), (Some(1), &[]), (Some(3), &[])]);
+        block_on(async {
+            let root = DevicePath::new("/").unwrap();
+            let mut first = session.list(STORAGE, &root).await.unwrap();
+            first.next_page().await.unwrap();
+            let duplicate = session.list(STORAGE, &root.child("same").unwrap()).await;
+            assert_eq!(duplicate.err(), Some(Error::DuplicateName));
+
+            // The lookup reads the folder while another listing starts it again.
+            let last = root.child("last").unwrap();
+            session.list(STORAGE, &last).await.unwrap();
+            let mut second = session.list(STORAGE, &root).await.unwrap();
+            second.next_page().await.unwrap();
+            assert!(session.list(STORAGE, &last).await.is_ok());
+            drop(first);
+            let duplicate = session.list(STORAGE, &root.child("same").unwrap()).await;
+            assert_eq!(duplicate.err(), Some(Error::DuplicateName));
+        });
+    }
+
+    #[test]
+    fn a_dropped_call_ends_the_listing() {
+        let (phone, session) = phone(&[(None, &[file(1, "a"), file(2, "b"), file(3, "c")])]);
+        block_on(async {
+            let root = DevicePath::new("/").unwrap();
+            let mut listing = session.list(STORAGE, &root).await.unwrap();
+            phone.state().stuck_after = Some(2);
+            assert_eq!(listing.next_page().now_or_never(), None);
+            phone.state().stuck_after = None;
+            assert_eq!(listing.next_page().await, Err(Error::Changed));
+            assert_eq!(listing.next_page().await, Err(Error::Changed));
+        });
+    }
+
+    #[test]
+    fn a_failed_listing_never_looks_complete() {
+        let (phone, session) = phone(&[(None, &[file(1, "a")])]);
+        block_on(async {
+            let root = DevicePath::new("/").unwrap();
+            let mut listing = session.list(STORAGE, &root).await.unwrap();
+            phone.state().broken = true;
+            assert_eq!(listing.next_page().await, Err(Error::Disconnected));
+            assert_eq!(listing.next_page().await, Err(Error::Disconnected));
+        });
+    }
+}

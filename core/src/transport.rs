@@ -1,0 +1,92 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What a kind of connection must provide. USB is the only one so far.
+//!
+//! A connection works with [`ObjectId`] values, the way devices do. Turning
+//! paths into IDs, and coping when they go out of date, is the job of
+//! [`Session`](crate::Session), so every kind of connection behaves the same.
+
+use std::pin::Pin;
+
+use crate::{Entry, Error, FoundDevice, Storage, StorageId};
+
+pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// The number a device gives a file or folder.
+///
+/// It is valid only within one connection, and a device may change it even then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ObjectId(pub(crate) u64);
+
+/// Finds devices and connects to them.
+pub(crate) trait Transport: Send + Sync {
+    /// Lists the connected devices without opening them. Every ID is different,
+    /// and a device keeps its ID for as long as it stays connected.
+    fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>>;
+
+    /// Opens a device. The caller makes sure it isn't open already.
+    fn connect(&self, address: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>>;
+}
+
+/// A device that can be connected to.
+#[derive(Debug, Clone)]
+pub(crate) struct Discovered {
+    pub(crate) device: FoundDevice,
+    /// Where it is right now. Only the transport knows what the number means.
+    pub(crate) address: u64,
+}
+
+/// An open connection to one device.
+///
+/// A device handles one request at a time. The connection queues requests made
+/// at the same time, so callers don't need a lock.
+pub(crate) trait Connection: Send + Sync {
+    /// Reads the storages. A device that shares none returns an empty list.
+    fn storages(&self) -> BoxFuture<'_, Result<Vec<Storage>, Error>>;
+
+    /// Starts reading a folder, or the top of the storage.
+    ///
+    /// Returns [`Error::Changed`] if the folder's ID is no longer valid.
+    fn list(
+        &self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+    ) -> BoxFuture<'_, Result<Box<dyn Items>, Error>>;
+
+    /// Asks the device about one object. Returns `None` if the object is now
+    /// somewhere else than in this folder, or [`Error::Changed`] if its ID is no
+    /// longer valid.
+    fn child(
+        &self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+        object: ObjectId,
+    ) -> BoxFuture<'_, Result<Option<Entry>, Error>>;
+
+    /// Tells the device that the connection ends, then releases it.
+    fn close(&self) -> BoxFuture<'_, ()>;
+
+    /// Lets go of the device without telling it, so it can be opened again. Later
+    /// requests return [`Error::Disconnected`].
+    fn release(&self);
+}
+
+/// The contents of one folder, read bit by bit.
+pub(crate) trait Items: Send {
+    /// Returns the next item, or `None` at the end. An error ends the reading.
+    ///
+    /// If the future is dropped before it finishes, drop the reader too. It can
+    /// hold an unfinished request, which blocks every other request.
+    fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>>;
+}
+
+/// One item in a folder.
+#[derive(Debug, Clone)]
+pub(crate) enum Item {
+    /// A file or folder.
+    Known(ObjectId, Entry),
+    /// Something the device listed but couldn't describe.
+    Unreadable,
+}

@@ -1,0 +1,294 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex as SyncMutex, PoisonError};
+
+use futures_util::future::join_all;
+use futures_util::lock::Mutex;
+
+use crate::transport::{Discovered, Transport};
+use crate::usb::Usb;
+use crate::{Device, DeviceId, DeviceStatus, Error, FoundDevice, Session};
+
+/// The open session of one device, if there is one. The lock is held while the
+/// device is opened, so it can't be opened twice.
+type Slot = Arc<Mutex<Option<Arc<Session>>>>;
+
+/// Finds devices and keeps one session open for each.
+///
+/// Create one for the whole app. A device can be opened only once, so a second
+/// manager would report the first one's devices as in use.
+pub struct DeviceManager {
+    transport: Box<dyn Transport>,
+    slots: SyncMutex<HashMap<DeviceId, Slot>>,
+}
+
+impl DeviceManager {
+    /// Creates a manager for devices connected over USB.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::with_transport(Box::new(Usb::default()))
+    }
+
+    pub(crate) fn with_transport(transport: Box<dyn Transport>) -> Self {
+        Self {
+            transport,
+            slots: SyncMutex::default(),
+        }
+    }
+
+    /// Lists the connected devices without opening them, so it is quick and
+    /// disturbs nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Discovery`] if USB devices can't be listed.
+    pub async fn discover(&self) -> Result<Vec<FoundDevice>, Error> {
+        let found = self.transport.discover().await?;
+        Ok(found.into_iter().map(|found| found.device).collect())
+    }
+
+    /// Lists the connected devices with their status and storages.
+    ///
+    /// A device with an open session is asked through that session. While the
+    /// session is busy, for example with a copy, its storages are returned as last
+    /// read, so the free space can be out of date. Any other device is opened
+    /// briefly, then released. A device that is unplugged in the meantime is left
+    /// out.
+    ///
+    /// All devices are asked at the same time. The result is complete once each
+    /// has answered or timed out.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Discovery`] if USB devices can't be listed. A problem
+    /// with a single device is reported in its [`DeviceStatus`] instead.
+    pub async fn devices(&self) -> Result<Vec<Device>, Error> {
+        let found = self.transport.discover().await?;
+        let devices = found.into_iter().map(async |found| {
+            let status = self.status(&found).await?;
+            Some(Device {
+                id: found.device.id,
+                name: found.device.name,
+                status,
+            })
+        });
+        Ok(join_all(devices).await.into_iter().flatten().collect())
+    }
+
+    async fn status(&self, found: &Discovered) -> Option<DeviceStatus> {
+        let slot = self.slot(&found.device.id);
+        loop {
+            let mut current = slot.lock().await;
+            let Some(session) = current.clone() else {
+                // Still locked, so that nobody opens the device at the same time.
+                return self.probe(found.address).await;
+            };
+            if !session.is_open() {
+                *current = None;
+                continue;
+            }
+            // The answer can take a while. Others may open or close the device.
+            drop(current);
+            match session.storages_without_waiting().await {
+                // The device was found just now, so only its old session is gone.
+                Err(Error::Disconnected) => {}
+                storages => return Some(storages.into()),
+            }
+        }
+    }
+
+    /// Opens a device only to read its storages.
+    async fn probe(&self, address: u64) -> Option<DeviceStatus> {
+        let storages = match self.connect(address).await {
+            Ok(session) => {
+                let storages = session.storages().await;
+                session.close().await;
+                storages
+            }
+            Err(error) => Err(error),
+        };
+        match storages {
+            Err(Error::Disconnected) => None,
+            storages => Some(storages.into()),
+        }
+    }
+
+    async fn connect(&self, address: u64) -> Result<Session, Error> {
+        let connection = self.transport.connect(address).await;
+        connection.map(Session::new).map_err(Error::or_not_ready)
+    }
+
+    /// Returns the device's session, opening the device first if necessary.
+    ///
+    /// The session stays open until [`close`](Self::close) is called, the device
+    /// is unplugged or the manager is dropped. Until then, no other app can use
+    /// the device. After [`Error::Disconnected`] from a session, call this again
+    /// for a new one.
+    ///
+    /// A locked phone can usually be opened. Its session then answers with
+    /// [`Error::NotReady`] until it is unlocked.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Disconnected`] if the device isn't there,
+    /// [`Error::InUse`] if another app has it, [`Error::NotReady`] if it refuses
+    /// to be opened, or another error if it can't be opened.
+    pub async fn open(&self, id: &DeviceId) -> Result<Arc<Session>, Error> {
+        let slot = self.slot(id);
+        let mut slot = slot.lock().await;
+        if let Some(session) = slot.as_ref().filter(|session| session.is_open()) {
+            return Ok(Arc::clone(session));
+        }
+        *slot = None;
+
+        let found = self.transport.discover().await?;
+        let found = found
+            .iter()
+            .find(|found| found.device.id == *id)
+            .ok_or(Error::Disconnected)?;
+        let session = Arc::new(self.connect(found.address).await?);
+        *slot = Some(Arc::clone(&session));
+        Ok(session)
+    }
+
+    /// Ends the device's session, if there is one, so other apps can use the
+    /// device. Anything still using that session gets [`Error::Disconnected`]. The
+    /// device is free once running requests have ended and listings are dropped.
+    pub async fn close(&self, id: &DeviceId) {
+        let slot = self.slot(id);
+        let session = slot.lock().await.take();
+        if let Some(session) = session {
+            session.close().await;
+        }
+    }
+
+    fn slot(&self, id: &DeviceId) -> Slot {
+        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(slots.entry(id.clone()).or_default())
+    }
+}
+
+impl Default for DeviceManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_executor::block_on;
+    use futures_util::FutureExt;
+
+    use super::*;
+    use crate::DevicePath;
+    use crate::fake::{FakePhone, STORAGE};
+
+    fn manager() -> (FakePhone, DeviceManager) {
+        let phone = FakePhone::default();
+        let manager = DeviceManager::with_transport(Box::new(vec![phone.clone()]));
+        (phone, manager)
+    }
+
+    fn status(manager: &DeviceManager) -> DeviceStatus {
+        block_on(manager.devices()).unwrap().remove(0).status
+    }
+
+    #[test]
+    fn a_device_has_one_session_that_stays_open() {
+        let (phone, manager) = manager();
+        let id = FakePhone::id();
+        let first = block_on(manager.open(&id)).unwrap();
+        let second = block_on(manager.open(&id)).unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+        // Our own session must not make the phone look in use.
+        assert!(matches!(status(&manager), DeviceStatus::Ready { .. }));
+        assert_eq!(phone.state().connects, 1);
+
+        block_on(manager.close(&id));
+        assert_eq!(phone.state().connected, 0);
+        assert_eq!(block_on(first.storages()), Err(Error::Disconnected));
+    }
+
+    #[test]
+    fn listing_devices_releases_the_ones_it_opened() {
+        let (phone, manager) = manager();
+        status(&manager);
+        assert_eq!(phone.state().connected, 0);
+    }
+
+    #[test]
+    fn a_reconnected_device_gets_a_new_session() {
+        let (phone, manager) = manager();
+        let old = block_on(manager.open(&FakePhone::id())).unwrap();
+        phone.state().broken = true;
+        assert!(matches!(status(&manager), DeviceStatus::Ready { .. }));
+
+        let new = block_on(manager.open(&FakePhone::id())).unwrap();
+        assert!(!Arc::ptr_eq(&old, &new));
+        assert!(block_on(new.storages()).is_ok());
+    }
+
+    #[test]
+    fn a_device_that_shares_no_storage_is_not_ready() {
+        let (phone, manager) = manager();
+        phone.state().locked = true;
+        assert_eq!(status(&manager), DeviceStatus::NotReady);
+    }
+
+    #[test]
+    fn a_device_that_refuses_everything_is_not_ready() {
+        let (phone, manager) = manager();
+        phone.state().refuses = true;
+        assert_eq!(status(&manager), DeviceStatus::NotReady);
+        let opened = block_on(manager.open(&FakePhone::id()));
+        assert_eq!(opened.err(), Some(Error::NotReady));
+
+        phone.state().refuses = false;
+        let session = block_on(manager.open(&FakePhone::id())).unwrap();
+        phone.state().refuses = true;
+        assert_eq!(block_on(session.storages()), Err(Error::NotReady));
+    }
+
+    #[test]
+    fn waiting_for_an_answer_does_not_block_opening_and_closing() {
+        let (phone, manager) = manager();
+        let id = FakePhone::id();
+        block_on(manager.open(&id)).unwrap();
+        phone.state().stuck = true;
+        let mut devices = Box::pin(manager.devices());
+        assert_eq!((&mut devices).now_or_never(), None);
+        assert!(manager.open(&id).now_or_never().is_some());
+        assert!(manager.close(&id).now_or_never().is_some());
+    }
+
+    #[test]
+    fn a_slow_phone_does_not_keep_others_from_being_asked() {
+        let phones = vec![FakePhone::default(), FakePhone::default()];
+        phones[0].state().stuck = true;
+        let manager = DeviceManager::with_transport(Box::new(phones.clone()));
+        let mut devices = Box::pin(manager.devices());
+        assert_eq!((&mut devices).now_or_never(), None);
+        assert_eq!(phones[1].state().connects, 1);
+        phones[0].state().stuck = false;
+        assert_eq!(block_on(devices).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_busy_phone_is_listed_with_its_last_known_storages() {
+        let (phone, manager) = manager();
+        let session = block_on(manager.open(&FakePhone::id())).unwrap();
+        block_on(session.storages()).unwrap();
+        phone.state().folders.insert(None, Vec::new());
+        let root = DevicePath::new("/").unwrap();
+        let mut listing = block_on(session.list(STORAGE, &root)).unwrap();
+
+        phone.state().stuck = true;
+        let mut page = Box::pin(listing.next_page());
+        assert_eq!((&mut page).now_or_never(), None);
+        let devices = manager.devices().now_or_never().unwrap().unwrap();
+        assert!(matches!(devices[0].status, DeviceStatus::Ready { .. }));
+    }
+}

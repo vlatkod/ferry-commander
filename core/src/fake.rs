@@ -1,0 +1,234 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A scripted phone for unit tests, for what the virtual phone can't do: being
+//! locked, being unplugged or slow at a chosen moment, or holding duplicate names.
+
+use std::collections::{HashMap, VecDeque};
+use std::future::poll_fn;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::task::Poll;
+
+use crate::transport::{BoxFuture, Connection, Discovered, Item, Items, ObjectId, Transport};
+use crate::{DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
+
+pub(crate) const STORAGE: StorageId = StorageId(1);
+
+#[derive(Clone, Default)]
+pub(crate) struct FakePhone(Arc<Mutex<State>>);
+
+#[derive(Default)]
+#[expect(clippy::struct_excessive_bools, reason = "independent test switches")]
+pub(crate) struct State {
+    pub(crate) folders: HashMap<Option<u64>, Vec<Item>>,
+    /// Replaces the folders right after the next one is read.
+    pub(crate) folders_later: Option<HashMap<Option<u64>, Vec<Item>>>,
+    pub(crate) locked: bool,
+    /// Requests don't get an answer until this is turned off.
+    pub(crate) stuck: bool,
+    /// Items of a listing after this many don't arrive until this is `None`.
+    pub(crate) stuck_after: Option<usize>,
+    /// The phone refuses to be opened or to name its storages.
+    pub(crate) refuses: bool,
+    /// Requests fail as if the phone had been unplugged and plugged in again.
+    pub(crate) broken: bool,
+    pub(crate) connects: usize,
+    pub(crate) connected: usize,
+    pub(crate) lists: usize,
+}
+
+impl FakePhone {
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap()
+    }
+
+    /// The ID of the only phone, or of the first one.
+    pub(crate) fn id() -> DeviceId {
+        DeviceId::new("fake-0".into())
+    }
+
+    /// Waits while the phone is stuck.
+    async fn answer(&self) {
+        poll_fn(|context| {
+            if self.state().stuck {
+                context.waker().wake_by_ref();
+                Poll::Pending
+            } else {
+                Poll::Ready(())
+            }
+        })
+        .await;
+    }
+}
+
+pub(crate) fn folder(id: u64, name: &str) -> Item {
+    item(id, name, EntryKind::Folder)
+}
+
+pub(crate) fn file(id: u64, name: &str) -> Item {
+    item(id, name, EntryKind::File { size: 1 })
+}
+
+fn item(id: u64, name: &str, kind: EntryKind) -> Item {
+    Item::Known(
+        ObjectId(id),
+        Entry {
+            name: name.into(),
+            kind,
+            modified: None,
+        },
+    )
+}
+
+/// The connected phones.
+impl Transport for Vec<FakePhone> {
+    fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
+        let found = (0..).zip(self).map(|(address, _)| Discovered {
+            device: FoundDevice {
+                id: DeviceId::new(format!("fake-{address}")),
+                name: Some("Fake".into()),
+            },
+            address,
+        });
+        let found = found.collect();
+        Box::pin(async { Ok(found) })
+    }
+
+    fn connect(&self, address: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
+        Box::pin(async move {
+            let phone = &self[usize::try_from(address).unwrap()];
+            let mut state = phone.state();
+            if state.refuses {
+                return Err(Error::AccessDenied);
+            }
+            if state.connected > 0 {
+                return Err(Error::InUse);
+            }
+            state.connects += 1;
+            state.connected += 1;
+            state.broken = false;
+            Ok(Box::new(FakeConnection {
+                phone: phone.clone(),
+                released: Mutex::new(false),
+            }) as Box<dyn Connection>)
+        })
+    }
+}
+
+struct FakeConnection {
+    phone: FakePhone,
+    released: Mutex<bool>,
+}
+
+impl FakeConnection {
+    fn state(&self) -> Result<MutexGuard<'_, State>, Error> {
+        let state = self.phone.state();
+        if state.broken || *self.released.lock().unwrap() {
+            return Err(Error::Disconnected);
+        }
+        Ok(state)
+    }
+}
+
+impl Connection for FakeConnection {
+    fn storages(&self) -> BoxFuture<'_, Result<Vec<Storage>, Error>> {
+        Box::pin(async {
+            self.phone.answer().await;
+            if self.state()?.refuses {
+                return Err(Error::AccessDenied);
+            }
+            Ok(if self.state()?.locked {
+                Vec::new()
+            } else {
+                vec![Storage {
+                    id: STORAGE,
+                    name: "Internal storage".into(),
+                    removable: false,
+                    capacity: 2,
+                    free: 1,
+                }]
+            })
+        })
+    }
+
+    fn list(
+        &self,
+        _storage: StorageId,
+        folder: Option<ObjectId>,
+    ) -> BoxFuture<'_, Result<Box<dyn Items>, Error>> {
+        Box::pin(async move {
+            let mut state = self.state()?;
+            state.lists += 1;
+            if state.locked {
+                return Err(Error::NotFound);
+            }
+            let items = state.folders.get(&folder.map(|folder| folder.0));
+            let items = items.cloned().ok_or(Error::Changed)?;
+            if let Some(folders) = state.folders_later.take() {
+                state.folders = folders;
+            }
+            Ok(Box::new(FakeItems {
+                phone: self.phone.clone(),
+                items: items.into(),
+                returned: 0,
+            }) as Box<dyn Items>)
+        })
+    }
+
+    fn child(
+        &self,
+        _storage: StorageId,
+        folder: Option<ObjectId>,
+        object: ObjectId,
+    ) -> BoxFuture<'_, Result<Option<Entry>, Error>> {
+        Box::pin(async move {
+            let state = self.state()?;
+            for (parent, items) in &state.folders {
+                for item in items {
+                    if let Item::Known(id, entry) = item
+                        && *id == object
+                    {
+                        let is_there = *parent == folder.map(|folder| folder.0);
+                        return Ok(is_there.then(|| entry.clone()));
+                    }
+                }
+            }
+            Err(Error::Changed)
+        })
+    }
+
+    fn close(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async { self.release() })
+    }
+
+    fn release(&self) {
+        let mut released = self.released.lock().unwrap();
+        if !*released {
+            *released = true;
+            self.phone.state().connected -= 1;
+        }
+    }
+}
+
+struct FakeItems {
+    phone: FakePhone,
+    items: VecDeque<Item>,
+    returned: usize,
+}
+
+impl Items for FakeItems {
+    fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>> {
+        Box::pin(async {
+            self.phone.answer().await;
+            if self.phone.state().broken {
+                return Some(Err(Error::Disconnected));
+            }
+            if self.phone.state().stuck_after == Some(self.returned) {
+                std::future::pending::<()>().await;
+            }
+            self.returned += 1;
+            self.items.pop_front().map(Ok)
+        })
+    }
+}

@@ -4,15 +4,18 @@
 
 use std::fmt;
 
-use mtp_rs::{MtpDevice, MtpDeviceInfo};
-
 use crate::Error;
 
 /// Identifies one physical phone, even next to another of the same model.
 ///
 /// It is built from the serial number, so it survives reconnecting. A phone
-/// that reports no serial number is identified by its USB port instead, and
+/// without a serial number of its own is identified by its USB port instead, and
 /// gets a new ID when it is plugged in elsewhere.
+///
+/// Some makers give many phones the same serial number. While two of those are
+/// connected, their IDs differ, but after unplugging, one can get the ID that the
+/// other had before. So the ID alone doesn't prove that it is the same phone:
+/// before resuming a copy or deleting anything, check the files as well.
 ///
 /// The `Debug` output shows only the short form, to keep serial numbers out of
 /// logs.
@@ -20,12 +23,8 @@ use crate::Error;
 pub struct DeviceId(String);
 
 impl DeviceId {
-    fn new(info: &MtpDeviceInfo) -> Self {
-        // The product ID is left out because phones change it with the USB mode.
-        match info.serial_number.as_deref() {
-            Some(serial) if !serial.is_empty() => Self(format!("{:04x}:{serial}", info.vendor_id)),
-            _ => Self(format!("port:{:x}", info.location_id)),
-        }
+    pub(crate) fn new(key: String) -> Self {
+        Self(key)
     }
 
     /// Four hexadecimal digits that people can type.
@@ -50,6 +49,16 @@ impl fmt::Debug for DeviceId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "DeviceId({})", self.short())
     }
+}
+
+/// A connected device that hasn't been opened, so its status isn't known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FoundDevice {
+    /// Tells this device apart from all others.
+    pub id: DeviceId,
+    /// The model name, if the device reports one. This is untrusted text.
+    pub name: Option<String>,
 }
 
 /// A connected phone or tablet.
@@ -85,81 +94,49 @@ pub enum DeviceStatus {
     },
 }
 
+impl From<Result<Vec<Storage>, Error>> for DeviceStatus {
+    fn from(storages: Result<Vec<Storage>, Error>) -> Self {
+        match storages {
+            Ok(storages) => Self::Ready { storages },
+            Err(Error::NotReady) => Self::NotReady,
+            Err(Error::InUse) => Self::InUse,
+            Err(Error::Device { detail }) => Self::Unavailable { detail },
+            Err(other) => Self::Unavailable {
+                detail: other.to_string(),
+            },
+        }
+    }
+}
+
+/// Identifies a storage while its device stays connected.
+///
+/// Devices may number their storages differently next time, so don't save it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct StorageId(pub(crate) u64);
+
 /// One storage on a device, such as the internal storage or an SD card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Storage {
+    /// Tells this storage apart from the others on the same device.
+    pub id: StorageId,
     /// The name the device gives it. This is untrusted text.
     pub name: String,
+    /// Whether it can be taken out, like an SD card.
+    pub removable: bool,
     /// Total size in bytes.
     pub capacity: u64,
     /// Free space in bytes.
     pub free: u64,
 }
 
-/// Lists the connected devices with their status and storages.
-///
-/// Each device is opened briefly to read its storages, then released. A device
-/// that is unplugged in the meantime is left out.
-///
-/// # Errors
-///
-/// Returns [`Error::Discovery`] if USB devices can't be listed. A problem with
-/// a single device is reported in its [`DeviceStatus`] instead.
-pub async fn devices() -> Result<Vec<Device>, Error> {
-    let found = MtpDevice::list_devices().map_err(|error| Error::Discovery {
-        detail: error.to_string(),
-    })?;
-
-    let mut devices = Vec::with_capacity(found.len());
-    for info in found {
-        let status = match read_storages(info.location_id).await {
-            Ok(storages) => status_from_storages(storages),
-            Err(mtp_rs::Error::Disconnected | mtp_rs::Error::NoDevice) => continue,
-            Err(error) => status_from_error(&error),
-        };
-        devices.push(Device {
-            id: DeviceId::new(&info),
-            name: info.product.filter(|name| !name.trim().is_empty()),
-            status,
-        });
-    }
-    Ok(devices)
-}
-
-async fn read_storages(location_id: u64) -> Result<Vec<Storage>, mtp_rs::Error> {
-    let device = MtpDevice::open_by_location(location_id).await?;
-    let storages = device.storages().await.map(|storages| {
-        storages
-            .iter()
-            .map(|storage| Storage {
-                name: storage.info().description.clone(),
-                capacity: storage.info().total_capacity,
-                free: storage.info().free_space,
-            })
-            .collect()
-    });
-    // Closing is a courtesy to the phone. If it fails, what was read still counts.
-    let _ = device.close().await;
-    storages
-}
-
-fn status_from_storages(storages: Vec<Storage>) -> DeviceStatus {
-    if storages.is_empty() {
-        DeviceStatus::NotReady
-    } else {
-        DeviceStatus::Ready { storages }
-    }
-}
-
-// Provisional: how real phones report being locked still has to be measured.
-fn status_from_error(error: &mtp_rs::Error) -> DeviceStatus {
-    match error {
-        mtp_rs::Error::ExclusiveAccess => DeviceStatus::InUse,
-        mtp_rs::Error::AccessDenied | mtp_rs::Error::Busy => DeviceStatus::NotReady,
-        other => DeviceStatus::Unavailable {
-            detail: other.to_string(),
-        },
+impl Storage {
+    /// Picks the storage to use when none is named: the first one that can't be
+    /// taken out, which on a phone is the internal storage.
+    #[must_use]
+    pub fn internal(storages: &[Self]) -> Option<&Self> {
+        let fixed = storages.iter().find(|storage| !storage.removable);
+        fixed.or(storages.first())
     }
 }
 
@@ -178,20 +155,22 @@ mod tests {
     }
 
     #[test]
+    fn the_internal_storage_is_preferred_to_an_sd_card() {
+        let storage = |id, removable| Storage {
+            id: StorageId(id),
+            name: String::new(),
+            removable,
+            capacity: 0,
+            free: 0,
+        };
+        let storages = [storage(1, true), storage(2, false)];
+        assert_eq!(Storage::internal(&storages), Some(&storages[1]));
+        assert_eq!(Storage::internal(&storages[..1]), Some(&storages[0]));
+        assert_eq!(Storage::internal(&[]), None);
+    }
+
+    #[test]
     fn debug_output_hides_the_serial_number() {
         assert!(!format!("{:?}", id("18d1:SERIAL")).contains("SERIAL"));
-    }
-
-    #[test]
-    fn a_device_that_shares_no_storage_is_not_ready() {
-        assert_eq!(status_from_storages(Vec::new()), DeviceStatus::NotReady);
-    }
-
-    #[test]
-    fn a_device_held_by_another_app_is_in_use() {
-        assert_eq!(
-            status_from_error(&mtp_rs::Error::ExclusiveAccess),
-            DeviceStatus::InUse
-        );
     }
 }
