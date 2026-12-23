@@ -139,11 +139,11 @@ impl MacFolder {
     }
 }
 
-/// The types depend on the system.
+/// The date in seconds and nanoseconds.
 #[allow(
     clippy::unnecessary_cast,
-    clippy::cast_lossless,
-    clippy::useless_conversion
+    clippy::cast_possible_wrap,
+    reason = "the types depend on the system, and there are less than 10^9 nanoseconds"
 )]
 fn modified(stat: &Stat) -> (i64, i64) {
     (stat.st_mtime as i64, stat.st_mtime_nsec as i64)
