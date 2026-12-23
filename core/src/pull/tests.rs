@@ -14,7 +14,7 @@ use futures_util::FutureExt;
 use super::*;
 use crate::DeviceManager;
 use crate::fake::{FakePhone, PIECE, STORAGE, State, folder as fake_folder};
-use crate::mac_folder::faults;
+use crate::mac_folder::faults::{self, Moment};
 use crate::transport::Item;
 
 const DATE: DateTime = DateTime {
@@ -423,6 +423,143 @@ fn a_name_that_is_taken_at_the_last_moment_is_not_replaced() {
 }
 
 #[test]
+fn a_failed_flush_removes_the_file_for_good() {
+    for (error, reported) in [
+        (Errno::IO, Errno::IO.into()),
+        (Errno::NOSPC, PullError::DiskFull),
+    ] {
+        let setup = setup();
+        faults::FAIL_FLUSH.set(Some((0, error)));
+        assert_eq!(self::error(setup.pull_photo()), reported);
+        assert_eq!(setup.names(), [""; 0]);
+        assert_eq!(setup.temporary_files(), 0);
+        copy(setup.pull_photo());
+    }
+}
+
+#[test]
+fn a_copy_is_not_complete_until_its_name_is_on_the_disk() {
+    let setup = setup();
+    // First the file is flushed, then the folder that has the new name.
+    faults::FAIL_FLUSH.set(Some((1, Errno::IO)));
+    assert_eq!(error(setup.pull_photo()), Errno::IO.into());
+    // The file itself is whole, so it may stay.
+    assert_eq!(setup.read("a.jpg"), photo());
+}
+
+#[test]
+fn a_new_folder_must_be_on_the_disk_too() {
+    let setup = setup();
+    faults::FAIL_FLUSH.set(Some((0, Errno::IO)));
+    let report = setup.pull("/DCIM").unwrap();
+    assert_eq!(report.incomplete_folders()[0].reason, Errno::IO.into());
+    assert_eq!(error(only(report)), Errno::IO.into());
+}
+
+#[test]
+fn an_interrupted_copy_that_could_not_be_flushed_is_not_continued() {
+    let setup = setup();
+    setup.on_read(|state, position| state.broken = position == 5 * PIECE);
+    faults::FAIL_FLUSH.set(Some((0, Errno::IO)));
+    assert_eq!(error(setup.pull_photo()), Error::Disconnected.into());
+    assert_eq!(setup.temporary_files(), 0);
+}
+
+#[test]
+fn a_copy_that_is_replaced_right_after_its_rename_is_not_complete() {
+    for contents in [&b"other"[..], &photo()] {
+        let (setup, contents) = (setup(), contents.to_vec());
+        let path = setup.mac.path().join("a.jpg");
+        let action = move || {
+            fs::remove_file(&path).unwrap();
+            fs::write(&path, contents).unwrap();
+        };
+        faults::AT.set(Some((Moment::Renamed, Box::new(action))));
+        assert!(matches!(error(setup.pull_photo()), PullError::Disk { .. }));
+    }
+    // Cut off in place.
+    let setup = setup();
+    let path = setup.mac.path().join("a.jpg");
+    let action = move || fs::write(&path, "short").unwrap();
+    faults::AT.set(Some((Moment::Renamed, Box::new(action))));
+    assert!(matches!(error(setup.pull_photo()), PullError::Disk { .. }));
+}
+
+#[test]
+fn a_reserved_name_that_others_use_is_left_to_them() {
+    faults::NO_EXCLUSIVE_RENAME.set(true);
+    // Another program writes into the empty file.
+    let setup = setup();
+    let path = setup.mac.path().join("a.jpg");
+    let action = move || fs::write(&path, "other").unwrap();
+    faults::AT.set(Some((Moment::Reserved, Box::new(action))));
+    assert!(matches!(setup.pull_photo(), FileResult::Skipped));
+    assert_eq!(setup.read("a.jpg"), b"other");
+    assert_eq!(setup.temporary_files(), 0);
+
+    // The rename fails. The empty file goes, unless it isn't empty any more.
+    for is_used in [false, true] {
+        let setup = self::setup();
+        let folder = setup.mac.path().to_owned();
+        let action = move || {
+            let (temporary, _) = all_names(&folder);
+            fs::remove_file(folder.join(&temporary[0])).unwrap();
+            if is_used {
+                fs::write(folder.join("a.jpg"), "other").unwrap();
+            }
+        };
+        faults::AT.set(Some((Moment::Checked, Box::new(action))));
+        assert!(matches!(error(setup.pull_photo()), PullError::Disk { .. }));
+        assert_eq!(setup.mac.path().join("a.jpg").exists(), is_used);
+    }
+    faults::NO_EXCLUSIVE_RENAME.set(false);
+}
+
+#[test]
+fn files_that_belong_to_another_name_are_not_replaced_with_it() {
+    // On exFAT, "._a.jpg" holds the attributes of "a.jpg".
+    faults::NO_EXCLUSIVE_RENAME.set(true);
+    let mut setup = setup();
+    fs::write(setup.mac.path().join("._a.jpg"), "mine").unwrap();
+    setup
+        .phone
+        .state()
+        .put(DCIM, 10, "._b.jpg", Some(DATE), b"b");
+    assert!(matches!(setup.pull_photo(), FileResult::Skipped));
+    let result = only(setup.pull("/DCIM/._b.jpg").unwrap());
+    assert_eq!(error(result), PullError::NameNotAllowed);
+    setup.on_conflict = OnConflict::KeepBoth;
+    assert_eq!(copy(setup.pull_photo()).name(), "a 2.jpg");
+    assert_eq!(setup.read("._a.jpg"), b"mine");
+    faults::NO_EXCLUSIVE_RENAME.set(false);
+}
+
+#[test]
+fn another_file_with_the_same_size_and_date_is_noticed_by_its_id() {
+    let setup = setup();
+    setup.on_read(|state, position| {
+        if position == 5 * PIECE {
+            // The old contents can still be read.
+            state.folders.get_mut(&DCIM).unwrap().clear();
+            state.put(DCIM, 3, "a.jpg", Some(DATE), &vec![7; photo().len()]);
+        }
+    });
+    assert_eq!(error(setup.pull_photo()), Error::Changed.into());
+    assert_eq!(setup.names(), [""; 0]);
+    setup.phone.state().on_read = None;
+    assert_eq!(copy(setup.pull_photo()).object, ObjectId(3));
+    assert_eq!(setup.read("a.jpg"), vec![7; photo().len()]);
+}
+
+#[test]
+fn a_date_that_differs_only_while_reading_is_noticed() {
+    let setup = setup();
+    setup.phone.state().date_when_read = Some(DateTime { second: 6, ..DATE });
+    assert_eq!(error(setup.pull_photo()), Error::Changed.into());
+    assert_eq!(setup.names(), [""; 0]);
+}
+
+#[test]
 fn existing_files_are_skipped_without_reading_them() {
     let mut setup = setup();
     fs::write(setup.mac.path().join("a.jpg"), "mine").unwrap();
@@ -590,6 +727,64 @@ fn after_unplugging_all_other_files_are_reported_too() {
 }
 
 #[test]
+fn a_phone_that_locks_during_a_read_is_reported_as_locked() {
+    for refusal in [
+        Error::AccessDenied,
+        Error::Device {
+            detail: "general error".into(),
+        },
+    ] {
+        let setup = setup();
+        setup.phone.state().put(DCIM, 10, "b.jpg", Some(DATE), b"b");
+        setup.on_read(move |state, position| {
+            if position == 5 * PIECE {
+                state.read_error = Some(refusal.clone());
+                state.locked = true;
+            }
+        });
+        let report = setup.pull("/DCIM").unwrap();
+        for file in report.files {
+            assert_eq!(error(file.result), Error::NotReady.into());
+        }
+        // The rest can be copied later.
+        assert_eq!(setup.temporary_files(), 1);
+    }
+}
+
+#[test]
+fn a_phone_that_hangs_does_not_delay_every_file() {
+    let setup = setup();
+    for id in 10..30 {
+        let name = format!("{id}.jpg");
+        setup
+            .phone
+            .state()
+            .put(DCIM, id, &name, Some(DATE), b"more");
+    }
+    setup.on_read(|state, position| state.hangs = position == 5 * PIECE);
+    let report = setup.pull("/DCIM").unwrap();
+    assert_eq!(report.files().len(), 21);
+    assert!(!report.is_complete());
+    // The read, and the question whether the phone still answers.
+    assert_eq!(setup.phone.state().timeouts, 2);
+}
+
+#[test]
+fn one_protected_file_does_not_stop_the_others() {
+    let setup = setup();
+    setup.phone.state().put(DCIM, 10, "b.jpg", Some(DATE), b"b");
+    let mut reads = 0;
+    setup.on_read(move |state, _| {
+        reads += 1;
+        state.read_error = (reads == 1).then_some(Error::AccessDenied);
+    });
+    let mut files = setup.pull("/DCIM").unwrap().files;
+    copy(files.pop().unwrap().result);
+    let refused = error(files.pop().unwrap().result);
+    assert_eq!(refused, Error::AccessDenied.into());
+}
+
+#[test]
 fn a_folder_with_unreadable_items_is_incomplete() {
     let setup = setup();
     let mut state = setup.phone.state();
@@ -650,6 +845,53 @@ fn too_little_space_is_noticed_before_anything_is_written() {
     faults::FREE.set(Some(rest));
     copy(setup.pull_photo());
     faults::FREE.set(None);
+}
+
+#[test]
+fn space_that_others_take_is_noticed_before_the_next_file() {
+    let setup = setup();
+    setup.phone.state().put(DCIM, 10, "b.jpg", Some(DATE), b"b");
+    setup.on_read(|_, _| faults::FREE.set(Some(0)));
+    let mut files = setup.pull("/DCIM").unwrap().files;
+    faults::FREE.set(None);
+    let no_space = PullError::NotEnoughSpace {
+        needed: 1,
+        available: 0,
+    };
+    assert_eq!(error(files.pop().unwrap().result), no_space);
+    copy(files.pop().unwrap().result);
+    assert_eq!(setup.phone.state().reads, [0]);
+}
+
+#[test]
+fn progress_never_passes_the_total_and_the_phone_counts_as_busy() {
+    let setup = setup();
+    setup
+        .phone
+        .state()
+        .put(DCIM, PHOTO, "a.jpg", Some(DATE), b"short");
+    let known = block_on(setup.session.storages());
+    let path = DevicePath::new("/DCIM/a.jpg").unwrap();
+    let listed = Arc::new(AtomicUsize::new(0));
+    let mut progress = |progress: Progress| {
+        assert!(progress.bytes <= progress.total_bytes, "{progress:?}");
+        // A question to the phone would have to wait for the read.
+        let storages = setup.session.storages_without_waiting().now_or_never();
+        assert_eq!(storages.as_ref(), Some(&known));
+        // The first report comes after the listing, before the end of the file.
+        listed.fetch_add(1, Ordering::Relaxed);
+    };
+    // It grows between the listing and the reading.
+    let longer = photo().repeat(3);
+    setup.phone.state().after_child = Some(Box::new(move |state| {
+        state.put(DCIM, PHOTO, "a.jpg", Some(DATE), &longer);
+    }));
+    let stop = Stop::new();
+    let pull = setup
+        .session
+        .pull(setup.request(&path), &stop, &mut progress);
+    assert_eq!(copy(only(block_on(pull).unwrap())).size(), 31_500);
+    assert!(listed.load(Ordering::Relaxed) >= 2);
 }
 
 #[test]

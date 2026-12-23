@@ -155,7 +155,8 @@ pub enum FileResult {
     /// The copy is complete and checked.
     Complete(VerifiedCopy),
     /// Not copied, because the Mac already has something with this name. That can
-    /// be a different file.
+    /// be a different file. On a disk without extended attributes, such as exFAT,
+    /// `._photo.jpg` is in the way of `photo.jpg` too.
     Skipped,
     /// Not copied.
     NotCopied(PullError),
@@ -169,6 +170,9 @@ pub enum FileResult {
 #[derive(Debug, PartialEq, Eq)]
 pub struct VerifiedCopy {
     storage: StorageId,
+    /// What was read. Before the original is deleted, the device must still have the
+    /// same object with the same size and date at this path.
+    object: ObjectId,
     path: DevicePath,
     size: u64,
     modified: Option<DateTime>,
@@ -249,7 +253,8 @@ pub enum PullError {
     #[error("disk full")]
     DiskFull,
     /// The Mac can't store a file or folder with this name, or the name would lead
-    /// somewhere else.
+    /// somewhere else. On a disk without extended attributes, such as exFAT, macOS
+    /// uses names that start with `._` itself, and could replace the file later.
     #[error("name not allowed")]
     NameNotAllowed,
     /// Something is in the way: a file or link where a folder is needed, or a folder
@@ -375,6 +380,7 @@ impl Session {
                 files: 0,
                 total_files: files().count(),
             },
+            file_end: 0,
             used: HashMap::new(),
             ended: None,
         };
@@ -428,8 +434,13 @@ impl Session {
             match result {
                 Ok(()) => {}
                 // Without the top folder there is nothing to copy.
-                Err(error) if error.ends_everything() || done.is_empty() => return Err(error),
-                Err(error) => folder.problems.push(error),
+                Err(error) => {
+                    self.check_answers(&error).await?;
+                    if done.is_empty() {
+                        return Err(error);
+                    }
+                    folder.problems.push(error);
+                }
             }
             done.push(folder);
         }
@@ -524,6 +535,21 @@ impl Session {
         Ok(needed)
     }
 
+    /// After an error, returns why nothing else can be read, if that is the case.
+    ///
+    /// A locked phone may just refuse access to a file. One that hangs would make
+    /// every other file wait for a timeout. So after any device error the phone has
+    /// to show once that it still answers.
+    async fn check_answers(&self, error: &PullError) -> Result<(), PullError> {
+        if error.ends_everything() {
+            return Err(error.clone());
+        }
+        if matches!(error, PullError::Device(_)) {
+            self.storages().await?;
+        }
+        Ok(())
+    }
+
     /// Finds an item and asks the device what it is right now.
     async fn find(
         self: &Arc<Self>,
@@ -585,6 +611,8 @@ struct Run<'a> {
     /// When progress was last reported.
     reported: Option<Instant>,
     state: Progress,
+    /// What `state.bytes` will be after the current file.
+    file_end: u64,
     /// Which folder on the device each folder on the Mac was used for.
     used: HashMap<(u64, u64), DevicePath>,
     /// Why nothing else can be copied.
@@ -613,21 +641,23 @@ impl Run<'_> {
         }
 
         for file in files {
-            let before = self.state.bytes;
-            let result = match (&into, &self.ended) {
+            self.file_end = self.state.bytes.saturating_add(file.size);
+            let mut result = match (&into, &self.ended) {
                 (_, Some(error)) | (Err(error), None) => Err(error.clone()),
                 (Ok(into), None) => {
                     let into = into.as_ref().unwrap_or(self.request.into);
                     self.pull_file(into, &path, &file).await
                 }
             };
-            if let Err(error) = &result
-                && error.ends_everything()
+            if self.ended.is_none()
+                && let Err(error) = &result
+                && let Err(reason) = self.session.check_answers(error).await
             {
-                self.ended = Some(error.clone());
+                self.ended = Some(reason.clone());
+                result = Err(reason);
             }
             self.state.files += 1;
-            self.state.bytes = before.saturating_add(file.size);
+            self.state.bytes = self.file_end;
             self.report_progress();
             report.files.push(PulledFile {
                 folder: path.clone(),
@@ -703,6 +733,7 @@ impl Run<'_> {
         let copy = partial.finish(name, size, modified, on_conflict)?;
         Ok(copy.map(|copy| VerifiedCopy {
             storage,
+            object,
             path,
             size,
             modified,
@@ -809,7 +840,8 @@ impl Run<'_> {
                 });
             }
             partial.write(new)?;
-            self.state.bytes = before.saturating_add(partial.len());
+            // The file may have grown since the total was added up.
+            self.state.bytes = before.saturating_add(partial.len()).min(self.file_end);
             self.report_progress();
         }
         if !expected.is_empty() {

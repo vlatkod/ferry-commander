@@ -38,6 +38,8 @@ pub(crate) struct FakePhone(Arc<Mutex<State>>);
 /// Called with the number of bytes read so far.
 type OnRead = Box<dyn FnMut(&mut State, usize) + Send>;
 
+type AfterChild = Box<dyn FnOnce(&mut State) + Send>;
+
 #[derive(Default)]
 #[expect(clippy::struct_excessive_bools, reason = "independent test switches")]
 pub(crate) struct State {
@@ -52,8 +54,17 @@ pub(crate) struct State {
     pub(crate) contents: HashMap<u64, Vec<u8>>,
     /// Runs before each piece of a file is returned.
     pub(crate) on_read: Option<OnRead>,
+    /// Runs once, right after the next question about a single object.
+    pub(crate) after_child: Option<AfterChild>,
     /// Files can only be read from the start.
     pub(crate) whole_files_only: bool,
+    /// The date that a file has only while it is being opened.
+    pub(crate) date_when_read: Option<DateTime>,
+    /// Reading a file fails like this.
+    pub(crate) read_error: Option<Error>,
+    /// Every request ends in a timeout.
+    pub(crate) hangs: bool,
+    pub(crate) timeouts: usize,
     /// Where each reading started.
     pub(crate) reads: Vec<u64>,
     /// Readings that hold the phone, because they are neither over nor stopped.
@@ -117,6 +128,16 @@ impl State {
             },
         ));
         self.contents.insert(id, contents.to_vec());
+    }
+
+    fn check_hanging(&mut self) -> Result<(), Error> {
+        if self.hangs {
+            self.timeouts += 1;
+            return Err(Error::Device {
+                detail: "timeout".into(),
+            });
+        }
+        Ok(())
     }
 
     fn entry(&self, object: ObjectId) -> Option<(Option<u64>, &Entry)> {
@@ -259,11 +280,16 @@ impl FakeConnection {
     fn state(&self) -> Result<MutexGuard<'_, State>, Error> {
         // Read first, because `release` takes the locks in this order.
         let is_released = *self.released.lock().unwrap();
-        let state = self.phone.state();
+        let mut state = self.phone.state();
         if state.broken || state.unplugged || is_released {
             return Err(Error::Disconnected);
         }
-        assert_eq!(state.unfinished_reads, 0, "a real phone would never answer");
+        state.check_hanging()?;
+        let unfinished = state.unfinished_reads;
+        if unfinished > 0 {
+            drop(state);
+            panic!("a real phone would never answer during a read");
+        }
         Ok(state)
     }
 }
@@ -326,10 +352,14 @@ impl Connection for FakeConnection {
         object: ObjectId,
     ) -> BoxFuture<'_, Result<Option<Entry>, Error>> {
         Box::pin(async move {
-            let state = self.state()?;
+            let mut state = self.state()?;
             let (parent, entry) = state.entry(object).ok_or(Error::Changed)?;
             let is_there = parent == folder.map(|folder| folder.0);
-            Ok(is_there.then(|| entry.clone()))
+            let answer = is_there.then(|| entry.clone());
+            if let Some(after_child) = state.after_child.take() {
+                after_child(&mut state);
+            }
+            Ok(answer)
         })
     }
 
@@ -346,7 +376,8 @@ impl Connection for FakeConnection {
                 return Ok(None);
             }
             let (_, entry) = state.entry(file).ok_or(Error::Changed)?;
-            let entry = entry.clone();
+            let mut entry = entry.clone();
+            entry.modified = state.date_when_read.or(entry.modified);
             state.reads.push(from);
             state.unfinished_reads += 1;
             Ok(Some(Box::new(FakeContents {
@@ -447,9 +478,19 @@ impl Contents for FakeContents {
                 self.phone.state().on_read = Some(on_read);
             }
             self.phone.answer().await;
-            if self.phone.state().broken {
+            let is_gone = {
+                let state = self.phone.state();
+                state.broken || state.unplugged
+            };
+            if is_gone {
                 self.end();
                 return Some(Err(Error::Disconnected));
+            }
+            let hangs = self.phone.state().check_hanging().err();
+            let error = hangs.or_else(|| self.phone.state().read_error.clone());
+            if let Some(error) = error {
+                self.end();
+                return Some(Err(error));
             }
             let all = self.phone.state().contents[&self.file.0].clone();
             let end = all.len().min(self.position + PIECE);

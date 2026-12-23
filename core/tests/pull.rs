@@ -9,7 +9,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_executor::block_on;
 use mtp_rs::virtual_device::{
@@ -99,7 +99,8 @@ fn hidden(folder: &Path) -> usize {
     entries
         .filter(|entry| {
             let name = entry.as_ref().unwrap().file_name();
-            name.to_string_lossy().starts_with(".tether-")
+            // Also the attributes, which some disks keep in "._.tether-…".
+            name.to_string_lossy().contains(".tether-")
         })
         .count()
 }
@@ -270,20 +271,38 @@ fn copies_to_other_file_systems_and_to_a_disk_that_fills_up() {
         write(&folder.path().join("video.mp4"), &video, date());
         write(&folder.path().join("Photo.jpg"), b"photo", date());
         write(&folder.path().join("nothing"), b"", date());
+        for name in ["pair", "._pair", "kept"] {
+            write(&folder.path().join(name), name.as_bytes(), date());
+        }
+        // There, "._pair" is where macOS keeps the attributes of "pair".
+        let has_companions = ["ExFAT", "MS-DOS FAT32"].contains(&format);
         with_disk(format, |disk| {
             let config = phone(&format!("tether-pull-{format}"), folder.path());
             with_phone(&config, async |session, storage| {
                 let stopped = pull(&session, storage, "/video.mp4", disk, Some(1)).await;
                 assert!(!stopped.unwrap().is_complete());
-                assert_eq!(hidden(disk), 1);
+                assert_eq!(hidden(disk), if has_companions { 2 } else { 1 });
 
                 fs::write(disk.join("photo.jpg"), "mine").unwrap();
+                fs::write(disk.join("._kept"), "mine").unwrap();
                 let report = pull(&session, storage, "/", disk, None).await.unwrap();
                 for file in report.files() {
-                    let is_skipped = matches!(file.result, FileResult::Skipped);
-                    let is_complete = matches!(file.result, FileResult::Complete(_));
-                    assert!(is_complete || is_skipped, "{file:?}");
-                    assert_eq!(is_skipped, file.name == "Photo.jpg");
+                    let is_expected = match (&*file.name, has_companions) {
+                        ("Photo.jpg", _) | ("kept", true) => {
+                            matches!(file.result, FileResult::Skipped)
+                        }
+                        ("._pair", true) => matches!(
+                            file.result,
+                            FileResult::NotCopied(PullError::NameNotAllowed)
+                        ),
+                        _ => matches!(file.result, FileResult::Complete(_)),
+                    };
+                    assert!(is_expected, "{format}: {file:?}");
+                }
+                assert_eq!(fs::read(disk.join("._kept")).unwrap(), b"mine");
+                assert_eq!(fs::read(disk.join("pair")).unwrap(), b"pair");
+                if !has_companions {
+                    assert_eq!(fs::read(disk.join("._pair")).unwrap(), b"._pair");
                 }
                 assert!(fs::read(disk.join("video.mp4")).unwrap() == video);
                 assert_eq!(fs::read(disk.join("photo.jpg")).unwrap(), b"mine");
@@ -324,7 +343,16 @@ fn copies_to_other_file_systems_and_to_a_disk_that_fills_up() {
                 let report = pull(&session, storage, "/video.mp4", disk, None).await;
                 assert!(matches!(report, Err(PullError::NotEnoughSpace { .. })));
                 fs::remove_file(disk.join("hog")).unwrap();
-                let report = pull(&session, storage, "/video.mp4", disk, None).await;
+                // FAT32 can take a moment to count the space as free.
+                let start = Instant::now();
+                let report = loop {
+                    let report = pull(&session, storage, "/video.mp4", disk, None).await;
+                    let is_full = matches!(report, Err(PullError::NotEnoughSpace { .. }));
+                    if !is_full || start.elapsed() > Duration::from_secs(10) {
+                        break report;
+                    }
+                    std::thread::yield_now();
+                };
                 assert!(report.unwrap().is_complete());
             });
         });

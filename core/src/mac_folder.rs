@@ -142,8 +142,13 @@ impl MacFolder {
     /// trusted. That is 0 if the source has changed.
     ///
     /// The file is locked until it is closed, so two copies never share one.
+    ///
+    /// An empty file without a note is used too, but only if there is nothing
+    /// better. It is left over from a crash right after it was created, or another
+    /// copy is about to lock it and will then choose another name.
     fn find_unfinished(&self, source: &Source) -> Result<Option<(String, File, u64)>, PullError> {
         let flags = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let mut empty = None;
         for number in 0..4 {
             let name = source.temporary_name(number);
             let Ok(file) = rustix::fs::openat(&self.0, &*name, flags, Mode::empty()) else {
@@ -171,8 +176,11 @@ impl MacFolder {
                 let is_whole = u64::try_from(stat.st_size).is_ok_and(|len| kept <= len);
                 return Ok(Some((name, file, if is_whole { kept } else { 0 })));
             }
+            if stat.st_size == 0 {
+                empty = empty.or(Some((name, file, 0)));
+            }
         }
-        Ok(None)
+        Ok(empty)
     }
 
     fn create_unfinished(&self, source: &Source) -> Result<(String, File, u64), PullError> {
@@ -190,7 +198,8 @@ impl MacFolder {
                 Err(Errno::EXIST) => continue,
                 Err(error) => return Err(error.into()),
             };
-            // Without support for locks nobody can lock it, so nobody else uses it.
+            // Another copy has found it already and uses it. Without support for
+            // locks nobody can lock it, so nobody else uses it.
             if let Err(TryLockError::WouldBlock) = file.try_lock() {
                 continue;
             }
@@ -218,6 +227,9 @@ impl MacFolder {
     /// Gives a file its final name. Returns `EXIST` if anything has that name, even
     /// if it appeared just now.
     fn rename_to_free_name(&self, from: &str, to: &str) -> Result<(), Errno> {
+        if self.stat(&companion(from))?.is_some() {
+            self.check_companion(to)?;
+        }
         let rename =
             || rustix::fs::renameat_with(&self.0, from, &self.0, to, RenameFlags::NOREPLACE);
         #[cfg(test)]
@@ -236,19 +248,42 @@ impl MacFolder {
         // empty file reserves the name first. Creating it fails if the name is
         // taken, so the rename can only ever replace our own empty file. A crash
         // between the two steps leaves the empty file behind.
+        self.check_companion(to)?;
         let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
         let reserved = rustix::fs::openat(&self.0, to, flags, Mode::from_raw_mode(0o666))?;
         let reserved = File::from(reserved);
         let is_untouched =
             || Ok(self.is_at(to, &reserved)? && rustix::fs::fstat(&reserved)?.st_size == 0);
+        #[cfg(test)]
+        faults::reach(faults::Moment::Reserved);
         if !is_untouched()? {
             return Err(Errno::EXIST);
         }
+        #[cfg(test)]
+        faults::reach(faults::Moment::Checked);
         let renamed = rustix::fs::renameat(&self.0, from, &self.0, to);
         if renamed.is_err() && is_untouched()? {
             rustix::fs::unlinkat(&self.0, to, AtFlags::empty())?;
         }
         renamed
+    }
+
+    /// exFAT, FAT32 and some network drives can't store extended attributes. There,
+    /// macOS keeps those of `a.jpg` in a file called `._a.jpg`, and renaming a file
+    /// to `a.jpg` silently replaces that one too. So a name is only free if both
+    /// are, and a file of the phone with such a name could be lost later.
+    ///
+    /// If `._a.jpg` appears right after this check, it is still replaced. There is
+    /// no way to rename without that.
+    fn check_companion(&self, name: &str) -> Result<(), Errno> {
+        if name.starts_with("._") {
+            return Err(Errno::INVAL);
+        }
+        match self.stat(&companion(name)) {
+            Ok(Some(_)) => Err(Errno::EXIST),
+            Ok(None) | Err(Errno::NAMETOOLONG) => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     /// Waits until names given or removed in this folder are on the disk.
@@ -359,7 +394,10 @@ impl Partial<'_> {
         if faults::FULL_AT.get().is_some_and(|full| self.len >= full) {
             return Err(Errno::NOSPC.into());
         }
-        self.file.write_all(bytes)?;
+        if let Err(error) = self.file.write_all(bytes) {
+            self.fate = Fate::Remove;
+            return Err(error.into());
+        }
         self.len += bytes.len() as u64;
         if self.len - self.saved >= SAVE_EVERY {
             self.save()?;
@@ -395,7 +433,8 @@ impl Partial<'_> {
     /// `None` if the name is taken and `on_conflict` says to skip.
     ///
     /// Everything is on the disk before the name changes, so the final name never
-    /// shows an incomplete file, not even after a power failure.
+    /// shows an incomplete file, not even after a power failure. If anything fails,
+    /// the temporary file is removed.
     pub(crate) fn finish(
         mut self,
         name: &str,
@@ -403,11 +442,11 @@ impl Partial<'_> {
         modified: Option<DateTime>,
         on_conflict: OnConflict,
     ) -> Result<Option<Placed>, PullError> {
+        self.fate = Fate::Remove;
         check_name(name)?;
         let written = self.file.metadata()?.len();
         if self.len != size || written != size {
             let actual = if self.len == size { written } else { self.len };
-            self.fate = Fate::Remove;
             return Err(PullError::WrongSize {
                 expected: size,
                 actual,
@@ -418,9 +457,7 @@ impl Partial<'_> {
             .and_then(|date| system_time(date, &TimeZone::try_system().ok()?))
             .is_some_and(|date| self.file.set_modified(date).is_ok());
         flush(&self.file)?;
-        self.saved = size;
         if !self.folder.is_at(&self.name, &self.file)? {
-            self.fate = Fate::Remove;
             return Err(PullError::Disk {
                 detail: "the temporary file was moved or replaced".into(),
             });
@@ -432,10 +469,7 @@ impl Partial<'_> {
         loop {
             match self.folder.rename_to_free_name(&self.name, &name) {
                 Ok(()) => break,
-                Err(Errno::EXIST) if on_conflict == OnConflict::Skip => {
-                    self.fate = Fate::Remove;
-                    return Ok(None);
-                }
+                Err(Errno::EXIST) if on_conflict == OnConflict::Skip => return Ok(None),
                 Err(Errno::EXIST) if number < 10_000 => {
                     name = numbered(&original, number);
                     number += 1;
@@ -448,6 +482,8 @@ impl Partial<'_> {
         let _ = rustix::fs::fremovexattr(&self.file, RECORD);
         self.folder.flush()?;
 
+        #[cfg(test)]
+        faults::reach(faults::Moment::Renamed);
         let written = self.file.metadata()?.len();
         if written != size || !self.folder.is_at(&name, &self.file)? {
             return Err(PullError::Disk {
@@ -467,7 +503,12 @@ impl Partial<'_> {
 
     /// Makes what has arrived safe, then notes how much it is.
     fn save(&mut self) -> Result<(), PullError> {
-        flush(&self.file)?;
+        if let Err(error) = flush(&self.file) {
+            // What couldn't be written may be gone from memory too. Another try can
+            // then succeed without having written it, so it would prove nothing.
+            self.fate = Fate::Remove;
+            return Err(error);
+        }
         if self.fate == Fate::Keep {
             self.note(self.len)?;
         }
@@ -507,6 +548,11 @@ fn check_name(name: &str) -> Result<(), PullError> {
     Ok(())
 }
 
+/// Where macOS keeps the extended attributes of a file if the disk can't.
+fn companion(name: &str) -> String {
+    format!("._{name}")
+}
+
 /// For requests in which only the name can be invalid.
 fn name_error(error: Errno) -> PullError {
     match error {
@@ -536,6 +582,8 @@ fn is_unsupported(error: Errno) -> bool {
 
 /// Waits until everything written is on the disk itself, not only in its cache.
 fn flush(file: impl rustix::fd::AsFd) -> Result<(), PullError> {
+    #[cfg(test)]
+    faults::flush()?;
     #[cfg(target_vendor = "apple")]
     match rustix::fs::fcntl_fullfsync(&file) {
         // Some network drives only know the weaker kind.
@@ -578,9 +626,46 @@ fn system_time(date: DateTime, zone: &TimeZone) -> Option<SystemTime> {
 /// Problems that a test can't cause for real.
 #[cfg(test)]
 pub(crate) mod faults {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
+
+    use rustix::io::Errno;
+
+    /// A step of giving a file its final name.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Moment {
+        /// The name is reserved by an empty file.
+        Reserved,
+        /// That file was found to be untouched.
+        Checked,
+        /// The copy has its final name.
+        Renamed,
+    }
+
+    type Action = Box<dyn FnOnce()>;
+
+    /// Runs what the test wants to happen at this moment.
+    pub(crate) fn reach(moment: Moment) {
+        let action = AT.with_borrow_mut(|at| at.take_if(|(at, _)| *at == moment));
+        if let Some((_, action)) = action {
+            action();
+        }
+    }
+
+    pub(super) fn flush() -> Result<(), Errno> {
+        match FAIL_FLUSH.take() {
+            Some((0, error)) => Err(error),
+            Some((others, error)) => {
+                FAIL_FLUSH.set(Some((others - 1, error)));
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
 
     thread_local! {
+        pub(crate) static AT: RefCell<Option<(Moment, Action)>> = const { RefCell::new(None) };
+        /// After this many flushes, one fails like this. The next one succeeds.
+        pub(crate) static FAIL_FLUSH: Cell<Option<(usize, Errno)>> = const { Cell::new(None) };
         pub(crate) static FREE: Cell<Option<u64>> = const { Cell::new(None) };
         /// The disk is full once a file has this size.
         pub(crate) static FULL_AT: Cell<Option<u64>> = const { Cell::new(None) };
@@ -689,6 +774,41 @@ mod tests {
         let shorter = File::options().write(true).open(&path);
         shorter.unwrap().set_len(2).unwrap();
         assert_eq!(folder.unfinished(&source(5)), Ok(0));
+    }
+
+    #[test]
+    fn after_a_failed_flush_nothing_is_trusted_any_more() {
+        let (directory, folder) = folder();
+        interrupt(&directory, &folder);
+        let mut partial = folder.partial(source(5)).unwrap();
+        partial.write(b"d").unwrap();
+        faults::FAIL_FLUSH.set(Some((0, Errno::IO)));
+        assert!(partial.save().is_err());
+        // The next flush would succeed, but it proves nothing.
+        drop(partial);
+        assert_eq!(names(&directory), [""; 0]);
+    }
+
+    #[test]
+    fn empty_leftovers_do_not_use_up_the_names() {
+        let (directory, folder) = folder();
+        let create = |number| {
+            let name = source(5).temporary_name(number);
+            File::create(directory.path().join(name)).unwrap();
+        };
+        // A file with a note is preferred.
+        let path = interrupt(&directory, &folder);
+        std::fs::rename(path, directory.path().join(source(5).temporary_name(2))).unwrap();
+        (0..2).for_each(create);
+        assert_eq!(folder.unfinished(&source(5)), Ok(3));
+
+        std::fs::remove_file(directory.path().join(source(5).temporary_name(2))).unwrap();
+        (0..100).for_each(create);
+        let mut partial = folder.partial(source(5)).unwrap();
+        partial.write(b"abc").unwrap();
+        drop(partial);
+        assert_eq!(folder.unfinished(&source(5)), Ok(3));
+        assert_eq!(names(&directory).len(), 100);
     }
 
     #[test]
