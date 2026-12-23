@@ -20,6 +20,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitting = Quitting { try await core.shutDown() }
     }
 
+    func applicationDidFinishLaunching(_: Notification) {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.modifierFlags.contains(.command) { MenuRefresh.now() }
+            return event
+        }
+    }
+
     /// There is nothing left to do then. This changes with the menu bar item.
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
         true

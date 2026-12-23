@@ -150,6 +150,68 @@ struct PaneModelTests {
         #expect(pane.screen == .files)
     }
 
+    @Test("If the top folder is gone too, the pane says so and doesn't try for ever", .timeLimit(.minutes(1)))
+    func topGone() async throws {
+        try await connect(phone())
+        try await settled("/")
+        pane.open(folder("/DCIM"))
+        try await settled("/DCIM")
+        try await connect()
+        for path in ["/", "/DCIM"] { core.set(folder(path), .init(pages: [], error: .NotFound)) }
+        let before = core.reads.filter { $0 == folder("/") }.count
+        try await connect(phone(connections: 2))
+        try await waitUntil { pane.screen == .failed(.NotFound) || core.reads.count > 50 }
+        for _ in 0..<50 { await Task.yield() }
+        #expect(pane.contents?.folder == folder("/") && pane.screen == .failed(.NotFound))
+        // Once for the pane, and once for the shortcuts.
+        #expect(core.reads.filter { $0 == folder("/") }.count == before + 2)
+    }
+
+    @Test("A folder that is deleted after a successful return is reported, not left silently")
+    func deletedLater() async throws {
+        try await connect(phone())
+        try await settled("/")
+        pane.open(folder("/DCIM"))
+        try await settled("/DCIM")
+        try await connect()
+        try await connect(phone(connections: 2))
+        try await settled("/DCIM")
+        core.set(folder("/DCIM"), .init(pages: [], error: .NotFound))
+        pane.refresh()
+        try await waitUntil { pane.contents?.reading != .underway && pane.contents?.isSettled == true }
+        #expect(pane.contents?.folder == folder("/DCIM") && pane.screen == .failed(.NotFound))
+    }
+
+    @Test("Of two storages with the same name, none is taken for the one from before")
+    func ambiguousStorages() async throws {
+        func card(_ number: UInt64) -> DeviceStorage { storage(number, name: "Card", isRemovable: true) }
+        for number in [UInt64(2), 3, 8, 9] { core.set(folder("/", storage: number), ["c\(number)"]) }
+        try await connect(phone(.ready(storages: [storage(), card(2), card(3)])))
+        try await settled("/")
+        pane.open(folder("/", storage: 2))
+        try await waitUntil { pane.contents?.shown.map(\.entry.name) == ["c2"] }
+        try await connect(phone(.ready(storages: [storage(), card(8), card(9)]), connections: 2))
+        try await waitUntil { pane.contents?.isSettled == true }
+        #expect(pane.contents?.folder == folder("/"))
+    }
+
+    @Test("Another card with the same number doesn't get the selection of the first one")
+    func cardSwapped() async throws {
+        let card = storage(2, name: "Card", isRemovable: true)
+        core.set(folder("/", storage: 2), ["c"])
+        try await connect(phone(.ready(storages: [storage(), card])))
+        try await settled("/")
+        pane.open(folder("/", storage: 2))
+        try await waitUntil { pane.contents?.shown.count == 1 }
+        pane.contents?.select([try item("c").id])
+        pane.contents?.position = .top(try item("c").id, offset: 3)
+        try await connect(phone())
+        try await connect(phone(.ready(storages: [storage(), card])))
+        try await waitUntil { pane.contents?.isSettled == true && pane.contents?.shown.count == 1 }
+        #expect(pane.contents?.selection.isEmpty == true && pane.contents?.pendingPosition == nil)
+        #expect(pane.contents?.position == nil)
+    }
+
     @Test("Unplugging one of two phones leaves the other alone, and the pane says what happened")
     func twoPhones() async throws {
         core.set(folder("/", on: "tablet"), ["t"])

@@ -80,19 +80,115 @@ struct FolderContentsTests {
     func sameNames() async throws {
         core.set(place, .init(pages: [[file("a", size: 1), file("a", size: 2)]]))
         let contents = contents()
+        // Not the order of the phone.
+        contents.sort = ItemSort(.size)
         contents.read()
         try await waitUntil { contents.isSettled }
-        #expect(contents.shown.count == 2)
+        #expect(sizes(contents.shown) == [2, 1])
+        for size in [UInt64(1), 2] {
+            contents.select(Set(contents.shown.filter { $0.entry.kind == .file(size: size) }.map(\.id)))
+            contents.read()
+            try await waitUntil { contents.isSettled }
+            #expect(sizes(contents.selectedItems) == [size])
+        }
+
+        // They changed places, so each now has the number of the other.
+        core.set(place, .init(pages: [[file("a", size: 2), file("a", size: 1)]]))
+        contents.read()
+        try await waitUntil { contents.isSettled }
+        #expect(contents.selection.isEmpty)
         contents.select([contents.shown[0].id])
-        contents.read()
-        try await waitUntil { contents.isSettled }
-        #expect(contents.selection.count == 1)
 
         // The first one was deleted, so the other one now has its number.
         core.set(place, .init(pages: [[file("a", size: 2)]]))
         contents.read()
         try await waitUntil { contents.isSettled }
         #expect(contents.shown.count == 1 && contents.selection.isEmpty)
+    }
+
+    private func sizes(_ items: [PhoneItem]) -> [UInt64] {
+        items.map { if case .file(let size) = $0.entry.kind { size } else { 0 } }
+    }
+
+    @Test("What was selected in an interrupted list isn't mixed up later", arguments: [
+        ([file("a", size: 2), file("a", size: 1)], false),
+        ([file("a", size: 2)], false),
+        ([directory("a")], false),
+        ([file("0"), file("a", size: 1)], true),
+    ])
+    func selectionAfterInterruption(next: [FolderEntry], isKept: Bool) async throws {
+        core.set(place, .init(pages: [[file("a", size: 1)]], error: .Disconnected))
+        let contents = contents()
+        contents.read()
+        try await waitUntil { contents.isSettled }
+        contents.select([contents.shown[0].id])
+
+        core.set(place, .init(pages: [next], isHeld: true))
+        contents.read()
+        let revision = contents.revision
+        core.deliver(place)
+        try await waitUntil { contents.revision > revision }
+        // It isn't known yet whether another "a" follows.
+        #expect(contents.selectedItems.isEmpty)
+        core.deliver(place)
+        try await waitUntil { contents.isSettled }
+        #expect(sizes(contents.selectedItems) == (isKept ? [1] : []))
+    }
+
+    @Test("A selection made while a folder is read stays when more items arrive")
+    func selectionWhileReading() async throws {
+        core.set(place, .init(pages: [[file("a", size: 1)], [file("a", size: 2)]], isHeld: true))
+        let contents = contents()
+        contents.read()
+        core.deliver(place)
+        try await waitUntil { contents.shown.count == 1 }
+        contents.select([contents.shown[0].id])
+        core.deliver(place)
+        core.deliver(place)
+        try await waitUntil { contents.isSettled }
+        #expect(contents.shown.count == 2 && sizes(contents.selectedItems) == [1])
+    }
+
+    @Test("An old reading that fails late has no say any more")
+    func lateFailure() async throws {
+        core.set(place, .init(pages: [], error: .NotFound, isHeld: true, ignoresCancellation: true))
+        let contents = contents()
+        var ends = 0
+        contents.onEnd = { _ in ends += 1 }
+        contents.read()
+        try await waitUntil { core.reads.count == 1 }
+        core.set(place, .init(pages: [[file("b")]], isHeld: true))
+        contents.read()
+        try await waitUntil { core.reads.count == 2 && core.errors == 1 }
+        for _ in 0..<50 { await Task.yield() }
+        #expect(contents.reading == .underway && ends == 0)
+        core.deliver(place)
+        core.deliver(place)
+        try await waitUntil { contents.isSettled }
+        #expect(names(contents) == ["b"] && contents.reading == .complete)
+    }
+
+    @Test("Sorting that was underway can't bring back items that were dropped")
+    func droppedWhileSorting() async throws {
+        core.set(place, ["a"])
+        let (begun, begin) = AsyncStream<Void>.makeStream()
+        let (allowed, allow) = AsyncStream<Void>.makeStream()
+        let contents = FolderContents(folder: place, core: core, sort: ItemSort(), filter: ItemFilter()) {
+            begin.yield()
+            var permits = allowed.makeAsyncIterator()
+            _ = await permits.next()
+            return await Arrangement.make($0, sort: $1, filter: $2)
+        }
+        contents.read()
+        var jobs = begun.makeAsyncIterator()
+        _ = await jobs.next()
+        try await waitUntil { contents.reading == .complete }
+        contents.forget(keepingPlace: true)
+        allow.yield()
+        // The next one begins after the result of the first one arrived.
+        _ = await jobs.next()
+        #expect(contents.shown.isEmpty)
+        allow.finish()
     }
 
     @Test("Searching and hidden files only change what is shown")
@@ -130,11 +226,16 @@ struct FolderContentsTests {
         contents.select(Set(contents.shown.map(\.id)))
         contents.filter.query = "a"
         contents.forget(keepingPlace: true)
-        #expect(contents.shown.isEmpty && contents.selectedItems.isEmpty && contents.selection.count == 1)
+        #expect(contents.shown.isEmpty && contents.selectedItems.isEmpty)
         // The sorting that was underway must not bring the items back.
         for _ in 0..<50 { await Task.yield() }
         try await waitUntil { contents.revision > 1 }
         #expect(contents.shown.isEmpty)
+
+        core.set(place, ["a", "b"])
+        contents.read()
+        try await waitUntil { contents.isSettled }
+        #expect(contents.selectedItems.map(\.entry.name) == ["a"])
     }
 
     @Test("10,000 files arrive completely and in order, without a sorting for every page")

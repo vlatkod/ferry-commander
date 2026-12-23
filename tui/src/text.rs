@@ -7,7 +7,7 @@
 use tether_core::DateTime;
 use unicode_width::UnicodeWidthStr;
 
-/// Makes control characters visible.
+/// Makes control characters and invisible ones visible.
 ///
 /// Names come from the phone. Printed as they are, they could move the cursor,
 /// run terminal commands or reverse the text around them.
@@ -22,11 +22,22 @@ pub fn printable(text: &str) -> String {
         .collect()
 }
 
-/// Whether a terminal could act on the character instead of showing it.
+/// Whether a terminal could act on the character instead of showing it, or nobody would
+/// see that it is there. The joiners U+200C and U+200D are safe: Persian and some emoji
+/// are written with them.
 pub fn is_unsafe(c: char) -> bool {
     matches!(
         c,
-        '\0'..='\x1f' | '\x7f'..='\u{9f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        '\0'..='\x1f'
+            | '\x7f'..='\u{9f}'
+            | '\u{61c}'
+            | '\u{200b}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{feff}'
     )
 }
 
@@ -100,8 +111,18 @@ mod tests {
     }
 
     #[test]
+    fn invisible_characters_in_names_become_visible() {
+        for c in [
+            '\u{200b}', '\u{200e}', '\u{200f}', '\u{61c}', '\u{feff}', '\u{2060}',
+        ] {
+            assert_eq!(printable(&format!("a{c}b.txt")), "a\u{fffd}b.txt");
+        }
+    }
+
+    #[test]
     fn ordinary_names_are_unchanged() {
-        for name in ["Vienna–Munich.pdf", "写真", "صور", "👨‍👩‍👧"] {
+        for name in ["Vienna–Munich.pdf", "写真", "صور", "👨‍👩‍👧", "می\u{200c}خواهم"]
+        {
             assert_eq!(printable(name), name);
         }
     }

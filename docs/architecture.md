@@ -216,11 +216,14 @@ The models get the core as a `PhoneCore`, so tests can use a stand-in.
 **Connection states** come only from snapshots. The app reads a phone only while it is
 `Ready`. As soon as it isn't, its items are dropped, so nothing old is on the screen.
 When it is back, the pane returns to the same folder if there is one. After a new
-connection nothing stays selected, because it may be another phone.
+connection nothing stays selected, because it may be another phone. The same goes for a
+card that was taken out.
 
 **Items** are told apart by folder and exact name, and by a number if a phone has several
-with the same name. After a refresh, one of those stays selected only if none of them
-changed. Actions must use `selectedItems`, which leaves out what a search hides.
+with the same name. The number is only good for one reading: the next one can give it to
+another file. So a selection waits until the folder is read completely, and is compared
+with the list it was made in. One of several items with the same name stays selected only
+if none of them changed. Actions must use `selectedItems`, which leaves out what a search hides.
 
 **Reading** ends when the pane moves on. A list that is incomplete says so. A refresh
 replaces a complete list only with another complete one. Sorting and filtering run in the
@@ -233,6 +236,9 @@ shown as the phone gives them.
 **Lists** are `NSTableView` and `NSCollectionView`. With 10,000 files, SwiftUI's `Table`
 took more than 20 times as long to show a new order, and about 3 times as long per step
 of scrolling. `ListBenchmark` in the tests repeats the measurement.
+
+**Shortcuts** of commands that start disabled need `MenuRefresh`: SwiftUI brings the menus
+up to date only when AppKit asks for it.
 
 **Quitting** waits for `DeviceManager.shutDown()`. After three seconds, a message offers
 "Quit Anyway". There is no way back, because nothing can begin after `shutDown()`.

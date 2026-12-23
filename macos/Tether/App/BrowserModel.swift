@@ -73,8 +73,7 @@ final class BrowserModel {
         guard let device = pane.device, devices[device] != nil else { return nil }
         guard devices.isReady(device), let folder = pane.contents?.folder else { return .device(device) }
         let hasRowsForStorages = devices.storages(of: device).count > 1
-        let isTop = folder.path.components().isEmpty
-        return isTop && !hasRowsForStorages ? .device(device) : .folder(folder)
+        return folder.isTop && !hasRowsForStorages ? .device(device) : .folder(folder)
     }
 
     func go(to place: Place) {

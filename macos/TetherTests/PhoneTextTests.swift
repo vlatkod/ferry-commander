@@ -11,6 +11,8 @@ struct PhoneTextTests {
         ("a\u{1B}[2Jb\u{7F}", "a␛[2Jb␡"),
         ("photo\u{202E}gpj.exe", "photo\u{FFFD}gpj.exe"),
         ("\u{2066}a\u{2069}\u{2028}b\u{85}", "\u{FFFD}a\u{FFFD}\u{FFFD}b\u{FFFD}"),
+        ("a\u{200B}b.txt", "a\u{FFFD}b.txt"),
+        ("\u{FEFF}a\u{200E}\u{200F}\u{61C}\u{2060}", "\u{FFFD}a\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}"),
         ("", "␣"), ("  ", "␣␣"), ("\u{200B}", "␣"),
     ])
     func dangerous(name: String, shown: String) {
@@ -18,7 +20,7 @@ struct PhoneTextTests {
     }
 
     @Test("Ordinary names stay as they are", arguments: [
-        "Vienna–Munich.pdf", "写真 😀", "صور", "👨‍👩‍👧.jpg", "e\u{301}", "\u{E9}", " a ",
+        "Vienna–Munich.pdf", "写真 😀", "صور", "👨‍👩‍👧.jpg", "می\u{200C}خواهم", "e\u{301}", "\u{E9}", " a ",
     ])
     func ordinary(name: String) {
         #expect(Array(SafeText.shown(name).utf8) == Array(name.utf8))

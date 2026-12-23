@@ -92,7 +92,7 @@ struct NoticeBar: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text(verbatim: notice.text)
+            Text(verbatim: notice.text())
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button(action: tryAgain) { TryAgainLabel() }

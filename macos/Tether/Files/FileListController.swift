@@ -4,6 +4,28 @@
 
 import AppKit
 
+/// Hands the keyboard over when the list is replaced by the icons, or the other way round.
+@MainActor
+final class ListFocus {
+    /// The view that is shown now, or a moment later.
+    weak var newest: NSView?
+
+    /// Call this before a view moves to another window, or to none.
+    func leaving(_ old: NSView, for new: NSWindow?) {
+        guard let window = old.window, window !== new, window.firstResponder === old,
+              let newest, newest !== old, newest.window === window
+        else { return }
+        window.makeFirstResponder(newest)
+    }
+
+    /// Call this after a view was added to a window. Nothing has the keyboard right after the
+    /// window opens, or if the old view was removed first.
+    func arrived(_ view: NSView) {
+        guard let window = view.window, window.firstResponder === window else { return }
+        window.makeFirstResponder(view)
+    }
+}
+
 /// What the list and the icon view have in common: which folder they show, what is selected
 /// in it and where it is scrolled to. Each subclass brings a view and answers for its rows.
 @MainActor

@@ -193,9 +193,15 @@ final class FileTableView: NSTableView {
         }
     }
 
-    /// The keyboard works in the list right after the window opens.
+    weak var focus: ListFocus?
+
+    override func viewWillMove(toWindow new: NSWindow?) {
+        focus?.leaving(self, for: new)
+        super.viewWillMove(toWindow: new)
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window, window.firstResponder === window { window.makeFirstResponder(self) }
+        focus?.arrived(self)
     }
 }

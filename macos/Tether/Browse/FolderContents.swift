@@ -52,6 +52,8 @@ final class FolderContents {
 
     /// Can hold items that a search hides at the moment. They are selected again once it is
     /// cleared, but nothing must be done to them until then: use `selectedItems` for that.
+    ///
+    /// Empty while a selection waits in `remembered`.
     private(set) var selection: Set<ItemID> = []
     private(set) var selectedItems: [PhoneItem] = []
     /// Kept up to date by the list.
@@ -63,23 +65,33 @@ final class FolderContents {
     var sort: ItemSort { didSet { if sort != oldValue { arrange() } } }
     var filter: ItemFilter { didSet { if filter != oldValue { arrange() } } }
 
-    /// Told when reading failed.
-    @ObservationIgnored var onFailure: (@MainActor (DeviceError) -> Void)?
+    /// Told when reading has ended, with the error if it failed.
+    @ObservationIgnored var onEnd: (@MainActor (DeviceError?) -> Void)?
 
     @ObservationIgnored private let core: any PhoneCore
+    @ObservationIgnored private let arranger: Arranger
     /// All items, and those of a new reading that hasn't replaced them yet.
-    @ObservationIgnored private var items: [PhoneItem] = []
+    @ObservationIgnored private var current = Listing()
     @ObservationIgnored private var incoming: [PhoneItem]?
-    @ObservationIgnored private var isComplete = false
+    /// What `shown` was made from. It can be older than `current`.
+    @ObservationIgnored private var arranged = Listing()
+    @ObservationIgnored private var readings = 0
+    @ObservationIgnored private var remembered: RememberedSelection?
     @ObservationIgnored private var reader: Task<Void, Never>?
-    /// Goes up when `items` change, and when they are dropped.
+    /// Goes up when `current` changes, and when they are dropped.
     @ObservationIgnored private var version = 0
     @ObservationIgnored private var dropped = 0
-    /// The order that `items` are in already.
+    /// The order that `current` is in already.
     @ObservationIgnored private var sortedBy: ItemSort?
     @ObservationIgnored private var needsArranging = false
 
-    init(folder: PhoneFolder, core: any PhoneCore, sort: ItemSort, filter: ItemFilter) {
+    typealias Arranger = @Sendable ([PhoneItem], ItemSort?, ItemFilter) async -> Arrangement
+
+    init(
+        folder: PhoneFolder, core: any PhoneCore, sort: ItemSort, filter: ItemFilter,
+        arranger: @escaping Arranger = { await Arrangement.make($0, sort: $1, filter: $2) }
+    ) {
+        self.arranger = arranger
         self.folder = folder
         self.core = core
         self.sort = sort
@@ -97,6 +109,7 @@ final class FolderContents {
     func read() {
         reader?.cancel()
         reading = .underway
+        readings += 1
         incoming = []
         reader = Task { [weak self, core, folder] in
             do {
@@ -126,19 +139,23 @@ final class FolderContents {
     /// memory. The selection and position stay, unless it may be another phone next time.
     func forget(keepingPlace: Bool) {
         stop()
-        if keepingPlace, reading == .notRead, items.isEmpty { return }
-        reading = .notRead
-        unreadable = 0
-        isComplete = false
-        pendingPosition = keepingPlace ? position ?? pendingPosition : nil
-        if !keepingPlace {
+        if keepingPlace {
+            if reading == .notRead, current.items.isEmpty { return }
+            pendingPosition = position ?? pendingPosition
+            rememberSelection()
+            remembered?.shorten()
+        } else {
+            pendingPosition = nil
             position = nil
+            remembered = nil
             selection = []
         }
-        setItems([])
+        reading = .notRead
+        unreadable = 0
+        replace(with: Listing())
         dropped = version
         // At once, so that nothing old stays on the screen.
-        apply(Arrangement(sorted: [], shown: [], rows: [:], hiddenCount: 0))
+        apply(Arrangement(sorted: [], shown: [], rows: [:], hiddenCount: 0), of: current)
     }
 
     /// Called by the task that reads. Returns whether to go on.
@@ -148,14 +165,13 @@ final class FolderContents {
         next += new
         unreadable = page.unreadable
         if page.isLast {
-            keepSelection(next)
-            isComplete = true
             reading = .complete
-            setItems(next)
+            replace(with: Listing(reading: readings, isComplete: true, items: next))
+            onEnd?(nil)
         } else {
             // A list that was complete is only replaced by one that is.
-            if !isComplete, next.count >= items.count {
-                setItems(next)
+            if !current.isComplete, next.count >= current.items.count {
+                replace(with: Listing(reading: readings, isComplete: false, items: next))
             }
             incoming = next
         }
@@ -172,42 +188,47 @@ final class FolderContents {
             break
         }
         reading = .failed(error)
-        onFailure?(error)
+        onEnd?(error)
     }
 
     // MARK: Selecting
 
     func select(_ ids: Set<ItemID>) {
+        remembered = nil
         guard ids != selection else { return }
-        selection = ids
+        if arranged.reading == current.reading, ids.allSatisfy({ rows[$0] != nil }) {
+            selection = ids
+        } else {
+            // Selected in a list that was replaced a moment ago, or before the item was read.
+            selection = []
+            remembered = RememberedSelection(ids: ids, list: arranged)
+            restoreSelection()
+        }
         updateSelectedItems()
     }
 
-    /// Drops what is gone. Where several items have the same name, the numbers that tell
-    /// them apart may now mean others, so those stay selected only if nothing changed.
-    private func keepSelection(_ next: [PhoneItem]) {
+    /// Within one reading, items are only added at the end, and their IDs stay right. Another
+    /// one can give the same ID to another file. So the selection waits until that is complete
+    /// and can be compared.
+    private func rememberSelection() {
         guard !selection.isEmpty else { return }
-        let names = Set(selection.map(\.name))
-        func group(_ items: [PhoneItem]) -> [ExactText: [FolderEntry]] {
-            Dictionary(grouping: items.filter { names.contains($0.id.name) }, by: \.id.name)
-                .mapValues { $0.map(\.entry) }
-        }
-        let (old, new) = (group(items), group(next))
-        selection = selection.filter { id in
-            guard let now = new[id.name], id.occurrence < now.count else { return false }
-            // Not read before, for example because the pane was only just opened here.
-            guard let before = old[id.name] else { return now.count == 1 }
-            if before.count == 1, now.count == 1 {
-                return (before[0].kind == .folder) == (now[0].kind == .folder)
-            }
-            return before == now
-        }
+        remembered = RememberedSelection(ids: selection, list: current)
+        selection = []
+    }
+
+    private func restoreSelection() {
+        guard current.isComplete, let remembered else { return }
+        selection = remembered.found(in: current)
+        self.remembered = nil
     }
 
     // MARK: Arranging
 
-    private func setItems(_ new: [PhoneItem]) {
-        items = new
+    private func replace(with new: Listing) {
+        if new.reading != current.reading { rememberSelection() }
+        current = new
+        restoreSelection()
+        updateSelectedItems()
         version += 1
         sortedBy = nil
         arrange()
@@ -221,7 +242,7 @@ final class FolderContents {
         isArranging = true
         Task { [weak self] in
             while let job = self?.nextArrangement() {
-                let result = await Arrangement.make(job.items, sort: job.sort, filter: job.filter)
+                let result = await job.arranger(job.list.items, job.sort, job.filter)
                 self?.finish(result, job)
             }
         }
@@ -229,7 +250,8 @@ final class FolderContents {
 
     private struct ArrangementJob {
         let version: Int
-        let items: [PhoneItem]
+        let list: Listing
+        let arranger: Arranger
         /// `nil` if the items are in the right order already.
         let sort: ItemSort?
         let filter: ItemFilter
@@ -241,7 +263,9 @@ final class FolderContents {
             return nil
         }
         needsArranging = false
-        return ArrangementJob(version: version, items: items, sort: sortedBy == sort ? nil : sort, filter: filter)
+        return ArrangementJob(
+            version: version, list: current, arranger: arranger, sort: sortedBy == sort ? nil : sort, filter: filter
+        )
     }
 
     private func finish(_ result: Arrangement, _ job: ArrangementJob) {
@@ -249,13 +273,14 @@ final class FolderContents {
         // Newer items must not be replaced by older ones, but the older ones are worth
         // showing: otherwise nothing would appear while a phone answers quickly.
         if job.version == version {
-            items = result.sorted
+            current.items = result.sorted
             if let sort = job.sort { sortedBy = sort }
         }
-        apply(result)
+        apply(result, of: job.list)
     }
 
-    private func apply(_ result: Arrangement) {
+    private func apply(_ result: Arrangement, of list: Listing) {
+        arranged = list
         shown = result.shown
         rows = result.rows
         hiddenCount = result.hiddenCount
@@ -265,6 +290,50 @@ final class FolderContents {
 
     private func updateSelectedItems() {
         selectedItems = selection.compactMap { rows[$0] }.sorted().map { shown[$0] }
+    }
+}
+
+/// What was read of a folder, in any order.
+private struct Listing {
+    /// Which reading it is from. 0 is none.
+    var reading = 0
+    var isComplete = false
+    var items: [PhoneItem] = []
+
+    /// The items with these names, in the order of the phone.
+    func groups(_ names: Set<ExactText>) -> [ExactText: [FolderEntry]] {
+        Dictionary(grouping: items.filter { names.contains($0.id.name) }, by: \.id.name)
+            .mapValues { $0.sorted { $0.id.occurrence < $1.id.occurrence }.map(\.entry) }
+    }
+}
+
+/// A selection, with the list that it was made in.
+private struct RememberedSelection {
+    let ids: Set<ItemID>
+    var list: Listing
+
+    /// Forgets all items that don't matter here, to save memory.
+    mutating func shorten() {
+        let names = Set(ids.map(\.name))
+        list.items = list.items.filter { names.contains($0.id.name) }
+    }
+
+    /// Leaves out what is gone. Where several items have the same name, the numbers that tell
+    /// them apart may now mean others, so those stay selected only if nothing changed.
+    func found(in new: Listing) -> Set<ItemID> {
+        let names = Set(ids.map(\.name))
+        let (before, now) = (list.groups(names), new.groups(names))
+        return ids.filter { id in
+            guard let now = now[id.name], id.occurrence < now.count else { return false }
+            // Not read before, for example because the pane was only just opened here.
+            guard let before = before[id.name] else { return now.count == 1 }
+            // A file that was changed is still the same. In an incomplete list, there may have
+            // been others with its name.
+            if list.isComplete, before.count == 1, now.count == 1 {
+                return (before[0].kind == .folder) == (now[0].kind == .folder)
+            }
+            return before == now
+        }
     }
 }
 

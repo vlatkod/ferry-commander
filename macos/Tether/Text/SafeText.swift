@@ -34,6 +34,9 @@ enum SafeText {
         case 0...0x1F: Unicode.Scalar(0x2400 + scalar.value)
         case 0x7F: "\u{2421}"
         case 0x80...0x9F, 0x2028...0x202E, 0x2066...0x2069: "\u{FFFD}"
+        // Nobody would see them, so two different names could look the same. The joiners
+        // U+200C and U+200D stay: Persian and some emoji are written with them.
+        case 0x061C, 0x200B, 0x200E, 0x200F, 0x2060, 0xFEFF: "\u{FFFD}"
         default: nil
         }
     }

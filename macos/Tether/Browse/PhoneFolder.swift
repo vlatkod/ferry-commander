@@ -8,6 +8,8 @@ struct PhoneFolder: Hashable, Sendable {
     let storage: StorageId
     let path: DevicePath
 
+    var isTop: Bool { path.components().isEmpty }
+
     /// The folder that this one is in, or `nil` for the top of the storage.
     var parent: PhoneFolder? {
         let names = path.components()

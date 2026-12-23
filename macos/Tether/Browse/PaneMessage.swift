@@ -190,7 +190,7 @@ extension PaneMessage {
 }
 
 extension PaneModel.Notice {
-    var text: String {
+    func text(locale: Locale = .autoupdatingCurrent) -> String {
         switch self {
         case .interrupted:
             String(
@@ -199,7 +199,7 @@ extension PaneModel.Notice {
             )
         case .unreadable(let count):
             String(
-                localized: "\(count) items couldn’t be read and are missing here.", bundle: #bundle,
+                localized: "\(count) items couldn’t be read and are missing here.", bundle: #bundle, locale: locale,
                 comment: "Shown above the file list. The phone listed these items but gave no details about them."
             )
         }
@@ -211,16 +211,16 @@ enum PaneStatus {
     static func text(shown: Int, selected: Int, isReading: Bool, free: UInt64?, format: ItemFormat = ItemFormat()) -> String {
         let items = if selected > 0 {
             String(
-                localized: "\(selected) of \(shown) selected", bundle: #bundle,
+                localized: "\(selected) of \(shown) selected", bundle: #bundle, locale: format.locale,
                 comment: "Below the file list. The first variable is how many items are selected, the second how many there are."
             )
         } else if isReading {
             String(
-                localized: "Loading… \(shown) items so far", bundle: #bundle,
+                localized: "Loading… \(shown) items so far", bundle: #bundle, locale: format.locale,
                 comment: "Below the file list while more items appear."
             )
         } else {
-            String(localized: "\(shown) items", bundle: #bundle, comment: "Below the file list. The number of files and folders in it.")
+            String(localized: "\(shown) items", bundle: #bundle, locale: format.locale, comment: "Below the file list. The number of files and folders in it.")
         }
         guard let free else { return items }
         return String(

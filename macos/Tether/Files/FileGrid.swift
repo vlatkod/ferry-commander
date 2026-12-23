@@ -120,7 +120,10 @@ final class FileGridView: NSCollectionView {
         return super.resignFirstResponder()
     }
 
+    weak var focus: ListFocus?
+
     override func viewWillMove(toWindow new: NSWindow?) {
+        focus?.leaving(self, for: new)
         super.viewWillMove(toWindow: new)
         let names = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification]
         for name in names {
@@ -133,7 +136,7 @@ final class FileGridView: NSCollectionView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window, window.firstResponder === window { window.makeFirstResponder(self) }
+        focus?.arrived(self)
     }
 
     @objc private func focusChanged() {

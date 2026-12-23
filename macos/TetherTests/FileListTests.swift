@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import SwiftUI
 import Testing
 
 /// The lists are in a window that never appears.
@@ -81,6 +82,41 @@ struct FileListTests {
         window.setContentSize(NSSize(width: 600, height: 500))
         window.contentView?.layoutSubtreeIfNeeded()
         #expect(abs(table.table.frame.width - 600) < 2)
+    }
+
+    @Test("Switching between list and icons keeps the keyboard in the files, and leaves it elsewhere")
+    func focus() async throws {
+        func find<V: NSView>(_: V.Type, in view: NSView?) -> V? {
+            guard let view else { return nil }
+            return view as? V ?? view.subviews.lazy.compactMap { find(V.self, in: $0) }.first
+        }
+        let mode = Mode()
+        window.contentView = NSHostingView(
+            rootView: Files(contents: try await read([file("a")]), mode: mode, actions: actions)
+        )
+        func show<V: NSView>(_ value: BrowsePreferences.ViewMode, _ type: V.Type) async throws -> V {
+            mode.value = value
+            try await waitUntil {
+                window.contentView?.layoutSubtreeIfNeeded()
+                let old: NSView? = value == .list
+                    ? find(FileGridView.self, in: window.contentView) : find(FileTableView.self, in: window.contentView)
+                return find(type, in: window.contentView) != nil && old == nil
+            }
+            return try #require(find(type, in: window.contentView))
+        }
+        let table = try await show(.list, FileTableView.self)
+        window.makeFirstResponder(table)
+        #expect(window.firstResponder === table)
+        let grid = try await show(.icons, FileGridView.self)
+        #expect(window.firstResponder === grid)
+        let next = try await show(.list, FileTableView.self)
+        #expect(window.firstResponder === next)
+
+        let field = try #require(find(NSTextField.self, in: window.contentView))
+        window.makeFirstResponder(field)
+        let typing = window.firstResponder
+        _ = try await show(.icons, FileGridView.self)
+        #expect(window.firstResponder === typing && typing !== window)
     }
 
     @Test("The rows in sight change with the order")
@@ -186,5 +222,24 @@ struct FileListTests {
         #expect(opened == ["folder", "folder"])
         #expect(actions.menuItems(for: contents.shown).count == 1)
         #expect(actions.menuItems(for: items([file("a")])).isEmpty)
+    }
+}
+
+@MainActor
+@Observable
+private final class Mode {
+    var value = BrowsePreferences.ViewMode.list
+}
+
+/// A search field above the files of a pane.
+private struct Files: View {
+    let contents: FolderContents
+    let mode: Mode
+    let actions: FileActions
+    var body: some View {
+        VStack {
+            TextField("", text: .constant("")).frame(height: 30)
+            FileView(contents: contents, title: "", viewMode: mode.value, actions: actions)
+        }
     }
 }

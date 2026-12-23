@@ -17,12 +17,16 @@ final class StandInCore: PhoneCore {
         var error: DeviceError?
         /// Pages arrive only when the test calls `deliver`.
         var isHeld = false
+        /// The error is thrown even if the task was cancelled meanwhile, as when a phone is
+        /// unplugged at the same moment.
+        var ignoresCancellation = false
     }
 
     private var folders: [PhoneFolder: Contents] = [:]
     /// Every folder that was read, in order.
     private(set) var reads: [PhoneFolder] = []
     private(set) var cancelled: [PhoneFolder] = []
+    private(set) var errors = 0
     private(set) var closed: [DeviceId] = []
     private(set) var checks: UInt64 = 0
     var closeError: DeviceError?
@@ -76,10 +80,15 @@ final class StandInCore: PhoneCore {
             guard await receive(FolderPage(entries: page, unreadable: 0, isLast: false)) else { return }
         }
         _ = await permit?.next()
-        try await check(folder)
-        if let error = contents.error { throw error }
+        if !contents.ignoresCancellation { try await check(folder) }
+        if let error = contents.error {
+            await noteError()
+            throw error
+        }
         _ = await receive(FolderPage(entries: [], unreadable: contents.unreadable, isLast: true))
     }
+
+    private func noteError() { errors += 1 }
 
     private func begin(_ folder: PhoneFolder) throws -> (Contents, AsyncStream<Void>?) {
         reads.append(folder)

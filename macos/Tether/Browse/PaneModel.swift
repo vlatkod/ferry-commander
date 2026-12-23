@@ -56,7 +56,8 @@ final class PaneModel {
             }
         }
         for visit in visits where !canRead(visit.folder) {
-            visit.forget(keepingPlace: true)
+            // If the phone is ready but the storage is gone, another card may get its ID.
+            visit.forget(keepingPlace: !devices.isReady(visit.folder.device))
         }
         openIfPossible()
     }
@@ -150,16 +151,19 @@ final class PaneModel {
         let contents = FolderContents(
             folder: folder, core: devices.core, sort: sort, filter: ItemFilter(showsHidden: preferences.showsHidden)
         )
-        contents.onFailure = { [weak self, devices] error in
+        contents.onEnd = { [weak self, devices] error in
+            // Only the first reading after reconnecting counts.
+            let wasReturning = self?.isReturning ?? false
+            self?.isReturning = false
             switch error {
-            case .NotFound where self?.isReturning == true, .NotAFolder where self?.isReturning == true:
+            case .NotFound where wasReturning && !folder.isTop, .NotAFolder where wasReturning && !folder.isTop:
                 // The folder is gone, or it is another phone after all.
                 self?.contents = nil
                 self?.openIfPossible()
             case .Disconnected, .NotReady, .InUse, .Device:
                 // Something is wrong with the phone. The core finds out what.
                 devices.core.checkNow()
-            case .Discovery, .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .Changed, .Internal:
+            case .Discovery, .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .Changed, .Internal, nil:
                 break
             }
         }
@@ -205,7 +209,7 @@ final class PaneModel {
         return contents.folder.folder(contents.selectedItems[0])
     }
 
-    var canGoUp: Bool { contents.map { canRead($0.folder) && !$0.folder.path.components().isEmpty } ?? false }
+    var canGoUp: Bool { contents.map { canRead($0.folder) && !$0.folder.isTop } ?? false }
 
     /// Opens the folder that this one is in, with this one selected in it.
     func goUp() {
