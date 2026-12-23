@@ -116,13 +116,20 @@ uses that through three small types in `macos/Tether/Core/`:
 
 **Requests always finish.** Rust futures run only while someone asks for them, and
 dropping one abandons its request, after which some phones stop answering. So `ffi/`
-runs each request on a thread of its own, and Swift only waits for the result:
+runs each request on a thread of its own, and Swift only waits for the result.
+
+**One at a time.** The requests of all windows to one phone form a queue, in the order they
+were made. A read waits there without a thread, and is withdrawn if its task is cancelled.
+So reads that nobody wants any more, such as those of folders that were left quickly, don't
+pile up. Changes can't be withdrawn. A folder is read page by page, and others get their
+turn between two pages. Copies must not take a turn, because they last for minutes: `pull`
+lets others in by itself.
 
 | What happens in Swift | What happens to a running request |
 |---|---|
-| The task is cancelled | It goes on. Reading stops waiting and throws `CancellationError`. A change keeps waiting, so that its result is known. UniFFI itself ignores cancellation |
+| The task is cancelled | It goes on. If a read hasn't begun, it never will. Reading stops waiting and throws `CancellationError`. A change keeps waiting, so that its result is known. UniFFI itself ignores cancellation |
 | The session, a loop or the device manager is released | It goes on, and holds what it needs until it is done |
-| The app quits | It would be cut off. The app has to wait for `DeviceManager.shutDown()` first, which takes up to 30 seconds if a phone doesn't answer |
+| The app quits | It would be cut off. The app has to wait for `DeviceManager.shutDown()` first. That has no limit: a phone may take minutes to delete or move something, and changes that wait for others are made too. The app has to offer to quit anyway, by cancelling the task that waits |
 | The app crashes or is killed | It is cut off |
 
 A change that throws `CancellationError` was never begun. Otherwise it throws a
@@ -139,9 +146,11 @@ already. The release build must keep `panic = "unwind"`, and `ffi/` refuses to c
 without it.
 
 **Text from phones** reaches Swift unchanged. Swift's `==` takes two ways of writing an
-accented letter as equal, although a phone can have a file for each. So don't use a name
-to identify an entry. Paths are compared by the core. Serial numbers and technical details are
-kept inside objects, which show nothing when they are printed.
+accented letter as equal, although a phone can have a file for each. So the core compares
+paths, entries, storages and devices, and a set keeps both files. Don't compare the names
+themselves. Serial numbers and technical details are kept inside objects, which show
+nothing when they are printed. Names are not: printing an entry, a page, a storage or a
+device shows them, so don't log any of these.
 
 **How it is built.** `macos/build-core.sh` runs before every Xcode build. Nothing it
 makes is committed:
@@ -156,7 +165,7 @@ The library is linked statically, because the hardened runtime could refuse a se
 one. Xcode takes it from the folder inside the XCFramework: it can't plan a build with
 an XCFramework that doesn't exist yet. The script needs the network and Cargo's folder in the home directory, so its
 two targets, `Core` and `CoreForTests`, run outside Xcode's sandbox for scripts. No
-other target does.
+other target does. If two builds run at once, one waits for the other.
 
 ## The two Mac app versions
 

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import Foundation
+import os
 import Testing
 
 /// Uses the Rust core through Swift, with a virtual phone.
@@ -127,7 +128,7 @@ struct CoreTests {
         let (allowed, allow) = AsyncStream<Void>.makeStream()
         let (ended, end) = AsyncStream<Bool>.makeStream()
         let task = Task {
-            try await waitUnlessCancelled {
+            try await waitUnlessCancelled { _ in
                 begin.finish()
                 for await _ in allowed {}
                 end.yield(Task.isCancelled)
@@ -141,6 +142,86 @@ struct CoreTests {
         allow.finish()
         let wasCancelled = await ended.first { _ in true }
         #expect(wasCancelled == false)
+    }
+
+    @Test("A cancelled task withdraws a read that waits behind a change")
+    func withdrawnRead() async throws {
+        try await withPhone(files: ["a"], answerDelay: 1000) { phone in
+            let (session, storage) = (phone.session, phone.storage)
+            let (ended, end) = AsyncStream<String>.makeStream()
+            let (asked, ask) = AsyncStream<Void>.makeStream()
+            let deletion = Task {
+                try await session.delete(try DevicePath(text: "/a"), on: storage)
+                end.yield("change")
+            }
+            while phone.has("a") { await Task.yield() }
+            let reading = Task {
+                try await waitUnlessCancelled { cancellation in
+                    ask.finish()
+                    await #expect(throws: DeviceError.Internal) {
+                        try await session.core.storages(cancellation: cancellation)
+                    }
+                    end.yield("read")
+                }
+            }
+            for await _ in asked {}
+            reading.cancel()
+
+            #expect(await ended.first { _ in true } == "read")
+            try await deletion.value
+        }
+    }
+
+    @Test("Quitting can be given up while a phone is busy, and waits again when it is asked again")
+    func quitAnyway() async throws {
+        try await withPhone(files: ["a"], answerDelay: 1000) { phone in
+            let (session, storage, devices) = (phone.session, phone.storage, phone.devices)
+            let isDeleted = OSAllocatedUnfairLock(initialState: false)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    try await session.delete(try DevicePath(text: "/a"), on: storage)
+                    isDeleted.withLock { $0 = true }
+                }
+                while phone.has("a") { await Task.yield() }
+                let quitting = Task { try await devices.shutDown() }
+                quitting.cancel()
+                await #expect(throws: CancellationError.self) { try await quitting.value }
+                #expect(!isDeleted.withLock { $0 })
+                try await group.waitForAll()
+                try await devices.shutDown()
+            }
+        }
+    }
+
+    @Test("Names that only look the same stay two entries")
+    func similarNames() async throws {
+        // Swift's own `==` says that these are equal.
+        let names = ["\u{E9}", "e\u{301}"]
+        let entries = names.map { FolderEntry(name: $0, kind: .folder, modified: nil) }
+        #expect(entries[0] != entries[1])
+        #expect(entries[0] == FolderEntry(name: names[0], kind: .folder, modified: nil))
+        #expect(Set(entries).count == 2)
+        let pages = entries.map { FolderPage(entries: [$0], unreadable: 0, isLast: false) }
+        #expect(pages[0] != pages[1] && Set(pages).count == 2)
+        #expect(entries.difference(from: entries.reversed()).count == 2)
+        let errors = names.map { NameError.Forbidden(character: $0) }
+        #expect(errors[0] != errors[1] && Set(errors).count == 2)
+
+        try await withPhone(files: []) { phone in
+            let id = phone.storage
+            let storages = names.map {
+                DeviceStorage(id: id, name: $0, isRemovable: false, capacity: 0, free: 0)
+            }
+            #expect(storages[0] != storages[1])
+            let states = storages.map { DeviceStatus.ready(storages: [$0]) }
+            #expect(states[0] != states[1])
+            let devices = names.map {
+                Device(id: phone.device.id, name: $0, status: .notReady, connections: 1, checks: 0)
+            }
+            #expect(devices[0] != devices[1])
+            let snapshots = devices.map { DeviceSnapshot(devices: [$0], error: nil) }
+            #expect(snapshots[0] != snapshots[1])
+        }
     }
 
     @Test("Each window follows the devices until its own task is cancelled")
@@ -172,9 +253,11 @@ struct CoreTests {
                 for try await _ in devices.snapshots { see.yield() }
             }
             for await _ in seen { break }
-            await devices.shutDown()
+            try await devices.shutDown()
 
             try await window.value
+            // Neither does one that starts now throw an error.
+            for try await _ in devices.snapshots { Issue.record("The app is quitting") }
             await #expect(throws: DeviceError.Disconnected) { try await phone.session.storages() }
         }
     }
@@ -276,5 +359,5 @@ private func withPhone(
         devices: devices, folder: folder.path, isReadOnly: isReadOnly, answerDelay: answerDelay
     )
     try await test(phone)
-    await devices.shutDown()
+    try await devices.shutDown()
 }

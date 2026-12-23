@@ -13,6 +13,8 @@
 //!
 //! - It runs through [`Requests`](requests::Requests), so it is finished whatever
 //!   happens in Swift. UniFFI alone would run it only while Swift asks for it.
+//! - It waits for its turn on the device. Only something that takes minutes and lets
+//!   others in by itself, such as a copy, must not.
 //! - Each enum of the core is translated without a `_` arm, so a new case can't be
 //!   forgotten.
 //! - Text that must not end up in a log is wrapped in [`Detail`], and so is
@@ -38,7 +40,7 @@ mod virtual_phone;
 
 pub use devices::{CoreDevices, CoreUpdates};
 pub use error::{ChangeError, Detail, DeviceError, NameError, check_name};
-pub use session::{CoreListing, CoreSession};
+pub use session::{CoreCancellation, CoreListing, CoreSession};
 pub use types::{
     Abilities, Device, DeviceDate, DeviceId, DevicePath, DeviceSnapshot, DeviceStatus,
     DeviceStorage, EntryKind, FolderEntry, FolderPage, StorageId,

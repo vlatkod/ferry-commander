@@ -35,9 +35,30 @@ MACOSX_DEPLOYMENT_TARGET=$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET = //p' "$root/mac
 export MACOSX_DEPLOYMENT_TARGET
 
 cd "$root"
+
+# Two builds at once would move the same files. The lock belongs to the open file, so
+# it is gone as soon as the script and what it started are, however they ended. Cargo
+# doesn't get it, because it could leave a helper running. It has a lock of its own.
+mkdir -p build
+exec 9>build/core.lock
+/usr/bin/lockf -s -t 0 9 || {
+  echo "Waiting for another build of the Rust core."
+  /usr/bin/lockf -s 9
+}
+
+# Cargo doesn't notice when this changes, and would keep code made for the old version.
+made_for=target/core-deployment-target
+if [[ -f $made_for && $(<"$made_for") != "$MACOSX_DEPLOYMENT_TARGET" ]]; then
+  rm -rf target/{aarch64,x86_64}-apple-darwin
+fi
+
 build() {
+  local result=0
   cargo rustc --locked --quiet --package tether-ffi --lib --crate-type staticlib \
-    --target-dir target "$@" || fail "the Rust core could not be built. See the messages above."
+    --target-dir target "$@" 9>&- || result=$?
+  # Also after a mistake, because a part was compiled. Cargo has made the folder.
+  [[ ! -d target ]] || echo "$MACOSX_DEPLOYMENT_TARGET" >"$made_for"
+  ((result == 0)) || fail "the Rust core could not be built. See the messages above."
 }
 
 case $flavour in
@@ -80,7 +101,7 @@ mkdir -p "$new/Headers/TetherCoreFFI" "$out"
 cargo run --locked --quiet --package tether-ffi --features bindgen --bin uniffi-bindgen-swift \
   --target-dir target -- "${libraries[0]}" "$new" --config ffi/uniffi.toml \
   --swift-sources --headers --modulemap \
-  --module-name TetherCoreFFI --modulemap-filename module.modulemap ||
+  --module-name TetherCoreFFI --modulemap-filename module.modulemap 9>&- ||
   fail "the Swift code for the core could not be generated. See the messages above."
 # In a folder of its own, so that it can't clash with another library's.
 mv "$new/TetherCoreFFI.h" "$new/module.modulemap" "$new/Headers/TetherCoreFFI/"

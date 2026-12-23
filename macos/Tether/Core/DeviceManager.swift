@@ -34,7 +34,7 @@ final class DeviceManager: Sendable {
     /// may be opened nevertheless.
     func open(_ id: DeviceId) async throws -> DeviceSession {
         let core = core
-        return DeviceSession(core: try await waitUnlessCancelled { try await core.open(id: id) })
+        return DeviceSession(core: try await waitUnlessCancelled { _ in try await core.open(id: id) })
     }
 
     /// Lets go of a device, so that it can be unplugged. Ends all of its sessions.
@@ -49,9 +49,13 @@ final class DeviceManager: Sendable {
     /// is finished first, because quitting in the middle could leave a change half done
     /// or the phone unable to answer. Nothing new can begin.
     ///
-    /// That takes up to 30 seconds if a phone doesn't answer.
-    func shutDown() async {
-        await core.shutDown()
+    /// There is no limit to that: a phone may take minutes to delete a large folder, and
+    /// changes that wait for others are made too. So offer to quit anyway: cancelling the task
+    /// throws `CancellationError`, while everything goes on until the app is gone. Calling
+    /// this again waits again.
+    func shutDown() async throws {
+        let core = core
+        try await waitUnlessCancelled { _ in await core.shutDown() }
     }
 }
 
@@ -72,7 +76,7 @@ struct DeviceSnapshots: AsyncSequence, Sendable {
         }
 
         mutating func next() async throws -> DeviceSnapshot? {
-            let updates = try updates ?? core.updates()
+            guard let updates = try updates ?? core.updates() else { return nil }
             self.updates = updates
             // UniFFI doesn't tell Rust about a cancelled task.
             return try await withTaskCancellationHandler {

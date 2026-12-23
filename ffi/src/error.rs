@@ -120,6 +120,7 @@ pub enum ChangeError {
 
 /// Why a name can't be used.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error, uniffi::Error)]
+#[uniffi::export(Eq, Hash)]
 #[error("{self:?}")]
 pub enum NameError {
     /// Nothing but spaces and invisible characters.
@@ -189,7 +190,7 @@ impl From<Lost> for DeviceError {
     fn from(lost: Lost) -> Self {
         match lost {
             Lost::Quitting => Self::Disconnected,
-            Lost::NoThread | Lost::Panicked => Self::Internal,
+            Lost::Cancelled | Lost::NoThread | Lost::Panicked => Self::Internal,
         }
     }
 }
@@ -227,7 +228,7 @@ impl From<Lost> for ChangeError {
     fn from(lost: Lost) -> Self {
         let reason = lost.into();
         match lost {
-            Lost::Quitting | Lost::NoThread => Self::Failed { reason },
+            Lost::Quitting | Lost::Cancelled | Lost::NoThread => Self::Failed { reason },
             // The device may have been asked already.
             Lost::Panicked => Self::Unknown { reason },
         }

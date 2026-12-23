@@ -3,6 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What Swift gets to see of devices and files.
+//!
+//! Every type that holds a text exports `Eq` and `Hash` from here. Swift would compare
+//! the text itself, and takes two ways of writing an accented letter as equal. A phone
+//! can have a file for each, so one of them would disappear from a set or list.
 
 use std::sync::Arc;
 
@@ -88,7 +92,7 @@ pub struct DeviceSnapshot {
     pub error: Option<DeviceError>,
 }
 
-/// A connected phone or tablet.
+/// A connected phone or tablet. Printing it shows the name, so don't log it.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 #[uniffi::export(Eq)]
 pub struct Device {
@@ -130,7 +134,8 @@ pub enum DeviceStatus {
     Closed,
 }
 
-/// One storage on a device, such as the internal storage or an SD card.
+/// One storage on a device, such as the internal storage or an SD card. Printing it
+/// shows the name, so don't log it.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 #[uniffi::export(Eq)]
 pub struct DeviceStorage {
@@ -163,8 +168,9 @@ pub struct Abilities {
     pub can_delete: bool,
 }
 
-/// A part of a folder's contents.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+/// A part of a folder's contents. Printing it shows the names, so don't log it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+#[uniffi::export(Eq, Hash)]
 pub struct FolderPage {
     /// Some of the entries, in the device's own order. The last page has none.
     pub entries: Vec<FolderEntry>,
@@ -175,8 +181,9 @@ pub struct FolderPage {
     pub is_last: bool,
 }
 
-/// One file or folder on a device.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+/// One file or folder on a device. Printing it shows the name, so don't log it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Record)]
+#[uniffi::export(Eq, Hash)]
 pub struct FolderEntry {
     /// Its name within the folder.
     ///
@@ -191,7 +198,7 @@ pub struct FolderEntry {
 }
 
 /// What an entry is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum EntryKind {
     /// A file.
     File {
@@ -203,7 +210,7 @@ pub enum EntryKind {
 }
 
 /// A date and time as the device reports it, to the second.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct DeviceDate {
     /// Year, 0 to 9999.
     pub year: u16,

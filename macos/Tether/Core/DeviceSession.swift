@@ -8,7 +8,8 @@
 /// A phone can stop answering when a request is abandoned. So the core finishes everything
 /// that has begun, even after the task was cancelled or this object is gone:
 ///
-/// - **Reading** stops waiting when the task is cancelled, and throws `CancellationError`.
+/// - **Reading** stops waiting when the task is cancelled, and throws `CancellationError`. It
+///   isn't even begun if other requests were still in front of it.
 /// - **Changes** keep waiting, so that their result is never lost. They throw
 ///   `CancellationError` only if the task was cancelled before they began, and nothing was
 ///   changed then.
@@ -16,7 +17,7 @@
 /// Otherwise reading throws `DeviceError` and changes throw `ChangeError`. Of the latter,
 /// only `.PartlyDeleted` and `.Unknown` mean that something may have changed.
 struct DeviceSession: Sendable {
-    private let core: CoreSession
+    let core: CoreSession
 
     init(core: CoreSession) {
         self.core = core
@@ -26,12 +27,14 @@ struct DeviceSession: Sendable {
 
     /// The storages with their current free space.
     func storages() async throws -> [DeviceStorage] {
-        try await waitUnlessCancelled { [core] in try await core.storages() }
+        try await waitUnlessCancelled { [core] in try await core.storages(cancellation: $0) }
     }
 
     /// What can be changed on a storage.
     func abilities(of storage: StorageId) async throws -> Abilities {
-        try await waitUnlessCancelled { [core] in try await core.abilities(storage: storage) }
+        try await waitUnlessCancelled { [core] in
+            try await core.abilities(storage: storage, cancellation: $0)
+        }
     }
 
     /// The contents of a folder, page by page. Every loop reads the folder afresh.
@@ -95,14 +98,16 @@ struct FolderPages: AsyncSequence, Sendable {
             switch current {
             case .new(let pages):
                 listing = try await waitUnlessCancelled {
-                    try await pages.core.list(storage: pages.storage, folder: pages.folder)
+                    try await pages.core.list(
+                        storage: pages.storage, folder: pages.folder, cancellation: $0
+                    )
                 }
             case .reading(let started):
                 listing = started
             case .over:
                 return nil
             }
-            let page = try await waitUnlessCancelled { try await listing.nextPage() }
+            let page = try await waitUnlessCancelled { try await listing.nextPage(cancellation: $0) }
             if !page.isLast {
                 state = .reading(listing)
             }

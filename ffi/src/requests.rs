@@ -4,6 +4,7 @@
 
 //! Runs requests to devices, independently of who waits for them.
 
+use std::collections::VecDeque;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
@@ -11,12 +12,15 @@ use std::thread;
 
 use futures_channel::oneshot;
 use futures_executor::block_on;
+use futures_util::stream::{AbortHandle, AbortRegistration, Abortable};
 
 /// Why a request has no result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Lost {
     /// It never began, because the app is quitting.
     Quitting,
+    /// It never began, because nobody waits for it any more.
+    Cancelled,
     /// It never began, because the system can't start another thread.
     NoThread,
     /// It began and then panicked, so nobody knows how far it got.
@@ -28,8 +32,7 @@ pub(crate) enum Lost {
 /// A phone can stop answering when a request is abandoned, so a request that has
 /// begun always runs to its end. Each has a thread of its own: some requests block
 /// theirs, two phones have to work at the same time, and a panic then affects
-/// nothing else. There are few threads, because the interface is coarse and one
-/// phone does one thing at a time.
+/// nothing else. [`Turns`] keeps the number of threads small.
 #[derive(Default)]
 pub(crate) struct Requests(Mutex<State>);
 
@@ -64,7 +67,42 @@ impl Requests {
         result.await.map_err(|_| Lost::Panicked)
     }
 
-    /// Lets no more requests begin and waits until all of them have ended.
+    /// Like [`run`](Self::run) for something that only reads. It waits for its turn
+    /// without a thread, and never begins if it is cancelled until then.
+    pub(crate) async fn read<T: Send + 'static>(
+        self: &Arc<Self>,
+        turns: &Arc<Turns>,
+        cancellation: &Cancellation,
+        request: impl Future<Output = T> + Send + 'static,
+    ) -> Result<T, Lost> {
+        let turn = Abortable::new(turns.queue(), cancellation.registration())
+            .await
+            .map_err(|_| Lost::Cancelled)?;
+        self.run(async move {
+            let _turn = turn;
+            request.await
+        })
+        .await
+    }
+
+    /// Like [`run`](Self::run) for a change. It begins even if nobody waits for it
+    /// any more when its turn comes, and [`finish`](Self::finish) waits for it.
+    pub(crate) async fn change<T: Send + 'static>(
+        self: &Arc<Self>,
+        turns: &Arc<Turns>,
+        request: impl Future<Output = T> + Send + 'static,
+    ) -> Result<T, Lost> {
+        // Joins the queue here and not on the thread, so that changes keep their order.
+        let turn = turns.queue();
+        self.run(async move {
+            let _turn = turn.await;
+            request.await
+        })
+        .await
+    }
+
+    /// Lets no more requests begin and waits until all of them have ended. There is no
+    /// limit, but dropping the future is safe, and this can be called again.
     pub(crate) async fn finish(&self) {
         self.state().is_quitting = true;
         std::future::poll_fn(|context| {
@@ -80,6 +118,11 @@ impl Requests {
 
     pub(crate) fn is_quitting(&self) -> bool {
         self.state().is_quitting
+    }
+
+    #[cfg(test)]
+    pub(crate) fn running(&self) -> usize {
+        self.state().running
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -112,6 +155,96 @@ impl Drop for Running {
             std::mem::take(&mut state.waiting)
         };
         waiting.into_iter().for_each(Waker::wake);
+    }
+}
+
+/// The requests to one device, one after another in the order they were made.
+///
+/// The device does only one thing at a time anyway. But the lock in `mtp-rs` isn't
+/// fair, so a change could wait behind a long read for as long as that goes on, and
+/// each waiting request would need a thread.
+#[derive(Default)]
+pub(crate) struct Turns(Mutex<Queue>);
+
+#[derive(Default)]
+struct Queue {
+    is_taken: bool,
+    waiting: VecDeque<oneshot::Sender<Turn>>,
+}
+
+impl Turns {
+    /// Joins the queue at once. Dropping the future leaves it again.
+    ///
+    /// The future never fails: whoever has the turn keeps the queue alive.
+    fn queue(self: &Arc<Self>) -> oneshot::Receiver<Turn> {
+        let (sender, turn) = oneshot::channel();
+        let mut queue = self.lock();
+        queue.waiting.retain(|waiting| !waiting.is_canceled());
+        if queue.is_taken {
+            queue.waiting.push_back(sender);
+        } else {
+            queue.is_taken = true;
+            drop(queue);
+            let _ = sender.send(Turn(Some(Arc::clone(self))));
+        }
+        turn
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The right to use the device. Goes to the next in the queue when it is dropped.
+struct Turn(Option<Arc<Turns>>);
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let Some(turns) = self.0.take() else { return };
+        loop {
+            let mut queue = turns.lock();
+            let Some(next) = queue.waiting.pop_front() else {
+                queue.is_taken = false;
+                return;
+            };
+            drop(queue);
+            match next.send(Turn(Some(Arc::clone(&turns)))) {
+                Ok(()) => return,
+                // Has left the queue. Emptied, so that dropping it does nothing.
+                Err(mut turn) => turn.0 = None,
+            }
+        }
+    }
+}
+
+/// Tells a read that nobody waits for it any more. If it has begun already, it goes
+/// on. Use a new one for each request.
+pub(crate) struct Cancellation {
+    handle: AbortHandle,
+    registration: Mutex<Option<AbortRegistration>>,
+}
+
+impl Cancellation {
+    pub(crate) fn new() -> Self {
+        let (handle, registration) = AbortHandle::new_pair();
+        Self {
+            handle,
+            registration: Mutex::new(Some(registration)),
+        }
+    }
+
+    pub(crate) fn cancel(&self) {
+        self.handle.abort();
+    }
+
+    fn registration(&self) -> AbortRegistration {
+        let mut registration = self
+            .registration
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        registration
+            .take()
+            .unwrap_or_else(|| AbortHandle::new_pair().1)
     }
 }
 
@@ -194,6 +327,55 @@ mod tests {
         let requests = Arc::<Requests>::default();
         block_on(requests.finish());
         assert_eq!(block_on(requests.run(async {})), Err(Lost::Quitting));
+    }
+
+    #[test]
+    fn requests_take_turns_in_their_order() {
+        let requests = Arc::<Requests>::default();
+        let turns = Arc::<Turns>::default();
+        let order = Arc::<Mutex<Vec<&str>>>::default();
+        let note = |name| {
+            let order = Arc::clone(&order);
+            async move { order.lock().unwrap().push(name) }
+        };
+        let cancellations = [(); 4].map(|()| Cancellation::new());
+        let [first, second, cancelled, last] = &cancellations;
+        let holder = turns.queue().now_or_never().unwrap();
+
+        let mut read_1 = Box::pin(requests.read(&turns, first, note("read 1")));
+        assert_eq!((&mut read_1).now_or_never(), None);
+        let change = requests.change(&turns, note("change"));
+        assert_eq!(change.now_or_never(), None);
+        let mut never = Box::pin(requests.read(&turns, cancelled, note("cancelled")));
+        assert_eq!((&mut never).now_or_never(), None);
+        let mut read_2 = Box::pin(requests.read(&turns, second, note("read 2")));
+        assert_eq!((&mut read_2).now_or_never(), None);
+        // Only the change has a thread.
+        assert_eq!(requests.running(), 1);
+        cancelled.cancel();
+        assert_eq!(never.now_or_never(), Some(Err(Lost::Cancelled)));
+        // Also if it was cancelled before it joined the queue.
+        last.cancel();
+        let never = requests.read(&turns, last, note("cancelled"));
+        assert_eq!(never.now_or_never(), Some(Err(Lost::Cancelled)));
+
+        drop(holder);
+        let reads = block_on(async { futures_util::join!(read_1, read_2) });
+        assert_eq!(reads, (Ok(()), Ok(())));
+        assert_eq!(*order.lock().unwrap(), ["read 1", "change", "read 2"]);
+        assert!(turns.queue().now_or_never().is_some());
+    }
+
+    #[test]
+    fn a_turn_is_passed_on_if_its_owner_is_gone() {
+        let turns = Arc::<Turns>::default();
+        let holder = turns.queue().now_or_never().unwrap();
+        let (left, given, next) = (turns.queue(), turns.queue(), turns.queue());
+        drop(left);
+        drop(holder);
+        // It has the turn now, but never looks.
+        drop(given);
+        assert!(next.now_or_never().is_some());
     }
 
     #[test]
