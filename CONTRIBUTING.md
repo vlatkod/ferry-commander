@@ -101,15 +101,24 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
   request.
 - **Tests** use Swift Testing. They compile the app's files themselves instead of
   starting the app, so no window opens. They therefore need no `import Tether`, and
-  can't use `TetherApp.swift`.
-- **Text:** write English text in the code with a `comment` for translators. Xcode
-  adds it to `macos/Tether/Localizable.xcstrings` when it builds. `xcodebuild` does
-  not, so after the test command above, run:
+  can't use `TetherApp.swift`. `Bundle.main` is then Apple's test tool, not Tether:
+  text and other resources looked up there are not found, and text silently falls
+  back to its key. Pass `bundle: #bundle`, which is right in the app and in tests.
+  Pass in a settings store too: `UserDefaults.standard` would keep values between
+  test runs.
+- **Text:** write English text in the code with `bundle: #bundle` and a `comment`
+  for translators, as in `Text("Unlock the device.", bundle: #bundle, comment: "…")`.
+  Xcode adds it to `macos/Tether/Localizable.xcstrings` when it builds. `xcodebuild`
+  does not, so after the test command above, run this. CI fails if the catalog is
+  out of date.
 
   ```sh
   xcrun xcstringstool sync macos/Tether/Localizable.xcstrings --stringsdata \
     build/Build/Intermediates.noindex/Tether.build/Debug-AppStore/Tether.build/Objects-normal/"$(uname -m)"/*.stringsdata
   ```
+
+  If the catalog has a merge conflict, keep the entries of both sides, then build
+  and run the command. It does not bring back lost plural forms or translations.
 
 ## Code
 

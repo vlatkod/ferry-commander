@@ -137,6 +137,13 @@ jobs:
           xcodebuild test -quiet -project macos/Tether.xcodeproj -scheme Tether-AppStore
           -destination 'platform=macOS,arch=arm64' -derivedDataPath build
           CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+      # xcodebuild does not add new text to the catalog, so translators would
+      # never see it.
+      - name: Check that the String Catalog holds all text of the Mac app
+        run: |
+          xcrun xcstringstool sync macos/Tether/Localizable.xcstrings --stringsdata \
+            build/Build/Intermediates.noindex/Tether.build/Debug-AppStore/Tether.build/Objects-normal/arm64/*.stringsdata
+          git diff --exit-code -- macos/Tether/Localizable.xcstrings
       - name: Build the Homebrew version of the Mac app
         run: >
           xcodebuild build -quiet -project macos/Tether.xcodeproj -scheme Tether-Homebrew

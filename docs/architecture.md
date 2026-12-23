@@ -89,8 +89,19 @@ the folders the user chose, so there is one flow to build and test (ACC-6). macO
 does not enforce that outside the sandbox, so the app has to.
 
 Both use the bundle identifier set in `macos/Config/Shared.xcconfig`, so a Mac
-treats them as the same app. Xcode leaves the hardened runtime out of builds that
-are signed for one Mac only; it applies once a build is signed with a certificate.
+treats them as the same app. Install one or the other:
+
+- Both are called `Tether.app` in the Applications folder.
+- They share the notification permission and the login item.
+- Their data is separate: the App Store version keeps it in its sandbox container,
+  the Homebrew version in `~/Library`. After switching, settings start afresh and
+  folder access has to be granted again.
+
+The identifier can't change after the first upload to the App Store.
+
+Xcode leaves the hardened runtime out of Debug builds signed for one Mac only.
+Release builds and archives have it. Make releases with `xcodebuild archive`:
+`xcodebuild build` adds the debugging entitlement `get-task-allow`.
 
 The app icon and the menu bar symbol in `macos/Tether/Assets.xcassets` are copies
 of the files in `design/icon/`, so the build reads nothing from `design/`.
@@ -102,4 +113,5 @@ when it comes to connecting, locking or speed, so those are covered by the
 [hardware tests](requirements.md#hardware-tests).
 
 The Mac app's unit tests run without starting the app: the test target compiles
-the app's source files itself, except `TetherApp.swift`.
+the app's source files itself, except `TetherApp.swift`. Code that keeps settings
+takes its store as a parameter, so that tests never use `UserDefaults.standard`.

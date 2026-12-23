@@ -10,27 +10,37 @@ struct WaitingView: View {
         VStack(spacing: 16) {
             ConnectIllustration()
 
-            Text("Connect your Android device", comment: "Title of the screen shown while no phone is connected.")
-                .font(.title.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
+            Text(
+                "Connect your Android device",
+                bundle: #bundle,
+                comment: "Title of the screen shown while no phone is connected."
+            )
+            .font(.title.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .accessibilityAddTraits(.isHeader)
 
             VStack(alignment: .leading, spacing: 12) {
                 ConnectStep(
                     number: 1,
                     text: Text(
                         "Connect it to this Mac with a USB cable.",
+                        bundle: #bundle,
                         comment: "Step 1 of 3 for connecting a phone. “It” is the Android device."
                     )
                 )
                 ConnectStep(
                     number: 2,
-                    text: Text("Unlock the device.", comment: "Step 2 of 3 for connecting a phone.")
+                    text: Text(
+                        "Unlock the device.",
+                        bundle: #bundle,
+                        comment: "Step 2 of 3 for connecting a phone."
+                    )
                 )
                 ConnectStep(
                     number: 3,
                     text: Text(
                         "Tap the USB notification and choose File transfer.",
+                        bundle: #bundle,
                         comment: "Step 3 of 3 for connecting a phone. “File transfer” is an option on the phone: use Android’s own wording."
                     )
                 )
@@ -40,6 +50,7 @@ struct WaitingView: View {
             Label {
                 Text(
                     "Tether connects over USB. Wi‑Fi transfers are coming in a future update.",
+                    bundle: #bundle,
                     comment: "Note below the steps for connecting a phone. “Tether” is the app’s name."
                 )
             } icon: {
