@@ -12,6 +12,8 @@ use mtp_rs::{ListingItem, MtpDevice, MtpDeviceInfo, ObjectHandle, ObjectListing,
 use crate::transport::{BoxFuture, Connection, Discovered, Item, Items, ObjectId, Transport};
 use crate::{DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
 
+mod change;
+
 /// Connects over USB.
 #[derive(Default)]
 pub(crate) struct Usb {

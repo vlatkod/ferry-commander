@@ -16,20 +16,24 @@
 //! can be upgraded or replaced without changing the apps. The rest of the crate
 //! talks to devices through the traits in the `transport` module.
 
+mod change;
 mod device;
 mod entry;
 mod error;
 #[cfg(test)]
 mod fake;
 mod manager;
+mod name;
 mod path;
 mod session;
 mod transport;
 mod usb;
 
+pub use change::{Abilities, ChangeError};
 pub use device::{Device, DeviceId, DeviceStatus, FoundDevice, Storage, StorageId};
 pub use entry::{DateTime, Entry, EntryKind};
 pub use error::Error;
 pub use manager::DeviceManager;
+pub use name::{NameError, check_name};
 pub use path::DevicePath;
 pub use session::{Listing, Session};

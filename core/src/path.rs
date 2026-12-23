@@ -51,6 +51,13 @@ impl DevicePath {
         Ok(self)
     }
 
+    /// The folder that holds this item, and the item's name. `None` for the
+    /// top folder.
+    pub(crate) fn split(&self) -> Option<(Self, &str)> {
+        let (folder, name) = self.0.rsplit_once('/')?;
+        Some((Self(folder.into()), name))
+    }
+
     /// The names along the path, from the top. Empty for the top folder.
     pub fn components(&self) -> impl Iterator<Item = &str> {
         self.0.split('/').skip(1)

@@ -14,7 +14,7 @@ use crate::{DevicePath, Entry, EntryKind, Error, Storage, StorageId};
 const PAGE_SIZE: usize = 200;
 
 /// A folder as the device knows it. `None` is the top of the storage.
-type Folder = (StorageId, Option<ObjectId>);
+pub(crate) type Folder = (StorageId, Option<ObjectId>);
 
 /// An open connection to one device, from
 /// [`DeviceManager::open`](crate::DeviceManager::open).
@@ -38,15 +38,18 @@ pub struct Session {
     /// The device can delete, rename and renumber items at any time, so this is
     /// only a hint. [`locate`](Self::locate) checks it before it is used.
     seen: Mutex<HashMap<Folder, Arc<Names>>>,
+    /// Held while something is changed, so that two changes can't both find
+    /// the same name free.
+    pub(crate) changing: futures_util::lock::Mutex<()>,
 }
 
 /// The items of one folder by name.
-type Names = HashMap<String, Seen>;
+pub(crate) type Names = HashMap<String, Seen>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Seen {
-    object: ObjectId,
-    is_folder: bool,
+pub(crate) struct Seen {
+    pub(crate) object: ObjectId,
+    pub(crate) is_folder: bool,
     /// Another item in the folder has the same name.
     is_duplicate: bool,
 }
@@ -59,6 +62,7 @@ impl Session {
             requests: AtomicUsize::new(0),
             storages: Mutex::default(),
             seen: Mutex::default(),
+            changing: futures_util::lock::Mutex::default(),
         }
     }
 
@@ -125,7 +129,7 @@ impl Session {
 
     /// Finds the folder at a path. If an ID goes out of date on the way, starts
     /// again from the top once.
-    async fn find_folder(
+    pub(crate) async fn find_folder(
         self: &Arc<Self>,
         storage: StorageId,
         path: &DevicePath,
@@ -161,7 +165,11 @@ impl Session {
     /// Everything that changes or deletes an item must get its ID from here, for
     /// every step of the path. A phone can give the ID of a deleted item to
     /// another one.
-    async fn locate(self: &Arc<Self>, folder: Folder, name: &str) -> Result<Seen, Error> {
+    pub(crate) async fn locate(
+        self: &Arc<Self>,
+        folder: Folder,
+        name: &str,
+    ) -> Result<Seen, Error> {
         let known = lock(&self.seen)
             .get(&folder)
             .and_then(|names| names.get(name).copied());
@@ -192,6 +200,41 @@ impl Session {
         }
     }
 
+    /// The names in a folder, read from the device now. `None` if the device
+    /// couldn't describe every item, so that any name might be missing.
+    pub(crate) async fn names(
+        self: &Arc<Self>,
+        folder: Folder,
+    ) -> Result<Option<Arc<Names>>, Error> {
+        let mut listing = self.start(folder).await?;
+        loop {
+            match listing.next_page().await {
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(Error::Device { .. }) if listing.unreadable() > 0 => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok((listing.unreadable() == 0).then(|| Arc::clone(&listing.names)))
+    }
+
+    /// Forgets one remembered name, because the item is about to change.
+    pub(crate) fn forget(&self, folder: Folder, name: &str) {
+        if let Some(names) = lock(&self.seen).get_mut(&folder) {
+            Arc::make_mut(names).remove(name);
+        }
+    }
+
+    /// Forgets all remembered names, when IDs turn out to be out of date.
+    pub(crate) fn forget_all(&self) {
+        lock(&self.seen).clear();
+    }
+
+    /// The connection, for requests made through [`request`](Self::request).
+    pub(crate) fn connection(&self) -> &dyn Connection {
+        &*self.connection
+    }
+
     async fn start(self: &Arc<Self>, folder: Folder) -> Result<Listing, Error> {
         let items = self
             .request(self.connection.list(folder.0, folder.1))
@@ -207,7 +250,7 @@ impl Session {
 
     /// Makes a request. If the device turns out to be gone, ends the session so
     /// that the device can be opened again.
-    async fn request<T>(
+    pub(crate) async fn request<T>(
         &self,
         request: impl Future<Output = Result<T, Error>>,
     ) -> Result<T, Error> {

@@ -16,6 +16,7 @@ publish.workspace = true
 futures-util.workspace = true
 mtp-rs.workspace = true
 thiserror.workspace = true
+unicode-normalization.workspace = true
 
 [dev-dependencies]
 futures-executor.workspace = true

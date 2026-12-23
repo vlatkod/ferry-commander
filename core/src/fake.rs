@@ -11,9 +11,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::Poll;
 
 use crate::transport::{BoxFuture, Connection, Discovered, Item, Items, ObjectId, Transport};
-use crate::{DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
+use crate::{Abilities, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
 
 pub(crate) const STORAGE: StorageId = StorageId(1);
+
+mod change;
 
 #[derive(Clone, Default)]
 pub(crate) struct FakePhone(Arc<Mutex<State>>);
@@ -24,6 +26,8 @@ pub(crate) struct State {
     pub(crate) folders: HashMap<Option<u64>, Vec<Item>>,
     /// Replaces the folders right after the next one is read.
     pub(crate) folders_later: Option<HashMap<Option<u64>, Vec<Item>>>,
+    /// Folders that are still read before `folders_later` applies.
+    pub(crate) reads_before_later: usize,
     pub(crate) locked: bool,
     /// Requests don't get an answer until this is turned off.
     pub(crate) stuck: bool,
@@ -36,6 +40,12 @@ pub(crate) struct State {
     pub(crate) connects: usize,
     pub(crate) connected: usize,
     pub(crate) lists: usize,
+    /// What the phone or storage can't change.
+    pub(crate) abilities: Option<Abilities>,
+    /// The changes the phone was asked to make.
+    pub(crate) changes: Vec<String>,
+    /// How the next change is answered instead of being made.
+    pub(crate) answer: Option<Result<Result<(), Error>, Error>>,
 }
 
 impl FakePhone {
@@ -165,7 +175,9 @@ impl Connection for FakeConnection {
             }
             let items = state.folders.get(&folder.map(|folder| folder.0));
             let items = items.cloned().ok_or(Error::Changed)?;
-            if let Some(folders) = state.folders_later.take() {
+            if state.reads_before_later > 0 {
+                state.reads_before_later -= 1;
+            } else if let Some(folders) = state.folders_later.take() {
                 state.folders = folders;
             }
             Ok(Box::new(FakeItems {
