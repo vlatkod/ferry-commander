@@ -6,6 +6,8 @@ import SwiftUI
 
 @main
 struct TetherApp: App {
+    @State private var access = FolderAccess(store: FolderStore(defaults: .standard), chooser: FolderPanel())
+
     var body: some Scene {
         Window(Text(verbatim: "Tether"), id: "main") {
             WaitingView()
@@ -13,5 +15,9 @@ struct TetherApp: App {
         }
         .defaultSize(width: 960, height: 640)
         .windowResizability(.contentMinSize)
+
+        Settings {
+            SettingsView(access: access)
+        }
     }
 }
