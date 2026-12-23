@@ -6,8 +6,12 @@
 //!
 //! All originals have different contents but the same size and date, so nothing but the
 //! guard tells them apart. No original and no copy may be replaced, and what a user has put
-//! into a target only after a "Replace" to the question that was about it. The numbers are the same in each run of the tests. `RUNS` in the
-//! environment asks for more than usual, and `FIRST` says where to begin.
+//! into a target only after a "Replace" that covers it. A copy that the user has moved in a
+//! way that nobody can follow may only be replaced after a question about it. One that was
+//! both edited and moved counts like any other file.
+//!
+//! The numbers are the same in each run of the tests. `RUNS` in the environment asks for
+//! more than usual, and `FIRST` says where to begin.
 
 use std::iter;
 use std::sync::atomic::AtomicBool;
@@ -16,6 +20,10 @@ use super::*;
 
 /// Few names, so that they are taken all the time.
 const FILE_NAMES: [&str; 3] = ["a.jpg", "A.jpg", "b.jpg"];
+
+/// The targets on the Mac. The second one is on a drive that can be unplugged.
+const TARGETS: [&str; 2] = ["T", "U"];
+const UNPLUGGED: &str = "U-unplugged";
 
 /// Numbers that look random, by Steele and Vigna's `SplitMix64`.
 struct Random(u64);
@@ -79,7 +87,16 @@ struct Run {
     /// The same for what the user has put into the target, as long as nobody has said that
     /// it may be replaced.
     loose: Vec<Vec<u8>>,
-    /// Every question that the user has seen, with what was loose then.
+    /// The same for copies that the user has moved, as long as nobody has said it after a
+    /// question.
+    moved: Vec<Vec<u8>>,
+    /// What was moved, once for each time. After a crash, the original can be there too.
+    moves: Vec<Vec<u8>>,
+    /// What the user has made out of copies.
+    edited: Vec<Vec<u8>>,
+    /// Copies that can still be recognised by their number, until they are edited.
+    renamed: Vec<Vec<u8>>,
+    /// Every question that the user has seen, with what was loose or moved then.
     questions: Vec<(TransferId, QuestionId, Vec<Vec<u8>>)>,
     /// The transfers with a "Replace" that was given in advance.
     advance: Vec<TransferId>,
@@ -123,7 +140,9 @@ impl Run {
             ..copy_all(vec![waiting])
         };
         queue.add(operation).unwrap();
-        fs::create_dir(world.mac("T")).unwrap();
+        for target in TARGETS {
+            fs::create_dir(world.mac(target)).unwrap();
+        }
         Self {
             world,
             overlap,
@@ -131,6 +150,10 @@ impl Run {
             random: Random(seed),
             expected: Vec::new(),
             loose: Vec::new(),
+            moved: Vec::new(),
+            moves: Vec::new(),
+            edited: Vec::new(),
+            renamed: Vec::new(),
             questions: Vec::new(),
             advance: Vec::new(),
             steps_left,
@@ -175,7 +198,7 @@ impl Run {
                     .iter()
                     .any(|(_, known, _)| *known == question)
             {
-                let seen = self.loose.clone();
+                let seen = [&self.loose[..], &self.moved].concat();
                 self.questions.push((transfer.id, question, seen));
             }
         }
@@ -183,11 +206,14 @@ impl Run {
 
     /// Says "Replace" to a question, which only counts if it is still open.
     fn replace(&mut self, (id, question, seen): (TransferId, QuestionId, Vec<Vec<u8>>)) {
-        let is_open = self.queue().0.board().question(id) == Some(question);
+        // It isn't an answer while an earlier copy is missing.
+        let asking = self.transfers(|state| state == TransferState::Asking);
+        let is_open = asking.contains(&id) && self.queue().0.board().question(id) == Some(question);
         self.log
             .push(format!("replace {id:?} {question:?}, open: {is_open}"));
         if is_open {
             self.loose.retain(|contents| !seen.contains(contents));
+            self.moved.retain(|contents| !seen.contains(contents));
         }
         self.queue().decide(&[(id, question)], OnConflict::Replace);
     }
@@ -218,19 +244,21 @@ impl Run {
 
     fn check(&self, seed: u64) {
         let files = self.files();
-        for expected in self.expected.iter().chain(&self.loose) {
+        for expected in self.expected.iter().chain(&self.loose).chain(&self.moved) {
             assert!(
                 files.contains(expected),
                 "run {seed} lost file {} after {:#?}",
-                expected[0],
+                u64::from_le_bytes(expected[..8].try_into().unwrap()),
                 self.log
             );
         }
     }
 
-    /// A new file or folder on a phone or the Mac, and its transfer to a target that all
-    /// share.
-    fn new_item(&mut self, phone: usize, to_device: bool, own_name: Option<&str>) -> Route {
+    /// A new file or folder on a phone or the Mac, and its transfer to a target that others
+    /// use too. `place` is its folder on the Mac and its name.
+    fn new_item(&mut self, phone: usize, to_device: bool, place: Option<(&str, &str)>) -> Route {
+        let into = place.map_or_else(|| TARGETS[self.random.below(2)], |(into, _)| into);
+        let own_name = place.map(|(_, name)| name);
         self.count += 1;
         let number = self.count;
         let is_folder = own_name.is_none() && self.random.chance(35);
@@ -277,7 +305,7 @@ impl Run {
                 EntryKind::File { size: 1600 }
             },
             modified: (!is_folder).then_some(DATE),
-            into: self.world.mac("T"),
+            into: self.world.mac(into),
         }
     }
 
@@ -351,10 +379,16 @@ impl Run {
             if self.queue().0.board().question(id) != Some(question) {
                 continue;
             }
+            let missing = self.transfers(|state| state == TransferState::EarlierCopyMissing);
             let answer = match self.random.below(10) {
                 0 => OnConflict::Skip,
                 1 => OnConflict::KeepBoth,
                 2 | 3 => continue,
+                _ if missing.contains(&id) => {
+                    self.log.push(format!("retry {id:?}"));
+                    self.queue().retry(&[id]);
+                    continue;
+                }
                 _ if self.was_damaged => OnConflict::Skip,
                 _ => {
                     self.replace((id, question, seen));
@@ -379,7 +413,7 @@ impl Run {
             fs::write(self.world.mac("T").join(&name), &contents).unwrap();
             self.loose.push(contents);
             let phone = self.random.below(2);
-            let item = self.new_item(phone, false, Some(&name));
+            let item = self.new_item(phone, false, Some(("T", &name)));
             self.log.push(format!("add {phone} {item:?}"));
             let operation = NewOperation {
                 device: id(phone),
@@ -488,24 +522,205 @@ impl Run {
         world.connect(phone);
     }
 
-    /// The files in the folder on the Mac that is a target.
+    fn is_unplugged(&self) -> bool {
+        self.world.mac(UNPLUGGED).exists()
+    }
+
+    /// Unplugs the drive with the second target, or connects it again.
+    fn switch_drive(&mut self) {
+        let is_unplugged = self.is_unplugged();
+        self.log
+            .push(format!("switch the drive, was unplugged: {is_unplugged}"));
+        let [plugged, unplugged] = [TARGETS[1], UNPLUGGED].map(|name| self.world.mac(name));
+        if is_unplugged {
+            fs::rename(unplugged, plugged).unwrap();
+        } else {
+            fs::rename(plugged, unplugged).unwrap();
+        }
+    }
+
+    /// The files in the targets on the Mac that are there.
     fn target_files(&self) -> Vec<(String, Vec<u8>)> {
         let mut files = BTreeMap::new();
-        read_folder(&self.world.mac("T"), "", &mut files);
+        for target in TARGETS {
+            let folder = self.world.mac(target);
+            if folder.exists() {
+                read_folder(&folder, &format!("{target}/"), &mut files);
+            }
+        }
         files.into_iter().collect()
+    }
+
+    /// The copies out of these files that a user would move.
+    fn copies(&self, files: &[(String, Vec<u8>)]) -> Vec<(String, Vec<u8>)> {
+        let is_copy = |(path, contents): &&(String, Vec<u8>)| {
+            let name = path.rsplit('/').next().unwrap();
+            let is_known = self.expected.contains(contents) || self.moved.contains(contents);
+            is_known && !name.starts_with('.')
+        };
+        files.iter().filter(is_copy).cloned().collect()
+    }
+
+    /// The user has given a copy another place.
+    fn note_moved(&mut self, contents: &Vec<u8>, can_be_followed: bool) {
+        if !can_be_followed {
+            self.moves.push(contents.clone());
+        }
+        let count = |files: &[Vec<u8>]| files.iter().filter(|file| *file == contents).count();
+        // Another one that wasn't moved still has to stay.
+        let is_last = count(&self.files()) <= count(&self.moves).max(1);
+        let index = self
+            .expected
+            .iter()
+            .position(|expected| expected == contents);
+        let Some(index) = index.filter(|_| is_last) else {
+            return;
+        };
+        // Whatever was edited has neither the number nor the size and date of the copy.
+        if self.edited.contains(contents) {
+            self.loose.push(self.expected.swap_remove(index));
+        } else if can_be_followed {
+            self.renamed.push(contents.clone());
+        } else {
+            self.moved.push(self.expected.swap_remove(index));
+        }
+    }
+
+    /// Adds another file that is to replace what has this name, without a question.
+    fn replace_unseen(&mut self, phone: usize, to_device: bool, place: (&str, &str)) {
+        if self.was_damaged {
+            return;
+        }
+        let item = self.new_item(phone, to_device, Some(place));
+        self.log.push(format!("add {phone} replacing {item:?}"));
+        let operation = NewOperation {
+            device: id(phone),
+            on_conflict: Some(OnConflict::Replace),
+            ..copy_all(vec![item])
+        };
+        self.loose.clear();
+        self.queue().add(operation).unwrap();
+        self.settle();
+    }
+
+    /// The user moves a copy on the Mac, also to another drive.
+    fn move_copy(&mut self) {
+        self.settle();
+        let files = self.target_files();
+        let mut copies = self.copies(&files);
+        // Often it is on the drive that can be unplugged.
+        let is_on_drive = |(path, _): &(String, _)| path.starts_with(TARGETS[1]);
+        if copies.iter().any(is_on_drive) && self.random.chance(60) {
+            copies.retain(is_on_drive);
+        }
+        let Some((old, contents)) = self.random.pick(&copies) else {
+            return;
+        };
+        let into = TARGETS[self.random.below(if self.is_unplugged() { 1 } else { 2 })];
+        let old_name = old.rsplit('/').next().unwrap();
+        let name = if self.random.chance(50) {
+            old_name
+        } else {
+            self.random.pick(&FILE_NAMES).unwrap()
+        };
+        let new = format!("{into}/{name}");
+        if files
+            .iter()
+            .any(|(path, _)| path.eq_ignore_ascii_case(&new))
+        {
+            return;
+        }
+        let can_be_followed = self.random.chance(30);
+        self.log.push(format!(
+            "move {old} to {new}, can be followed: {can_be_followed}"
+        ));
+        let [from, to] = [&old, &new].map(|path| self.world.mac(path));
+        if can_be_followed {
+            fs::rename(&from, &to).unwrap();
+        } else {
+            let time = fs::metadata(&from).unwrap().modified().unwrap();
+            fs::write(&to, &contents).unwrap();
+            let file = fs::File::options().write(true).open(&to).unwrap();
+            file.set_modified(time).unwrap();
+            fs::remove_file(&from).unwrap();
+        }
+        self.note_moved(&contents, can_be_followed);
+        if self.random.chance(40) {
+            self.log.push(format!("create {old}"));
+            let contents = self.new_contents();
+            fs::write(from, &contents).unwrap();
+            self.loose.push(contents);
+        }
+        if into == TARGETS[0] && !self.is_unplugged() && self.random.chance(50) {
+            self.switch_drive();
+        }
+        if self.random.chance(60) {
+            let phone = self.random.below(2);
+            self.replace_unseen(phone, false, (into, name));
+            if self.is_unplugged() && self.random.chance(60) {
+                self.switch_drive();
+                self.answer();
+            }
+        }
+    }
+
+    /// The user renames a copy on a phone, and maybe something else gets its old name.
+    fn rename_on_phone(&mut self) {
+        self.settle();
+        let phone = self.random.below(2);
+        let files = phone_files(&self.world.phones[phone].state());
+        let folder = "/DCIM/Camera/";
+        let is_there = |(path, _): &(String, Vec<u8>)| {
+            path.strip_prefix(folder)
+                .is_some_and(|name| !name.contains('/'))
+        };
+        let files: Vec<_> = files.into_iter().filter(is_there).collect();
+        let Some((old, contents)) = self.random.pick(&self.copies(&files)) else {
+            return;
+        };
+        let new = self.random.pick(&["a.jpg", "b.jpg", "c.jpg"]).unwrap();
+        let path = format!("{folder}{new}");
+        if files.iter().any(|(old, _)| old.eq_ignore_ascii_case(&path)) {
+            return;
+        }
+        let old = old.strip_prefix(folder).unwrap();
+        self.log.push(format!("rename {old} to {new} on {phone}"));
+        {
+            let mut state = self.world.phones[phone].state();
+            for item in state.folders.get_mut(&CAMERA).unwrap() {
+                if let Item::Known(_, entry) = item
+                    && entry.name == old
+                {
+                    entry.name = new.into();
+                }
+            }
+        }
+        self.note_moved(&contents, false);
+        if self.random.chance(50) {
+            self.log.push(format!("create {old} on {phone}"));
+            let contents = self.new_contents();
+            let mut state = self.world.phones[phone].state();
+            state.put(CAMERA, 2_000_000 + self.count, old, Some(DATE), &contents);
+            drop(state);
+            self.loose.push(contents);
+        }
+        if self.random.chance(60) {
+            self.replace_unseen(phone, true, (TARGETS[0], new));
+        }
     }
 
     /// Changes, deletes or adds a file there.
     fn use_folder(&mut self) {
         let files = self.target_files();
         let name = self.random.pick(&FILE_NAMES).unwrap();
+        let name = format!("{}/{name}", TARGETS[0]);
         let is_free = !files
             .iter()
-            .any(|(other, _)| other.eq_ignore_ascii_case(name));
+            .any(|(other, _)| other.eq_ignore_ascii_case(&name));
         if is_free && self.random.chance(60) {
             self.log.push(format!("create {name}"));
             let contents = self.new_contents();
-            fs::write(self.world.mac("T").join(name), &contents).unwrap();
+            fs::write(self.world.mac(&name), &contents).unwrap();
             self.loose.push(contents);
         } else if let Some((name, old)) = self.random.pick(&files) {
             let deletes = self.random.chance(30);
@@ -514,12 +729,15 @@ impl Run {
     }
 
     fn change_file(&mut self, name: &str, old: &Vec<u8>, deletes: bool) {
-        let folder = self.world.mac("T");
+        let folder = self.world.mac("");
         // After a crash, the original can be there too.
         let is_only_one = self.files().iter().filter(|file| *file == old).count() == 1;
         let index = self.expected.iter().position(|expected| expected == old);
         let index = index.filter(|_| is_only_one);
         self.loose.retain(|loose| loose != old);
+        if is_only_one {
+            self.moved.retain(|moved| moved != old);
+        }
         if deletes {
             self.log.push(format!("delete {name}"));
             fs::remove_file(folder.join(name)).unwrap();
@@ -531,13 +749,20 @@ impl Run {
         fs::write(folder.join("new"), &contents).unwrap();
         fs::rename(folder.join("new"), folder.join(name)).unwrap();
         match index {
-            Some(index) => self.expected[index] = contents,
+            Some(index) if self.renamed.contains(old) => {
+                self.expected.swap_remove(index);
+                self.loose.push(contents);
+            }
+            Some(index) => {
+                self.edited.push(contents.clone());
+                self.expected[index] = contents;
+            }
             None => self.loose.push(contents),
         }
     }
 
     fn act(&mut self) {
-        match self.random.below(100) {
+        match self.random.below(125) {
             0..30 => self.add(),
             30..42 => self.answer(),
             42..50 => self.answer_twice(),
@@ -551,6 +776,8 @@ impl Run {
             }
             73..80 => self.restart(false),
             80..82 => self.restart(true),
+            100..115 => self.move_copy(),
+            115..121 => self.rename_on_phone(),
             action => {
                 // The user doesn't touch what is just being copied.
                 self.settle();
@@ -563,7 +790,8 @@ impl Run {
                         self.log.push("reconnect the drive".into());
                         self.world.hooks.drives.fetch_add(1000, Ordering::Release);
                     }
-                    _ => self.use_folder(),
+                    92..100 => self.use_folder(),
+                    _ => self.switch_drive(),
                 }
             }
         }
@@ -581,6 +809,10 @@ fn run(seed: u64) -> usize {
         }
     }
     // Everything that waits gets its chance to do harm.
+    run.settle();
+    if run.is_unplugged() {
+        run.switch_drive();
+    }
     for _ in 0..3 {
         run.resume();
         run.settle();

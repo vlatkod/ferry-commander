@@ -19,8 +19,7 @@ use super::record::{OriginalIs, SavedFile, Unfinished};
 use super::{QueueLeftover, Route, TransferError};
 use crate::follow::{Follow, Stamp, Survey, Temporary, Version};
 use crate::guard::{
-    DeviceCopy, Findings, Found, Guard, Ledger, Locate, Located, MacCopy, Numbers, Twin,
-    storage_key,
+    DeviceCopy, Findings, Found, Guard, Ledger, Locate, Located, MacCopy, Numbers, StorageKey, Twin,
 };
 use crate::mac_folder::{MacItem, Replaceable};
 use crate::moving::delete_empty_mac_folder;
@@ -243,7 +242,7 @@ impl Worker<'_> {
                 if job.is_first_look {
                     let is_there = |twin: &Twin| match twin {
                         Twin::Mac(copy) => is_in_place(copy, locate(copy)),
-                        Twin::Device(_) => false,
+                        Twin::Device(..) => false,
                     };
                     let twins = &mut findings.twins;
                     twins.retain(|_, twins| !twins.iter().all(is_there));
@@ -289,7 +288,7 @@ impl Worker<'_> {
                 let (survey, _) = survey.await?;
                 let mut findings = guard.into_findings();
                 if job.is_first_look {
-                    drop_twins_in_place(session, storage.id, &mut findings).await?;
+                    drop_twins_in_place(&link, self.device, storage, &mut findings).await?;
                 }
                 Ok(prepared(survey, plan.total(), findings))
             }
@@ -620,7 +619,7 @@ impl Worker<'_> {
             });
             let keeps_both = job.decision == Some(OnConflict::KeepBoth);
             let path = into.child(file)?.to_string();
-            let place = storage_key(self.device, &job.storage);
+            let place = StorageKey::new(self.device, &job.storage);
             let ledger = Arc::clone(&self.shared.board().ledger);
             if let Some(seen) = seen
                 && !keeps_both
@@ -683,7 +682,7 @@ impl Job {
             Route::ToMac { into, .. } => into,
             Route::ToDevice { .. } => Path::new(""),
         };
-        let storage = storage_key(device, &self.storage);
+        let storage = StorageKey::new(device, &self.storage);
         Guard::new(ledger, &self.answer, into.into(), storage, locate)
     }
 }
@@ -1048,42 +1047,65 @@ fn open_below(folder: &MacFolder, names: &[String]) -> Result<Below, PullError> 
     Ok(Below::Folder(below))
 }
 
-/// Looks for a copy that this queue has made.
 /// Whether a copy is still where it was made, so that a file somewhere else isn't it.
 fn is_in_place(copy: &MacCopy, now: Option<Located>) -> bool {
     let file = now.and_then(|now| now.file);
     file.is_some_and(|file| file.1 == copy.numbers.file.1)
 }
 
-/// Like [`is_in_place`], for copies on the device.
+/// Like [`is_in_place`], for copies on the device. Their numbers change, so what has the
+/// name of a copy has to look like it too. `target` is the storage of the transfer.
 async fn drop_twins_in_place(
-    session: &Arc<Session>,
-    storage: StorageId,
+    link: &Link,
+    device: &DeviceId,
+    target: &Storage,
     findings: &mut Findings,
 ) -> Result<(), End> {
+    let session = &link.session;
+    let key = StorageKey::new(device, target);
+    let find = |other: &StorageKey| {
+        if *other == key {
+            return Some(target.id);
+        }
+        let is_same = |storage: &&Storage| StorageKey::new(device, storage) == *other;
+        let mut same = link.storages.iter().filter(is_same);
+        let found = same.next().map(|storage| storage.id);
+        found.filter(|_| same.next().is_none())
+    };
     let mut folders = HashMap::new();
     let twins = std::mem::take(&mut findings.twins);
     for (original, copies) in twins {
         let mut is_there = true;
-        for copy in &copies {
-            let path = match copy {
-                Twin::Device(path) => DevicePath::new(path)?,
-                Twin::Mac(_) => continue,
-            };
-            let Some((folder, name)) = path.split() else {
+        // One file can't be two copies.
+        let mut places = HashSet::new();
+        for twin in &copies {
+            let Twin::Device(storage, copy) = twin else {
                 continue;
             };
-            let key = folder.to_string();
+            let path = DevicePath::new(&copy.path)?;
+            let Some((storage, (folder, name))) = find(storage).zip(path.split()) else {
+                is_there = false;
+                continue;
+            };
+            let key = (storage, folder.to_string());
             if !folders.contains_key(&key) {
                 let names = match session.find_folder(storage, &folder).await {
                     Ok(folder) => session.names(folder).await?,
-                    Err(Error::NotFound) => None,
+                    Err(Error::NotFound | Error::NotAFolder) => None,
                     Err(error) => return Err(error.into()),
                 };
                 folders.insert(key.clone(), names);
             }
             let names = folders.get(&key).and_then(Option::as_ref);
-            is_there &= names.is_some_and(|names| names.contains_key(name));
+            let seen = names.and_then(|names| names.get(name));
+            is_there &= places.insert((storage, &copy.path))
+                && seen.is_some_and(|seen| {
+                    !seen.is_folder
+                        && !seen.is_duplicate
+                        && seen.size == copy.size
+                        && seen.modified.is_some()
+                        && seen.modified == copy.modified
+                });
         }
         if !is_there {
             findings.twins.insert(original, copies);
@@ -1092,6 +1114,7 @@ async fn drop_twins_in_place(
     Ok(())
 }
 
+/// Looks for a copy that this queue has made.
 fn locate(shared: &Shared, copy: &MacCopy) -> Option<Located> {
     let into = open_folder(shared, &copy.into).ok()?;
     let Ok(Below::Folder(folder)) = open_below(&into.folder, &copy.folders) else {

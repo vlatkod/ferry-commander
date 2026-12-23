@@ -131,6 +131,29 @@ impl Numbers {
     }
 }
 
+/// What a storage is called here. Its number changes, so it is recognised like
+/// `find_storage` in the queue does it. Two that look the same count as one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub(crate) struct StorageKey {
+    device: String,
+    storage: String,
+}
+
+impl StorageKey {
+    pub(crate) fn new(device: &DeviceId, storage: &Storage) -> Self {
+        let Storage {
+            name,
+            removable,
+            capacity,
+            ..
+        } = storage;
+        Self {
+            device: device.key().into(),
+            storage: format!("{name:?} {removable} {capacity}"),
+        }
+    }
+}
+
 /// A copy on a device, as it was when it was made.
 #[derive(Debug, Clone)]
 pub(crate) struct DeviceCopy {
@@ -143,8 +166,8 @@ pub(crate) struct DeviceCopy {
 #[derive(Debug)]
 pub(crate) enum Twin {
     Mac(Arc<MacCopy>),
-    /// Its path on the same device and storage.
-    Device(String),
+    /// On the same device, but maybe on another storage.
+    Device(StorageKey, DeviceCopy),
 }
 
 /// What a guard has noticed, by the path of the original.
@@ -155,7 +178,7 @@ pub(crate) struct Findings {
     pub(crate) files: Answer,
     /// Those that could be an earlier copy that can't be looked up.
     pub(crate) missing: HashSet<String>,
-    /// Those that look like an earlier copy.
+    /// Those that look like an earlier copy, also if they are in `missing`.
     pub(crate) twins: HashMap<String, Vec<Twin>>,
 }
 
@@ -181,10 +204,10 @@ struct Copies {
     numbers: HashMap<u64, Vec<Arc<MacCopy>>>,
     /// The same ones by size.
     sizes: HashMap<u64, Vec<Arc<MacCopy>>>,
-    /// From [`place_on_device`].
-    on_device: HashSet<String>,
-    /// By storage and size, without empty ones.
-    device_sizes: HashMap<(String, u64), Vec<DeviceCopy>>,
+    /// By storage and [`fold`]ed path.
+    on_device: HashSet<(StorageKey, String)>,
+    /// By device and size, without empty ones.
+    device_sizes: HashMap<(String, u64), Vec<(StorageKey, DeviceCopy)>>,
 }
 
 impl Ledger {
@@ -196,21 +219,19 @@ impl Ledger {
         self.copies().add(copy);
     }
 
-    /// `storage` is from [`storage_key`].
-    pub(crate) fn add_on_device(&self, storage: &str, copy: DeviceCopy) {
+    pub(crate) fn add_on_device(&self, storage: &StorageKey, copy: DeviceCopy) {
         let mut copies = self.copies();
-        copies
-            .on_device
-            .insert(place_on_device(storage, &copy.path));
+        copies.on_device.insert((storage.clone(), fold(&copy.path)));
         if copy.size > 0 {
-            let same = copies.device_sizes.entry((storage.into(), copy.size));
-            same.or_default().push(copy);
+            let same = (storage.device.clone(), copy.size);
+            let same = copies.device_sizes.entry(same).or_default();
+            same.push((storage.clone(), copy));
         }
     }
 
     /// Whether the file with this path on a device is a copy.
-    pub(crate) fn has_on_device(&self, storage: &str, path: &str) -> bool {
-        let place = place_on_device(storage, path);
+    pub(crate) fn has_on_device(&self, storage: &StorageKey, path: &str) -> bool {
+        let place = (storage.clone(), fold(path));
         self.copies().on_device.contains(&place)
     }
 
@@ -248,31 +269,17 @@ impl Copies {
         same.map(|copy| Twin::Mac(Arc::clone(copy))).collect()
     }
 
-    fn twins_on_device(&self, storage: &str, file: &Seen) -> Vec<Twin> {
-        let same = self.device_sizes.get(&(storage.into(), file.size));
-        let same = same.into_iter().flatten().filter(|copy| {
+    /// On all storages, because a copy can be moved from a card to the phone.
+    fn twins_on_device(&self, storage: &StorageKey, file: &Seen) -> Vec<Twin> {
+        let same = (storage.device.clone(), file.size);
+        let same = self.device_sizes.get(&same).into_iter().flatten();
+        let same = same.filter(|(_, copy)| {
             let dates = copy.modified.zip(file.modified);
             dates.is_none_or(|(copy, file)| copy == file)
         });
-        same.map(|copy| Twin::Device(copy.path.clone())).collect()
+        same.map(|(storage, copy)| Twin::Device(storage.clone(), copy.clone()))
+            .collect()
     }
-}
-
-/// What a storage is called here. Its number changes, so it is recognised like
-/// `find_storage` in the queue does it. Two that look the same count as one.
-pub(crate) fn storage_key(device: &DeviceId, storage: &Storage) -> String {
-    let Storage {
-        name,
-        removable,
-        capacity,
-        ..
-    } = storage;
-    format!("{:?} {name:?} {removable} {capacity}", device.key())
-}
-
-/// What a file on a device is called here.
-fn place_on_device(storage: &str, path: &str) -> String {
-    format!("{storage} {}", fold(path))
 }
 
 /// The guard of one running copy.
@@ -282,8 +289,7 @@ pub(crate) struct Guard<'a> {
     answer: Option<&'a Answer>,
     /// The target on the Mac.
     into: Arc<Path>,
-    /// From [`storage_key`].
-    storage: String,
+    storage: StorageKey,
     /// `None` if nothing can have changed since the copies were made.
     locate: Option<&'a Locate<'a>>,
     findings: Mutex<Findings>,
@@ -296,7 +302,7 @@ impl<'a> Guard<'a> {
             ledger,
             answer: None,
             into: Path::new("").into(),
-            storage: String::new(),
+            storage: StorageKey::default(),
             locate: None,
             findings: Mutex::default(),
         }
@@ -306,7 +312,7 @@ impl<'a> Guard<'a> {
         ledger: &'a Ledger,
         answer: &'a Answer,
         into: Arc<Path>,
-        storage: String,
+        storage: StorageKey,
         locate: &'a Locate<'a>,
     ) -> Self {
         Self {
@@ -458,7 +464,9 @@ impl Locked<'_> {
                 self.guard.is_covered(original, found, twins)
             }
             None => {
-                self.guard.note(original, found, true, Vec::new());
+                // Once the copy can be looked up, nobody looks for these any more.
+                let twins = self.copies.twins_on_mac(old);
+                self.guard.note(original, found, true, twins);
                 Verdict::Missing
             }
         }
@@ -546,7 +554,13 @@ mod tests {
                 file: file.map(|file| file.identity()),
             })
         };
-        let guard = Guard::new(&ledger, &answer, folder.into(), String::new(), &locate);
+        let guard = Guard::new(
+            &ledger,
+            &answer,
+            folder.into(),
+            StorageKey::default(),
+            &locate,
+        );
         let verdict = guard.verdict_on_mac(&here, name, "original", &old);
         (verdict, guard.into_findings())
     }

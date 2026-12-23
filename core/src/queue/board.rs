@@ -21,7 +21,7 @@ use super::{
     TransferOutcome, TransferState,
 };
 use crate::follow::{Space, Survey, Temporary, Version};
-use crate::guard::{Answer, DeviceCopy, Findings, Ledger, MacCopy, storage_key};
+use crate::guard::{Answer, DeviceCopy, Findings, Ledger, MacCopy, StorageKey};
 use crate::{
     DeviceId, DeviceSnapshot, DeviceStatus, EntryKind, KeptReason, OnConflict, Progress, Stop,
     Storage, StorageId,
@@ -1445,7 +1445,7 @@ fn remember(ledger: &Ledger, saved: &Saved, file: &SavedFile) {
             }
         }
         Route::ToDevice { .. } => {
-            let storage = storage_key(&saved.device, &saved.storage);
+            let storage = StorageKey::new(&saved.device, &saved.storage);
             let copy = DeviceCopy {
                 path: file.copy.clone(),
                 size: file.original.size,

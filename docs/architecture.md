@@ -431,7 +431,7 @@ After a move, the copy is the only one there is. So there is one rule, and one f
 | Not put there by this queue | The guard knows every copy by folder and name, and on the Mac also by the number of the file. So a copy that was edited still counts, although many apps give it a new number, and so does one that got another name on the Mac |
 | Not known: earlier copy | Its folder can't be opened, for example because the drive is away, or there is another one in its place. The transfer waits as `EarlierCopyMissing`. Once the folder is back, "Try Again" continues with the same answer. "Keep both" and "Skip" work at once |
 | Not known: damaged file | The user is asked again |
-| Looks like a copy | Size and date are those of a copy that isn't where it was made. If "Replace" was given in advance, the user is asked once. Then the answer counts |
+| Looks like a copy | Size and date are those of a copy that isn't where it was made, or whose folder can't be opened. If "Replace" was given in advance, the user is asked once. Then the answer counts |
 
 The number of a drive on the Mac changes when it is connected again, and so does that of a
 storage of a phone. So the guard opens the folders of earlier copies again, and tells
@@ -442,6 +442,11 @@ A file that the queue made is not replaced: the transfer says `NameTaken` for it
 somebody renamed or moved on a phone, or moved to another drive, can only be recognised by
 its size and date. If those have changed too, for example because it was edited, it counts
 like any other file there. If the phone gives no dates, the size alone has to do.
+
+On a phone, this looks at the copies on all its storages, because a file can be moved from
+the card to the phone. A copy only counts as still in its place if the file there has its
+size and date: another file could have got its old name. The guard doesn't recognise a copy
+that was moved from one phone to another, or between a phone and the Mac.
 
 ## The two Mac app versions
 

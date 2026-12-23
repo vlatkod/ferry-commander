@@ -756,14 +756,37 @@ enum Fate {
     Moved,
     /// The same, and the phone gives no dates.
     MovedWithoutDate,
+    /// The same, and then another file gets the name `a.jpg`.
+    NameTaken { has_same_size: bool },
+    /// The copy was on a card, and is moved from there to the phone.
+    MovedFromCard,
     /// It stays, and there was a file with the same contents in the place of `b.jpg`.
     HasTwin,
+    /// The same, and the phone gives no dates.
+    HasTwinWithoutDate,
+}
+
+impl Fate {
+    fn stays(self) -> bool {
+        matches!(self, Self::HasTwin | Self::HasTwinWithoutDate)
+    }
+
+    fn has_date(self) -> bool {
+        !matches!(self, Self::MovedWithoutDate | Self::HasTwinWithoutDate)
+    }
+}
+
+/// Changes what the queue has saved, while it doesn't run.
+fn change_records(world: &World, change: impl Fn(&mut Record)) {
+    let folder = world.files.path().join("queue");
+    let (mut journal, mut loaded) = Journal::open(&folder, world.app.file_name()).unwrap();
+    loaded.records.iter_mut().for_each(change);
+    journal.rewrite(loaded.records.into_iter()).unwrap();
 }
 
 /// Returns how often the user was asked.
 fn check_moved_copy(to_device: bool, fate: Fate) -> usize {
     let world = World::new();
-    let date = (fate != Fate::MovedWithoutDate).then_some(DATE);
     let items = if to_device {
         world.write("Out/a.jpg", &contents(1));
         world.write("Out/b.jpg", &contents(2));
@@ -783,28 +806,52 @@ fn check_moved_copy(to_device: bool, fate: Fate) -> usize {
     queue.pause(&[second]);
     world.report(0, true);
     queue.wait_for(|s| s.transfers[0].state == TransferState::Done);
+    queue.end();
+    let taken = match fate {
+        Fate::NameTaken {
+            has_same_size: true,
+        } => Some(vec![7; contents(1).len()]),
+        Fate::NameTaken { .. } => Some(contents(7)),
+        _ => None,
+    };
     if to_device {
         let mut state = world.state();
         let items = state.folders.get_mut(&CAMERA).unwrap();
-        let given = items.iter().find_map(|item| match item {
-            Item::Known(_, entry) if entry.name == "a.jpg" => Some(entry.modified),
-            _ => None,
-        });
-        if fate != Fate::HasTwin {
+        let mut given = None;
+        for item in items.iter_mut() {
+            if let Item::Known(_, entry) = item {
+                entry.modified = entry.modified.filter(|_| fate.has_date());
+                given = entry.modified;
+            }
+        }
+        if !fate.stays() {
             items.clear();
         }
-        let given = date.and(given.unwrap());
         state.put(CAMERA, 50, "b.jpg", given, &contents(1));
+        if let Some(taken) = taken {
+            state.put(CAMERA, 51, "a.jpg", Some(DATE), &taken);
+        }
     } else {
         let [a, b] = ["a.jpg", "b.jpg"].map(|name| world.mac(name));
         let time = fs::metadata(&a).unwrap().modified().unwrap();
         fs::copy(&a, &b).unwrap();
         let file = fs::File::options().write(true).open(&b).unwrap();
         file.set_modified(time).unwrap();
-        if fate != Fate::HasTwin {
+        if !fate.stays() {
             fs::remove_file(&a).unwrap();
         }
+        if let Some(taken) = taken {
+            fs::write(&a, taken).unwrap();
+        }
     }
+    change_records(&world, |record| match record {
+        Record::Transfer(saved) if saved.id != second.0 && fate == Fate::MovedFromCard => {
+            saved.storage.name = "Card".into();
+        }
+        Record::File { file, .. } if !fate.has_date() => file.modified = None,
+        _ => {}
+    });
+    let queue = world.open();
     queue.resume(&[second]);
     let mut count = 0;
     while queue.wait_for_answer(second).state == TransferState::Asking {
@@ -826,6 +873,119 @@ fn a_file_that_looks_like_a_moved_copy_is_asked_about_once() {
         assert_eq!(check_moved_copy(to_device, Fate::HasTwin), 0);
     }
     assert_eq!(check_moved_copy(true, Fate::MovedWithoutDate), 1);
+    // The size alone doesn't prove that the copy is still there.
+    assert_eq!(check_moved_copy(true, Fate::HasTwinWithoutDate), 1);
+}
+
+#[test]
+fn a_moved_copy_is_asked_about_although_its_old_name_is_taken() {
+    for has_same_size in [false, true] {
+        for to_device in [false, true] {
+            let fate = Fate::NameTaken { has_same_size };
+            assert_eq!(check_moved_copy(to_device, fate), 1);
+        }
+    }
+}
+
+#[test]
+fn a_copy_that_was_moved_from_a_card_is_asked_about() {
+    assert_eq!(check_moved_copy(true, Fate::MovedFromCard), 1);
+}
+
+/// One was renamed on the phone, and then the next one got its old name. All have the same
+/// size and date.
+#[test]
+fn a_file_is_not_taken_for_two_copies() {
+    let world = World::new();
+    let all = [1, 2, 3].map(|number| vec![number; 1600]);
+    let time = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_780_000_000);
+    let items = ["1/a.jpg", "2/a.jpg", "3/b.jpg"];
+    for (path, contents) in items.iter().zip(&all) {
+        world.write(path, contents);
+        let file = fs::File::options().write(true).open(world.mac(path));
+        file.unwrap().set_modified(time).unwrap();
+    }
+    world.source.remove(&id(0));
+    let queue = world.open();
+    let ids = items.map(|path| {
+        let item = world.to_device(path);
+        let operation = move_all(vec![item], Some(OnConflict::Replace));
+        queue.add(operation).unwrap();
+        queue.last()
+    });
+    queue.pause(&ids);
+    world.report(0, true);
+    let resume = |id| {
+        queue.resume(&[id]);
+        queue.wait_for_answer(id).state
+    };
+    assert_eq!(resume(ids[0]), TransferState::Done);
+    for item in world.state().folders.get_mut(&CAMERA).unwrap() {
+        if let Item::Known(_, entry) = item {
+            entry.name = "b.jpg".into();
+        }
+    }
+    assert_eq!(resume(ids[1]), TransferState::Done);
+    assert_eq!(resume(ids[2]), TransferState::Asking);
+    queue.end();
+    for contents in &all {
+        assert_kept(&world, contents);
+    }
+}
+
+/// The user has moved the only copy to another drive, and the drive where it was made is
+/// away when the next file with this name comes.
+#[test]
+fn a_moved_copy_is_asked_about_although_its_drive_is_away() {
+    let world = World::new();
+    world.put(10, "a.jpg", &contents(1));
+    let mut second = add_second_folder(&world);
+    let mut first = world.file_to_mac("a.jpg");
+    let [old, new, away] = ["Old", "New", "Away"].map(|name| world.mac(name));
+    for (item, folder) in [(&mut first, &old), (&mut second, &new)] {
+        fs::create_dir(folder).unwrap();
+        let Route::ToMac { into, .. } = item else {
+            panic!("a copy to the Mac")
+        };
+        into.clone_from(folder);
+    }
+    world.source.remove(&id(0));
+    let queue = world.open();
+    queue.add(move_all(vec![first], None)).unwrap();
+    let operation = move_all(vec![second], Some(OnConflict::Replace));
+    queue.add(operation).unwrap();
+    let second = queue.last();
+    queue.pause(&[second]);
+    world.report(0, true);
+    queue.wait_for(|s| s.transfers[0].state == TransferState::Done);
+
+    let time = fs::metadata(old.join("a.jpg")).unwrap().modified().unwrap();
+    fs::copy(old.join("a.jpg"), new.join("a.jpg")).unwrap();
+    let file = fs::File::options().write(true).open(new.join("a.jpg"));
+    file.unwrap().set_modified(time).unwrap();
+    fs::remove_file(old.join("a.jpg")).unwrap();
+    fs::rename(&old, &away).unwrap();
+
+    queue.resume(&[second]);
+    let transfer = queue.wait_for_answer(second);
+    if transfer.state == TransferState::EarlierCopyMissing {
+        // Without a question, the answer in advance would count now.
+        fs::rename(&away, &old).unwrap();
+        queue.retry(&[second]);
+        queue.wait_for_answer(second);
+        assert_kept(&world, &contents(1));
+    }
+    assert_eq!(transfer.state, TransferState::Asking);
+    // Once the user has seen it, the answer counts as soon as it can.
+    queue.answer(second, OnConflict::Replace);
+    let state = queue.wait_for_answer(second).state;
+    assert_eq!(state, TransferState::EarlierCopyMissing);
+    assert_kept(&world, &contents(1));
+    fs::rename(&away, &old).unwrap();
+    queue.retry(&[second]);
+    assert_eq!(queue.wait_for_answer(second).state, TransferState::Done);
+    queue.end();
+    assert_eq!(world.mac_files(), map([("New/a.jpg", contents(9))]));
 }
 
 /// The app was killed after a copy had its name, before that was noted. Two transfers want
