@@ -16,11 +16,11 @@ tables below say which parts exist. The behaviour each part must have is in
 | `core/` | Rust: devices, MTP, transfer queue, import history | Started. Most of this is not built yet |
 | `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. No full-screen interface yet |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
-| `site/` | Website for GitHub Pages | Exists |
+| `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building or releasing guide yet |
 | Swift binding crate | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Planned |
 | `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Planned |
-| `.github/` | Workflows, issue and pull request templates | Started. No release or website workflow yet |
+| `.github/` | Workflows, website link check, issue and pull request templates | Started. No release workflow yet |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
 
 Releases to Homebrew go through a separate tap repository,

@@ -1,0 +1,133 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Checks the links in the website and publishes it with GitHub Pages (WEB-1 to
+# WEB-5). Pull requests run only the link check. They can come from forks, so
+# that job gets read access to the code and no secrets, as in ci.yml (CI-3).
+name: Pages
+
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - ".github/scripts/**"
+      - ".github/workflows/pages.yml"
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  links:
+    name: Check links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The base URL lets the check map the site's own absolute addresses (og:image)
+      # onto its files. Other absolute URLs are not fetched.
+      - name: Check local links, images and anchors
+        run: python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/tether-commander/
+
+  build:
+    name: Build the site
+    needs: links
+    # Pull requests stop after the link check.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find the version to show
+        env:
+          # Empty unless the workflow runs for a published release. The tag is
+          # untrusted text: it is only read from here and matched against a strict pattern.
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if [ -z "$tag" ]; then
+            # Drafts and pre-releases are not "latest". No release yet is a 404, which
+            # means the site is built without a version.
+            status=0
+            tag=$(gh api "repos/$REPOSITORY/releases/latest" --jq .tag_name 2>"$RUNNER_TEMP/gh-error") || status=$?
+            if [ "$status" -ne 0 ]; then
+              if grep -q "HTTP 404" "$RUNNER_TEMP/gh-error"; then
+                tag=""
+              else
+                cat "$RUNNER_TEMP/gh-error" >&2
+                exit 1
+              fi
+            fi
+          fi
+
+          version=""
+          if [ -n "$tag" ]; then
+            if [[ "$tag" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              version="${BASH_REMATCH[1]}"
+            else
+              echo "::warning::The latest release tag is not a version number, so the site shows no version"
+            fi
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Copy the site and add the version
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          cp -R site _site
+          # Without a version the placeholder stays an HTML comment, so the pages look
+          # exactly as they did. $VERSION holds only digits and dots, checked above.
+          if [ -n "$VERSION" ]; then
+            find _site -name '*.html' -exec sed -i "s|<!-- tether-version -->|<span> Version $VERSION.</span>|" {} +
+          fi
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: build
+    # GitHub Pages on the free plan serves only public repositories. While this one is
+    # private the job is skipped rather than failed. Once the owner makes the repository
+    # public, the next push or release publishes the site (WEB-4).
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # A newer deployment waits for the running one instead of cancelling it.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
