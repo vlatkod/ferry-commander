@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Writes copies into folders on the Mac.
+//! Writes copies into folders on the Mac, and reads files from there.
 //!
 //! Everything is opened relative to a folder that is already open, one name at a
 //! time and without following symbolic links. So no name from a device can lead
@@ -15,6 +15,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use jiff::Timestamp;
 use jiff::civil;
 use jiff::tz::{Offset, TimeZone};
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, Stat, XattrFlags};
@@ -23,6 +24,10 @@ use rustix::io::Errno;
 use crate::device::stable_hash;
 use crate::{DateTime, DeviceId, DevicePath, OnConflict, PullError, StorageId};
 
+mod read;
+
+pub(crate) use read::{Copied, MacItem, Original, is_same_date};
+
 /// The extended attribute of a temporary file that says what it is a copy of.
 #[cfg(target_vendor = "apple")]
 const RECORD: &str = "dev.tether.unfinished-copy";
@@ -30,13 +35,22 @@ const RECORD: &str = "dev.tether.unfinished-copy";
 #[cfg(not(target_vendor = "apple"))]
 const RECORD: &str = "user.dev.tether.unfinished-copy";
 
+/// The tags that the Finder shows, in the form in which it stores them.
+#[cfg(target_vendor = "apple")]
+const TAGS: &str = "com.apple.metadata:_kMDItemUserTags";
+#[cfg(not(target_vendor = "apple"))]
+const TAGS: &str = "user.dev.tether.tags";
+
+/// Far more than any real list of tags needs, in bytes.
+const MAX_TAGS: usize = 64 * 1024;
+
 /// After this many bytes, what has arrived is made safe from a crash.
 const SAVE_EVERY: u64 = 256 * 1024 * 1024;
 
 /// The longest name that every Mac file system can store, in bytes.
 const MAX_NAME: usize = 255;
 
-/// A folder on the Mac to copy into.
+/// A folder on the Mac to copy into, or from.
 ///
 /// It stays the same folder if it is renamed or moved while it is in use.
 #[derive(Debug)]
@@ -90,6 +104,26 @@ impl MacFolder {
         Ok(self.stat(name).map_err(name_error)?.is_some())
     }
 
+    /// The file that a copy called `name` would replace. Anything else with that name
+    /// is in the way.
+    pub(crate) fn replaceable(&self, name: &str) -> Result<Option<Replaceable>, PullError> {
+        check_name(name)?;
+        match self.stat(name).map_err(name_error)? {
+            Some(stat) if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile => {
+                Err(PullError::NameTaken)
+            }
+            found => Ok(found.map(Replaceable)),
+        }
+    }
+
+    /// Whether two names stand for the same file on this disk.
+    pub(crate) fn is_same(&self, a: &str, b: &str) -> Result<bool, Errno> {
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        // While it is open, its number can't change.
+        let file = File::from(rustix::fs::openat(&self.0, a, flags, Mode::empty())?);
+        self.is_at(b, &file)
+    }
+
     /// Tells this folder apart from all others that exist at the same time.
     pub(crate) fn identity(&self) -> Result<(u64, u64), PullError> {
         let metadata = File::from(self.0.try_clone()?).metadata()?;
@@ -114,11 +148,19 @@ impl MacFolder {
         Ok(self.find_unfinished(source)?.map_or(0, |(_, _, kept)| kept))
     }
 
-    /// Continues the unfinished copy of this source, or starts a new one.
-    pub(crate) fn partial(&self, source: Source) -> Result<Partial<'_>, PullError> {
+    /// Continues the unfinished copy of this source, or starts a new one. `old` is the
+    /// file that it will replace.
+    pub(crate) fn partial(
+        &self,
+        source: Source,
+        old: Option<&Replaceable>,
+    ) -> Result<Partial<'_>, PullError> {
+        // Whoever opens the file in time can read everything that is written to it
+        // later. So at first it is private if the old file may be.
+        let mode = Mode::from_raw_mode(if old.is_some() { 0o600 } else { 0o666 });
         let (name, file, len) = match self.find_unfinished(&source)? {
             Some(found) => found,
-            None => self.create_unfinished(&source)?,
+            None => self.create_unfinished(&source, mode)?,
         };
         let mut partial = Partial {
             folder: self,
@@ -129,6 +171,9 @@ impl MacFolder {
             saved: 0,
             fate: Fate::Keep,
         };
+        if let Some(old) = old {
+            partial.hide_like(old)?;
+        }
         partial.cut(len)?;
         // Without the note, which some file systems can't store, the file can't be
         // recognised later.
@@ -141,7 +186,10 @@ impl MacFolder {
     /// Finds this source's temporary file, and the number of its bytes that can be
     /// trusted. That is 0 if the source has changed.
     ///
-    /// The file is locked until it is closed, so two copies never share one.
+    /// The file is locked until it is closed, so two copies never share one. If this
+    /// program starts another one, that holds the lock too for a moment. Then this
+    /// takes the file for one in use, and the copy starts again in a second file.
+    /// A lock can only ever keep a file from being used, so nothing else happens.
     ///
     /// An empty file without a note is used too, but only if there is nothing
     /// better. It is left over from a crash right after it was created, or another
@@ -172,7 +220,11 @@ impl MacFolder {
         Ok(empty)
     }
 
-    fn create_unfinished(&self, source: &Source) -> Result<(String, File, u64), PullError> {
+    fn create_unfinished(
+        &self,
+        source: &Source,
+        mode: Mode,
+    ) -> Result<(String, File, u64), PullError> {
         let flags = OFlags::RDWR
             | OFlags::CREATE
             | OFlags::EXCL
@@ -181,8 +233,7 @@ impl MacFolder {
             | OFlags::CLOEXEC;
         for number in 0..100 {
             let name = source.temporary_name(number);
-            let file = match rustix::fs::openat(&self.0, &*name, flags, Mode::from_raw_mode(0o666))
-            {
+            let file = match rustix::fs::openat(&self.0, &*name, flags, mode) {
                 Ok(file) => File::from(file),
                 Err(Errno::EXIST) => continue,
                 Err(error) => return Err(error.into()),
@@ -301,6 +352,65 @@ impl MacFolder {
     }
 }
 
+/// A file that a copy can replace, as it was when it was looked at.
+#[derive(Clone, Copy)]
+pub(crate) struct Replaceable(Stat);
+
+impl Replaceable {
+    pub(crate) fn identity(&self) -> (u64, u64) {
+        identity(&self.0)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.st_size == 0
+    }
+
+    /// Whether the same file has other names too.
+    pub(crate) fn has_links(&self) -> bool {
+        self.0.st_nlink > 1
+    }
+
+    /// The bytes that become free when it is deleted. After "Duplicate" on APFS it
+    /// can be less, which only shows at the next check of the free space.
+    pub(crate) fn space(&self) -> u64 {
+        if self.has_links() {
+            return 0;
+        }
+        let stored = u64::try_from(self.0.st_blocks).unwrap_or(0);
+        let size = u64::try_from(self.0.st_size).unwrap_or(0);
+        size.min(stored.saturating_mul(512))
+    }
+
+    /// Who may read and write it. Not the bits that let a program run as someone
+    /// else, because the new contents come from elsewhere.
+    fn mode(&self) -> Mode {
+        Mode::from_raw_mode(self.0.st_mode) & (Mode::RWXU | Mode::RWXG | Mode::RWXO)
+    }
+
+    /// Whether it is still the same file with the same contents.
+    fn is(&self, other: &Self) -> bool {
+        let version = |stat: &Stat| {
+            let modified = (stat.st_mtime, stat.st_mtime_nsec);
+            (stat.st_dev, stat.st_ino, stat.st_size, modified)
+        };
+        version(&self.0) == version(&other.0)
+    }
+}
+
+/// Tells a file or folder apart from all others that exist at the same time.
+#[allow(
+    clippy::unnecessary_cast,
+    clippy::cast_sign_loss,
+    reason = "the types depend on the system"
+)]
+fn identity(stat: &Stat) -> (u64, u64) {
+    #[cfg(test)]
+    if faults::RENUMBERS_EMPTY.get() && stat.st_size == 0 {
+        return faults::new_identity();
+    }
+    (stat.st_dev as u64, stat.st_ino as u64)
+}
+
 /// What a temporary file is a copy of.
 #[derive(Debug, Clone)]
 pub(crate) struct Source {
@@ -391,6 +501,7 @@ enum Fate {
 pub(crate) struct Placed {
     pub(crate) name: String,
     pub(crate) date_kept: bool,
+    pub(crate) identity: (u64, u64),
 }
 
 impl Partial<'_> {
@@ -484,8 +595,12 @@ impl Partial<'_> {
             {
                 Ok(()) => break,
                 Err(Errno::EXIST) if on_conflict == OnConflict::Skip => return Ok(None),
+                Err(Errno::EXIST) if on_conflict == OnConflict::Replace => {
+                    self.replace(&name, size)?;
+                    break;
+                }
                 Err(Errno::EXIST) if number < 10_000 => {
-                    name = numbered(&original, number);
+                    name = numbered(&original, number, MAX_NAME);
                     number += 1;
                 }
                 Err(error) => return Err(name_error(error)),
@@ -504,7 +619,153 @@ impl Partial<'_> {
                 detail: "the finished copy was changed or moved".into(),
             });
         }
-        Ok(Some(Placed { name, date_kept }))
+        let identity = identity(&rustix::fs::fstat(&self.file)?);
+        Ok(Some(Placed {
+            name,
+            date_kept,
+            identity,
+        }))
+    }
+
+    /// Puts the checked copy in the place of the file called `name`.
+    ///
+    /// The two files trade their names in one step, so at every moment one of them
+    /// has the final name and is complete. The old one is deleted at the very end.
+    fn replace(&self, name: &str, size: u64) -> Result<(), PullError> {
+        let folder = self.folder;
+        // Nothing is there if only the name's companion was in the way.
+        let old = folder.replaceable(name)?.ok_or(PullError::NameTaken)?;
+        #[cfg(test)]
+        faults::reach(faults::Moment::Replacing);
+        let exchange = || {
+            #[cfg(test)]
+            if faults::NO_EXCHANGE.get() {
+                return Err(Errno::NOTSUP);
+            }
+            #[cfg(test)]
+            if faults::ONLY_CLAIMS_EXCHANGE.get() {
+                return rustix::fs::renameat(&folder.0, &*self.name, &folder.0, name);
+            }
+            rustix::fs::renameat_with(
+                &folder.0,
+                &*self.name,
+                &folder.0,
+                name,
+                RenameFlags::EXCHANGE,
+            )
+        };
+        self.take_attributes(name, &old)?;
+        // Not every disk can undo this, so make sure right before.
+        let now = folder.replaceable(name)?;
+        if !now.is_some_and(|now| now.is(&old)) {
+            return Err(PullError::NameTaken);
+        }
+        #[cfg(test)]
+        faults::reach(faults::Moment::Exchanging);
+        match exchange() {
+            // On exFAT and some network drives, the new file can only take the name.
+            // It is on the disk already, so if that is interrupted, it is complete
+            // under one name or the other.
+            Err(error) if is_unsupported(error) => {
+                rustix::fs::renameat(&folder.0, &*self.name, &folder.0, name)?;
+                return Ok(());
+            }
+            result => result?,
+        }
+        let displaced = folder.replaceable(&self.name);
+        if matches!(displaced, Ok(None)) {
+            // macOS claims to exchange files on FAT32, but only renames there. The
+            // caller checks that the new file is in its place.
+            return Ok(());
+        }
+        // Someone else's file could have taken the name since it was looked at.
+        let is_old = matches!(displaced, Ok(Some(now)) if now.is(&old));
+        if !is_old {
+            exchange()?;
+            return Err(PullError::NameTaken);
+        }
+        if let Err(error) = folder.flush() {
+            exchange()?;
+            return Err(error);
+        }
+        #[cfg(test)]
+        faults::reach(faults::Moment::Exchanged);
+        if self.file.metadata()?.len() != size || !folder.is_at(name, &self.file)? {
+            return Err(PullError::Disk {
+                detail: format!(
+                    "the finished copy was changed or moved, and the old file is now called {}",
+                    self.name
+                ),
+            });
+        }
+        // The new file is safe, so failing to delete the old one costs only space.
+        let _ = rustix::fs::unlinkat(&folder.0, &*self.name, AtFlags::empty());
+        Ok(())
+    }
+
+    /// Makes sure that while it arrives, its permissions let nobody read it who
+    /// couldn't read the file that it will replace. An access control list can still
+    /// do that, as [`take_attributes`](Self::take_attributes) explains.
+    fn hide_like(&self, old: &Replaceable) -> Result<(), PullError> {
+        // Continuing it later needs both.
+        let mode = old.mode() | Mode::RUSR | Mode::WUSR;
+        self.set_access(old, mode)
+    }
+
+    /// Takes over who may read the file that is replaced, and its Finder tags.
+    ///
+    /// Other extended attributes, such as where it was downloaded from, describe the
+    /// old contents and are lost.
+    ///
+    /// The old file's access control list is lost too, because it can't be read here.
+    /// The new file has the entries that its folder hands down to new files, from the
+    /// moment it is created. macOS checks them before the permissions. So someone whom
+    /// the old list kept out, or whom the folder's list lets in, may be able to read
+    /// the new file although the permissions are the same.
+    fn take_attributes(&self, name: &str, old: &Replaceable) -> Result<(), PullError> {
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        // Losing the tags is no reason to fail.
+        if let Ok(file) = rustix::fs::openat(&self.folder.0, name, flags, Mode::empty())
+            && let Ok(tags) = tags(&File::from(file))
+        {
+            let _ = set_tags(&self.file, &tags);
+        }
+        // Only a note for ourselves. A file that nobody may write to keeps its
+        // attributes, so the permissions come last.
+        let _ = rustix::fs::fremovexattr(&self.file, RECORD);
+        self.set_access(old, old.mode())
+    }
+
+    fn set_access(&self, old: &Replaceable, mut mode: Mode) -> Result<(), PullError> {
+        let everyone = Mode::RWXG | Mode::RWXO;
+        let gid = old.0.st_gid;
+        if rustix::fs::fstat(&self.file)?.st_gid != gid {
+            // First without the group, so that the wrong one never gets access.
+            let _ = rustix::fs::fchmod(&self.file, mode - Mode::RWXG);
+            let _ = rustix::fs::fchown(&self.file, None, Some(rustix::fs::Gid::from_raw(gid)));
+            if rustix::fs::fstat(&self.file)?.st_gid != gid {
+                mode -= Mode::RWXG;
+            }
+        }
+        // Some disks have the same rights for every file and refuse to change them.
+        // That is fine unless more people can read it now.
+        let change = || rustix::fs::fchmod(&self.file, mode);
+        #[cfg(test)]
+        let change = || {
+            if faults::NO_MODES.get() {
+                return Err(Errno::PERM);
+            }
+            change()
+        };
+        let changed = change();
+        let now = Mode::from_raw_mode(rustix::fs::fstat(&self.file)?.st_mode) & everyone;
+        if !mode.contains(now) {
+            changed?;
+            return Err(PullError::Disk {
+                detail: "the permissions of the old file can't be kept".into(),
+            });
+        }
+        Ok(())
     }
 
     fn cut(&mut self, len: u64) -> Result<(), PullError> {
@@ -558,8 +819,19 @@ impl Drop for Partial<'_> {
     }
 }
 
+pub(crate) fn tags(file: &File) -> Result<Vec<u8>, Errno> {
+    let mut tags = vec![0; MAX_TAGS];
+    let len = rustix::fs::fgetxattr(file, TAGS, &mut tags)?;
+    tags.truncate(len);
+    Ok(tags)
+}
+
+pub(crate) fn set_tags(file: &File, tags: &[u8]) -> Result<(), Errno> {
+    rustix::fs::fsetxattr(file, TAGS, tags, XattrFlags::empty())
+}
+
 /// Reads the note that says what a temporary file is a copy of.
-fn read_note(file: &File) -> Option<String> {
+pub(crate) fn read_note(file: &File) -> Option<String> {
     let mut note = [0; 256];
     let len = rustix::fs::fgetxattr(file, RECORD, &mut note).ok()?;
     String::from_utf8(note.get(..len)?.to_vec()).ok()
@@ -586,14 +858,19 @@ fn name_error(error: Errno) -> PullError {
     }
 }
 
-/// The name for "Keep Both", such as `photo 2.jpg`.
-fn numbered(name: &str, number: u32) -> String {
+/// The name for "Keep Both", such as `photo 2.jpg`, with at most `max` bytes.
+pub(crate) fn numbered(name: &str, number: u32, max: usize) -> String {
+    with_suffix(name, &format!(" {number}"), max)
+}
+
+/// Adds something to a name before its extension.
+pub(crate) fn with_suffix(name: &str, suffix: &str, max: usize) -> String {
     let (stem, extension) = match name.rfind('.') {
         Some(dot) if dot > 0 => name.split_at(dot),
         _ => (name, ""),
     };
-    let end = format!(" {number}{extension}");
-    let stem = &stem[..stem.floor_char_boundary(MAX_NAME.saturating_sub(end.len()))];
+    let end = format!("{suffix}{extension}");
+    let stem = &stem[..stem.floor_char_boundary(max.saturating_sub(end.len()))];
     format!("{stem}{end}")
 }
 
@@ -616,6 +893,20 @@ fn flush(file: impl rustix::fd::AsFd) -> Result<(), PullError> {
         result => return Ok(result?),
     }
     Ok(rustix::fs::fsync(&file)?)
+}
+
+/// The reverse of [`system_time`]: what a clock in this time zone showed.
+fn local_time(time: SystemTime, zone: &TimeZone) -> Option<DateTime> {
+    let civil = zone.to_datetime(Timestamp::try_from(time).ok()?);
+    Some(DateTime {
+        year: u16::try_from(civil.year()).ok()?,
+        month: u8::try_from(civil.month()).ok()?,
+        day: u8::try_from(civil.day()).ok()?,
+        hour: u8::try_from(civil.hour()).ok()?,
+        minute: u8::try_from(civil.minute()).ok()?,
+        second: u8::try_from(civil.second()).ok()?,
+        utc_offset_minutes: None,
+    })
 }
 
 /// Phones usually give the local time without a time zone. It is read as the
@@ -652,6 +943,7 @@ fn system_time(date: DateTime, zone: &TimeZone) -> Option<SystemTime> {
 #[cfg(test)]
 pub(crate) mod faults {
     use std::cell::{Cell, RefCell};
+    use std::time::Duration;
 
     use rustix::io::Errno;
 
@@ -666,9 +958,20 @@ pub(crate) mod faults {
         Checked,
         /// The copy has its final name.
         Renamed,
+        /// The file to replace was looked at.
+        Replacing,
+        /// They are about to trade their names.
+        Exchanging,
+        /// The new and the old file have traded their names.
+        Exchanged,
     }
 
     type Action = Box<dyn FnOnce()>;
+
+    pub(crate) fn new_identity() -> (u64, u64) {
+        NEXT_NUMBER.set(NEXT_NUMBER.get() + 1);
+        (u64::MAX, NEXT_NUMBER.get())
+    }
 
     /// Runs what the test wants to happen at this moment.
     pub(crate) fn reach(moment: Moment) {
@@ -700,6 +1003,17 @@ pub(crate) mod faults {
         pub(crate) static NO_NOTES: Cell<bool> = const { Cell::new(false) };
         /// As on exFAT.
         pub(crate) static NO_EXCLUSIVE_RENAME: Cell<bool> = const { Cell::new(false) };
+        /// As on exFAT.
+        pub(crate) static NO_EXCHANGE: Cell<bool> = const { Cell::new(false) };
+        /// An empty file has another number each time, as on exFAT.
+        pub(crate) static RENUMBERS_EMPTY: Cell<bool> = const { Cell::new(false) };
+        static NEXT_NUMBER: Cell<u64> = const { Cell::new(0) };
+        /// How far the clock is ahead when an original is opened.
+        pub(crate) static CLOCK_AHEAD: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+        /// The disk refuses to change permissions.
+        pub(crate) static NO_MODES: Cell<bool> = const { Cell::new(false) };
+        /// The disk says that it exchanges two files, but replaces one.
+        pub(crate) static ONLY_CLAIMS_EXCHANGE: Cell<bool> = const { Cell::new(false) };
     }
 }
 
@@ -740,7 +1054,7 @@ mod tests {
 
     /// Leaves an unfinished copy of three bytes and returns its path.
     fn interrupt(directory: &tempfile::TempDir, folder: &MacFolder) -> std::path::PathBuf {
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         partial.write(b"abc").unwrap();
         let path = directory.path().join(&partial.name);
         drop(partial);
@@ -775,7 +1089,7 @@ mod tests {
         }
 
         // A new version replaces the old one's leftovers.
-        let partial = folder.partial(source(6)).unwrap();
+        let partial = folder.partial(source(6), None).unwrap();
         assert_eq!(partial.len(), 0);
         assert_eq!(std::fs::read(&path).unwrap(), b"");
         drop(partial);
@@ -788,7 +1102,7 @@ mod tests {
         let path = interrupt(&directory, &folder);
         let longer = File::options().append(true).open(&path);
         longer.unwrap().write_all(b"\0\0\0").unwrap();
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         assert_eq!(partial.tail(2).unwrap(), b"bc");
         partial.write(b"de").unwrap();
         let placed = partial.finish("a.jpg", 5, None, OnConflict::Skip);
@@ -809,7 +1123,7 @@ mod tests {
     fn after_a_failed_flush_nothing_is_trusted_any_more() {
         let (directory, folder) = folder();
         interrupt(&directory, &folder);
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         partial.write(b"d").unwrap();
         faults::FAIL_FLUSH.set(Some((0, Errno::IO)));
         assert!(partial.save().is_err());
@@ -833,7 +1147,7 @@ mod tests {
 
         std::fs::remove_file(directory.path().join(source(5).temporary_name(2))).unwrap();
         (0..100).for_each(create);
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         partial.write(b"abc").unwrap();
         drop(partial);
         assert_eq!(folder.unfinished(&source(5)), Ok(3));
@@ -849,7 +1163,7 @@ mod tests {
         let link = directory.path().join(source(5).temporary_name(1));
         std::os::unix::fs::symlink(outside.path(), link).unwrap();
 
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         partial.write(b"abc").unwrap();
         drop(partial);
         assert_eq!(std::fs::read(foreign).unwrap(), b"mine");
@@ -867,7 +1181,7 @@ mod tests {
         };
         std::fs::rename(path, directory.path().join(other.temporary_name(0))).unwrap();
         assert_eq!(folder.unfinished(&other), Ok(0));
-        assert_eq!(folder.partial(other).unwrap().len(), 0);
+        assert_eq!(folder.partial(other, None).unwrap().len(), 0);
     }
 
     #[test]
@@ -875,7 +1189,11 @@ mod tests {
         let (directory, folder) = folder();
         let path = interrupt(&directory, &folder);
         std::fs::hard_link(path, directory.path().join("kept")).unwrap();
-        folder.partial(source(5)).unwrap().write(b"xyz").unwrap();
+        folder
+            .partial(source(5), None)
+            .unwrap()
+            .write(b"xyz")
+            .unwrap();
         assert_eq!(
             std::fs::read(directory.path().join("kept")).unwrap(),
             b"abc"
@@ -886,8 +1204,8 @@ mod tests {
     fn two_copies_never_share_a_temporary_file() {
         let (directory, folder) = folder();
         interrupt(&directory, &folder);
-        let mut first = folder.partial(source(5)).unwrap();
-        let mut second = folder.partial(source(5)).unwrap();
+        let mut first = folder.partial(source(5), None).unwrap();
+        let mut second = folder.partial(source(5), None).unwrap();
         assert_ne!(first.name, second.name);
         assert_eq!((first.len(), second.len()), (3, 0));
         first.write(b"de").unwrap();
@@ -906,13 +1224,13 @@ mod tests {
             let other = MacFolder::open(directory.path()).unwrap();
             let size = contents.len() as u64;
             let action = move || {
-                let mut partial = other.partial(source(size)).unwrap();
+                let mut partial = other.partial(source(size), None).unwrap();
                 partial.write(contents).unwrap();
                 let placed = partial.finish("a.jpg", size, None, OnConflict::Skip);
                 assert!(placed.unwrap().is_some());
             };
             faults::AT.set(Some((faults::Moment::Created, Box::new(action))));
-            let mut partial = folder.partial(source(size)).unwrap();
+            let mut partial = folder.partial(source(size), None).unwrap();
             assert_eq!(partial.len(), 0);
             partial.write(b"xy").unwrap();
             let finished = std::fs::read(directory.path().join("a.jpg"));
@@ -925,11 +1243,11 @@ mod tests {
         let (directory, folder) = folder();
         let other = MacFolder::open(directory.path()).unwrap();
         let action = move || {
-            let mut partial = other.partial(source(5)).unwrap();
+            let mut partial = other.partial(source(5), None).unwrap();
             partial.write(b"abc").unwrap();
         };
         faults::AT.set(Some((faults::Moment::Created, Box::new(action))));
-        let partial = folder.partial(source(5)).unwrap();
+        let partial = folder.partial(source(5), None).unwrap();
         assert_eq!(partial.name, source(5).temporary_name(1));
         drop(partial);
         assert_eq!(folder.unfinished(&source(5)), Ok(3));
@@ -939,7 +1257,7 @@ mod tests {
     #[test]
     fn a_failed_write_removes_the_file() {
         let (directory, folder) = folder();
-        let mut partial = folder.partial(source(5)).unwrap();
+        let mut partial = folder.partial(source(5), None).unwrap();
         partial.write(b"abc").unwrap();
         faults::FULL_AT.set(Some(3));
         assert_eq!(partial.write(b"de"), Err(PullError::DiskFull));
@@ -951,7 +1269,7 @@ mod tests {
     #[test]
     fn a_replaced_temporary_file_never_gets_the_final_name() {
         let (directory, folder) = folder();
-        let mut partial = folder.partial(source(3)).unwrap();
+        let mut partial = folder.partial(source(3), None).unwrap();
         partial.write(b"abc").unwrap();
         let path = directory.path().join(&partial.name);
         std::fs::remove_file(&path).unwrap();
@@ -965,7 +1283,7 @@ mod tests {
     #[test]
     fn a_file_that_is_too_short_on_the_disk_is_noticed() {
         let (directory, folder) = folder();
-        let mut partial = folder.partial(source(3)).unwrap();
+        let mut partial = folder.partial(source(3), None).unwrap();
         partial.write(b"abc").unwrap();
         partial.file.set_len(2).unwrap();
         let placed = partial.finish("a.jpg", 3, None, OnConflict::Skip);
@@ -979,11 +1297,11 @@ mod tests {
 
     #[test]
     fn numbers_go_before_the_extension_and_names_stay_short_enough() {
-        assert_eq!(numbered("photo.jpg", 2), "photo 2.jpg");
-        assert_eq!(numbered("a.b.c", 10), "a.b 10.c");
-        assert_eq!(numbered(".nomedia", 2), ".nomedia 2");
-        assert_eq!(numbered("README", 2), "README 2");
-        let long = numbered(&format!("{}.jpg", "é".repeat(125)), 2);
+        assert_eq!(numbered("photo.jpg", 2, MAX_NAME), "photo 2.jpg");
+        assert_eq!(numbered("a.b.c", 10, MAX_NAME), "a.b 10.c");
+        assert_eq!(numbered(".nomedia", 2, MAX_NAME), ".nomedia 2");
+        assert_eq!(numbered("README", 2, MAX_NAME), "README 2");
+        let long = numbered(&format!("{}.jpg", "é".repeat(125)), 2, MAX_NAME);
         assert_eq!(long, format!("{}.jpg", "é".repeat(124) + " 2"));
         assert!(long.len() <= MAX_NAME);
     }

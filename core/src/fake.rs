@@ -14,7 +14,8 @@ use std::task::{Context, Poll};
 use futures_util::Stream;
 
 use crate::transport::{
-    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, Transport,
+    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, SendError,
+    Transport, Upload,
 };
 use crate::{
     Abilities, DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId,
@@ -23,6 +24,10 @@ use crate::{
 pub(crate) const STORAGE: StorageId = StorageId(1);
 
 mod change;
+mod upload;
+
+pub(crate) use change::Fault;
+pub(crate) use upload::Sending;
 
 impl State {
     fn apply_later(&mut self) {
@@ -101,6 +106,12 @@ pub(crate) struct State {
     pub(crate) changes: Vec<String>,
     /// How the next change is answered instead of being made.
     pub(crate) answer: Option<Result<Result<(), Error>, Error>>,
+    /// What goes wrong with a change, by the number of changes before it.
+    pub(crate) faults: HashMap<usize, Fault>,
+    /// Free space, or 1.
+    pub(crate) free: Option<u64>,
+    /// How files are received.
+    pub(crate) sending: Sending,
     /// Requests for the storages that were driven to their end.
     pub(crate) answers: usize,
 }
@@ -285,10 +296,11 @@ impl FakeConnection {
             return Err(Error::Disconnected);
         }
         state.check_hanging()?;
-        let unfinished = state.unfinished_reads;
+        state.remove_dropped();
+        let unfinished = state.unfinished_reads + state.sending.holding;
         if unfinished > 0 {
             drop(state);
-            panic!("a real phone would never answer during a read");
+            panic!("a real phone would never answer during a transfer");
         }
         Ok(state)
     }
@@ -310,7 +322,7 @@ impl Connection for FakeConnection {
                     name: "Internal storage".into(),
                     removable: false,
                     capacity: 2,
-                    free: 1,
+                    free: self.state()?.free.unwrap_or(1),
                 }]
             })
         })
@@ -390,6 +402,17 @@ impl Connection for FakeConnection {
         })
     }
 
+    fn send<'a>(
+        &'a self,
+        _storage: StorageId,
+        folder: Option<ObjectId>,
+        name: &'a str,
+        size: u64,
+        modified: Option<DateTime>,
+    ) -> BoxFuture<'a, Result<Box<dyn Upload>, SendError>> {
+        Box::pin(self.start_sending(folder, name, size, modified))
+    }
+
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(async { self.release() })
     }
@@ -413,15 +436,19 @@ impl Items for FakeItems {
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>> {
         Box::pin(async {
             self.phone.answer().await;
-            let stuck_after = {
+            let is_gone = poll_fn(|context| {
                 let state = self.phone.state();
                 if state.broken || state.unplugged {
-                    return Some(Err(Error::Disconnected));
+                    Poll::Ready(true)
+                } else if state.stuck_after == Some(self.returned) {
+                    context.waker().wake_by_ref();
+                    Poll::Pending
+                } else {
+                    Poll::Ready(false)
                 }
-                state.stuck_after
-            };
-            if stuck_after == Some(self.returned) {
-                std::future::pending::<()>().await;
+            });
+            if is_gone.await {
+                return Some(Err(Error::Disconnected));
             }
             self.returned += 1;
             self.items.pop_front().map(Ok)

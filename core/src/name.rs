@@ -97,10 +97,13 @@ pub(crate) fn is_taken<'a>(name: &str, others: impl IntoIterator<Item = &'a str>
 /// A name as case-insensitive storage sees it: letter case, the two ways of
 /// writing an accented letter, and invisible characters make no difference.
 /// Where real storage keeps two such names apart, one is refused needlessly.
-fn fold(name: &str) -> String {
+pub(crate) fn fold(name: &str) -> String {
     let visible: String = name
         .chars()
         .filter(|&character| !is_ignorable(character))
+        // Before the case changes, because the capital form of U+0345 is a letter,
+        // which the accents behind it would then belong to.
+        .nfd()
         .collect();
     // Lower, upper, lower: "ẞ" only reaches "SS" by way of "ß", and both Greek
     // sigmas match. This also counts the Turkish "ı" as "i", which refuses a
@@ -111,6 +114,14 @@ fn fold(name: &str) -> String {
         .to_lowercase()
         .nfd()
         .collect()
+}
+
+/// Whether two names differ at most in upper and lower case and in how an accent is
+/// written. [`fold`] finds more names equal, which is right for refusing one but not
+/// for choosing what to replace: "kız" and "kiz" are two people's names.
+pub(crate) fn is_same_name(a: &str, b: &str) -> bool {
+    let normal = |name: &str| name.nfc().collect::<String>().to_lowercase();
+    normal(a) == normal(b)
 }
 
 /// `Default_Ignorable_Code_Point` from `DerivedCoreProperties.txt` of Unicode
@@ -186,6 +197,26 @@ mod tests {
             "Pho\u{200b}to.jpg",
         ] {
             assert_eq!(check(name), Err(NameError::Taken), "{name:?}");
+        }
+        // Three ways to write the same two marks on one letter.
+        let marks = [
+            "\u{3ac}\u{345}",
+            "\u{3b1}\u{301}\u{345}",
+            "\u{3b1}\u{345}\u{301}",
+        ];
+        for name in marks {
+            assert!(is_taken(name, [marks[2]]), "{name:?}");
+        }
+        for (a, b, is_same) in [
+            ("A.JPG", "a.jpg", true),
+            ("CAF\u{c9}", "cafe\u{301}", true),
+            ("k\u{131}z", "kiz", false),
+            ("K\u{131}z", "KIZ", false),
+            ("Ma\u{df}e", "Masse", false),
+            ("a\u{200b}", "a", false),
+        ] {
+            assert_eq!(fold(a), fold(b));
+            assert_eq!(is_same_name(a, b), is_same, "{a} {b}");
         }
         for name in [" a", ".hidden", "Cafe", "写真 😀", "a+b,c;d=e[f]"] {
             assert_eq!(check(name), Ok(()), "{name}");

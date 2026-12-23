@@ -7,14 +7,14 @@
 //! A copy has a temporary name until it is complete and checked, so the final
 //! name never shows anything else. The device is only read.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use rustix::io::Errno;
 
-use crate::mac_folder::{Partial, Placed, Source};
+use crate::mac_folder::{Partial, Placed, Replaceable, Source};
 use crate::transport::{Contents, ObjectId};
 use crate::{DateTime, DevicePath, Entry, EntryKind, Error, MacFolder, Session, StorageId};
 
@@ -25,7 +25,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 const OVERLAP: u64 = 64 * 1024;
 
 /// More folders inside each other than this are taken for a mistake of the device.
-const MAX_DEPTH: usize = 100;
+pub(crate) const MAX_DEPTH: usize = 100;
 
 /// What to copy, and where to.
 #[derive(Debug, Clone, Copy)]
@@ -41,10 +41,10 @@ pub struct PullRequest<'a> {
     pub on_conflict: OnConflict,
 }
 
-/// What to do when the Mac already has something with a file's name.
+/// What to do when the target folder already has something with a file's name, on
+/// the Mac or on the device.
 ///
-/// An existing file is never changed. Folders are merged: a file goes into the
-/// folder that is already there.
+/// Folders are merged: a file goes into the folder that is already there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OnConflict {
@@ -52,12 +52,20 @@ pub enum OnConflict {
     Skip,
     /// Give the copy a number, such as `photo 2.jpg`.
     KeepBoth,
+    /// Put the copy in the place of the file that is there. That file stays until
+    /// the copy is complete and checked. It can't be recovered afterwards.
+    ///
+    /// Only a file replaces a file. If a folder or a link is in the way, or a file
+    /// that the same operation has just copied, nothing is replaced and the name
+    /// counts as taken.
+    Replace,
 }
 
 /// Stops a running copy, from any thread. Clones stop the same copy.
 ///
 /// The copy ends within about two seconds and leaves the device ready for other
-/// requests. Prefer this to dropping the future of [`Session::pull`].
+/// requests. Prefer this to dropping the future of [`Session::pull`] or
+/// [`Session::push`].
 #[derive(Debug, Clone, Default)]
 pub struct Stop(Arc<AtomicBool>);
 
@@ -73,8 +81,12 @@ impl Stop {
         self.0.store(true, Ordering::Release);
     }
 
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+
     fn check(&self) -> Result<(), PullError> {
-        if self.0.load(Ordering::Acquire) {
+        if self.is_stopped() {
             return Err(PullError::Stopped);
         }
         Ok(())
@@ -257,9 +269,9 @@ pub enum PullError {
     /// uses names that start with `._` itself, and could replace the file later.
     #[error("name not allowed")]
     NameNotAllowed,
-    /// Something is in the way: a file or link where a folder is needed, or a folder
+    /// Something is in the way: a file or link where a folder is needed, a folder
     /// that differs only in upper and lower case and is already used for another
-    /// folder.
+    /// folder, or something that [`OnConflict::Replace`] doesn't replace.
     #[error("name taken")]
     NameTaken,
     /// The number of bytes that arrived isn't the size of the original.
@@ -332,8 +344,8 @@ impl Session {
     /// Copies a file or folder to the Mac.
     ///
     /// Each file is copied under a temporary name, checked, and only then given its
-    /// name. Nothing that exists is ever replaced. One failed file doesn't stop the
-    /// others, so look at the report.
+    /// name. Nothing that exists is replaced, except with [`OnConflict::Replace`].
+    /// One failed file doesn't stop the others, so look at the report.
     ///
     /// An interrupted file leaves a hidden temporary file. The next copy of the
     /// same file to the same folder continues it, if the original is unchanged.
@@ -361,37 +373,32 @@ impl Session {
         let _busy = self.busy();
         let folders = self.plan(request, stop).await?;
 
-        let mut needed = 0_u64;
+        let mut space = Space::default();
+        let mut replaced = HashSet::new();
         for folder in &folders {
-            needed = needed.saturating_add(self.space_needed(request, folder)?);
+            self.add_space(request, folder, &mut space, &mut replaced)?;
         }
-        check_space(request.into, needed)?;
+        check_space(request.into, space.needed())?;
 
         let files = || folders.iter().flat_map(|folder| &folder.files);
         let mut run = Run {
             session: self,
             request,
             stop,
-            progress,
-            reported: None,
-            state: Progress {
-                bytes: 0,
-                total_bytes: files().fold(0, |sum, file| sum.saturating_add(file.size)),
-                files: 0,
-                total_files: files().count(),
-            },
-            file_end: 0,
+            meter: Meter::new(progress, files().map(|file| file.size)),
             used: HashMap::new(),
+            written: HashSet::new(),
+            written_empty: Vec::new(),
             ended: None,
         };
         let mut report = PullReport {
-            files: Vec::with_capacity(run.state.total_files),
+            files: Vec::with_capacity(files().count()),
             incomplete_folders: Vec::new(),
         };
         for folder in folders {
             run.pull_folder(folder, &mut report).await;
         }
-        (run.progress)(run.state);
+        run.meter.finish();
         Ok(report)
     }
 
@@ -495,32 +502,50 @@ impl Session {
         Ok(())
     }
 
-    /// Bytes that this folder will add to the disk. Changes nothing.
-    fn space_needed(
+    /// Adds what this folder will need on the disk. Changes nothing there.
+    /// `replaced` collects the files that will make room.
+    fn add_space(
         &self,
         request: PullRequest<'_>,
         folder: &PlannedFolder,
-    ) -> Result<u64, PullError> {
+        space: &mut Space,
+        replaced: &mut HashSet<(u64, u64)>,
+    ) -> Result<(), PullError> {
         let mut here = None;
         for name in &folder.on_mac {
             match here.as_ref().unwrap_or(request.into).subfolder(name) {
                 Ok(Some(next)) => here = Some(next),
                 Ok(None) => {
-                    let sizes = folder.files.iter().map(|file| file.size);
-                    return Ok(sizes.fold(0, u64::saturating_add));
+                    for file in &folder.files {
+                        space.add(file.size, 0);
+                    }
+                    return Ok(());
                 }
                 // Nothing will be copied. The reason is reported later.
-                Err(_) => return Ok(0),
+                Err(_) => return Ok(()),
             }
         }
         let here = here.as_ref().unwrap_or(request.into);
-        let mut needed = 0_u64;
         for file in &folder.files {
             let Ok(path) = folder.path.child(&file.name) else {
                 continue;
             };
             if request.on_conflict == OnConflict::Skip && here.has(&file.name).unwrap_or(true) {
                 continue;
+            }
+            let mut freed = 0;
+            if request.on_conflict == OnConflict::Replace {
+                match here.replaceable(&file.name) {
+                    // The second of two files with the same name is refused. If the
+                    // old file has several names, these can be two of them, and then
+                    // both are replaced.
+                    Ok(Some(old)) if !replaced.insert(old.identity()) && !old.has_links() => {
+                        continue;
+                    }
+                    Ok(Some(old)) => freed = old.space(),
+                    Ok(None) => {}
+                    Err(_) => continue,
+                }
             }
             let source = Source::new(
                 self.device(),
@@ -530,9 +555,9 @@ impl Session {
                 file.modified,
             );
             let missing = file.size.saturating_sub(here.unfinished(&source)?);
-            needed = needed.saturating_add(missing);
+            space.add(missing, freed);
         }
-        Ok(needed)
+        Ok(())
     }
 
     /// After an error, returns why nothing else can be read, if that is the case.
@@ -607,14 +632,15 @@ struct Run<'a> {
     session: &'a Arc<Session>,
     request: PullRequest<'a>,
     stop: &'a Stop,
-    progress: &'a mut (dyn FnMut(Progress) + Send),
-    /// When progress was last reported.
-    reported: Option<Instant>,
-    state: Progress,
-    /// What `state.bytes` will be after the current file.
-    file_end: u64,
+    meter: Meter<'a>,
     /// Which folder on the device each folder on the Mac was used for.
     used: HashMap<(u64, u64), DevicePath>,
+    /// The copies made so far. Replacing one of them would lose a file. The disk
+    /// decides which names mean the same file, because every one does it differently.
+    written: HashSet<(u64, u64)>,
+    /// The empty ones with their folders. exFAT and FAT32 number an empty file anew
+    /// each time.
+    written_empty: Vec<((u64, u64), String)>,
     /// Why nothing else can be copied.
     ended: Option<PullError>,
 }
@@ -641,7 +667,7 @@ impl Run<'_> {
         }
 
         for file in files {
-            self.file_end = self.state.bytes.saturating_add(file.size);
+            self.meter.start_file(file.size);
             let mut result = match (&into, &self.ended) {
                 (_, Some(error)) | (Err(error), None) => Err(error.clone()),
                 (Ok(into), None) => {
@@ -656,9 +682,7 @@ impl Run<'_> {
                 self.ended = Some(reason.clone());
                 result = Err(reason);
             }
-            self.state.files += 1;
-            self.state.bytes = self.file_end;
-            self.report_progress();
+            self.meter.end_file();
             report.files.push(PulledFile {
                 folder: path.clone(),
                 name: file.name,
@@ -706,8 +730,16 @@ impl Run<'_> {
         } = self.request;
         let name = &planned.name;
         let path = folder.child(name).map_err(|_| PullError::NameNotAllowed)?;
-        if into.has(name)? && on_conflict == OnConflict::Skip {
-            return Ok(None);
+        let mut old = None;
+        match on_conflict {
+            OnConflict::Skip if into.has(name)? => return Ok(None),
+            OnConflict::Replace => {
+                old = into.replaceable(name)?;
+                if old.is_some_and(|old| self.is_ours(into, name, &old)) {
+                    return Err(PullError::NameTaken);
+                }
+            }
+            _ => {}
         }
 
         let (object, entry) = self.session.find(storage, folder, name).await?;
@@ -716,7 +748,7 @@ impl Run<'_> {
         };
         let modified = entry.modified;
         let source = Source::new(self.session.device(), storage, &path, size, modified);
-        let mut partial = into.partial(source)?;
+        let mut partial = into.partial(source, old.as_ref())?;
         check_space(into, size.saturating_sub(partial.len()))?;
 
         let received = self.receive(object, size, modified, &mut partial).await;
@@ -731,6 +763,13 @@ impl Run<'_> {
             return Err(error);
         }
         let copy = partial.finish(name, size, modified, on_conflict)?;
+        if let Some(copy) = &copy {
+            self.written.insert(copy.identity);
+            if size == 0 {
+                let name = copy.name.clone();
+                self.written_empty.push((into.identity()?, name));
+            }
+        }
         Ok(copy.map(|copy| VerifiedCopy {
             storage,
             object,
@@ -741,6 +780,21 @@ impl Run<'_> {
         }))
     }
 
+    /// Whether the file that `name` stands for was copied just now.
+    fn is_ours(&self, into: &MacFolder, name: &str, old: &Replaceable) -> bool {
+        if self.written.contains(&old.identity()) {
+            return true;
+        }
+        let Ok(folder) = into.identity() else {
+            return true;
+        };
+        let mut empty = self.written_empty.iter().filter(|_| old.is_empty());
+        empty.any(|(parent, copy)| {
+            // In doubt, nothing is replaced.
+            *parent == folder && into.is_same(name, copy).unwrap_or(true)
+        })
+    }
+
     /// Reads what is missing from `partial`.
     async fn receive(
         &mut self,
@@ -749,7 +803,6 @@ impl Run<'_> {
         modified: Option<DateTime>,
         partial: &mut Partial<'_>,
     ) -> Result<(), PullError> {
-        let before = self.state.bytes;
         // The last bytes are read again and compared. A date tells only seconds, and
         // two phones can have the same serial number.
         let expected = partial.tail(OVERLAP)?;
@@ -757,7 +810,7 @@ impl Run<'_> {
             let from = partial.len() - expected.len() as u64;
             if let Some(mut contents) = self.open(object, size, modified, from).await? {
                 let received = self
-                    .receive_from(&mut *contents, before, size, partial, &expected)
+                    .receive_from(&mut *contents, size, partial, &expected)
                     .await;
                 let ended = self.end(&mut *contents, received).await?;
                 if ended == Received::All {
@@ -770,9 +823,7 @@ impl Run<'_> {
         let mut contents = contents.ok_or_else(|| Error::Device {
             detail: "the device can't read this file".into(),
         })?;
-        let received = self
-            .receive_from(&mut *contents, before, size, partial, &[])
-            .await;
+        let received = self.receive_from(&mut *contents, size, partial, &[]).await;
         self.end(&mut *contents, received).await?;
         Ok(())
     }
@@ -816,7 +867,6 @@ impl Run<'_> {
     async fn receive_from(
         &mut self,
         contents: &mut dyn Contents,
-        before: u64,
         size: u64,
         partial: &mut Partial<'_>,
         mut expected: &[u8],
@@ -840,9 +890,7 @@ impl Run<'_> {
                 });
             }
             partial.write(new)?;
-            // The file may have grown since the total was added up.
-            self.state.bytes = before.saturating_add(partial.len()).min(self.file_end);
-            self.report_progress();
+            self.meter.advance(partial.len());
         }
         if !expected.is_empty() {
             return Ok(Received::SomethingElse);
@@ -873,14 +921,97 @@ impl Run<'_> {
         }
         Ok(())
     }
+}
 
-    fn report_progress(&mut self) {
+/// Works out how much free space a copy needs. Files are copied one after the other,
+/// so one that is replaced makes room for the next.
+#[derive(Default)]
+pub(crate) struct Space {
+    /// Bytes added so far. Less than 0 if more were freed.
+    used: i128,
+    peak: i128,
+}
+
+impl Space {
+    /// Counts a file of `new` bytes, after which `freed` bytes are deleted.
+    pub(crate) fn add(&mut self, new: u64, freed: u64) {
+        self.used += i128::from(new);
+        self.peak = self.peak.max(self.used);
+        self.used -= i128::from(freed);
+    }
+
+    /// The most that is needed at any time.
+    pub(crate) fn needed(&self) -> u64 {
+        u64::try_from(self.peak).unwrap_or(u64::MAX)
+    }
+}
+
+/// Adds up what is done, and reports it from time to time.
+pub(crate) struct Meter<'a> {
+    report: &'a mut (dyn FnMut(Progress) + Send),
+    /// When progress was last reported.
+    reported: Option<Instant>,
+    state: Progress,
+    /// What `state.bytes` was before the current file.
+    file_start: u64,
+    /// What `state.bytes` will be after the current file.
+    file_end: u64,
+}
+
+impl<'a> Meter<'a> {
+    /// `sizes` are those of all files.
+    pub(crate) fn new(
+        report: &'a mut (dyn FnMut(Progress) + Send),
+        sizes: impl Iterator<Item = u64>,
+    ) -> Self {
+        let (total_files, total_bytes) = sizes.fold((0, 0_u64), |(files, bytes), size| {
+            (files + 1, bytes.saturating_add(size))
+        });
+        Self {
+            report,
+            reported: None,
+            state: Progress {
+                bytes: 0,
+                total_bytes,
+                files: 0,
+                total_files,
+            },
+            file_start: 0,
+            file_end: 0,
+        }
+    }
+
+    /// Starts a file that was counted with this size.
+    pub(crate) fn start_file(&mut self, size: u64) {
+        self.file_start = self.state.bytes;
+        self.file_end = self.file_start.saturating_add(size);
+    }
+
+    /// Notes how many bytes of the current file are done.
+    pub(crate) fn advance(&mut self, done: u64) {
+        // The file may have grown since the total was added up.
+        self.state.bytes = self.file_start.saturating_add(done).min(self.file_end);
+        self.report_if_due();
+    }
+
+    /// Ends the current file, whatever became of it.
+    pub(crate) fn end_file(&mut self) {
+        self.state.files += 1;
+        self.state.bytes = self.file_end;
+        self.report_if_due();
+    }
+
+    pub(crate) fn finish(&mut self) {
+        (self.report)(self.state);
+    }
+
+    fn report_if_due(&mut self) {
         let is_due = self
             .reported
             .is_none_or(|last| last.elapsed() >= PROGRESS_INTERVAL);
         if is_due {
             self.reported = Some(Instant::now());
-            (self.progress)(self.state);
+            (self.report)(self.state);
         }
     }
 }

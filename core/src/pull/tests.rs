@@ -647,7 +647,7 @@ fn names_from_the_phone_cannot_leave_the_folder() {
 #[cfg(target_vendor = "apple")]
 #[test]
 fn names_that_are_equal_on_the_mac_never_replace_each_other() {
-    for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth] {
+    for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth, OnConflict::Replace] {
         let setup = Setup {
             on_conflict,
             ..setup()
@@ -677,10 +677,10 @@ fn names_that_are_equal_on_the_mac_never_replace_each_other() {
                 assert!(complete.insert(path.to_lowercase()));
             }
         }
-        let expected = if on_conflict == OnConflict::Skip {
-            3
-        } else {
+        let expected = if on_conflict == OnConflict::KeepBoth {
             5
+        } else {
+            3
         };
         assert_eq!(complete.len(), expected);
         // The second folder isn't mixed into the first.
@@ -958,4 +958,410 @@ fn progress_is_complete_but_not_reported_for_every_piece() {
         total_files: 1,
     };
     assert_eq!(reports.last(), Some(&end));
+}
+
+/// The Mac already has another `a.jpg`, which is to be replaced.
+fn setup_replace() -> Setup {
+    let setup = Setup {
+        on_conflict: OnConflict::Replace,
+        ..setup()
+    };
+    fs::write(setup.mac.path().join("a.jpg"), "old").unwrap();
+    setup
+}
+
+/// Runs a test as on most disks, as on exFAT, which can't exchange two files, and as
+/// on FAT32, which replaces one of them instead.
+fn for_each_disk(test: impl Fn()) {
+    for (is_exfat, is_fat32) in [(false, false), (true, false), (false, true)] {
+        faults::NO_EXCHANGE.set(is_exfat);
+        faults::NO_EXCLUSIVE_RENAME.set(is_exfat);
+        faults::ONLY_CLAIMS_EXCHANGE.set(is_fat32);
+        test();
+    }
+    faults::NO_EXCHANGE.set(false);
+    faults::ONLY_CLAIMS_EXCHANGE.set(false);
+    faults::NO_EXCLUSIVE_RENAME.set(false);
+}
+
+#[test]
+fn an_interrupted_replacement_keeps_the_old_file() {
+    for_each_disk(|| {
+        for moment in MOMENTS {
+            for way in 0..4 {
+                let (mut setup, stop) = (setup_replace(), Stop::new());
+                setup.on_read({
+                    let stop = stop.clone();
+                    let path = setup.mac.path().join("a.jpg");
+                    move |state, position| {
+                        assert_eq!(fs::read(&path).unwrap(), b"old");
+                        if position == moment {
+                            match way {
+                                0 => state.broken = true,
+                                1 => stop.stop(),
+                                2 => state.stuck = true,
+                                _ => faults::FULL_AT.set(Some(moment as u64)),
+                            }
+                        }
+                    }
+                });
+                let path = DevicePath::new("/DCIM/a.jpg").unwrap();
+                let mut progress = |_: Progress| {};
+                let request = setup.request(&path);
+                let report = setup
+                    .session
+                    .pull(request, &stop, &mut progress)
+                    .now_or_never();
+                faults::FULL_AT.set(None);
+                // After the last piece, there is nothing to stop or to write.
+                let is_over = moment == photo().len() && [1, 3].contains(&way);
+                assert_eq!(report.is_none(), way == 2);
+                if is_over {
+                    assert_eq!(setup.read("a.jpg"), photo());
+                } else {
+                    assert_eq!(setup.read("a.jpg"), b"old", "{way} at {moment}");
+                }
+                setup.phone.state().stuck = false;
+                setup.phone.state().on_read = None;
+                if !setup.session.is_open() {
+                    setup.session = connect(&setup.phone);
+                }
+                assert_eq!(copy(setup.pull_photo()).name(), "a.jpg");
+                assert_eq!(setup.read("a.jpg"), photo());
+                assert_eq!(setup.names(), ["a.jpg"]);
+                assert_eq!(setup.temporary_files(), 0);
+            }
+        }
+    });
+}
+
+#[test]
+fn both_files_are_complete_while_one_replaces_the_other() {
+    let setup = setup_replace();
+    let folder = setup.mac.path().to_owned();
+    let seen = Arc::new(AtomicUsize::new(0));
+    let action = {
+        let seen = Arc::clone(&seen);
+        move || {
+            assert_eq!(fs::read(folder.join("a.jpg")).unwrap(), photo());
+            let (temporary, _) = all_names(&folder);
+            assert_eq!(fs::read(folder.join(&temporary[0])).unwrap(), b"old");
+            seen.store(1, Ordering::Relaxed);
+        }
+    };
+    faults::AT.set(Some((Moment::Exchanged, Box::new(action))));
+    copy(setup.pull_photo());
+    assert_eq!(seen.load(Ordering::Relaxed), 1);
+    assert_eq!(setup.temporary_files(), 0);
+}
+
+#[test]
+fn a_file_that_appears_in_the_place_of_the_old_one_is_not_replaced() {
+    for_each_disk(|| {
+        for is_folder in [false, true] {
+            let setup = setup_replace();
+            let folder = setup.mac.path().to_owned();
+            let action = move || {
+                fs::rename(folder.join("a.jpg"), folder.join("moved")).unwrap();
+                if is_folder {
+                    fs::create_dir(folder.join("a.jpg")).unwrap();
+                } else {
+                    fs::write(folder.join("a.jpg"), "new").unwrap();
+                }
+            };
+            faults::AT.set(Some((Moment::Replacing, Box::new(action))));
+            assert_eq!(error(setup.pull_photo()), PullError::NameTaken);
+            assert_eq!(setup.read("moved"), b"old");
+            if !is_folder {
+                assert_eq!(setup.read("a.jpg"), b"new");
+            }
+            assert_eq!(setup.names(), ["a.jpg", "moved"]);
+            assert_eq!(setup.temporary_files(), 0);
+        }
+    });
+}
+
+#[test]
+fn a_replacement_that_is_not_on_the_disk_is_undone() {
+    let setup = setup_replace();
+    // First the file is flushed, then the folder in which the names were traded.
+    faults::FAIL_FLUSH.set(Some((1, Errno::IO)));
+    assert_eq!(error(setup.pull_photo()), Errno::IO.into());
+    assert_eq!(setup.read("a.jpg"), b"old");
+    assert_eq!(setup.temporary_files(), 0);
+}
+
+#[test]
+fn the_old_file_is_not_deleted_if_the_new_one_was_damaged() {
+    let setup = setup_replace();
+    let path = setup.mac.path().join("a.jpg");
+    let action = move || fs::write(&path, "short").unwrap();
+    faults::AT.set(Some((Moment::Exchanged, Box::new(action))));
+    let PullError::Disk { detail } = error(setup.pull_photo()) else {
+        panic!("expected a disk error");
+    };
+    let (temporary, _) = all_names(setup.mac.path());
+    assert!(detail.contains(&temporary[0]));
+    assert_eq!(setup.read(&temporary[0]), b"old");
+}
+
+#[test]
+fn only_files_are_replaced() {
+    for is_folder in [true, false] {
+        let setup = Setup {
+            on_conflict: OnConflict::Replace,
+            ..setup()
+        };
+        let path = setup.mac.path().join("a.jpg");
+        if is_folder {
+            fs::create_dir(&path).unwrap();
+        } else {
+            std::os::unix::fs::symlink("elsewhere", &path).unwrap();
+        }
+        assert_eq!(error(setup.pull_photo()), PullError::NameTaken);
+        assert_eq!(setup.phone.state().reads, [0; 0]);
+        assert!(fs::symlink_metadata(&path).is_ok());
+
+        // A file where a folder is needed.
+        fs::write(setup.mac.path().join("DCIM"), "mine").unwrap();
+        let report = setup.pull("/DCIM").unwrap();
+        assert_eq!(report.incomplete_folders()[0].reason, PullError::NameTaken);
+        assert_eq!(setup.read("DCIM"), b"mine");
+    }
+}
+
+#[test]
+fn a_file_that_appears_at_the_last_moment_gets_its_name_back() {
+    let setup = setup_replace();
+    let path = setup.mac.path().join("a.jpg");
+    faults::AT.set(Some((
+        Moment::Exchanging,
+        Box::new(move || {
+            fs::remove_file(&path).unwrap();
+            fs::write(&path, "new").unwrap();
+        }),
+    )));
+    assert_eq!(error(setup.pull_photo()), PullError::NameTaken);
+    assert_eq!(setup.read("a.jpg"), b"new");
+    assert_eq!(setup.temporary_files(), 0);
+}
+
+#[test]
+fn the_disk_decides_which_file_is_replaced() {
+    // Some devices could take these for the same name, but a Mac doesn't.
+    for (new, old) in [("k\u{131}z.jpg", "kiz.jpg"), ("kiz.jpg", "k\u{131}z.jpg")] {
+        let setup = Setup {
+            on_conflict: OnConflict::Replace,
+            ..setup()
+        };
+        {
+            let mut state = setup.phone.state();
+            state.folders.insert(DCIM, Vec::new());
+            state.put(DCIM, 10, new, Some(DATE), b"new");
+        }
+        fs::create_dir(setup.mac.path().join("DCIM")).unwrap();
+        let path = |name: &str| setup.mac.path().join("DCIM").join(name);
+        fs::write(path(old), "old").unwrap();
+        assert!(setup.pull("/DCIM").unwrap().is_complete());
+        assert_eq!(fs::read(path(old)).unwrap(), b"old");
+        assert_eq!(fs::read(path(new)).unwrap(), b"new");
+
+        // Both are there and both are replaced.
+        setup.phone.state().put(DCIM, 11, old, Some(DATE), b"newer");
+        assert!(setup.pull("/DCIM").unwrap().is_complete());
+        assert_eq!(fs::read(path(old)).unwrap(), b"newer");
+        assert_eq!(fs::read(path(new)).unwrap(), b"new");
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn an_empty_copy_is_recognised_even_if_its_number_changes() {
+    for renumbers in [false, true] {
+        faults::RENUMBERS_EMPTY.set(renumbers);
+        let setup = Setup {
+            on_conflict: OnConflict::Replace,
+            ..setup()
+        };
+        {
+            let mut state = setup.phone.state();
+            state.folders.insert(DCIM, Vec::new());
+            state.put(DCIM, 10, "empty", Some(DATE), b"");
+            state.put(DCIM, 11, "EMPTY", Some(DATE), b"not empty");
+            state.put(DCIM, 12, "other", Some(DATE), b"new");
+        }
+        fs::create_dir(setup.mac.path().join("DCIM")).unwrap();
+        // An empty file of the user can still be replaced.
+        fs::write(setup.mac.path().join("DCIM/other"), "").unwrap();
+        let report = setup.pull("/DCIM").unwrap();
+        faults::RENUMBERS_EMPTY.set(false);
+        let mut results = report.files.into_iter().map(|file| file.result);
+        copy(results.next().unwrap());
+        assert_eq!(error(results.next().unwrap()), PullError::NameTaken);
+        copy(results.next().unwrap());
+        assert_eq!(setup.read("DCIM/empty"), b"");
+        assert_eq!(setup.read("DCIM/other"), b"new");
+    }
+}
+
+#[test]
+fn a_replacement_keeps_the_permissions_and_tags() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for_each_disk(|| {
+        for mode in [0o600, 0o644, 0o640, 0o400, 0o664] {
+            let setup = setup_replace();
+            let path = setup.mac.path().join("a.jpg");
+            let file = fs::File::open(&path).unwrap();
+            crate::mac_folder::set_tags(&file, b"red").unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o4000 | mode)).unwrap();
+            let modes = Arc::new(std::sync::Mutex::new(Vec::new()));
+            setup.on_read({
+                let (modes, folder) = (Arc::clone(&modes), setup.mac.path().to_owned());
+                move |_, _| {
+                    let (temporary, _) = all_names(&folder);
+                    let file = fs::metadata(folder.join(&temporary[0])).unwrap();
+                    modes
+                        .lock()
+                        .unwrap()
+                        .push(file.permissions().mode() & 0o777);
+                }
+            });
+            copy(setup.pull_photo());
+            assert_eq!(setup.read("a.jpg"), photo());
+            let now = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(now & 0o7777, mode, "{mode:o}");
+            let file = fs::File::open(&path).unwrap();
+            assert_eq!(
+                crate::mac_folder::tags(&file).as_deref(),
+                Ok(&b"red"[..]),
+                "{mode:o}"
+            );
+            assert_eq!(crate::mac_folder::read_note(&file), None);
+            // Nor could anyone else read it before it was complete.
+            let modes = modes.lock().unwrap();
+            assert!(!modes.is_empty());
+            for during in &*modes {
+                assert_eq!(during & 0o077 & !mode, 0, "{during:o} for {mode:o}");
+            }
+        }
+    });
+}
+
+#[test]
+fn an_unfinished_copy_becomes_as_private_as_the_file_it_replaces() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for can_change in [true, false] {
+        // Nothing was to be replaced yet, so others may read what has arrived.
+        let mut setup = interrupted();
+        setup.on_conflict = OnConflict::Replace;
+        let (temporary, _) = all_names(setup.mac.path());
+        let temporary = setup.mac.path().join(&temporary[0]);
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        fs::set_permissions(&temporary, fs::Permissions::from_mode(0o644)).unwrap();
+        let path = setup.mac.path().join("a.jpg");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let reads = setup.phone.state().reads.len();
+        let seen = Arc::new(AtomicUsize::new(0));
+        setup.on_read({
+            let seen = Arc::clone(&seen);
+            move |_, _| {
+                seen.fetch_or(mode(&temporary) as usize, Ordering::Relaxed);
+            }
+        });
+        faults::NO_MODES.set(!can_change);
+        let result = setup.pull_photo();
+        faults::NO_MODES.set(false);
+        assert_eq!(mode(&path), 0o600);
+        if can_change {
+            copy(result);
+            assert_eq!(setup.read("a.jpg"), photo());
+            assert_eq!(seen.load(Ordering::Relaxed), 0o600);
+        } else {
+            assert!(matches!(error(result), PullError::Disk { .. }));
+            assert_eq!(setup.read("a.jpg"), b"old");
+            assert_eq!(setup.phone.state().reads.len(), reads);
+        }
+    }
+}
+
+#[test]
+fn space_for_replacements_is_counted_file_by_file() {
+    let size = photo().len() as u64;
+    // Which files are there, and what is needed for two of the same size.
+    for (there, on_conflict, needed) in [
+        (&["a.jpg", "b.jpg"][..], OnConflict::Replace, size),
+        (&["a.jpg"], OnConflict::Replace, size),
+        (&["b.jpg"], OnConflict::Replace, 2 * size),
+        (&["a.jpg", "b.jpg"], OnConflict::KeepBoth, 2 * size),
+    ] {
+        let setup = Setup {
+            on_conflict,
+            ..setup()
+        };
+        setup
+            .phone
+            .state()
+            .put(DCIM, 10, "b.jpg", Some(DATE), &photo());
+        let folder = setup.mac.path().join("DCIM");
+        fs::create_dir(&folder).unwrap();
+        for name in there {
+            fs::write(folder.join(name), photo()).unwrap();
+        }
+        let available = needed - 1;
+        faults::FREE.set(Some(available));
+        let error = setup.pull("/DCIM").unwrap_err();
+        assert_eq!(error, PullError::NotEnoughSpace { needed, available });
+        faults::FREE.set(Some(needed));
+        assert!(setup.pull("/DCIM").unwrap().is_complete());
+        faults::FREE.set(None);
+    }
+
+    // Deleting one of two names of a file frees nothing.
+    let setup = setup_replace();
+    setup
+        .phone
+        .state()
+        .put(DCIM, 10, "b.jpg", Some(DATE), &photo());
+    let folder = setup.mac.path().join("DCIM");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("a.jpg"), photo()).unwrap();
+    fs::hard_link(folder.join("a.jpg"), setup.mac.path().join("link")).unwrap();
+    let needed = 2 * size;
+    let no_space = PullError::NotEnoughSpace {
+        needed,
+        available: needed - 1,
+    };
+    faults::FREE.set(Some(needed - 1));
+    assert_eq!(setup.pull("/DCIM").unwrap_err(), no_space);
+    // Not even if both names are replaced.
+    fs::hard_link(folder.join("a.jpg"), folder.join("b.jpg")).unwrap();
+    assert_eq!(setup.pull("/DCIM").unwrap_err(), no_space);
+    faults::FREE.set(Some(needed));
+    assert!(setup.pull("/DCIM").unwrap().is_complete());
+    faults::FREE.set(None);
+}
+
+#[test]
+fn a_replacement_is_private_from_the_moment_it_is_created() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let setup = setup_replace();
+    let folder = setup.mac.path().to_owned();
+    let seen = Arc::new(AtomicUsize::new(0));
+    let action = {
+        let seen = Arc::clone(&seen);
+        move || {
+            let (temporary, _) = all_names(&folder);
+            let file = fs::metadata(folder.join(&temporary[0])).unwrap();
+            assert_eq!(file.permissions().mode() & 0o777, 0o600);
+            seen.store(1, Ordering::Relaxed);
+        }
+    };
+    faults::AT.set(Some((Moment::Created, Box::new(action))));
+    copy(setup.pull_photo());
+    assert_eq!(seen.load(Ordering::Relaxed), 1);
 }

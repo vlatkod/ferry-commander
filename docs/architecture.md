@@ -13,7 +13,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | Path | Contents | State |
 |---|---|---|
 | `Cargo.toml` | Rust workspace root | Exists |
-| `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them to the Mac. No copying to the device, transfer queue or history yet |
+| `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions. No transfer queue or history yet |
 | `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. No full-screen interface yet |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
@@ -123,7 +123,7 @@ were made. A read waits there without a thread, and is withdrawn if its task is 
 So reads that nobody wants any more, such as those of folders that were left quickly, don't
 pile up. Changes can't be withdrawn. A folder is read page by page, and others get their
 turn between two pages. Copies must not take a turn, because they last for minutes: `pull`
-lets others in by itself.
+and `push` let others in by themselves.
 
 | What happens in Swift | What happens to a running request |
 |---|---|
@@ -166,6 +166,38 @@ one. Xcode takes it from the folder inside the XCFramework: it can't plan a buil
 an XCFramework that doesn't exist yet. The script needs the network and Cargo's folder in the home directory, so its
 two targets, `Core` and `CoreForTests`, run outside Xcode's sandbox for scripts. No
 other target does. If two builds run at once, one waits for the other.
+
+## Copying files
+
+A file only gets its final name when it is complete. Until then it has a temporary
+one, `.tether-….partial`, on the Mac as well as on the device.
+
+| | To the Mac | To the device |
+|---|---|---|
+| Check | Size, and that the original is unchanged | The same. The device is asked for the size |
+| Interrupted copy | Kept and continued later | Removed, and started again |
+| Replacing a file | The two files trade names in one step where the disk can do that, then the old one is deleted | The old file is renamed to `photo.tether-old.jpg`, the new one gets the name, then the old one is deleted |
+
+"Complete" means the right size, not that every byte was compared. Reading a file
+back from the device would take about as long as sending it.
+
+MTP can't exchange two files, so an interrupted replacement can leave the old file
+as `photo.tether-old.jpg` and the new one under its temporary name. Both are
+complete then. The core reports what is left, also at the next copy to that folder,
+and never deletes anything because of its name alone. A device that can't rename
+files gets no copies, because an incomplete one would look complete there.
+
+Which file is replaced is decided more strictly than whether a name is free. On a
+device, two names must be the same apart from upper and lower case and the way an
+accent is written. If the device could confuse them in other ways, such as "ß" and
+"ss", nothing is replaced. On the Mac, the disk decides. The new file there keeps the
+old one's permissions and Finder tags, but not its access control list or other
+attributes. Its folder may hand down a list that lets in more people.
+
+Looking up a free name and using it is one step for the session: creating, renaming,
+moving and copying wait for each other. A copy lets the others go on as soon as the
+device has created its temporary file. Some phones lose a file's date unless it is
+sent in one piece, and then everything else waits for that file.
 
 ## The two Mac app versions
 

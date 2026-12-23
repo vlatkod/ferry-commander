@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -42,6 +42,8 @@ pub struct Session {
     /// Held while something is changed, so that two changes can't both find
     /// the same name free.
     pub(crate) changing: futures_util::lock::Mutex<()>,
+    /// The temporary names of files that are being sent to the device right now.
+    pub(crate) sending: Mutex<HashSet<String>>,
 }
 
 /// The items of one folder by name.
@@ -51,8 +53,10 @@ pub(crate) type Names = HashMap<String, Seen>;
 pub(crate) struct Seen {
     pub(crate) object: ObjectId,
     pub(crate) is_folder: bool,
+    /// 0 for a folder.
+    pub(crate) size: u64,
     /// Another item in the folder has the same name.
-    is_duplicate: bool,
+    pub(crate) is_duplicate: bool,
 }
 
 impl Session {
@@ -65,6 +69,7 @@ impl Session {
             storages: Mutex::default(),
             seen: Mutex::default(),
             changing: futures_util::lock::Mutex::default(),
+            sending: Mutex::default(),
         }
     }
 
@@ -199,6 +204,7 @@ impl Session {
                 Ok(Some(entry)) if entry.name == name => {
                     return Ok(Seen {
                         is_folder: entry.kind == EntryKind::Folder,
+                        size: size(entry.kind),
                         ..seen
                     });
                 }
@@ -291,7 +297,14 @@ impl Drop for Running<'_> {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+fn size(kind: EntryKind) -> u64 {
+    match kind {
+        EntryKind::File { size } => size,
+        EntryKind::Folder => 0,
+    }
+}
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -372,6 +385,7 @@ impl Listing {
             .or_insert(Seen {
                 object,
                 is_folder: entry.kind == EntryKind::Folder,
+                size: size(entry.kind),
                 is_duplicate: false,
             });
     }

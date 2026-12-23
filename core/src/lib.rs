@@ -29,6 +29,7 @@ mod manager;
 mod name;
 mod path;
 mod pull;
+mod push;
 mod session;
 mod transport;
 mod usb;
@@ -45,6 +46,10 @@ pub use path::DevicePath;
 pub use pull::{
     FileResult, IncompleteFolder, OnConflict, Progress, PullError, PullReport, PullRequest,
     PulledFile, Stop, VerifiedCopy,
+};
+pub use push::{
+    IncompleteMacFolder, LeftOut, Leftover, LeftoverKind, PushError, PushReport, PushRequest,
+    PushResult, PushedFile, VerifiedUpload,
 };
 pub use session::{Listing, Session};
 pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};

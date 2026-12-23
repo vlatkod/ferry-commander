@@ -242,6 +242,51 @@ fn a_file_over_4_gb_continues_after_4_gb() {
     });
 }
 
+const FILM: u64 = 3_000_000;
+
+const TAGS: &str = "com.apple.metadata:_kMDItemUserTags";
+
+#[expect(clippy::unwrap_used, reason = "a failed setup should fail the test")]
+fn tag(path: &Path) {
+    let flags = rustix::fs::XattrFlags::empty();
+    rustix::fs::setxattr(path, TAGS, b"red", flags).unwrap();
+}
+
+fn is_tagged(path: &Path) -> bool {
+    let mut tags = [0; 16];
+    rustix::fs::getxattr(path, TAGS, &mut tags) == Ok(3)
+}
+
+/// Copies files that are there already and replaces them.
+#[expect(clippy::unwrap_used, reason = "a failed copy should fail the test")]
+async fn replace(session: &Arc<Session>, storage: StorageId, disk: &Path, paths: &[&str]) {
+    let into = MacFolder::open(disk).unwrap();
+    for path in paths {
+        let path = DevicePath::new(path).unwrap();
+        let request = PullRequest {
+            storage,
+            path: &path,
+            into: &into,
+            on_conflict: OnConflict::Replace,
+        };
+        let (stop, mut progress) = (Stop::new(), |_: Progress| {});
+        let report = session.pull(request, &stop, &mut progress).await.unwrap();
+        assert!(report.is_complete(), "{report:?}");
+    }
+}
+
+/// Leaves too little space for all three new films next to the old ones, then
+/// replaces them. A small APFS disk is full long before it says so.
+#[expect(clippy::unwrap_used, reason = "a failed copy should fail the test")]
+async fn replace_films_on_a_full_disk(session: &Arc<Session>, storage: StorageId, disk: &Path) {
+    let space = rustix::fs::statvfs(disk).unwrap();
+    let size = space.f_bavail * space.f_frsize - 8 * FILM / 3;
+    let path = disk.join("filler");
+    fs::write(&path, vec![1; usize::try_from(size).unwrap()]).unwrap();
+    replace(session, storage, disk, &["/films"]).await;
+    fs::remove_file(path).unwrap();
+}
+
 /// Formats a disk image of 40 MB and passes the folder it is mounted in to `test`.
 #[expect(clippy::unwrap_used, reason = "a failed setup should fail the test")]
 fn with_disk(format: &str, test: impl FnOnce(&Path)) {
@@ -271,6 +316,11 @@ fn copies_to_other_file_systems_and_to_a_disk_that_fills_up() {
         write(&folder.path().join("video.mp4"), &video, date());
         write(&folder.path().join("Photo.jpg"), b"photo", date());
         write(&folder.path().join("nothing"), b"", date());
+        fs::create_dir(folder.path().join("films")).unwrap();
+        for name in ["1", "2", "3"] {
+            let film = vec![1; usize::try_from(FILM).unwrap()];
+            write(&folder.path().join("films").join(name), &film, date());
+        }
         for name in ["pair", "._pair", "kept"] {
             write(&folder.path().join(name), name.as_bytes(), date());
         }
@@ -312,6 +362,17 @@ fn copies_to_other_file_systems_and_to_a_disk_that_fills_up() {
                 let distance = modified.duration_since(date()).unwrap_or_default();
                 // FAT32 only stores every second second.
                 assert!(distance <= Duration::from_secs(2), "{distance:?}");
+
+                tag(&disk.join("photo.jpg"));
+                let paths = ["/Photo.jpg", "/video.mp4", "/nothing"];
+                replace(&session, storage, disk, &paths).await;
+                assert!(is_tagged(&disk.join("photo.jpg")), "{format}");
+                assert!(!is_tagged(&disk.join("video.mp4")), "{format}");
+                replace_films_on_a_full_disk(&session, storage, disk).await;
+                assert_eq!(fs::read(disk.join("photo.jpg")).unwrap(), b"photo");
+                assert!(fs::read(disk.join("video.mp4")).unwrap() == video);
+                assert_eq!(fs::read(disk.join("._kept")).unwrap(), b"mine");
+                assert_eq!(hidden(disk), 0);
 
                 // Another program takes the space once the copy has started.
                 fs::remove_file(disk.join("video.mp4")).unwrap();

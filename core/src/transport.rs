@@ -98,6 +98,21 @@ pub(crate) trait Connection: Modify + Send + Sync {
         from: u64,
     ) -> BoxFuture<'_, Result<Option<Box<dyn Contents>>, Error>>;
 
+    /// Starts sending a file to a folder. `None` as a folder is the top of the
+    /// storage. `modified` is a wish: many devices ignore it.
+    ///
+    /// The device has created the file once the first [`Upload::write`] succeeds,
+    /// or for an empty file [`Upload::finish`]. From here until then, the caller
+    /// must make sure that nothing else takes the name.
+    fn send<'a>(
+        &'a self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+        name: &'a str,
+        size: u64,
+        modified: Option<DateTime>,
+    ) -> BoxFuture<'a, Result<Box<dyn Upload>, SendError>>;
+
     /// Tells the device that the connection ends, then releases it.
     fn close(&self) -> BoxFuture<'_, ()>;
 
@@ -133,6 +148,48 @@ pub(crate) trait Contents: Send {
     /// Ends the reading and leaves the device ready for the next request. Does
     /// nothing if the reading is over.
     fn stop(&mut self) -> BoxFuture<'_, Result<(), Error>>;
+}
+
+/// A file on its way to the device.
+///
+/// The device may be unable to answer anyone else until this has ended, so don't
+/// make another request before that from the same task. After an error it is over.
+/// If it is dropped before that, the transport makes sure that the device answers
+/// again, and removes what has arrived if it can.
+pub(crate) trait Upload: Send {
+    /// Sends the next bytes. Never pass more than the promised size in total.
+    fn write(&mut self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), SendError>>;
+
+    /// Ends the file after its last byte, and returns its ID.
+    fn finish(self: Box<Self>) -> BoxFuture<'static, Result<ObjectId, SendError>>;
+
+    /// Stops early and leaves the device ready for the next request. Returns what is
+    /// left on the device, if anything is known to be.
+    fn cancel(self: Box<Self>) -> BoxFuture<'static, Option<ObjectId>>;
+}
+
+/// Why a file wasn't sent.
+#[derive(Debug)]
+pub(crate) struct SendError {
+    pub(crate) reason: SendFailure,
+    /// The incomplete file on the device, if it is known.
+    pub(crate) left: Option<ObjectId>,
+}
+
+impl From<Error> for SendError {
+    fn from(error: Error) -> Self {
+        Self {
+            reason: SendFailure::Device(error),
+            left: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SendFailure {
+    /// The storage is full.
+    Full,
+    Device(Error),
 }
 
 /// One item in a folder.
