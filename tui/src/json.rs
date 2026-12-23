@@ -67,7 +67,6 @@ pub fn entry(entry: &Entry) -> String {
     let (kind, bytes) = match entry.kind {
         EntryKind::File { size } => ("file", Some(size)),
         EntryKind::Folder => ("folder", None),
-        _ => ("other", None),
     };
     line(&EntryLine {
         name: &entry.name,

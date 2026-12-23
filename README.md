@@ -16,7 +16,7 @@ yourself.
 - `tether ls "Pixel 9 Pro:/Download"` lists a folder on a phone.
 
 The Mac app has only its first screen, which explains how to connect a phone. It
-does not look for phones yet. To see the plan for the rest, open the prototype
+does not look for phones yet: it contains the Rust core, but no screen uses it. To see the plan for the rest, open the prototype
 `design/index.html` in a browser.
 
 The tests use a virtual phone. How real phones behave is still to be measured
@@ -55,14 +55,17 @@ cargo run --locked -p tether-cli -- devices
 Connect the phone with a cable, unlock it and choose File transfer on it. With no
 phone connected, the command says so and exits with code 3.
 
-For the Mac app you need Xcode 26.6 or later. Open `macos/Tether.xcodeproj`, choose
-the scheme `Tether-Homebrew` or `Tether-AppStore` and run it.
+For the Mac app you need rustup, as above, and Xcode 26.6 or later. Open
+`macos/Tether.xcodeproj`, choose the scheme `Tether-Homebrew` or `Tether-AppStore`
+and run it. Xcode builds the Rust core by itself, which takes a few minutes the first
+time.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `core/` | Rust library for devices and MTP, with no user interface |
+| `ffi/` | The interface between the core and the Mac app |
 | `tui/` | The `tether` command |
 | `macos/` | The Mac app |
 | `design/` | Prototypes of both apps, interface text and icon |

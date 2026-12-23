@@ -1,0 +1,363 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+import os
+import Testing
+
+/// Uses the Rust core through Swift, with a virtual phone.
+///
+/// One at a time, because each test has a device manager and every manager opens all phones.
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct CoreTests {
+    @Test("A folder on a phone is listed, whatever the names are")
+    func listsFolder() async throws {
+        // Swift strings can lose or change some of these: a byte order mark at the start, an
+        // accent written as a letter of its own, invisible and control characters.
+        let names = ["\u{FEFF}mark", "e\u{301}", "写真 😀", "line\nbreak", "\u{202E}gpj.exe", "a:b", " "]
+        try await withPhone(files: names.map { "Download/\($0)" }) { phone in
+            let entries = try await phone.entries(of: "/Download")
+
+            #expect(Set(entries.map { Array($0.name.utf8) }) == Set(names.map { Array($0.utf8) }))
+            #expect(entries.allSatisfy { $0.kind == .file(size: 1) })
+            let top = try await phone.entries(of: "/")
+            #expect(top.map(\.kind) == [.folder])
+
+            // The name also has to get back to the phone unchanged.
+            let marked = try DevicePath(text: "/Download").child(name: "\u{FEFF}mark")
+            try await phone.session.rename(marked, to: "found", on: phone.storage)
+            #expect(phone.has("Download/found"))
+        }
+    }
+
+    @Test("Every loop over a large folder gets all of it, also after another one stopped early")
+    func pages() async throws {
+        let names = (0..<450).map(String.init)
+        try await withPhone(files: names) { phone in
+            let pages = phone.session.pages(of: try DevicePath(text: "/"), on: phone.storage)
+            for try await page in pages {
+                #expect(page.entries.count < names.count)
+                break
+            }
+
+            async let first = phone.entries(of: "/")
+            async let second = phone.entries(of: "/")
+            for entries in try await [first, second] {
+                #expect(entries.map(\.name).sorted() == names.sorted())
+            }
+        }
+    }
+
+    @Test("Problems arrive as cases, not as text")
+    func errors() async throws {
+        try await withPhone(files: ["file", "folder/inner"]) { phone in
+            let (session, storage) = (phone.session, phone.storage)
+            await #expect(throws: DeviceError.NotFound) { try await phone.entries(of: "/missing") }
+            await #expect(throws: DeviceError.NotAFolder) { try await phone.entries(of: "/file") }
+            #expect(throws: DeviceError.InvalidPath) { try DevicePath(text: "/a/../b") }
+            #expect(throws: DeviceError.InvalidPath) { try DevicePath(text: "/a").child(name: "b/c") }
+
+            let file = try DevicePath(text: "/file")
+            await #expect(throws: ChangeError.Name(reason: .Taken)) {
+                try await session.rename(file, to: "FOLDER", on: storage)
+            }
+            await #expect(throws: ChangeError.StorageRoot) {
+                try await session.delete(try DevicePath(text: "/"), on: storage)
+            }
+            await #expect(throws: ChangeError.Failed(reason: .NotFound)) {
+                try await session.delete(try DevicePath(text: "/missing"), on: storage)
+            }
+            #expect(phone.has("file") && phone.has("folder/inner"))
+        }
+        try await withPhone(files: ["file"], isReadOnly: true) { phone in
+            let abilities = try await phone.session.abilities(of: phone.storage)
+            #expect(abilities.isReadOnly)
+            await #expect(throws: ChangeError.ReadOnly) {
+                try await phone.session.delete(try DevicePath(text: "/file"), on: phone.storage)
+            }
+        }
+    }
+
+    @Test("Names are checked with the core's rules")
+    func checksNames() async throws {
+        try await checkName(name: "Café", others: ["Cafe"])
+        await #expect(throws: NameError.Taken) { try await checkName(name: "a", others: ["A"]) }
+        await #expect(throws: NameError.Forbidden(character: "\0")) {
+            try await checkName(name: "a\0b", others: [])
+        }
+    }
+
+    @Test("Cancelling a task doesn't abandon its request, and the phone still answers")
+    func cancelledTask() async throws {
+        try await withPhone(files: ["a", "b"], answerDelay: 300) { phone in
+            let (session, storage) = (phone.session, phone.storage)
+            let deletion = Task { try await session.delete(try DevicePath(text: "/a"), on: storage) }
+            // The phone has made the change now, but still owes the answer.
+            while phone.has("a") { await Task.yield() }
+            let reading = Task { try await session.storages() }
+            reading.cancel()
+            deletion.cancel()
+
+            await #expect(throws: CancellationError.self) { try await reading.value }
+            // The result of a change is never lost.
+            try await deletion.value
+            let left = try await phone.entries(of: "/")
+            #expect(left.map(\.name) == ["b"])
+        }
+    }
+
+    @Test("A change isn't started by a task that was cancelled before")
+    func cancelledBeforeChange() async throws {
+        try await withPhone(files: ["a"]) { phone in
+            let (session, storage) = (phone.session, phone.storage)
+            let deletion = Task {
+                while !Task.isCancelled { await Task.yield() }
+                try await session.delete(try DevicePath(text: "/a"), on: storage)
+            }
+            deletion.cancel()
+
+            await #expect(throws: CancellationError.self) { try await deletion.value }
+            #expect(phone.has("a"))
+        }
+    }
+
+    @Test("Waiting stops at once when the task is cancelled, and the request goes on")
+    func stopsWaiting() async throws {
+        let (begun, begin) = AsyncStream<Void>.makeStream()
+        let (allowed, allow) = AsyncStream<Void>.makeStream()
+        let (ended, end) = AsyncStream<Bool>.makeStream()
+        let task = Task {
+            try await waitUnlessCancelled { _ in
+                begin.finish()
+                for await _ in allowed {}
+                end.yield(Task.isCancelled)
+            }
+        }
+        for await _ in begun {}
+        task.cancel()
+
+        // This would wait for ever if it waited for the request.
+        await #expect(throws: CancellationError.self) { try await task.value }
+        allow.finish()
+        let wasCancelled = await ended.first { _ in true }
+        #expect(wasCancelled == false)
+    }
+
+    @Test("A cancelled task withdraws a read that waits behind a change")
+    func withdrawnRead() async throws {
+        try await withPhone(files: ["a"], answerDelay: 1000) { phone in
+            let (session, storage) = (phone.session, phone.storage)
+            let (ended, end) = AsyncStream<String>.makeStream()
+            let (asked, ask) = AsyncStream<Void>.makeStream()
+            let deletion = Task {
+                try await session.delete(try DevicePath(text: "/a"), on: storage)
+                end.yield("change")
+            }
+            while phone.has("a") { await Task.yield() }
+            let reading = Task {
+                try await waitUnlessCancelled { cancellation in
+                    ask.finish()
+                    await #expect(throws: DeviceError.Internal) {
+                        try await session.core.storages(cancellation: cancellation)
+                    }
+                    end.yield("read")
+                }
+            }
+            for await _ in asked {}
+            reading.cancel()
+
+            #expect(await ended.first { _ in true } == "read")
+            try await deletion.value
+        }
+    }
+
+    @Test("Quitting can be given up while a phone is busy, and waits again when it is asked again")
+    func quitAnyway() async throws {
+        try await withPhone(files: ["a"], answerDelay: 1000) { phone in
+            let (session, storage, devices) = (phone.session, phone.storage, phone.devices)
+            let isDeleted = OSAllocatedUnfairLock(initialState: false)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    try await session.delete(try DevicePath(text: "/a"), on: storage)
+                    isDeleted.withLock { $0 = true }
+                }
+                while phone.has("a") { await Task.yield() }
+                let quitting = Task { try await devices.shutDown() }
+                quitting.cancel()
+                await #expect(throws: CancellationError.self) { try await quitting.value }
+                #expect(!isDeleted.withLock { $0 })
+                try await group.waitForAll()
+                try await devices.shutDown()
+            }
+        }
+    }
+
+    @Test("Names that only look the same stay two entries")
+    func similarNames() async throws {
+        // Swift's own `==` says that these are equal.
+        let names = ["\u{E9}", "e\u{301}"]
+        let entries = names.map { FolderEntry(name: $0, kind: .folder, modified: nil) }
+        #expect(entries[0] != entries[1])
+        #expect(entries[0] == FolderEntry(name: names[0], kind: .folder, modified: nil))
+        #expect(Set(entries).count == 2)
+        let pages = entries.map { FolderPage(entries: [$0], unreadable: 0, isLast: false) }
+        #expect(pages[0] != pages[1] && Set(pages).count == 2)
+        #expect(entries.difference(from: entries.reversed()).count == 2)
+        let errors = names.map { NameError.Forbidden(character: $0) }
+        #expect(errors[0] != errors[1] && Set(errors).count == 2)
+
+        try await withPhone(files: []) { phone in
+            let id = phone.storage
+            let storages = names.map {
+                DeviceStorage(id: id, name: $0, isRemovable: false, capacity: 0, free: 0)
+            }
+            #expect(storages[0] != storages[1])
+            let states = storages.map { DeviceStatus.ready(storages: [$0]) }
+            #expect(states[0] != states[1])
+            let devices = names.map {
+                Device(id: phone.device.id, name: $0, status: .notReady, connections: 1, checks: 0)
+            }
+            #expect(devices[0] != devices[1])
+            let snapshots = devices.map { DeviceSnapshot(devices: [$0], error: nil) }
+            #expect(snapshots[0] != snapshots[1])
+        }
+    }
+
+    @Test("Each window follows the devices until its own task is cancelled")
+    func twoWindows() async throws {
+        try await withPhone(files: []) { phone in
+            let devices = phone.devices
+            let (seen, see) = AsyncStream<Void>.makeStream()
+            let closed = Task {
+                for try await _ in devices.snapshots { see.yield() }
+            }
+            for await _ in seen { break }
+            closed.cancel()
+            // Ends without an error, although nothing changes on the phone.
+            try await closed.value
+
+            async let isUnplugged: Void = phone.waitUntil { $0 == nil }
+            phone.unplug()
+            try await isUnplugged
+            await #expect(throws: DeviceError.Disconnected) { try await phone.session.storages() }
+        }
+    }
+
+    @Test("Quitting ends every loop and lets nothing begin")
+    func shutDown() async throws {
+        try await withPhone(files: []) { phone in
+            let devices = phone.devices
+            let (seen, see) = AsyncStream<Void>.makeStream()
+            let window = Task {
+                for try await _ in devices.snapshots { see.yield() }
+            }
+            for await _ in seen { break }
+            try await devices.shutDown()
+
+            try await window.value
+            // Neither does one that starts now throw an error.
+            for try await _ in devices.snapshots { Issue.record("The app is quitting") }
+            await #expect(throws: DeviceError.Disconnected) { try await phone.session.storages() }
+        }
+    }
+
+    @Test("Printing a device doesn't show its serial number")
+    func descriptions() async throws {
+        try await withPhone(files: []) { phone in
+            var text = "\(phone.device) \(String(reflecting: phone.device))"
+            dump(phone.device, to: &text)
+
+            #expect(text.contains(phone.device.name ?? "no name"))
+            #expect(!text.contains("serial"))
+        }
+    }
+}
+
+/// A connected virtual phone.
+private struct Phone {
+    let devices: DeviceManager
+    let device: Device
+    let session: DeviceSession
+    let storage: StorageId
+    /// What is on the phone.
+    let folder: String
+    private let phone: VirtualPhone
+
+    init(devices: DeviceManager, folder: String, isReadOnly: Bool, answerDelay: UInt64) async throws {
+        let name = "Phone \(UUID().uuidString)"
+        self.devices = devices
+        self.folder = folder
+        phone = VirtualPhone(
+            name: name,
+            folder: folder,
+            isReadOnly: isReadOnly,
+            answerDelayMs: answerDelay
+        )
+        device = try #require(
+            try await devices.waitUntil(name) { if case .ready = $0?.status { true } else { false } }
+        )
+        guard case .ready(let storages) = device.status else { throw CancellationError() }
+        storage = try #require(storages.first).id
+        session = try await devices.open(device.id)
+    }
+
+    func entries(of path: String) async throws -> [FolderEntry] {
+        var entries: [FolderEntry] = []
+        for try await page in session.pages(of: try DevicePath(text: path), on: storage) {
+            entries += page.entries
+            #expect(page.unreadable == 0)
+        }
+        return entries
+    }
+
+    /// Whether the file is there, without asking the phone.
+    func has(_ file: String) -> Bool {
+        FileManager.default.fileExists(atPath: "\(folder)/\(file)")
+    }
+
+    func unplug() {
+        phone.unplug()
+    }
+
+    func waitUntil(_ isReached: (Device?) -> Bool) async throws {
+        _ = try await devices.waitUntil(device.name, isReached)
+    }
+}
+
+extension DeviceManager {
+    /// Real phones may be connected too, so only the one with this name is looked at.
+    fileprivate func waitUntil(_ name: String?, _ isReached: (Device?) -> Bool) async throws -> Device? {
+        for try await snapshot in snapshots {
+            let device = snapshot.devices.first { $0.name == name }
+            if isReached(device) { return device }
+            checkNow()
+        }
+        throw CancellationError()
+    }
+}
+
+/// Connects a phone with these files, each of one byte, and quits like the app afterwards.
+private func withPhone(
+    files: [String],
+    isReadOnly: Bool = false,
+    answerDelay: UInt64 = 0,
+    _ test: (Phone) async throws -> Void
+) async throws {
+    let folder = try TemporaryFolder()
+    defer { withExtendedLifetime(folder) {} }
+    for file in files {
+        if let slash = file.lastIndex(of: "/") {
+            try folder.makeFolder(String(file[..<slash]))
+        }
+        let path = "\(folder.path)/\(file)"
+        try #require(FileManager.default.createFile(atPath: path, contents: Data([0])))
+    }
+
+    let devices = DeviceManager()
+    let phone = try await Phone(
+        devices: devices, folder: folder.path, isReadOnly: isReadOnly, answerDelay: answerDelay
+    )
+    try await test(phone)
+    try await devices.shutDown()
+}

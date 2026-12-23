@@ -4,7 +4,6 @@
 
 /// Why a request to a device failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
 pub enum Error {
     /// The system couldn't list USB devices.
     #[error("could not list USB devices: {detail}")]

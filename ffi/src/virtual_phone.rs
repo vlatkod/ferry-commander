@@ -1,0 +1,51 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use mtp_rs::virtual_device::{
+    VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device, unregister_virtual_device,
+};
+
+/// A phone made of a folder on the Mac, for tests only. It stays connected for as
+/// long as this object exists.
+#[derive(uniffi::Object)]
+pub struct VirtualPhone(u64);
+
+#[uniffi::export]
+impl VirtualPhone {
+    /// Connects a phone. It takes `answer_delay_ms` until it answers that something
+    /// was moved or deleted, and does nothing else meanwhile, like a real one with a
+    /// lot to do. The change itself is made at once.
+    #[uniffi::constructor(default(is_read_only = false, answer_delay_ms = 0))]
+    #[must_use]
+    pub fn new(name: String, folder: String, is_read_only: bool, answer_delay_ms: u64) -> Self {
+        let info = register_virtual_device(&VirtualDeviceConfig {
+            serial: format!("serial of {name}"),
+            model: name,
+            storages: vec![VirtualStorageConfig {
+                description: "Internal storage".into(),
+                capacity: 1_000_000_000,
+                backing_dir: PathBuf::from(folder),
+                read_only: is_read_only,
+            }],
+            watch_backing_dirs: false,
+            long_operation_answer_delay: Duration::from_millis(answer_delay_ms),
+            ..Default::default()
+        });
+        Self(info.location_id)
+    }
+
+    /// Unplugs the phone.
+    pub fn unplug(&self) {
+        unregister_virtual_device(self.0);
+    }
+}
+
+impl Drop for VirtualPhone {
+    fn drop(&mut self) {
+        self.unplug();
+    }
+}

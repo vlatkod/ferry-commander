@@ -19,7 +19,6 @@ const MAX_UTF16_UNITS: usize = 254;
 
 /// Why a name can't be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
 pub enum NameError {
     /// Nothing but spaces and invisible characters.
     #[error("the name is empty")]

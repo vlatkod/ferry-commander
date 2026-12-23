@@ -1,0 +1,40 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+[package]
+name = "tether-ffi"
+description = "The interface between tether-core and the Mac app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The generator of the Swift code. Never part of the library.
+bindgen = ["uniffi/cli"]
+# A phone made of a folder, for the Swift tests. Refused in release builds.
+virtual-phone = ["dep:mtp-rs", "mtp-rs/virtual-device"]
+
+[[bin]]
+name = "uniffi-bindgen-swift"
+path = "src/bin/uniffi-bindgen-swift.rs"
+required-features = ["bindgen"]
+
+[dependencies]
+futures-channel.workspace = true
+futures-executor.workspace = true
+futures-util.workspace = true
+mtp-rs = { workspace = true, optional = true }
+tether-core.workspace = true
+thiserror.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+mtp-rs = { workspace = true, features = ["virtual-device"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

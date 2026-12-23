@@ -151,7 +151,6 @@ fn line(entry: &Entry, year: u16) -> String {
     let (size, slash) = match entry.kind {
         EntryKind::File { size } => (text::size(size), ""),
         EntryKind::Folder => ("-".to_owned(), "/"),
-        _ => ("-".to_owned(), ""),
     };
     format!("{date:<12}  {size:>5}  {}{slash}\n", printable(&entry.name))
 }
