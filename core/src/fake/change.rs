@@ -3,16 +3,17 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Changes on the scripted phone. They are recorded, so that a test can tell
-//! which ID was used and how often. Only new folders appear in the listings.
+//! which ID was used and how often, and made, so that a later lookup sees them.
 
 use std::future::poll_fn;
 use std::task::Poll;
 
-use super::{FakeConnection, folder};
+use super::{FakeConnection, State, folder};
 use crate::change::{Abilities, Answer, Modify};
-use crate::transport::{BoxFuture, ObjectId};
+use crate::transport::{BoxFuture, Item, ObjectId};
 use crate::{Error, StorageId};
 
+/// Gives another change the chance to run in between.
 async fn yield_once() {
     let mut yielded = false;
     poll_fn(|context| {
@@ -26,13 +27,32 @@ async fn yield_once() {
     .await;
 }
 
+impl State {
+    /// Removes an item from whichever folder holds it.
+    fn take(&mut self, object: ObjectId) -> Option<Item> {
+        self.folders.values_mut().find_map(|items| {
+            let is_it = |item: &Item| matches!(item, Item::Known(id, _) if *id == object);
+            let index = items.iter().position(is_it)?;
+            Some(items.remove(index))
+        })
+    }
+}
+
 impl FakeConnection {
-    fn change(&self, change: String) -> Result<Answer, Error> {
+    async fn change(
+        &self,
+        change: String,
+        make: impl FnOnce(&mut State) + Send,
+    ) -> Result<Answer, Error> {
+        yield_once().await;
         let mut state = self.state()?;
         state.changes.push(change);
         let answer = state.answer.take().unwrap_or(Ok(Ok(())));
         if answer == Err(Error::Disconnected) {
             state.broken = true;
+        }
+        if answer == Ok(Ok(())) {
+            make(&mut state);
         }
         answer
     }
@@ -58,16 +78,13 @@ impl Modify for FakeConnection {
         name: &'a str,
     ) -> BoxFuture<'a, Result<Answer, Error>> {
         Box::pin(async move {
-            // Gives another change the chance to run in between.
-            yield_once().await;
             let parent = parent.map(|parent| parent.0);
-            let answer = self.change(format!("create {parent:?} {name}"));
-            if answer == Ok(Ok(())) {
-                let mut state = self.state()?;
+            let change = format!("create {parent:?} {name}");
+            self.change(change, |state| {
                 let items = state.folders.entry(parent).or_default();
                 items.push(folder(1000, name));
-            }
-            answer
+            })
+            .await
         })
     }
 
@@ -77,7 +94,19 @@ impl Modify for FakeConnection {
         object: ObjectId,
         name: &'a str,
     ) -> BoxFuture<'a, Result<Answer, Error>> {
-        Box::pin(async move { self.change(format!("rename {} {name}", object.0)) })
+        Box::pin(async move {
+            let change = format!("rename {} {name}", object.0);
+            self.change(change, |state| {
+                for item in state.folders.values_mut().flatten() {
+                    if let Item::Known(id, entry) = item
+                        && *id == object
+                    {
+                        entry.name = name.into();
+                    }
+                }
+            })
+            .await
+        })
     }
 
     fn move_object(
@@ -88,7 +117,13 @@ impl Modify for FakeConnection {
     ) -> BoxFuture<'_, Result<Answer, Error>> {
         Box::pin(async move {
             let folder = folder.map(|folder| folder.0);
-            self.change(format!("move {} {folder:?}", object.0))
+            let change = format!("move {} {folder:?}", object.0);
+            self.change(change, |state| {
+                if let Some(item) = state.take(object) {
+                    state.folders.entry(folder).or_default().push(item);
+                }
+            })
+            .await
         })
     }
 
@@ -97,6 +132,9 @@ impl Modify for FakeConnection {
         _storage: StorageId,
         object: ObjectId,
     ) -> BoxFuture<'_, Result<Answer, Error>> {
-        Box::pin(async move { self.change(format!("delete {}", object.0)) })
+        Box::pin(async move {
+            let change = format!("delete {}", object.0);
+            self.change(change, |state| drop(state.take(object))).await
+        })
     }
 }

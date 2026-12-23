@@ -107,7 +107,15 @@ mod tests {
         assert_eq!(refused, Ok(Err(Error::AccessDenied)));
         let lost = answer(Err(mtp_rs::Error::Disconnected));
         assert_eq!(lost, Err(Error::Disconnected));
-        assert!(answer(Err(mtp_rs::Error::Timeout)).is_err());
+        let message = String::new;
+        for unanswered in [
+            mtp_rs::Error::Timeout,
+            mtp_rs::Error::NoAnswer,
+            mtp_rs::Error::InvalidData { message: message() },
+            mtp_rs::Error::Io { message: message() },
+        ] {
+            assert!(answer(Err(unanswered)).is_err());
+        }
         let reset = answer(Err(mtp_rs::Error::DeviceReset));
         assert_eq!(reset, Err(Error::Disconnected));
     }

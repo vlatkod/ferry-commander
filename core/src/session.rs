@@ -129,7 +129,7 @@ impl Session {
 
     /// Finds the folder at a path. If an ID goes out of date on the way, starts
     /// again from the top once.
-    pub(crate) async fn find_folder(
+    async fn find_folder(
         self: &Arc<Self>,
         storage: StorageId,
         path: &DevicePath,
@@ -216,13 +216,6 @@ impl Session {
             }
         }
         Ok((listing.unreadable() == 0).then(|| Arc::clone(&listing.names)))
-    }
-
-    /// Forgets one remembered name, because the item is about to change.
-    pub(crate) fn forget(&self, folder: Folder, name: &str) {
-        if let Some(names) = lock(&self.seen).get_mut(&folder) {
-            Arc::make_mut(names).remove(name);
-        }
     }
 
     /// Forgets all remembered names, when IDs turn out to be out of date.

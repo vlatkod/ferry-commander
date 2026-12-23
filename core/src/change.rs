@@ -5,9 +5,14 @@
 //! Creating, renaming, moving and deleting on a device.
 //!
 //! A mistake here can destroy files, so every change follows the same rules.
-//! The device is asked about the item, by its ID, directly before the change.
-//! Nothing is overwritten. Looking up may be tried again, but a change is sent
-//! once.
+//! The item and the folders along its path are looked up, and the device is then
+//! asked about each of them again by its ID. A name that looks taken is refused.
+//! Looking up may be tried again, but a change is sent once.
+//!
+//! MTP can't check and change in one step. The last check and the change are
+//! separate requests, and another request on the device, even a long one of a
+//! transfer, can come between them. A file added on the phone in that gap can't
+//! be detected, and could then be overwritten.
 
 use std::sync::Arc;
 
@@ -125,27 +130,11 @@ fn outcome(answer: Result<Answer, Error>) -> Result<(), ChangeError> {
     }
 }
 
-/// Runs a lookup, and runs it once more if an ID went out of date on the way.
-/// Nothing may be changed in it.
-///
-/// A macro because a function that takes the lookup as a closure gives a future
-/// that can't move between threads.
-macro_rules! look_up {
-    ($session:ident, $lookup:expr) => {{
-        let mut result: Result<_, ChangeError> = $lookup.await;
-        if matches!(result, Err(ChangeError::Failed(Error::Changed))) {
-            $session.forget_all();
-            result = $lookup.await;
-        }
-        if matches!(
-            result,
-            Err(ChangeError::Failed(Error::NotFound | Error::AccessDenied))
-        ) {
-            // A phone that was locked in the meantime may answer like this too.
-            $session.storages().await?;
-        }
-        result?
-    }};
+/// One item along a path, as it was looked up.
+struct Step {
+    folder: Folder,
+    name: String,
+    found: Seen,
 }
 
 /// Changes to the device. Each method looks its paths up again, and only one of
@@ -179,12 +168,12 @@ impl Session {
         self.require(storage, |abilities| abilities.create_folder)
             .await?;
         check_name(name, [])?;
-        let folder = look_up!(self, async {
-            let folder = self.find_folder(storage, parent).await?;
-            self.require_free(folder, name, None).await?;
-            self.require_same(folder, parent).await?;
-            Ok(folder)
-        });
+        let folder = self
+            .looked_up(
+                self.find_for_create(storage, parent, name),
+                self.find_for_create(storage, parent, name),
+            )
+            .await?;
         let create = self.connection().create_folder(storage, folder.1, name);
         outcome(self.request(create).await)
     }
@@ -206,18 +195,15 @@ impl Session {
         if name != old {
             check_name(name, [])?;
         }
-        let (folder, target) = look_up!(self, async {
-            let folder = self.find_folder(storage, &parent).await?;
-            if name != old {
-                self.require_free(folder, name, Some(old)).await?;
-                self.require_same(folder, &parent).await?;
-            }
-            Ok((folder, self.locate_again(folder, old).await?))
-        });
+        let target = self
+            .looked_up(
+                self.find_for_rename(storage, &parent, old, name),
+                self.find_for_rename(storage, &parent, old, name),
+            )
+            .await?;
         if name == old {
             return Ok(());
         }
-        self.forget(folder, old);
         let rename = self.connection().rename(storage, target.object, name);
         outcome(self.request(rename).await)
     }
@@ -246,18 +232,12 @@ impl Session {
         }
         self.require(storage, |abilities| abilities.move_items)
             .await?;
-        let (folder, target, destination) = look_up!(self, async {
-            let destination = self.find_folder(storage, into).await?;
-            self.require_free(destination, name, None).await?;
-            self.require_same(destination, into).await?;
-            let folder = self.find_folder(storage, &parent).await?;
-            self.locate(folder, name).await?;
-            // That may have read a large folder.
-            self.require_same(destination, into).await?;
-            let target = self.locate(folder, name).await?;
-            Ok((folder, target, destination))
-        });
-        self.forget(folder, name);
+        let (target, destination) = self
+            .looked_up(
+                self.find_for_move(storage, &parent, name, into),
+                self.find_for_move(storage, &parent, name, into),
+            )
+            .await?;
         let moving = self
             .connection()
             .move_object(storage, target.object, destination.1);
@@ -278,14 +258,14 @@ impl Session {
         let _changing = self.changing.lock().await;
         let (parent, name) = path.split().ok_or(ChangeError::StorageRoot)?;
         self.require(storage, |abilities| abilities.delete).await?;
-        let (folder, target) = look_up!(self, async {
-            let folder = self.find_folder(storage, &parent).await?;
-            Ok((folder, self.locate_again(folder, name).await?))
-        });
         let Seen {
             object, is_folder, ..
-        } = target;
-        self.forget(folder, name);
+        } = self
+            .looked_up(
+                self.find_for_delete(storage, &parent, name),
+                self.find_for_delete(storage, &parent, name),
+            )
+            .await?;
         match outcome(
             self.request(self.connection().delete(storage, object))
                 .await,
@@ -314,11 +294,137 @@ impl Session {
         }
     }
 
-    /// Finds the item to change. A lookup that had to read the folder took a
-    /// while, so the device is then asked about the item once more.
-    async fn locate_again(self: &Arc<Self>, folder: Folder, name: &str) -> Result<Seen, Error> {
-        self.locate(folder, name).await?;
-        self.locate(folder, name).await
+    /// Runs a lookup, and if an ID went out of date on the way, runs it once
+    /// more. Nothing may be changed in a lookup. It is passed twice because a
+    /// future can't be run again, and an unused one does nothing.
+    async fn looked_up<T>(
+        &self,
+        first: impl Future<Output = Result<T, ChangeError>>,
+        again: impl Future<Output = Result<T, ChangeError>>,
+    ) -> Result<T, ChangeError> {
+        let mut result = first.await;
+        if matches!(result, Err(ChangeError::Failed(Error::Changed))) {
+            self.forget_all();
+            result = again.await;
+        }
+        if matches!(
+            result,
+            Err(ChangeError::Failed(Error::NotFound | Error::AccessDenied))
+        ) {
+            // A phone that was locked in the meantime may answer like this too.
+            self.storages().await?;
+        }
+        result
+    }
+
+    /// The folder to create `name` in.
+    async fn find_for_create(
+        self: &Arc<Self>,
+        storage: StorageId,
+        parent: &DevicePath,
+        name: &str,
+    ) -> Result<Folder, ChangeError> {
+        let (folder, path) = self.trace(storage, parent).await?;
+        self.require_free(folder, name, None).await?;
+        self.confirm(&path).await?;
+        Ok(folder)
+    }
+
+    /// The item to rename from `old` to `name`.
+    async fn find_for_rename(
+        self: &Arc<Self>,
+        storage: StorageId,
+        parent: &DevicePath,
+        old: &str,
+        name: &str,
+    ) -> Result<Seen, ChangeError> {
+        let (folder, mut path) = self.trace(storage, parent).await?;
+        if name != old {
+            self.require_free(folder, name, Some(old)).await?;
+        }
+        let target = self.step(folder, old).await?;
+        let found = target.found;
+        path.push(target);
+        self.confirm(&path).await?;
+        Ok(found)
+    }
+
+    /// The item to move, and the folder to move it into.
+    async fn find_for_move(
+        self: &Arc<Self>,
+        storage: StorageId,
+        parent: &DevicePath,
+        name: &str,
+        into: &DevicePath,
+    ) -> Result<(Seen, Folder), ChangeError> {
+        // The item first, so that reading its folder doesn't widen the gap
+        // after the name was found free.
+        let (folder, mut source) = self.trace(storage, parent).await?;
+        let target = self.step(folder, name).await?;
+        let found = target.found;
+        source.push(target);
+        let (destination, path) = self.trace(storage, into).await?;
+        self.require_free(destination, name, None).await?;
+        self.confirm(&path).await?;
+        self.confirm(&source).await?;
+        Ok((found, destination))
+    }
+
+    /// The item to delete.
+    async fn find_for_delete(
+        self: &Arc<Self>,
+        storage: StorageId,
+        parent: &DevicePath,
+        name: &str,
+    ) -> Result<Seen, ChangeError> {
+        let (folder, mut path) = self.trace(storage, parent).await?;
+        let target = self.step(folder, name).await?;
+        let found = target.found;
+        path.push(target);
+        self.confirm(&path).await?;
+        Ok(found)
+    }
+
+    async fn step(self: &Arc<Self>, folder: Folder, name: &str) -> Result<Step, Error> {
+        Ok(Step {
+            folder,
+            name: name.into(),
+            found: self.locate(folder, name).await?,
+        })
+    }
+
+    /// Finds the folder at a path, and the steps that led there.
+    async fn trace(
+        self: &Arc<Self>,
+        storage: StorageId,
+        path: &DevicePath,
+    ) -> Result<(Folder, Vec<Step>), Error> {
+        let mut folder = (storage, None);
+        let mut steps = Vec::new();
+        for name in path.components() {
+            let step = self.step(folder, name).await?;
+            if !step.found.is_folder {
+                return Err(Error::NotAFolder);
+            }
+            folder.1 = Some(step.found.object);
+            steps.push(step);
+        }
+        Ok((folder, steps))
+    }
+
+    /// Asks the device by ID whether each step is still where it was, under the
+    /// same name. It never reads a folder: a lookup may have taken IDs from a
+    /// listing of a folder whose own ID had gone to another folder meanwhile.
+    async fn confirm(&self, steps: &[Step]) -> Result<(), Error> {
+        for step in steps {
+            let (storage, parent) = step.folder;
+            let child = self.connection().child(storage, parent, step.found.object);
+            match self.request(child).await? {
+                Some(entry) if entry.name == step.name => {}
+                _ => return Err(Error::Changed),
+            }
+        }
+        Ok(())
     }
 
     /// Makes sure that a folder has no item that the device could take for
@@ -336,19 +442,6 @@ impl Session {
         let others = names.keys().map(String::as_str);
         if is_taken(name, others.filter(|&other| Some(other) != except)) {
             return Err(NameError::Taken.into());
-        }
-        Ok(())
-    }
-
-    /// Reading a large folder takes long enough for its ID to go to another one,
-    /// so the path is checked again before the ID is used.
-    async fn require_same(
-        self: &Arc<Self>,
-        folder: Folder,
-        path: &DevicePath,
-    ) -> Result<(), ChangeError> {
-        if self.find_folder(folder.0, path).await? != folder {
-            return Err(Error::Changed.into());
         }
         Ok(())
     }

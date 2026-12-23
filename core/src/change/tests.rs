@@ -117,9 +117,17 @@ fn a_folder_renumbered_while_it_is_read_is_looked_up_again() {
 }
 
 #[test]
-fn ids_that_change_while_the_item_is_looked_up_are_not_used() {
-    // `a.jpg` gets a new ID, and its old one goes to another file.
-    let renumbered = [
+fn ids_that_change_while_a_folder_is_read_are_not_used() {
+    // `/A` and `a.jpg` get new IDs, and the old ID of `/A` goes to a new folder
+    // with its own `a.jpg`.
+    let reused = [
+        (None, vec![folder(11, "A"), folder(2, "B"), folder(1, "C")]),
+        (Some(11), vec![file(13, "a.jpg")]),
+        (Some(2), vec![]),
+        (Some(1), vec![file(20, "a.jpg")]),
+    ];
+    // Only `a.jpg` gets a new ID, and its old one goes to another file.
+    let file_renumbered = [
         (None, vec![folder(1, "A"), folder(2, "B")]),
         (Some(1), vec![file(13, "a.jpg"), file(3, "keep.jpg")]),
         (Some(2), vec![]),
@@ -131,23 +139,52 @@ fn ids_that_change_while_the_item_is_looked_up_are_not_used() {
         (Some(12), vec![]),
         (Some(2), vec![]),
     ];
-    for (kind, later, reads_before, expected) in [
-        (Kind::Delete, &renumbered[..], 0, "delete 13"),
-        (Kind::Rename, &renumbered[..], 0, "rename 13 b.jpg"),
-        (Kind::Move, &renumbered[..], 1, "move 13 Some(2)"),
-        (Kind::Move, &destination[..], 1, "move 3 Some(12)"),
-    ] {
+    // Each replaces the folders during or after one read. A move reads the
+    // item's folder first, and then the destination.
+    let cases: [(Kind, &[_], usize, bool, &str); 8] = [
+        (Kind::Delete, &reused, 0, true, "delete 13"),
+        (Kind::Rename, &reused, 0, true, "rename 13 b.jpg"),
+        (Kind::Move, &reused, 0, true, "move 13 Some(2)"),
+        (Kind::Delete, &file_renumbered, 0, false, "delete 13"),
+        (Kind::Rename, &file_renumbered, 0, false, "rename 13 b.jpg"),
+        (Kind::Move, &file_renumbered, 1, false, "move 13 Some(2)"),
+        (Kind::Move, &destination, 1, false, "move 3 Some(12)"),
+        (Kind::Create, &reused, 0, false, "create Some(11) new"),
+    ];
+    for (kind, later, reads_before, during, expected) in cases {
         let (phone, session) = two_folders();
-        // Only the top folder is remembered, so `/A` has to be read.
+        // Only the top folder is remembered, so the others have to be read.
         block_on(async {
             let mut listing = session.list(STORAGE, &path("/")).await.unwrap();
             while listing.next_page().await.unwrap().is_some() {}
         });
         phone.state().reads_before_later = reads_before;
+        phone.state().later_during = during;
         phone.state().folders_later = Some(later.iter().cloned().collect());
         assert_eq!(block_on(make(&session, kind)), Ok(()), "{kind:?}");
         assert_eq!(phone.state().changes, [expected]);
     }
+}
+
+#[test]
+fn a_name_taken_while_the_item_is_looked_up_is_seen() {
+    let (phone, session) = two_folders();
+    block_on(async {
+        let mut listing = session.list(STORAGE, &path("/")).await.unwrap();
+        while listing.next_page().await.unwrap().is_some() {}
+    });
+    // `a.jpg` appears in `/B` while `/A` is being read.
+    phone.state().folders_later = Some(
+        [
+            (None, vec![folder(1, "A"), folder(2, "B")]),
+            (Some(1), vec![file(3, "a.jpg")]),
+            (Some(2), vec![file(9, "a.jpg")]),
+        ]
+        .into(),
+    );
+    let result = block_on(make(&session, Kind::Move));
+    assert_eq!(result, Err(NameError::Taken.into()));
+    assert_eq!(phone.state().changes, Vec::<String>::new());
 }
 
 #[test]
@@ -307,11 +344,53 @@ fn two_changes_at_once_cannot_both_take_a_name() {
         session.create_folder(STORAGE, &folder, "new"),
         session.create_folder(STORAGE, &folder, "new"),
     );
-    assert_eq!(
-        block_on(both),
-        (Ok(()), Err(ChangeError::Name(NameError::Taken)))
-    );
+    let taken = Err(NameError::Taken.into());
+    assert_eq!(block_on(both), (Ok(()), taken));
     assert_eq!(phone.state().changes, ["create Some(2) new"]);
+}
+
+#[test]
+fn two_renames_at_once_cannot_both_take_a_name() {
+    let (phone, session) = two_folders();
+    let items = vec![file(3, "a.jpg"), file(4, "c.jpg")];
+    phone.state().folders.insert(Some(1), items);
+    let (a, c) = (path("/A/a.jpg"), path("/A/c.jpg"));
+    let both = future::join(
+        session.rename(STORAGE, &a, "new"),
+        session.rename(STORAGE, &c, "new"),
+    );
+    let taken = Err(NameError::Taken.into());
+    assert_eq!(block_on(both), (Ok(()), taken));
+    assert_eq!(phone.state().changes, ["rename 3 new"]);
+}
+
+#[test]
+fn two_moves_at_once_cannot_both_take_a_name() {
+    let (phone, session) = two_folders();
+    let top = vec![folder(1, "A"), folder(2, "B"), file(4, "a.jpg")];
+    phone.state().folders.insert(None, top);
+    let (first, second) = (path("/A/a.jpg"), path("/a.jpg"));
+    let into = path("/B");
+    let both = future::join(
+        session.move_item(STORAGE, &first, &into),
+        session.move_item(STORAGE, &second, &into),
+    );
+    let taken = Err(NameError::Taken.into());
+    assert_eq!(block_on(both), (Ok(()), taken));
+    assert_eq!(phone.state().changes, ["move 3 Some(2)"]);
+}
+
+#[test]
+fn a_delete_waits_for_the_change_before_it() {
+    let (phone, session) = two_folders();
+    let file = path("/A/a.jpg");
+    let both = future::join(
+        session.delete(STORAGE, &file),
+        session.delete(STORAGE, &file),
+    );
+    let gone = Err(Error::NotFound.into());
+    assert_eq!(block_on(both), (Ok(()), gone));
+    assert_eq!(phone.state().changes, ["delete 3"]);
 }
 
 #[test]

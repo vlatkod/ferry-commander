@@ -269,6 +269,31 @@ fn moves_without_overwriting() {
 }
 
 #[test]
+fn the_capital_sharp_s_does_not_hide_an_existing_file() {
+    with_phone(
+        "tether-sharp-s",
+        |_| {},
+        async |phone| {
+            let session = &phone.session;
+            let storage = phone.storage;
+            let root = phone.folder.path();
+            fs::write(root.join("A/STRA\u{1e9e}E.txt"), "new").unwrap_or_else(|e| panic!("{e}"));
+            fs::write(root.join("B/stra\u{df}e.txt"), "old").unwrap_or_else(|e| panic!("{e}"));
+            fs::write(root.join("B/other.txt"), "other").unwrap_or_else(|e| panic!("{e}"));
+            let before = phone.files();
+            let capital = path("/A/STRA\u{1e9e}E.txt");
+            let taken = Err(NameError::Taken.into());
+            let moved = session.move_item(storage, &capital, &path("/B")).await;
+            assert_eq!(moved, taken);
+            let other = path("/B/other.txt");
+            let renamed = session.rename(storage, &other, "STRA\u{1e9e}E.txt").await;
+            assert_eq!(renamed, taken);
+            assert_eq!(phone.files(), before);
+        },
+    );
+}
+
+#[test]
 fn deletes_files_and_folders() {
     with_phone(
         "tether-delete",

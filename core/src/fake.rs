@@ -17,6 +17,14 @@ pub(crate) const STORAGE: StorageId = StorageId(1);
 
 mod change;
 
+impl State {
+    fn apply_later(&mut self) {
+        if let Some(folders) = self.folders_later.take() {
+            self.folders = folders;
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct FakePhone(Arc<Mutex<State>>);
 
@@ -28,6 +36,8 @@ pub(crate) struct State {
     pub(crate) folders_later: Option<HashMap<Option<u64>, Vec<Item>>>,
     /// Folders that are still read before `folders_later` applies.
     pub(crate) reads_before_later: usize,
+    /// `folders_later` applies just before that read answers, not after it.
+    pub(crate) later_during: bool,
     pub(crate) locked: bool,
     /// Requests don't get an answer until this is turned off.
     pub(crate) stuck: bool,
@@ -173,12 +183,15 @@ impl Connection for FakeConnection {
             if state.locked {
                 return Err(Error::NotFound);
             }
+            let due = state.reads_before_later == 0;
+            state.reads_before_later = state.reads_before_later.saturating_sub(1);
+            if due && state.later_during {
+                state.apply_later();
+            }
             let items = state.folders.get(&folder.map(|folder| folder.0));
             let items = items.cloned().ok_or(Error::Changed)?;
-            if state.reads_before_later > 0 {
-                state.reads_before_later -= 1;
-            } else if let Some(folders) = state.folders_later.take() {
-                state.folders = folders;
+            if due && !state.later_during {
+                state.apply_later();
             }
             Ok(Box::new(FakeItems {
                 phone: self.phone.clone(),

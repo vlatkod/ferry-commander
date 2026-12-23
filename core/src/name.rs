@@ -21,7 +21,7 @@ const MAX_UTF16_UNITS: usize = 254;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum NameError {
-    /// Nothing but spaces.
+    /// Nothing but spaces and invisible characters.
     #[error("the name is empty")]
     Empty,
     /// `.` or `..`, which mean this folder and the one above.
@@ -56,7 +56,7 @@ pub fn check_name<'a>(
     name: &str,
     others: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), NameError> {
-    if name.trim().is_empty() {
+    if name.chars().all(|c| c.is_whitespace() || is_ignorable(c)) {
         return Err(NameError::Empty);
     }
     if name == "." || name == ".." {
@@ -103,19 +103,38 @@ fn fold(name: &str) -> String {
         .chars()
         .filter(|&character| !is_ignorable(character))
         .collect();
-    // Upper case first, so that "ß" matches "SS" and both Greek sigmas match.
-    visible.to_uppercase().to_lowercase().nfd().collect()
+    // Lower, upper, lower: "ẞ" only reaches "SS" by way of "ß", and both Greek
+    // sigmas match. This also counts the Turkish "ı" as "i", which refuses a
+    // name needlessly and is harmless.
+    visible
+        .to_lowercase()
+        .to_uppercase()
+        .to_lowercase()
+        .nfd()
+        .collect()
 }
 
+/// `Default_Ignorable_Code_Point` from `DerivedCoreProperties.txt` of Unicode
+/// 18.0.0, all of it. Linux leaves these out when it ignores case.
 fn is_ignorable(character: char) -> bool {
     matches!(
         character,
         '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
             | '\u{200b}'..='\u{200f}'
             | '\u{202a}'..='\u{202e}'
             | '\u{2060}'..='\u{206f}'
+            | '\u{3164}'
             | '\u{fe00}'..='\u{fe0f}'
             | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fff8}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
             | '\u{e0000}'..='\u{e0fff}'
     )
 }
@@ -130,7 +149,7 @@ mod tests {
 
     #[test]
     fn every_refusal_has_its_reason() {
-        for name in ["", "  "] {
+        for name in ["", "  ", "\u{200b}", " \u{fe0f}\u{3164} "] {
             assert_eq!(check(name), Err(NameError::Empty), "{name:?}");
         }
         for name in [".", ".."] {
@@ -161,6 +180,10 @@ mod tests {
             "Cafe\u{301}",
             "CAFÉ",
             "STRASSE",
+            "STRA\u{1e9e}E",
+            "Photo\u{34f}.jpg",
+            "Photo\u{180e}.jpg",
+            "Photo\u{1d17a}.jpg",
             "Pho\u{200b}to.jpg",
         ] {
             assert_eq!(check(name), Err(NameError::Taken), "{name:?}");
