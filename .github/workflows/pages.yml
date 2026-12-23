@@ -5,6 +5,12 @@
 # Checks the links in the website and publishes it with GitHub Pages (WEB-1 to
 # WEB-5). Pull requests run only the link check. They can come from forks, so
 # that job gets read access to the code and no secrets, as in ci.yml (CI-3).
+#
+# There is no release trigger. A release published with GITHUB_TOKEN does not
+# start other workflows, and a tag is refused by the github-pages environment.
+# The release workflow runs this one by hand with `gh workflow run pages.yml
+# --ref main` after a release, so the site shows the newest version. The
+# workflow then only publishes when the ref is main.
 name: Pages
 
 on:
@@ -18,11 +24,15 @@ on:
     paths:
       - "site/**"
       - ".github/workflows/pages.yml"
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions: {}
+
+# Pull requests replace their older run. Every other run waits for the one before
+# it, so two publications never overlap and a newer one is never cancelled.
+concurrency:
+  group: pages-${{ github.event.pull_request.number || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -42,14 +52,16 @@ jobs:
 
       # The base URL lets the check map the site's own absolute addresses (og:image)
       # onto its files. Other absolute URLs are not fetched.
-      - name: Check local links, images and anchors
+      - name: Check local links, images, CSS urls and anchors
         run: python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/tether-commander/
 
   build:
     name: Build the site
     needs: links
-    # Pull requests stop after the link check.
-    if: github.event_name != 'pull_request'
+    # Pull requests stop after the link check. A private repository cannot publish
+    # (see deploy), so building it would only use minutes. Only main is published,
+    # which also stops a manual run from another branch.
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -61,26 +73,22 @@ jobs:
 
       - name: Find the version to show
         env:
-          # Empty unless the workflow runs for a published release. The tag is
-          # untrusted text: it is only read from here and matched against a strict pattern.
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag="$RELEASE_TAG"
-          if [ -z "$tag" ]; then
-            # Drafts and pre-releases are not "latest". No release yet is a 404, which
-            # means the site is built without a version.
-            status=0
-            tag=$(gh api "repos/$REPOSITORY/releases/latest" --jq .tag_name 2>"$RUNNER_TEMP/gh-error") || status=$?
-            if [ "$status" -ne 0 ]; then
-              if grep -q "HTTP 404" "$RUNNER_TEMP/gh-error"; then
-                tag=""
-              else
-                cat "$RUNNER_TEMP/gh-error" >&2
-                exit 1
-              fi
+          # The latest release is the newest non-draft, non-prerelease one, so a patch
+          # to an old version never becomes the one shown. The tag is untrusted text:
+          # it is only read into a variable and matched against a strict pattern.
+          status=0
+          tag=$(gh api "repos/$REPOSITORY/releases/latest" --jq .tag_name 2>"$RUNNER_TEMP/gh-error") || status=$?
+          if [ "$status" -ne 0 ]; then
+            # No release yet is a 404, which means the site is built without a version.
+            if grep -q "HTTP 404" "$RUNNER_TEMP/gh-error"; then
+              tag=""
+            else
+              cat "$RUNNER_TEMP/gh-error" >&2
+              exit 1
             fi
           fi
 
@@ -105,17 +113,18 @@ jobs:
             find _site -name '*.html' -exec sed -i "s|<!-- tether-version -->|<span> Version $VERSION.</span>|" {} +
           fi
 
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
 
   deploy:
     name: Publish to GitHub Pages
     needs: build
-    # GitHub Pages on the free plan serves only public repositories. While this one is
-    # private the job is skipped rather than failed. Once the owner makes the repository
-    # public, the next push or release publishes the site (WEB-4).
-    if: ${{ !github.event.repository.private }}
+    # GitHub Pages on the free plan serves only public repositories, so while this
+    # one is private the job is skipped rather than failed. To publish, the owner
+    # makes the repository public (WEB-4), sets Settings > Pages > Source to
+    # "GitHub Actions", and then runs this workflow by hand on main.
+    if: ${{ github.ref == 'refs/heads/main' && !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -124,10 +133,6 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    # A newer deployment waits for the running one instead of cancelling it.
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
