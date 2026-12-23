@@ -43,8 +43,19 @@ enum FolderProblem: Error, Equatable, Sendable {
     case unreadableBookmark
     /// macOS refuses access.
     case noAccess
+    /// The drive reported an error or did not answer. It may work again later.
+    case notReadable
     /// Only when the folder was opened for writing.
     case readOnly
+
+    /// The remembered folder will not come back by itself, so a new choice takes its
+    /// place in the list.
+    var isLasting: Bool {
+        switch self {
+        case .moved, .inTrash, .missing, .replaced, .unreadableBookmark, .noAccess: true
+        case .notChosen, .driveNotConnected, .notReadable, .readOnly: false
+        }
+    }
 }
 
 /// What Tether remembers about a chosen folder between launches.
@@ -71,6 +82,13 @@ struct FolderRecord: Codable, Identifiable, Equatable, Sendable {
     var namesOnVolume: [String] {
         Array(PathNames.split(path).dropFirst(PathNames.split(volume.mountPath).count))
     }
+
+    /// The startup disk is the same place even with a new identifier, which it gets when
+    /// the user moves to a new Mac or erases and restores this one.
+    func isSamePlace(as other: FolderRecord) -> Bool {
+        (volume.isSame(as: other.volume) || volume.isStartupDisk && other.volume.isStartupDisk)
+            && PathNames.areEqual(namesOnVolume, other.namesOnVolume)
+    }
 }
 
 struct Volume: Codable, Equatable, Sendable {
@@ -78,6 +96,9 @@ struct Volume: Codable, Equatable, Sendable {
     var mountPath: String
     /// The drive's UUID, or the address of a network drive. Some have neither.
     var identifier: String?
+    var isLocal: Bool
+
+    var isStartupDisk: Bool { mountPath == "/" }
 
     func isSame(as other: Volume) -> Bool {
         if let identifier, let otherIdentifier = other.identifier {

@@ -236,10 +236,10 @@ struct FolderAccessTests {
         let access = makeAccess(chooser, system: system)
         try await access.chooseFolder()
         system.change {
-            $0.isMounted = false
+            $0.mountPoints = []
             $0.error = .fileNoSuchFile
         }
-        chooser.whileOpen = { system.change { $0.error = nil; $0.isMounted = true } }
+        chooser.whileOpen = { system.change { $0.error = nil; $0.mountPoints = [MountPoint(path: "/private", isLocal: true)] } }
 
         _ = await access.requestAccess(toFolderAt: photos, forWriting: true)
 
@@ -267,5 +267,205 @@ struct FolderAccessTests {
         NSHostingController(rootView: VStack { FolderAccessSection(access: access) })
             .sizeThatFits(in: CGSize(width: 480, height: 0))
             .height
+    }
+
+    // MARK: One chosen folder inside another
+
+    @Test("An outer folder gives no access to what took the place of an inner one (ACC-3)")
+    func replacedInnerFolder() async throws {
+        let album = "\(photos)/Album"
+        let chooser = FakeChooser(photos, album)
+        let access = makeAccess(chooser)
+        try await access.chooseFolder()
+        try await access.chooseFolder()
+
+        try files.move("Photos/Album", to: "Album")
+        try files.makeFolder("Photos/Album")
+
+        await expectCancelled(access, album)
+        #expect(chooser.requests.last?.wanted?.problem == .replaced)
+    }
+
+    @Test("An outer folder gives no access to another drive with the name of an inner one (ACC-3)")
+    func otherDriveInsideFolder() async throws {
+        let album = "\(photos)/Album"
+        let system = FakeFolderSystem()
+        let chooser = FakeChooser(photos, album)
+        let access = makeAccess(chooser, system: system)
+        let drive = Volume(name: "Card", mountPath: album, identifier: "card-1", isLocal: true)
+        system.change { $0.otherVolumes[album] = drive }
+        try await access.chooseFolder()
+        try await access.chooseFolder()
+
+        system.change { $0.otherVolumes[album]?.identifier = "card-2" }
+
+        await expectCancelled(access, album)
+        #expect(chooser.requests.last?.wanted?.problem == .driveNotConnected(name: "Card"))
+    }
+
+    @Test("An outer folder helps when only the permission for an inner one is lost")
+    func unreadableInnerFolder() async throws {
+        let album = "\(photos)/Album"
+        try await makeAccess(FakeChooser(photos)).chooseFolder()
+        let store = FolderStore(defaults: files.defaults)
+        var inner = try FolderOpener(system: MacFolderSystem()).makeRecord(for: URL(filePath: album))
+        inner.bookmark = Data("damaged".utf8)
+        store.save(store.load() + [inner])
+
+        guard case let .granted(location) = await makeAccess().requestAccess(toFolderAt: album, forWriting: true) else {
+            Issue.record("Expected access through the outer folder")
+            return
+        }
+        #expect(path(location) == album)
+    }
+
+    // MARK: Taking the place of a folder
+
+    @Test("Choosing again takes the place of a lost folder, but not of an unplugged one")
+    func replacing() async throws {
+        let system = FakeFolderSystem()
+        let music = "\(files.path)/Music"
+        let access = makeAccess(FakeChooser(photos, music, music), system: system)
+        let id = try await access.chooseFolder()
+
+        system.change { [photos] in $0.otherVolumes[photos] = Volume(
+            name: "Other", mountPath: "/private", identifier: "usb-2", isLocal: true
+        ) }
+        system.change { $0.mountPoints = [] }
+        await access.refresh()
+        #expect(access.folders.first?.status == .unavailable(.driveNotConnected(name: "USB")))
+        let musicID = try #require(try await access.chooseFolder(replacing: id))
+        #expect(access.folders.map(\.name) == ["Photos", "Music"])
+
+        access.remove(musicID)
+        try files.delete("Photos")
+        await access.refresh()
+        #expect(access.folders.first?.status == .unavailable(.missing))
+        try await access.chooseFolder(replacing: id)
+        #expect(access.folders.map(\.name) == ["Music"])
+    }
+
+    @Test("After a move to a new Mac, choosing the same folder repairs its entry")
+    func newMac() async throws {
+        let system = FakeFolderSystem()
+        system.change { $0.volume.mountPath = "/" }
+        let access = makeAccess(FakeChooser(photos, photos), system: system)
+        try await access.chooseFolder()
+        system.change { $0.volume.identifier = "new Mac" }
+        await access.refresh()
+        #expect(access.folders.first?.status == .unavailable(.replaced))
+
+        try await access.chooseFolder()
+
+        #expect(access.folders.map(\.status) == [.available])
+    }
+
+    // MARK: Slow drives
+
+    @Test("A folder whose check still runs is not checked again until it ends")
+    func noPiledUpChecks() async throws {
+        let (access, system, id) = try await makeSlowAccess()
+        let gate = try #require(system.now.gates[photos])
+        defer { gate.open() }
+        let before = system.now.resolved.count
+
+        let first = Task { await access.refresh() }
+        #expect(await gate.nextEvent() == .arrived)
+        let second = Task {
+            await access.refresh()
+            gate.events.continuation.yield(.finished)
+        }
+        // A second check would arrive at the gate instead.
+        #expect(await gate.nextEvent() == .finished)
+        #expect(system.now.resolved.count == before + 1)
+
+        gate.open()
+        await first.value
+        await second.value
+        #expect(system.now.resolved.count == before + 2, "The change in between needs one more look")
+        #expect(access.folders.first { $0.id == id }?.status == .available)
+    }
+
+    @Test("Access removed during a check is not given")
+    func removedDuringCheck() async throws {
+        let (access, system, id) = try await makeSlowAccess()
+        let gate = try #require(system.now.gates[photos])
+        system.change { $0.isStale = true }
+
+        let opening = Task { try await access.open(id, forWriting: false) }
+        #expect(await gate.nextEvent() == .arrived)
+        access.remove(id)
+        gate.open()
+
+        await #expect(throws: FolderProblem.notChosen) { try await opening.value }
+        #expect(access.folders.isEmpty)
+        #expect(FolderStore(defaults: files.defaults).load().isEmpty)
+        #expect(system.now.openScopes == 0)
+    }
+
+    @Test("An older, slower check doesn't hide what a newer one found")
+    func olderCheck() async throws {
+        let (access, system, id) = try await makeSlowAccess()
+        let gate = try #require(system.now.gates[photos])
+        system.change { $0.error = .fileNoSuchFile }
+        let older = Task { try? await access.open(id, forWriting: false) }
+        #expect(await gate.nextEvent() == .arrived)
+
+        system.change {
+            $0.error = nil
+            $0.gates = [:]
+        }
+        _ = try await access.open(id, forWriting: false)
+        gate.open()
+        _ = await older.value
+
+        #expect(access.folders.first?.status == .available)
+    }
+
+    @Test("A check of the old bookmark doesn't overwrite a folder chosen again meanwhile")
+    func chosenAgainDuringCheck() async throws {
+        let (access, system, id) = try await makeSlowAccess()
+        let oldGate = try #require(system.now.gates[photos])
+        let newGate = Gate()
+        // A stale bookmark makes the old check want to store a renewed one.
+        system.change { $0.isStale = true }
+        let older = Task { try? await access.open(id, forWriting: false) }
+        #expect(await oldGate.nextEvent() == .arrived)
+
+        system.change { [photos] in
+            $0.isStale = false
+            $0.gates = [photos: newGate]
+        }
+        let choosing = Task { try await access.chooseFolder() }
+        #expect(await newGate.nextEvent() == .arrived)
+        let chosen = FolderStore(defaults: files.defaults).load()
+        oldGate.open()
+        _ = await older.value
+
+        #expect(FolderStore(defaults: files.defaults).load() == chosen)
+        #expect(access.folders.map(\.status) == [.checking])
+        newGate.open()
+        #expect(try await choosing.value == id)
+    }
+
+    /// Access to “Photos”, which answers again only when its gate opens. The dialog
+    /// answers “Photos” once more.
+    private func makeSlowAccess() async throws -> (FolderAccess, FakeFolderSystem, ChosenFolder.ID) {
+        let system = FakeFolderSystem()
+        let access = makeAccess(FakeChooser(photos, photos), system: system)
+        let id = try #require(try await access.chooseFolder())
+        system.change { [photos] in $0.gates = [photos: Gate()] }
+        return (access, system, id)
+    }
+
+    private func expectCancelled(
+        _ access: FolderAccess,
+        _ path: String,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async {
+        guard case .cancelled = await access.requestAccess(toFolderAt: path, forWriting: true) else {
+            Issue.record("Expected to be asked", sourceLocation: sourceLocation)
+            return
+        }
     }
 }

@@ -155,6 +155,11 @@ both versions of the app.
   original folder, a bookmark can lead to another one at the same path, or on
   another drive with the same name. Tether therefore also compares the drive, the
   position on it and the folder's file number, and asks again if they differ (ACC-3).
+  If one chosen folder is inside another, the outer one gives no access to a folder
+  that took the place of the inner one.
+- **Slow drives:** a network drive that doesn't answer can block a call for minutes.
+  `location(of:for:)` therefore waits away from the main thread. `blockingLocation`
+  is only for code that has its own thread.
 - **Asking:** `requestAccess` opens the standard dialog if there is no access
   (ACC-5). Its result says if the user chose a different folder than the one needed.
   Nothing may be saved there without saying so.

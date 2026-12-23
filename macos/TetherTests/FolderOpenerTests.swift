@@ -76,13 +76,13 @@ struct FolderOpenerTests {
     @Test("An unplugged drive is not a deleted folder, and works again when it is back")
     func unpluggedDrive() throws {
         system.change {
-            $0.isMounted = false
+            $0.mountPoints = []
             $0.error = .fileNoSuchFile
         }
         expect(.driveNotConnected(name: "USB"))
 
         system.change {
-            $0.isMounted = true
+            $0.mountPoints = [MountPoint(path: "/private", isLocal: true)]
             $0.error = nil
         }
         #expect(throws: Never.self) { try opener.open(record) }
@@ -97,11 +97,11 @@ struct FolderOpenerTests {
 
     @Test("A drive without an identifier is recognised by where it is connected")
     func driveWithoutIdentifier() {
-        let share = Volume(name: "Share", mountPath: "/Volumes/Share", identifier: nil)
+        let share = Volume(name: "Share", mountPath: "/Volumes/Share", identifier: nil, isLocal: false)
 
         #expect(share.isSame(as: share))
-        #expect(!share.isSame(as: Volume(name: "Share", mountPath: "/Volumes/Share-1", identifier: nil)))
-        #expect(!share.isSame(as: Volume(name: "Share", mountPath: "/Volumes/Share", identifier: "usb")))
+        #expect(!share.isSame(as: Volume(name: "Share", mountPath: "/Volumes/Share-1", identifier: nil, isLocal: false)))
+        #expect(!share.isSame(as: Volume(name: "Share", mountPath: "/Volumes/Share", identifier: "usb", isLocal: false)))
     }
 
     @Test("A drive that returns under another name is still the same")
@@ -131,6 +131,78 @@ struct FolderOpenerTests {
             $0.refusesAccess = true
         }
         expect(.noAccess)
+    }
+
+    @Test("An error of the drive is not a lost permission")
+    func driveError() throws {
+        system.change { $0.error = .fileReadUnknown }
+        expect(.notReadable)
+
+        // A link to itself fails with neither “missing” nor “not permitted”.
+        try files.makeLink("loop", to: "loop")
+        system.change { [path = files.path] in
+            $0.error = nil
+            $0.redirect = "\(path)/loop"
+        }
+        expect(.notReadable)
+        #expect(!FolderProblem.notReadable.isLasting)
+    }
+
+    @Test("The startup disk is never “not connected”, even with a new identifier")
+    func startupDisk() throws {
+        system.change {
+            $0.volume.mountPath = "/"
+            $0.mountPoints = []
+        }
+        let record = try opener.makeRecord(for: URL(filePath: "\(files.path)/Photos"))
+
+        system.change { $0.volume.identifier = "new Mac" }
+        #expect(throws: FolderProblem.replaced) { try opener.open(record) }
+        system.change { $0.error = .fileNoSuchFile }
+        #expect(throws: FolderProblem.missing) { try opener.open(record) }
+    }
+
+    @Test("Another drive in the place of one that is connected elsewhere")
+    func swappedDrives() {
+        system.change {
+            $0.otherVolumes["/Volumes/USB 1"] = $0.volume
+            $0.mountPoints.append(MountPoint(path: "/Volumes/USB 1", isLocal: true))
+            $0.volume.identifier = "usb-2"
+        }
+
+        expect(.replaced)
+    }
+
+    @Test("A deleted local folder is found out without asking network drives")
+    func hungNetworkDrive() {
+        system.change {
+            $0.error = .fileNoSuchFile
+            $0.mountPoints = [
+                MountPoint(path: "/Volumes/Share", isLocal: false),
+                MountPoint(path: "/Volumes/Other", isLocal: true),
+                MountPoint(path: "/private", isLocal: true),
+            ]
+            $0.volumesAsked = []
+        }
+
+        expect(.missing)
+        #expect(system.now.volumesAsked == ["/private"])
+
+        // Without the drive in its old place, only other local drives are asked.
+        system.change {
+            $0.mountPoints.removeLast()
+            $0.otherVolumes["/Volumes/Other"] = Volume(
+                name: "Other", mountPath: "/Volumes/Other", identifier: "usb-2", isLocal: true
+            )
+            $0.volumesAsked = []
+        }
+        expect(.driveNotConnected(name: "USB"))
+        #expect(system.now.volumesAsked == ["/Volumes/Other"])
+    }
+
+    @Test("macOS lists the startup disk among the mounted drives")
+    func realMountPoints() {
+        #expect(MacFolderSystem().mountPoints().contains(MountPoint(path: "/", isLocal: true)))
     }
 
     @Test("A stale bookmark is renewed while access is active")

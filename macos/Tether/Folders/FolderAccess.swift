@@ -39,6 +39,8 @@ final class FolderAccess {
     @ObservationIgnored private let chooser: any FolderChooser
     @ObservationIgnored private var checksStarted = 0
     @ObservationIgnored private var newestCheck: [ChosenFolder.ID: Int] = [:]
+    /// Folders that `refresh` is looking at, and whether to look once more afterwards.
+    @ObservationIgnored private var refreshing: [ChosenFolder.ID: Bool] = [:]
 
     init(store: FolderStore, chooser: any FolderChooser, system: any FolderSystem = MacFolderSystem()) {
         self.store = store
@@ -83,13 +85,15 @@ final class FolderAccess {
         ))
         guard let url = await chooser.chooseFolder(request) else { return .cancelled }
         do throws(FolderProblem) {
-            let id = try await add(url, replacing: failure.replaceable)
+            let id = try await add(url, replacing: failure.folderID)
             if case let .success(location) = await findFolder(at: path, forWriting: forWriting) {
                 return .granted(location)
             }
             let session = try await open(id, forWriting: forWriting)
-            let root = await Self.offMain { try? session.location(of: [], for: .contents) }
-            return root.map(RequestResult.otherFolder) ?? .unavailable(.noAccess)
+            guard let root = try? await session.location(of: [], for: .contents) else {
+                return .unavailable(.notReadable)
+            }
+            return .otherFolder(root)
         } catch {
             return .unavailable(error)
         }
@@ -100,7 +104,8 @@ final class FolderAccess {
     /// Lets the user choose a folder. Returns `nil` if they cancel, which changes
     /// nothing (ACC-2).
     ///
-    /// Pass the folder that can't be used any more as `replacing`, to take its place.
+    /// Pass a folder that can't be used as `replacing`. The new one takes its place, unless
+    /// the old one can work again, for example when its drive is connected.
     @discardableResult
     func chooseFolder(replacing id: ChosenFolder.ID? = nil) async throws(FolderProblem) -> ChosenFolder.ID? {
         var request = FolderChoiceRequest()
@@ -121,27 +126,39 @@ final class FolderAccess {
     /// Looks again whether each folder can be used.
     func refresh() async {
         await withTaskGroup { group in
-            for folder in folders {
+            for id in folders.map(\.id) {
+                // Each check of a dead drive blocks a thread, and those are limited. So a
+                // folder is never checked twice at once, but once more afterwards.
+                guard refreshing[id] == nil else {
+                    refreshing[id] = true
+                    continue
+                }
+                refreshing[id] = false
                 // Separate tasks, so that one slow drive doesn't hold up the others.
-                group.addTask { _ = try? await self.check(folder.id) }
+                group.addTask { await self.refresh(id) }
             }
         }
     }
 
-    private func add(_ url: URL, replacing oldID: ChosenFolder.ID?) async throws(FolderProblem) -> ChosenFolder.ID {
+    private func refresh(_ id: ChosenFolder.ID) async {
+        repeat {
+            refreshing[id] = false
+            _ = try? await check(id)
+        } while refreshing[id] == true
+        refreshing[id] = nil
+    }
+
+    private func add(_ url: URL, replacing replacedID: ChosenFolder.ID?) async throws(FolderProblem) -> ChosenFolder.ID {
         let opener = opener
-        let made = await Self.offMain { () -> Result<FolderRecord, FolderProblem> in
-            Result { () throws(FolderProblem) in try opener.makeRecord(for: url) }
-        }
-        var record = try made.get()
+        var record = try await offMain { () throws(FolderProblem) in try opener.makeRecord(for: url) }
 
         // Choosing a folder again renews it instead of listing it twice.
-        let sameIndex = folders.firstIndex {
-            $0.record.volume.isSame(as: record.volume)
-                && PathNames.areEqual($0.record.namesOnVolume, record.namesOnVolume)
-        }
+        let sameIndex = folders.firstIndex { $0.record.isSamePlace(as: record) }
         if let sameIndex { record.id = folders[sameIndex].id }
         let folder = ChosenFolder(record: record, status: .checking)
+        // Judged only now, because the old folder may have come back while the dialog was
+        // open.
+        let oldID = folders.first { $0.id == replacedID && $0.isLost }?.id
         if let index = sameIndex ?? folders.firstIndex(where: { $0.id == oldID }) {
             folders[index] = folder
         } else {
@@ -166,8 +183,11 @@ final class FolderAccess {
         let number = checksStarted
 
         let opener = opener
-        let result = await Self.offMain { () -> Result<FolderOpener.Opened, FolderProblem> in
-            Result { () throws(FolderProblem) in try opener.open(record) }
+        let result: Result<FolderOpener.Opened, FolderProblem>
+        do throws(FolderProblem) {
+            result = .success(try await offMain { () throws(FolderProblem) in try opener.open(record) })
+        } catch {
+            result = .failure(error)
         }
 
         // The user may have removed the folder while the drive was answering.
@@ -191,14 +211,14 @@ final class FolderAccess {
 
     private struct SearchFailure: Error {
         var problem = FolderProblem.notChosen
-        /// The chosen folder to replace when the user chooses again.
-        var replaceable: ChosenFolder.ID?
+        /// The chosen folder that has the problem.
+        var folderID: ChosenFolder.ID?
     }
 
     private func findFolder(at path: String, forWriting: Bool) async -> Result<FolderLocation, SearchFailure> {
         // Chosen folders are stored without links. In the sandbox this can fail for a
         // folder that isn't open yet: its path is then used as it is.
-        let wanted = await Self.offMain {
+        let wanted = await offMain {
             PathNames.split((try? PathNames.resolvingLinks(path).get()) ?? path)
         }
         // The innermost chosen folder first. It tells most about what went wrong.
@@ -211,45 +231,51 @@ final class FolderAccess {
             do throws(FolderProblem) {
                 let session = try await open(folder.id, forWriting: forWriting)
                 let names = Array(wanted.dropFirst(PathNames.split(folder.path).count))
-                let location = await Self.offMain { Self.existingFolder(names, in: session) }
-                return .success(try location.get())
+                return .success(try await Self.existingFolder(names, in: session))
             } catch {
-                // A drive that comes back, and a read-only folder, stay in the list.
-                let isLost = switch error {
-                case .moved, .inTrash, .replaced, .unreadableBookmark, .noAccess: true
-                case .missing: folders.first { $0.id == folder.id }?.status == .unavailable(.missing)
-                case .notChosen, .driveNotConnected, .readOnly: false
+                let found = SearchFailure(problem: error, folderID: folder.id)
+                switch error {
+                // The path now leads to something else than the user chose, so an outer
+                // folder must not give access to it either.
+                case .moved, .inTrash, .replaced, .driveNotConnected: return .failure(found)
+                case .notChosen, .missing, .unreadableBookmark, .noAccess, .notReadable, .readOnly:
+                    failure = failure ?? found
                 }
-                failure = failure ?? SearchFailure(problem: error, replaceable: isLost ? folder.id : nil)
             }
         }
         return .failure(failure ?? SearchFailure())
     }
 
-    private nonisolated static func existingFolder(
+    private static func existingFolder(
         _ names: [String],
         in session: FolderSession
-    ) -> Result<FolderLocation, FolderProblem> {
+    ) async throws(FolderProblem) -> FolderLocation {
+        let location: FolderLocation
         do throws(FolderPathError) {
-            let location = try session.location(of: names, for: .contents)
-            let isFolder = location.withPath { path in
+            location = try await session.location(of: names, for: .contents)
+        } catch {
+            throw switch error {
+            case .brokenLink, .notReadable(errno: ENOTDIR): .missing
+            case .folderChanged: .replaced
+            case .notReadable(errno: EPERM), .notReadable(errno: EACCES): .noAccess
+            case .notReadable: .notReadable
+            case .invalidName, .outsideFolder: .notChosen
+            }
+        }
+        let isFolder = await offMain {
+            location.withPath { path in
                 var info = stat()
                 return stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
             }
-            return isFolder ? .success(location) : .failure(.missing)
-        } catch {
-            return .failure(error == .brokenLink ? .missing : .notChosen)
         }
+        guard isFolder else { throw .missing }
+        return location
     }
+}
 
-    /// Runs work that can block for minutes on a network drive. Swift's own threads are
-    /// few and shared, so they must not wait for that.
-    private nonisolated static func offMain<Success: Sendable>(
-        _ work: @escaping @Sendable () -> Success
-    ) async -> Success {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: work()) }
-        }
+private extension ChosenFolder {
+    var isLost: Bool {
+        if case let .unavailable(problem) = status { problem.isLasting } else { false }
     }
 }
 

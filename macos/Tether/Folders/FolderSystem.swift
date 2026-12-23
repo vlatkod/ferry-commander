@@ -16,7 +16,26 @@ protocol FolderSystem: Sendable {
     func stopAccess(to url: URL)
     func volume(at path: String) -> Volume?
     func hasPersistentFileNumbers(at path: String) -> Bool
-    func mountedVolumes() -> [Volume]
+    /// Must not wait for any drive to answer.
+    func mountPoints() -> [MountPoint]
+}
+
+struct MountPoint: Equatable, Sendable {
+    var path: String
+    var isLocal: Bool
+}
+
+/// Runs work that can block for minutes on a network drive. Swift's own threads are few
+/// and shared, so they must not wait for that.
+func offMain<Success: Sendable, Failure: Error>(
+    _ work: @escaping @Sendable () throws(Failure) -> Success
+) async throws(Failure) -> Success {
+    let result = await withCheckedContinuation { continuation in
+        DispatchQueue.global(qos: .userInitiated).async {
+            continuation.resume(returning: Result(catching: work))
+        }
+    }
+    return try result.get()
 }
 
 /// Both versions of the app use security-scoped bookmarks. The Homebrew version
@@ -50,12 +69,14 @@ struct MacFolderSystem: FolderSystem {
     func volume(at path: String) -> Volume? {
         let values = try? URL(filePath: path).resourceValues(forKeys: [
             .volumeURLKey, .volumeNameKey, .volumeUUIDStringKey, .volumeURLForRemountingKey,
+            .volumeIsLocalKey,
         ])
         guard let values, let mountPath = values.volume?.path(percentEncoded: false) else { return nil }
         return Volume(
             name: values.volumeName ?? (mountPath as NSString).lastPathComponent,
             mountPath: mountPath,
-            identifier: values.volumeUUIDString ?? values.volumeURLForRemounting?.absoluteString
+            identifier: values.volumeUUIDString ?? values.volumeURLForRemounting?.absoluteString,
+            isLocal: values.volumeIsLocal ?? true
         )
     }
 
@@ -64,8 +85,19 @@ struct MacFolderSystem: FolderSystem {
         return values?.volumeSupportsPersistentIDs ?? false
     }
 
-    func mountedVolumes() -> [Volume] {
-        let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil) ?? []
-        return urls.compactMap { volume(at: $0.path(percentEncoded: false)) }
+    func mountPoints() -> [MountPoint] {
+        // `MNT_NOWAIT` returns what the system already knows, without asking the drives.
+        let count = getfsstat(nil, 0, MNT_NOWAIT)
+        guard count > 0 else { return [] }
+        // Some room for drives that are connected between the two calls.
+        var systems = Array(repeating: statfs(), count: Int(count) + 8)
+        let size = Int32(systems.count * MemoryLayout.stride(ofValue: systems[0]))
+        let found = getfsstat(&systems, size, MNT_NOWAIT)
+        return systems.prefix(Int(max(found, 0))).map { system in
+            let path = withUnsafeBytes(of: system.f_mntonname) { bytes in
+                String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            return MountPoint(path: path, isLocal: system.f_flags & UInt32(MNT_LOCAL) != 0)
+        }
     }
 }

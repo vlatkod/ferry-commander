@@ -24,15 +24,16 @@ struct FolderLocationTests {
     }
 
     private func path(_ names: String..., for use: FolderLocation.Use = .contents) throws -> String {
-        try session.location(of: names, for: use).withPath { $0 }
+        try session.blockingLocation(of: names, for: use).withPath { $0 }
     }
 
     @Test("Finds the folder itself, items in it and items that don't exist yet")
-    func inside() throws {
+    func inside() async throws {
         #expect(try path() == root)
         #expect(try path("Album") == "\(root)/Album")
         #expect(try path("Album", "New", "photo.jpg") == "\(root)/Album/New/photo.jpg")
-        #expect(try session.location(of: ["Album"], for: .contents).child("a.jpg", for: .item).names == ["Album", "a.jpg"])
+        let album = try await session.location(of: ["Album"], for: .contents)
+        #expect(try await album.child("a.jpg", for: .item).names == ["Album", "a.jpg"])
     }
 
     @Test("Refuses names that could lead elsewhere", arguments: [
@@ -92,13 +93,13 @@ struct FolderLocationTests {
     }
 
     @Test("Access stays open while a location exists, and ends once")
-    func locationKeepsAccess() throws {
+    func locationKeepsAccess() async throws {
         let system = FakeFolderSystem()
         let opener = FolderOpener(system: system)
         let record = try opener.makeRecord(for: URL(filePath: root))
         #expect(system.now.openScopes == 0)
 
-        var location: FolderLocation? = try opener.open(record).session.location(of: ["a.jpg"], for: .contents)
+        var location: FolderLocation? = try await opener.open(record).session.location(of: ["a.jpg"], for: .contents)
         #expect(system.now.openScopes == 1)
         location?.withPath { _ in #expect(system.now.openScopes == 1) }
 
@@ -120,5 +121,36 @@ struct FolderLocationTests {
 
         #expect(openScopes == 1)
         #expect(system.now.openScopes == 0)
+    }
+
+    @Test("Refuses everything after another folder took the place of the chosen one")
+    func replacedWhileOpen() throws {
+        try files.move("Chosen", to: "Old")
+        #expect(throws: FolderPathError.folderChanged) { try path("a.jpg") }
+
+        try files.makeFolder("Chosen/Album")
+        #expect(throws: FolderPathError.folderChanged) { try path("Album", "a.jpg") }
+        #expect(throws: FolderPathError.folderChanged) { try path() }
+
+        try files.delete("Chosen")
+        try files.move("Old", to: "Chosen")
+        #expect(try path("a.jpg") == "\(root)/a.jpg")
+    }
+
+    @Test("Changing file numbers cause no false alarm, but another drive is noticed")
+    func unstableFileNumbers() throws {
+        var info = stat()
+        #expect(stat(root, &info) == 0)
+        func session(device: dev_t) throws -> FolderSession {
+            let scope = try #require(SecurityScope(url: URL(filePath: root), system: system))
+            return FolderSession(
+                folderID: UUID(), root: root, device: device, fileNumber: nil, isWritable: true, scope: scope
+            )
+        }
+
+        #expect(throws: Never.self) { try session(device: info.st_dev).blockingLocation(of: ["a"], for: .contents) }
+        #expect(throws: FolderPathError.folderChanged) {
+            try session(device: info.st_dev + 1).blockingLocation(of: ["a"], for: .contents)
+        }
     }
 }

@@ -85,6 +85,12 @@ extension FolderProblem {
                 bundle: #bundle,
                 comment: "Why a folder can’t be used. “Tether” is the app’s name."
             )
+        case .notReadable:
+            String(
+                localized: "This folder can’t be read right now. Try again later, or choose another one.",
+                bundle: #bundle,
+                comment: "Why a folder can’t be used: its drive reported an error or did not answer."
+            )
         case .readOnly:
             String(
                 localized: "You can copy files from this folder, but not save files in it.",

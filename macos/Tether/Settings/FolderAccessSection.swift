@@ -102,6 +102,11 @@ private struct FolderAccessRow: View {
                         comment: "Button next to a folder that can’t be used any more. It opens the macOS dialog for choosing a folder."
                     )
                 }
+                .accessibilityLabel(Text(
+                    "Choose \(folder.name) again",
+                    bundle: #bundle,
+                    comment: "Spoken by VoiceOver for the button “Choose Again…”. The variable is the name of a folder."
+                ))
             }
             Button(action: remove) {
                 Text("Remove", bundle: #bundle, comment: "Button that takes a folder off the list. The folder itself stays.")

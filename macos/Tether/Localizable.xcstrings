@@ -7,6 +7,9 @@
     "Choose" : {
       "comment" : "Button in the macOS dialog for choosing a folder."
     },
+    "Choose %@ again" : {
+      "comment" : "Spoken by VoiceOver for the button “Choose Again…”. The variable is the name of a folder."
+    },
     "Choose Again…" : {
       "comment" : "Button next to a folder that can’t be used any more. It opens the macOS dialog for choosing a folder."
     },
@@ -51,6 +54,9 @@
     },
     "Tether only opens the folders you choose, and the folders inside them." : {
       "comment" : "Note in Settings below the folders that Tether may use. “Tether” is the app’s name."
+    },
+    "This folder can’t be read right now. Try again later, or choose another one." : {
+      "comment" : "Why a folder can’t be used: its drive reported an error or did not answer."
     },
     "This folder is in the Trash. Put it back, or choose another one." : {
       "comment" : "Why a folder can’t be used. “Put it back” means taking it out of the Trash."

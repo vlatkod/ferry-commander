@@ -47,7 +47,7 @@ struct FolderOpener: Sendable {
 
             // Another drive with the same name must not stand in for this one.
             guard place.volume.isSame(as: record.volume) else {
-                throw isMounted(record.volume) ? .missing : .driveNotConnected(name: record.volume.name)
+                throw isMounted(record.volume) ? .replaced : .driveNotConnected(name: record.volume.name)
             }
             guard !PathNames.isInTrash(place.path) else { throw .inTrash }
 
@@ -67,6 +67,8 @@ struct FolderOpener: Sendable {
             let session = FolderSession(
                 folderID: record.id,
                 root: place.path,
+                device: place.device,
+                fileNumber: record.fileNumber == nil ? nil : place.fileNumber,
                 isWritable: access(place.path, W_OK) == 0,
                 scope: scope
             )
@@ -77,6 +79,7 @@ struct FolderOpener: Sendable {
     private struct Place {
         let path: String
         let volume: Volume
+        let device: dev_t
         let fileNumber: UInt64
     }
 
@@ -84,12 +87,22 @@ struct FolderOpener: Sendable {
         let path: String
         switch PathNames.resolvingLinks(url.path(percentEncoded: false)) {
         case let .success(resolved): path = resolved
-        case let .failure(error): throw error.isMissing ? .missing : .noAccess
+        case let .failure(error): throw problem(forErrno: error.code)
         }
         var info = stat()
-        guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { throw .missing }
-        guard let volume = system.volume(at: path) else { throw .noAccess }
-        return Place(path: path, volume: volume, fileNumber: UInt64(info.st_ino))
+        guard stat(path, &info) == 0 else { throw problem(forErrno: errno) }
+        guard info.st_mode & S_IFMT == S_IFDIR else { throw .missing }
+        guard let volume = system.volume(at: path) else { throw .notReadable }
+        return Place(path: path, volume: volume, device: info.st_dev, fileNumber: UInt64(info.st_ino))
+    }
+
+    private func problem(forErrno code: Int32) -> FolderProblem {
+        switch code {
+        case ENOENT, ENOTDIR: .missing
+        case EPERM, EACCES: .noAccess
+        // Such as a time-out. The folder must stay in the list.
+        default: .notReadable
+        }
     }
 
     private func problem(for error: any Error, record: FolderRecord) -> FolderProblem {
@@ -98,12 +111,22 @@ struct FolderOpener: Sendable {
         return switch (error as? CocoaError)?.code {
         case .fileNoSuchFile, .fileReadNoSuchFile: .missing
         case .fileReadCorruptFile: .unreadableBookmark
-        default: .noAccess
+        case .fileReadNoPermission: .noAccess
+        default: .notReadable
         }
     }
 
     private func isMounted(_ volume: Volume) -> Bool {
-        system.mountedVolumes().contains { $0.isSame(as: volume) }
+        if volume.isStartupDisk { return true }
+        // A network drive that doesn't answer blocks whoever asks it. So local drives are
+        // looked for among local ones only, and first where the drive was before.
+        let wasHere = { (point: MountPoint) in
+            PathNames.areEqual(PathNames.split(point.path), PathNames.split(volume.mountPath))
+        }
+        let points = system.mountPoints().filter { $0.isLocal == volume.isLocal }
+        return (points.filter(wasHere) + points.filter { !wasHere($0) }).contains { point in
+            system.volume(at: point.path)?.isSame(as: volume) ?? false
+        }
     }
 }
 

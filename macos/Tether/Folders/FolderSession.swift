@@ -13,26 +13,47 @@ import Foundation
 final class FolderSession: Sendable {
     let folderID: ChosenFolder.ID
     let isWritable: Bool
-    fileprivate let root: String
+    private let root: String
+    private let device: dev_t
+    /// `nil` where file numbers can change while the drive is connected.
+    private let fileNumber: UInt64?
     private let scope: SecurityScope
 
-    init(folderID: ChosenFolder.ID, root: String, isWritable: Bool, scope: SecurityScope) {
+    init(
+        folderID: ChosenFolder.ID,
+        root: String,
+        device: dev_t,
+        fileNumber: UInt64?,
+        isWritable: Bool,
+        scope: SecurityScope
+    ) {
         self.folderID = folderID
         self.root = root
+        self.device = device
+        self.fileNumber = fileNumber
         self.isWritable = isWritable
         self.scope = scope
     }
 
     /// Finds an item inside the folder. No names mean the folder itself.
     ///
-    /// The item need not exist yet, so that it can be created. Can block on a slow
-    /// drive.
-    func location(of names: [String], for use: FolderLocation.Use) throws(FolderPathError) -> FolderLocation {
+    /// The item need not exist yet, so that it can be created.
+    func location(of names: [String], for use: FolderLocation.Use) async throws(FolderPathError) -> FolderLocation {
+        try await offMain { () throws(FolderPathError) in try self.blockingLocation(of: names, for: use) }
+    }
+
+    /// The same for code that already runs on a thread of its own. Never call it on the
+    /// main thread: a slow drive would freeze the app.
+    @available(*, noasync, message: "Use location(of:for:), which doesn't block")
+    func blockingLocation(of names: [String], for use: FolderLocation.Use) throws(FolderPathError) -> FolderLocation {
+        assert(!Thread.isMainThread, "This can block. Use location(of:for:)")
         for name in names where !PathNames.isValid(name) {
             throw .invalidName
         }
         // The chosen folder itself lies in its parent, which the user did not choose.
         if use == .item, names.isEmpty { throw .outsideFolder }
+
+        try checkRoot()
 
         let rootNames = PathNames.split(root)
         var current = rootNames
@@ -63,6 +84,17 @@ final class FolderSession: Sendable {
             path: PathNames.join(current)
         )
     }
+
+    /// Another folder or drive may have taken the place since the folder was opened.
+    private func checkRoot() throws(FolderPathError) {
+        var info = stat()
+        guard lstat(root, &info) == 0 else {
+            throw errno == ENOENT || errno == ENOTDIR ? .folderChanged : .notReadable(errno: errno)
+        }
+        guard info.st_dev == device, fileNumber == nil || fileNumber == UInt64(info.st_ino) else {
+            throw .folderChanged
+        }
+    }
 }
 
 /// An item inside a chosen folder, and the only way to get a path for a file
@@ -89,8 +121,8 @@ struct FolderLocation: Sendable {
         self.path = path
     }
 
-    func child(_ name: String, for use: Use) throws(FolderPathError) -> FolderLocation {
-        try session.location(of: names + [name], for: use)
+    func child(_ name: String, for use: Use) async throws(FolderPathError) -> FolderLocation {
+        try await session.location(of: names + [name], for: use)
     }
 
     /// Lends the path and keeps the access open until `body` returns.
@@ -120,6 +152,9 @@ enum FolderPathError: Error, Equatable, Sendable {
     case outsideFolder
     /// A symbolic link leads to an item that doesn't exist.
     case brokenLink
+    /// The chosen folder is no longer where it was when it was opened. Open it again to
+    /// find out why.
+    case folderChanged
     case notReadable(errno: Int32)
 }
 
