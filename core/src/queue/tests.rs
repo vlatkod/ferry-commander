@@ -22,6 +22,7 @@ use crate::watch::Alarm;
 use crate::{Abilities, Device, DeviceSnapshot, DeviceStatus, Error, WatchedDevice};
 
 mod crash;
+mod random;
 mod replace;
 mod trouble;
 
