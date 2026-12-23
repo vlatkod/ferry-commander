@@ -30,6 +30,10 @@ final class DeviceManager: Sendable {
 
     /// Returns the open session of a device, or opens the device.
     ///
+    /// Call this only for a device whose status is `.ready`. That one is usually open
+    /// already. Calls for a device that doesn’t answer wait for each other, up to 30
+    /// seconds each, even if their tasks were cancelled.
+    ///
     /// Throws `DeviceError`, or `CancellationError` if the task is cancelled. The device
     /// may be opened nevertheless.
     func open(_ id: DeviceId) async throws -> DeviceSession {

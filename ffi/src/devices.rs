@@ -88,6 +88,10 @@ impl CoreDevices {
 
     /// Returns the device's session, opening the device first if necessary.
     ///
+    /// Call it only for a device whose status is `Ready`. That one is usually open
+    /// already. Calls for a device that doesn't answer wait for each other, up to 30
+    /// seconds each, also if nobody is interested in the result any more.
+    ///
     /// # Errors
     ///
     /// Returns why the device can't be opened.

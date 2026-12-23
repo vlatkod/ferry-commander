@@ -86,7 +86,9 @@ fn a_change_is_finished_although_nobody_waits() {
         let session = &phone.session;
         let mut delete = Box::pin(session.delete(Arc::clone(&phone.storage), path("/a")));
         assert_eq!((&mut delete).now_or_never(), None);
+        let start = std::time::Instant::now();
         while phone.folder.join("a").exists() {
+            assert!(start.elapsed().as_secs() < 10, "nothing was deleted");
             std::thread::yield_now();
         }
         // The phone is busy, so this has to wait. Then nobody is interested any more.

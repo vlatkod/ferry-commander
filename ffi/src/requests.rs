@@ -281,7 +281,10 @@ impl<T: Send + 'static> Drop for DropElsewhere<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::pin::pin;
     use std::sync::mpsc;
+    use std::task::{Context, Wake};
+    use std::time::Duration;
 
     use futures_util::FutureExt;
 
@@ -329,6 +332,27 @@ mod tests {
         assert_eq!(block_on(requests.run(async {})), Err(Lost::Quitting));
     }
 
+    /// Like `block_on`, but fails instead of hanging if nothing wakes the future.
+    fn wait_for<T>(future: impl Future<Output = T>) -> T {
+        struct Signal(mpsc::Sender<()>);
+        impl Wake for Signal {
+            fn wake(self: Arc<Self>) {
+                // Nobody listens any more once the future is done.
+                let _ = self.0.send(());
+            }
+        }
+        let (sender, woken) = mpsc::channel();
+        let waker = Waker::from(Arc::new(Signal(sender)));
+        let mut future = pin!(future);
+        loop {
+            if let Poll::Ready(value) = future.as_mut().poll(&mut Context::from_waker(&waker)) {
+                return value;
+            }
+            let woken = woken.recv_timeout(Duration::from_secs(10));
+            woken.expect("nothing woke the future");
+        }
+    }
+
     #[test]
     fn requests_take_turns_in_their_order() {
         let requests = Arc::<Requests>::default();
@@ -360,7 +384,7 @@ mod tests {
         assert_eq!(never.now_or_never(), Some(Err(Lost::Cancelled)));
 
         drop(holder);
-        let reads = block_on(async { futures_util::join!(read_1, read_2) });
+        let reads = wait_for(async { futures_util::join!(read_1, read_2) });
         assert_eq!(reads, (Ok(()), Ok(())));
         assert_eq!(*order.lock().unwrap(), ["read 1", "change", "read 2"]);
         assert!(turns.queue().now_or_never().is_some());
