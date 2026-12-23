@@ -29,6 +29,8 @@ pub struct Facts {
     pub chip: Option<String>,
     /// Whether the App Sandbox is on. `None` if that isn't clear.
     pub sandboxed: Option<bool>,
+    /// The size of the large test file, which can be smaller than the tests describe.
+    pub big_file: u64,
 }
 
 #[derive(Debug, Default)]
@@ -133,7 +135,7 @@ impl Report {
             out,
             "| | |\n|---|---|\n| Phone | {phone} |\n| Android | {} |\n| Cable | {} |\n\
              | Connection speed | {} |\n| macOS | {} |\n| Chip | {} |\n| App Sandbox | {} |\n\
-             | Kit version | {} |\n\n",
+             | Large test file | {:.1} MB |\n| Kit version | {} |\n\n",
             known(&facts.android),
             known(&facts.cable),
             facts.speed.unwrap_or("unknown"),
@@ -144,6 +146,7 @@ impl Report {
                 Some(false) => "off",
                 None => "not clear",
             },
+            crate::stats::megabytes(facts.big_file),
             env!("CARGO_PKG_VERSION"),
         );
     }

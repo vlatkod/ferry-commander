@@ -42,7 +42,7 @@ impl Action {
             Self::OpenPhotos => "Open Photos, and leave it open. Quit Image Capture.",
             Self::OpenImageCapture => "Open Image Capture, and leave it open. Quit Photos.",
             Self::QuitApps => {
-                "Quit Photos, Image Capture and every other app that could use the phone."
+                "Quit Photos, Image Capture and every other app that could use the phone. If an Android tool holds it, also run \"adb kill-server\" in a second Terminal window."
             }
             Self::PlugInAgain => {
                 "Unplug the phone, wait 5 seconds, plug it in again, unlock it, and choose \"File transfer\"."

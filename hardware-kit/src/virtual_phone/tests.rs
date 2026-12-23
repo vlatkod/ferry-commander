@@ -12,9 +12,10 @@ use std::time::SystemTime;
 
 use super::*;
 use crate::catalogue::{Q, TESTS};
+use crate::code::Code;
 use crate::kit::{Finished, Plan, run};
 use crate::report::VIRTUAL;
-use crate::store::{BIG, FOLDER, Store};
+use crate::store::{BIG, FOLDER, Run, Store};
 use crate::verdict::Outcome;
 
 /// Everything in a folder, with its size and date.
@@ -52,6 +53,7 @@ const PRIVATE: [&str; 6] = [
 /// A phone with files of a person, and the Mac's folder of the kit.
 struct Setup {
     world: VirtualWorld,
+    plan: Plan,
     home: TempDir,
     before: [Contents; 2],
 }
@@ -77,6 +79,7 @@ impl Setup {
         let before = [contents(&phone), contents(&card)];
         Self {
             world,
+            plan: Plan::virtual_phone(),
             home: tempfile::tempdir().unwrap(),
             before,
         }
@@ -86,7 +89,7 @@ impl Setup {
         self.world.interrupt.clear();
         let which = self.world.which();
         let interrupt = self.world.interrupt.clone();
-        let plan = Plan::virtual_phone();
+        let plan = self.plan.clone();
         let home = self.home.path().to_path_buf();
         run(&mut self.world, plan, &which, only, &home, interrupt).unwrap()
     }
@@ -109,6 +112,18 @@ impl Setup {
         })
     }
 
+    /// Whether the kit said or asked something with this text.
+    fn has_said(&self, text: &str) -> bool {
+        self.world.said.iter().any(|said| said.contains(text))
+    }
+
+    /// The folders for copies on the Mac.
+    fn copies(&self) -> usize {
+        let entries = fs::read_dir(self.home.path()).unwrap();
+        let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        names.filter(|name| name.starts_with("copies")).count()
+    }
+
     fn unfinished(&self) -> usize {
         let store = Store::open(self.home.path()).unwrap();
         store.unfinished().unwrap().len()
@@ -118,10 +133,7 @@ impl Setup {
     fn assert_clean(&self, when: &str) {
         assert!(self.is_untouched(), "{when}");
         assert_eq!(self.unfinished(), 0, "{when}");
-        for entry in fs::read_dir(self.home.path()).unwrap() {
-            let name = entry.unwrap().file_name().into_string().unwrap();
-            assert!(!name.starts_with("copies"), "{when}: {name}");
-        }
+        assert_eq!(self.copies(), 0, "{when}");
     }
 }
 
@@ -155,6 +167,7 @@ fn everything_runs_and_leaves_no_trace() {
             (Q::ContinuedIntact, Outcome::Passed),
             (Q::RestartsCleanly, Outcome::Passed),
             (Q::BrowseTime, Outcome::Passed),
+            (Q::CopySpeed, Outcome::NotTested),
             (Q::ChangeInternal, Outcome::Passed),
             (Q::SeenInternal, Outcome::Passed),
             (Q::ChangeCard, Outcome::Passed),
@@ -187,6 +200,7 @@ fn the_report_is_marked_and_has_nothing_private() {
     let saved = fs::read_to_string(&finished.path).unwrap();
     assert_eq!(saved, finished.report.text());
     assert!(saved.contains(&setup.world.config.model));
+    assert!(saved.contains("| Large test file | 20.0 MB |"));
     let lower = saved.to_lowercase();
     let folder = setup.home.path().to_str().unwrap();
     for private in PRIVATE.iter().copied().chain([serial.as_str(), folder]) {
@@ -419,6 +433,9 @@ fn leftovers_are_removed_later_but_never_a_persons_files() {
     setup.world.script.replies.clear();
     let finished = setup.run(&[0]);
     assert_outcomes(&finished, &[(Q::Copies, Outcome::Passed)]);
+    assert!(setup.has_said("with 1 test files"));
+    assert!(setup.has_said("1 other things in it are not from this tool"));
+    assert!(finished.has_seen_others);
     let left: Vec<_> = contents(&folder).into_keys().collect();
     assert_eq!(left, [folder.join("holiday.jpg")]);
     assert_eq!(fs::read(similar.join(BIG)).unwrap(), b"mine");
@@ -432,4 +449,175 @@ fn leftovers_are_removed_later_but_never_a_persons_files() {
     assert!(!folder.exists());
     assert!(similar.join(BIG).exists());
     assert_eq!(setup.unfinished(), 0);
+}
+
+#[test]
+fn a_phone_that_cannot_be_opened_fails_test_1() {
+    let mut setup = Setup::new();
+    let denied = Code::Other("macOS denied permission".into());
+    setup.plan.refusal = Some(denied.clone());
+    setup.world.script.sandboxed = Some(true);
+    let finished = setup.run(&[0, 1, 2, 3]);
+    assert_outcomes(
+        &finished,
+        &[
+            (Q::Lists, Outcome::Failed),
+            (Q::Copies, Outcome::NotDecided),
+            (Q::SandboxLists, Outcome::Failed),
+            (Q::SandboxCopies, Outcome::NotDecided),
+            // Nothing says that the steps don't work, or that a holder is the reason.
+            (Q::HeldRecognised, Outcome::NotDecided),
+            (Q::StepsWork, Outcome::NotDecided),
+            (Q::BigToPhone, Outcome::NotDecided),
+        ],
+    );
+    assert!(finished.report.text().contains(&denied.to_string()));
+
+    // The other build says nothing about the sandbox.
+    setup.world.script.sandboxed = Some(false);
+    let finished = setup.run(&[0, 1]);
+    assert_outcomes(
+        &finished,
+        &[
+            (Q::Lists, Outcome::Failed),
+            (Q::SandboxLists, Outcome::NotTested),
+        ],
+    );
+}
+
+#[test]
+fn a_phone_that_waits_for_a_person_is_no_failure_but_named() {
+    for code in [Code::Gone, Code::NotReady, Code::InUse] {
+        let mut setup = Setup::new();
+        setup.plan.refusal = Some(code.clone());
+        setup.world.script.sandboxed = Some(true);
+        let finished = setup.run(&[0, 1]);
+        assert_outcomes(
+            &finished,
+            &[
+                (Q::Lists, Outcome::NotTested),
+                (Q::SandboxLists, Outcome::NotTested),
+            ],
+        );
+        let reason = format!("while the phone was \"{code}\"");
+        assert!(finished.report.text().contains(&reason), "{code}");
+    }
+}
+
+#[test]
+fn a_phone_that_stays_in_use_shows_that_the_steps_do_not_work() {
+    let mut setup = Setup::new();
+    setup.plan.refusal = Some(Code::InUse);
+    let finished = setup.run(&[2]);
+    assert_outcomes(&finished, &[(Q::StepsWork, Outcome::Failed)]);
+}
+
+#[test]
+fn copies_on_the_mac_are_removed_whatever_happens_to_the_phone() {
+    // The person wants to keep the files on the phone.
+    let mut setup = Setup::new();
+    setup.world.script.interrupts_at = Some("Plug the phone in again");
+    setup.world.script.replies = vec![(Ask::Remove, Reply::No)];
+    assert!(!setup.run(&[5]).is_clean);
+    assert_eq!((setup.unfinished(), setup.copies()), (1, 0));
+
+    // The phone doesn't come back.
+    let mut setup = Setup::new();
+    setup.world.script.refuses = vec![Action::PlugIn];
+    assert!(!setup.run(&[5]).is_clean);
+    assert_eq!((setup.unfinished(), setup.copies()), (1, 0));
+    assert!(setup.has_said("may still be on the phone"));
+}
+
+#[test]
+fn ctrl_c_while_the_phone_is_unplugged_explains_what_is_left() {
+    let mut setup = Setup::new();
+    setup.world.script.interrupts_at = Some("NOW unplug");
+    assert!(!setup.run(&[4]).is_clean);
+    assert!(setup.has_said("may still be on the phone"));
+    assert_eq!((setup.unfinished(), setup.copies()), (1, 0));
+}
+
+#[test]
+fn copies_of_a_run_that_was_cut_off_are_removed_without_a_phone() {
+    let mut setup = Setup::new();
+    setup.world.unplug();
+    let store = Store::open(setup.home.path()).unwrap();
+    let cut_off = Run::new("Some Phone");
+    store.begin(&cut_off).unwrap();
+    fs::write(store.work(&cut_off).join(BIG), "large").unwrap();
+    drop(store);
+    let which = setup.world.which();
+    let (plan, interrupt) = (setup.plan.clone(), setup.world.interrupt.clone());
+    let home = setup.home.path().to_path_buf();
+    assert!(run(&mut setup.world, plan, &which, &[], &home, interrupt).is_err());
+    // The phone's folder is still remembered.
+    assert_eq!((setup.unfinished(), setup.copies()), (1, 0));
+}
+
+#[test]
+fn a_run_of_the_other_build_is_mentioned() {
+    let mut setup = Setup::new();
+    setup.world.script.interrupts_at = Some("Copying it back");
+    setup.world.script.replies = vec![(Ask::Remove, Reply::No)];
+    setup.run(&[3]);
+    let folder = setup.folder().unwrap();
+    // The other build has its own folder on the Mac.
+    let first = std::mem::replace(&mut setup.home, tempfile::tempdir().unwrap());
+    for (sandboxed, command) in [
+        (false, "hardware-kit/start.sh sandboxed --only 0"),
+        (true, "hardware-kit/start.sh --only 0"),
+    ] {
+        setup.world.said.clear();
+        setup.world.script.sandboxed = Some(sandboxed);
+        let finished = setup.run(&[0]);
+        assert!(setup.has_said(command));
+        assert!(setup.has_said(folder.file_name().unwrap().to_str().unwrap()));
+        assert!(finished.is_clean && finished.has_seen_others);
+        assert!(!crate::end_text(&finished, "~/a/b.md").contains("Nothing is left"));
+        assert!(folder.join(BIG).exists());
+    }
+    // As the message says, the build that made it can remove it.
+    setup.home = first;
+    setup.world.script.replies.clear();
+    let finished = setup.run(&[0]);
+    assert!(crate::end_text(&finished, "~/a/b.md").contains("Nothing is left on the phone."));
+    setup.assert_clean("after the first build removed it");
+}
+
+#[test]
+fn a_run_on_a_phone_of_the_same_model_is_not_forgotten_without_asking() {
+    let mut setup = Setup::new();
+    setup.world.script.interrupts_at = Some("Copying it back");
+    setup.world.script.replies = vec![(Ask::Remove, Reply::No)];
+    setup.run(&[3]);
+    setup.world.unplug();
+
+    let mut other = Setup::new();
+    other.world.unplug();
+    other.world.config.model = setup.world.config.model.clone();
+    other.world.plug_in();
+    std::mem::swap(&mut other.home, &mut setup.home);
+    other.world.script.replies = vec![(Ask::Forget, Reply::No)];
+    other.run(&[0]);
+    assert!(other.has_said("isn't on this phone"));
+    assert_eq!(other.unfinished(), 1);
+}
+
+#[test]
+fn a_copy_that_ends_right_after_locking_shows_nothing() {
+    let mut setup = Setup::new();
+    setup.plan.lock_for = Duration::from_secs(3600);
+    setup.plan.lock_at_least = Duration::from_secs(3600);
+    let finished = setup.run(&[9]);
+    assert_outcomes(&finished, &[(Q::LockApart, Outcome::NotDecided)]);
+    setup.assert_clean("after a short copy");
+}
+
+#[test]
+fn the_command_that_opens_the_report_works_with_spaces() {
+    let mut setup = Setup::new();
+    let finished = setup.run(&[0]);
+    let text = crate::end_text(&finished, "~/Tether Hardware Test/report-1.md");
+    assert!(text.contains("open -e ~/\"Tether Hardware Test/report-1.md\""));
 }

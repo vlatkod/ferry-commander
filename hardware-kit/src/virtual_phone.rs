@@ -38,6 +38,8 @@ pub struct Script {
     pub interrupts_at: Option<&'static str>,
     /// What the second app prints.
     pub rival: Option<String>,
+    /// Whether the kit is to think that it is in the sandbox.
+    pub sandboxed: Option<bool>,
     /// Called after the phone is plugged in.
     pub on_plug_in: Option<Change>,
 }
@@ -224,7 +226,7 @@ impl World for VirtualWorld {
 
     fn facts(&self) -> Facts {
         Facts {
-            sandboxed: crate::mac::is_sandboxed(),
+            sandboxed: self.script.sandboxed.or_else(crate::mac::is_sandboxed),
             ..Facts::default()
         }
     }

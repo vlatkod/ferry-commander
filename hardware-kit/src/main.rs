@@ -32,6 +32,8 @@ mod verdict;
 mod virtual_phone;
 mod world;
 
+use std::fs::File;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -42,7 +44,7 @@ use tether_core::DeviceManager;
 
 use code::Code;
 use interrupt::Interrupt;
-use kit::{Finished, Plan};
+use kit::{Finished, Plan, short};
 use mac::Mac;
 use phone::Which;
 use world::World;
@@ -58,6 +60,10 @@ struct Cli {
     #[cfg(feature = "virtual-phone")]
     #[arg(long = "virtual")]
     is_virtual: bool,
+    /// Use a file of 2 GB instead of 4.4 GB. Needs less space, but test 3 then can't
+    /// say whether files over 4 GB work
+    #[arg(long)]
+    small_files: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -86,7 +92,7 @@ fn main() -> ExitCode {
             if cli.is_virtual {
                 return virtual_phone::demonstrate(&cli.only);
             }
-            run_for_real(&cli.only)
+            run_for_real(&cli.only, cli.small_files)
         }
     }
 }
@@ -101,17 +107,26 @@ This tool tests how Tether works with your phone, and writes a report.
 - The report has no serial number, no file names and nothing about you. You see it
   before you decide whether to share it. Nothing is sent anywhere.";
 
-fn run_for_real(only: &[u8]) -> ExitCode {
+fn run_for_real(only: &[u8], small_files: bool) -> ExitCode {
     let Some(home) = std::env::home_dir() else {
         eprintln!("error: could not find your home folder");
         return ExitCode::FAILURE;
     };
     let home: PathBuf = home.join("Tether Hardware Test");
     println!("{WELCOME}\n");
+    let plan = if small_files {
+        println!(
+            "With files of 2 GB, test 3 can't say whether files over 4 GB work, and test 9 may be too \
+             short on a fast phone.\n"
+        );
+        Plan::small_files()
+    } else {
+        Plan::real()
+    };
     let interrupt = Interrupt::default();
     let mut world = Mac::new(interrupt.clone());
     show(&mut world, |world| {
-        kit::run(world, Plan::real(), &Which::Real, only, &home, interrupt)
+        kit::run(world, plan, &Which::Real, only, &home, interrupt)
     })
 }
 
@@ -124,15 +139,11 @@ fn show(
         Ok(finished) => {
             let text = finished.report.text();
             world.say(&format!("\n{text}\n{}", finished.report.summary()));
-            world.say(&format!(
-                "\nThis report is saved in\n\n    {}\n\nRead it before you share it.",
-                finished.path.display()
-            ));
+            let saved = copy_for_the_person(&text).unwrap_or_else(|| short(&finished.path));
+            world.say(&end_text(&finished, &saved));
             if finished.is_clean {
-                world.say("Nothing is left on the phone.");
                 ExitCode::SUCCESS
             } else {
-                world.say("Something is left, see above.");
                 ExitCode::FAILURE
             }
         }
@@ -141,6 +152,38 @@ fn show(
             ExitCode::FAILURE
         }
     }
+}
+
+/// What to do with the report, and what stays where.
+fn end_text(finished: &Finished, saved: &str) -> String {
+    // The shell only knows ~ outside of the quotes.
+    let quoted = match saved.strip_prefix("~/") {
+        Some(rest) => format!("~/\"{rest}\""),
+        None => format!("\"{saved}\""),
+    };
+    let left = match (finished.is_clean, finished.has_seen_others) {
+        (true, false) => "Nothing is left on the phone.",
+        (true, true) => {
+            "This run left nothing on the phone, but folders of other runs may still be there. See above."
+        }
+        (false, _) => "Something is left, see above.",
+    };
+    let folder = finished.path.parent().map_or_else(String::new, short);
+    format!(
+        "\nThis report is saved in\n\n    {saved}\n\nThis opens it:\n\n    open -e {quoted}\n\nRead it \
+         before you share it, and copy it from there. The text in this window can have your name in \
+         it.\n\nReports and the list of unfinished runs stay on the Mac, in {folder}. \
+         docs/hardware-kit.md says what you can delete.\n\n{left}"
+    )
+}
+
+/// Inside the sandbox, reports end up where nobody finds them. So `start.sh` opens a file
+/// in a better place, and says here what it is called.
+fn copy_for_the_person(text: &str) -> Option<String> {
+    let name = std::env::var("TETHER_KIT_COPY").ok()?;
+    let mut file = File::options().write(true).open("/dev/fd/3").ok()?;
+    file.write_all(text.as_bytes()).ok()?;
+    Some(name)
 }
 
 /// Tries three times to connect, like an app that is opened while another one uses the

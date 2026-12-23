@@ -93,6 +93,9 @@ phone. This runs the same tool with a virtual one, also inside the App Sandbox:
 hardware-kit/start.sh check
 ```
 
+It lists the USB devices of your Mac, like the tests with the virtual device, but works only
+with the virtual phone. You can leave a real one connected.
+
 ## The Mac app
 
 Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or

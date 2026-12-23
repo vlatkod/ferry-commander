@@ -85,7 +85,7 @@ pub const TESTS: &[Test] = &[
                 id: Q::Lists,
                 text: "Can folders be read?",
                 passed: "Every try worked",
-                failed: "A try failed",
+                failed: "A try failed, or the phone couldn't be opened for another reason than being locked, unplugged or in use",
                 not_decided: "Never",
             },
             Question {
@@ -109,7 +109,7 @@ pub const TESTS: &[Test] = &[
                 id: Q::SandboxLists,
                 text: "Can a sandboxed app read folders?",
                 passed: "Every try worked inside the sandbox",
-                failed: "A try failed inside the sandbox",
+                failed: "A try failed inside the sandbox, or the phone couldn't be opened, as in test 0",
                 not_decided: "It isn't clear whether the sandbox was on",
             },
             Question {
@@ -342,7 +342,7 @@ pub const TESTS: &[Test] = &[
         number: 9,
         title: "Locking the phone during a copy",
         measures: "What Tether sees when the phone is locked during a copy, compared with unplugging it.",
-        how: "You lock the phone while the 4.4 GB file is copied to the Mac, and unlock it 20 seconds later. The tool notes whether the copy goes on, what the phone answers, and whether macOS still lists it. It compares this with what it saw when you unplugged the phone, in tests 4 and 5 or here.",
+        how: "You lock the phone while the 4.4 GB file is copied to the Mac, and unlock it 20 seconds later. A copy that is complete within 10 seconds of locking shows nothing and doesn't count. The tool notes whether the copy goes on, what the phone answers, and whether macOS still lists it. It compares this with what it saw when you unplugged the phone, in tests 4 and 5 or here.",
         times: "2 times each",
         needs_hands: true,
         questions: &[Question {

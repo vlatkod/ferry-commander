@@ -33,6 +33,14 @@ pub enum Code {
     Other(String),
 }
 
+impl Code {
+    /// Whether this can be what a phone answers until a person has unlocked it, plugged
+    /// it in or quit another app. Anything else is a real problem with opening it.
+    pub fn needs_a_person(&self) -> bool {
+        matches!(self, Self::Gone | Self::NotReady | Self::InUse)
+    }
+}
+
 impl fmt::Display for Code {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

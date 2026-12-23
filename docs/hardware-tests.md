@@ -60,7 +60,7 @@ soon it starts again, and whether Photos and Image Capture still work afterwards
 
 | Question | Passed | Failed | Not decided |
 |---|---|---|---|
-| Can folders be read? | Every try worked | A try failed | Never |
+| Can folders be read? | Every try worked | A try failed, or the phone couldn't be opened for another reason than being locked, unplugged or in use | Never |
 | Does a small file arrive in both directions? | Every copy was the same as the original | A copy failed or was different | Never |
 
 ### 1. USB access from inside the App Sandbox
@@ -73,7 +73,7 @@ soon it starts again, and whether Photos and Image Capture still work afterwards
 
 | Question | Passed | Failed | Not decided |
 |---|---|---|---|
-| Can a sandboxed app read folders? | Every try worked inside the sandbox | A try failed inside the sandbox | It isn't clear whether the sandbox was on |
+| Can a sandboxed app read folders? | Every try worked inside the sandbox | A try failed inside the sandbox, or the phone couldn't be opened, as in test 0 | It isn't clear whether the sandbox was on |
 | Can a sandboxed app copy a file in both directions? | Every copy was the same as the original | A copy failed or was different | It isn't clear whether the sandbox was on |
 
 ### 2. When macOS or another app holds the phone (needs your hands)
@@ -178,7 +178,7 @@ soon it starts again, and whether Photos and Image Capture still work afterwards
 
 **Measures:** What Tether sees when the phone is locked during a copy, compared with unplugging it.
 
-**How:** You lock the phone while the 4.4 GB file is copied to the Mac, and unlock it 20 seconds later. The tool notes whether the copy goes on, what the phone answers, and whether macOS still lists it. It compares this with what it saw when you unplugged the phone, in tests 4 and 5 or here.
+**How:** You lock the phone while the 4.4 GB file is copied to the Mac, and unlock it 20 seconds later. A copy that is complete within 10 seconds of locking shows nothing and doesn't count. The tool notes whether the copy goes on, what the phone answers, and whether macOS still lists it. It compares this with what it saw when you unplugged the phone, in tests 4 and 5 or here.
 
 **How often:** 2 times each.
 

@@ -11,7 +11,7 @@
 #   hardware-kit/start.sh second-app   the second app of test 11, for a second window
 #   hardware-kit/start.sh check        everything with a virtual phone, for CI
 #
-# Anything after that goes to the tool, such as --only 3,4.
+# Anything after that goes to the tool, such as --only 3,4 or --small-files.
 
 set -euo pipefail
 
@@ -29,6 +29,27 @@ xcode-select -p >/dev/null 2>&1 ||
   fail "Apple's command line tools are missing. Run: xcode-select --install"
 command -v cargo >/dev/null ||
   fail "Rust is missing. Install it from https://rustup.rs, open a new Terminal window and try again."
+
+# Nobody should be surprised by a download over a slow or paid connection.
+announce() {
+  local channel
+  channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+  if command -v rustup >/dev/null && ! rustup toolchain list | grep -q "^$channel-"; then
+    echo "This first downloads Rust $channel (about 130 MB, 0.6 GB on the disk)."
+  fi
+  if [[ ! -d target/release ]]; then
+    echo "The first time, this also downloads the libraries that the tool uses (about 10 MB)."
+    echo "Building takes a few minutes and 0.3 GB. To stop, press Ctrl+C."
+  fi
+  echo "Building the tool."
+}
+
+# A Mac that goes to sleep interrupts copies. This ends together with this script, or with
+# the tool that replaces it.
+stay_awake() {
+  caffeinate -i -w $$ &
+  echo "The Mac stays awake until the tool ends. Leave its lid open."
+}
 
 build() {
   cargo build --locked --quiet --package tether-hardware-kit --target-dir target "$@" ||
@@ -77,35 +98,66 @@ PLIST
   program="$root/$app/Contents/MacOS/tether-hardware-kit"
 }
 
+# Runs the packaged tool. macOS keeps the files of sandboxed apps where nobody looks for
+# them, so the tool also writes its report into a file that this opens for it.
+run_sandboxed() {
+  local folder="$HOME/Tether Hardware Test" number=1 status=0
+  mkdir -p "$folder"
+  while [[ -e "$folder/report-sandboxed-$number.md" ]]; do number=$((number + 1)); done
+  local copy="$folder/report-sandboxed-$number.md"
+  # The tilde is only shown to people, so it isn't expanded.
+  # shellcheck disable=SC2088
+  TETHER_KIT_COPY="~/Tether Hardware Test/report-sandboxed-$number.md" "$program" "$@" 3>"$copy" ||
+    status=$?
+  [[ -s $copy ]] || rm -f "$copy"
+  return "$status"
+}
+
 identifier=$(sed -n 's/^PRODUCT_BUNDLE_IDENTIFIER = //p' macos/Config/Shared.xcconfig).hardware-test
 mode=${1:-}
 case $mode in
   sandboxed)
     shift
-    echo "Building the tool. The first time takes a few minutes."
+    announce
     build --release
     package target/release/tether-hardware-kit "Tether Hardware Test" "$identifier"
-    [[ $# -gt 0 ]] || set -- --only 0,1,2,11
-    exec "$program" "$@"
+    [[ " $*" == *" --only"* ]] || set -- --only 0,1,2,11 "$@"
+    stay_awake
+    run_sandboxed "$@"
     ;;
   second-app)
-    [[ -x target/release/tether-hardware-kit ]] || build --release
+    if [[ ! -x target/release/tether-hardware-kit ]]; then
+      announce >&2
+      build --release
+    fi
     exec target/release/tether-hardware-kit second-app
     ;;
   check)
     build --features virtual-phone
-    target/debug/tether-hardware-kit --virtual
-    package target/debug/tether-hardware-kit "Tether Hardware Test Check" "$identifier-check"
-    report=$("$program" --virtual --only 0,1) || fail "the sandboxed build failed: $report"
+    # Listing USB devices can't be avoided, because mtp-rs does it together with listing
+    # the virtual one. This makes sure that none is opened. The App Sandbox can't be
+    # combined with it.
+    report=$(sandbox-exec -p '(version 1)(allow default)(deny iokit-open*)' \
+      target/debug/tether-hardware-kit --virtual) || fail "the run failed: $report"
     echo "$report"
+    grep -q '^Passed: .* Failed: 0,' <<<"$report" || fail "a test failed."
+    package target/debug/tether-hardware-kit "Tether Hardware Test Check" "$identifier-check"
+    copy=$(mktemp)
+    report=$(TETHER_KIT_COPY="the copy" "$program" --virtual --only 0,1 3>"$copy") ||
+      fail "the sandboxed build failed: $report"
+    echo "$report"
+    grep -q '^| App Sandbox | on |$' "$copy" || fail "the report was not copied out of the sandbox."
+    rm -f "$copy"
+    grep -q '^Passed: .* Failed: 0,' <<<"$report" || fail "a test failed inside the sandbox."
     # Both questions of test 1, and the sandbox was really on.
     grep -q '^| App Sandbox | on |$' <<<"$report" || fail "the sandbox was not on."
     [[ $(grep -c '^| 1\. .* | Passed (virtual phone) |' <<<"$report") == 2 ]] ||
       fail "test 1 did not pass inside the sandbox."
     ;;
   *)
-    echo "Building the tool. The first time takes a few minutes."
+    announce
     build --release
+    stay_awake
     exec target/release/tether-hardware-kit "$@"
     ;;
 esac

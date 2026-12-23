@@ -30,8 +30,25 @@ fn alone(_: &mut dyn crate::world::World, _: f64) -> bool {
 // Tests 0 and 1
 
 pub fn basics(kit: &mut Kit) -> Result<(), End> {
-    let sandboxed = kit.report.facts.sandboxed;
     let result = basics_measured(kit);
+    conclude_inside(kit);
+    result
+}
+
+/// For when the phone couldn't even be opened. That is a result, unless a person could
+/// have solved it.
+pub fn not_opened(kit: &mut Kit, code: &Code) {
+    if code.needs_a_person() {
+        return;
+    }
+    let reason = format!("the phone couldn't be opened: {code}");
+    kit.report.conclude(Q::Lists, Verdict::failed(&reason));
+    kit.report.conclude(Q::Copies, Verdict::not_decided(reason));
+    conclude_inside(kit);
+}
+
+fn conclude_inside(kit: &mut Kit) {
+    let sandboxed = kit.report.facts.sandboxed;
     // Test 1 asks the same, but only the sandboxed build can answer it.
     for (question, inside) in [(Q::Lists, Q::SandboxLists), (Q::Copies, Q::SandboxCopies)] {
         let verdict = match sandboxed {
@@ -44,7 +61,6 @@ pub fn basics(kit: &mut Kit) -> Result<(), End> {
         };
         kit.report.conclude(inside, verdict);
     }
-    result
 }
 
 fn basics_measured(kit: &mut Kit) -> Result<(), End> {
@@ -151,6 +167,27 @@ struct Refused {
     holder: Option<String>,
 }
 
+const NOTHING_HELD_IT: &str = "nothing held the phone when the tool tried to connect";
+
+/// Whether the core said "in use" whenever something held the phone.
+fn held_recognised(refused: &[Refused]) -> Verdict {
+    let held = || refused.iter().filter(|refused| refused.holder.is_some());
+    // The same answer without a holder has another reason.
+    let is_general = |code: &Code| {
+        refused
+            .iter()
+            .any(|other| other.code == *code && other.holder.is_none())
+    };
+    match held().find(|refused| refused.code != Code::InUse) {
+        Some(Refused { code, .. }) if is_general(code) => Verdict::not_decided(format!(
+            "the phone gave \"{code}\" also when nothing held it"
+        )),
+        Some(Refused { code, .. }) => Verdict::failed(format!("a held phone gave \"{code}\"")),
+        None if held().count() == 0 => Verdict::not_decided(NOTHING_HELD_IT),
+        None => Verdict::passed(format!("all {} tries said \"in use\"", held().count())),
+    }
+}
+
 pub fn held(kit: &mut Kit) -> Result<(), End> {
     kit.report.conclude(
         Q::FixConnection,
@@ -165,21 +202,13 @@ pub fn held(kit: &mut Kit) -> Result<(), End> {
         .iter()
         .filter(|refused| refused.holder.is_some())
         .collect();
-    let nothing = || Verdict::not_decided("nothing held the phone when the tool tried to connect");
     // Without a holder, "in use" is right too, but there is nothing to compare it with.
     let nameless = refused
         .iter()
         .filter(|refused| refused.code == Code::InUse && refused.holder.is_none())
         .count();
-    let wrong = held.iter().find(|refused| refused.code != Code::InUse);
-    kit.report.conclude(
-        Q::HeldRecognised,
-        match wrong {
-            Some(refused) => Verdict::failed(format!("a held phone gave \"{}\"", refused.code)),
-            None if held.is_empty() => nothing(),
-            None => Verdict::passed(format!("all {} tries said \"in use\"", held.len())),
-        },
-    );
+    kit.report
+        .conclude(Q::HeldRecognised, held_recognised(&refused));
     kit.report.conclude(
         Q::HeldNamed,
         if nameless > 0 {
@@ -187,7 +216,7 @@ pub fn held(kit: &mut Kit) -> Result<(), End> {
                 "macOS named nothing at {nameless} tries that said \"in use\""
             ))
         } else if held.is_empty() {
-            nothing()
+            Verdict::not_decided(NOTHING_HELD_IT)
         } else {
             Verdict::passed(format!("at all {} tries", held.len()))
         },
@@ -195,7 +224,11 @@ pub fn held(kit: &mut Kit) -> Result<(), End> {
     let worked = steps.iter().filter(|worked| **worked).count();
     kit.report.conclude(
         Q::StepsWork,
-        if steps.is_empty() {
+        if let (true, Err(End::NotOpened(code))) = (steps.is_empty(), &result) {
+            Verdict::not_decided(format!(
+                "the phone couldn't be opened, but the last reason was not \"in use\": {code}"
+            ))
+        } else if steps.is_empty() {
             Verdict::not_decided("the phone never stayed in use, so no steps were needed")
         } else if worked == steps.len() {
             Verdict::passed(format!("they helped each of {worked} times"))
@@ -226,19 +259,25 @@ fn held_measured(
             )
         })?;
         for _ in 0..kit.plan.hand_rounds {
-            let round = held_round(kit, refused, steps)?;
-            kit.report.measure(2, format!("With {situation}"), round);
+            let mut story = Vec::new();
+            let result = held_round(kit, refused, steps, &mut story);
+            if !story.is_empty() {
+                let what = format!("With {situation}");
+                kit.report.measure(2, what, story.join(", "));
+            }
+            result?;
         }
     }
     Ok(())
 }
 
-/// Plugs the phone in once. Returns what happened.
+/// Plugs the phone in once, and notes what happens.
 fn held_round(
     kit: &mut Kit,
     refused: &mut Vec<Refused>,
     steps: &mut Vec<bool>,
-) -> Result<String, End> {
+    story: &mut Vec<String>,
+) -> Result<(), End> {
     block_on(kit.manager.close(&kit.phone.id));
     kit.world.act(Action::Unplug);
     kit.wait_until(|kit| Some(!kit.is_listed()?))?;
@@ -246,7 +285,6 @@ fn held_round(
     kit.wait_until(Kit::is_listed)?;
 
     // Only looks. Connecting could change who gets the phone.
-    let mut story = Vec::new();
     let mut last = None;
     let step = Duration::from_millis(500);
     let looks = kit.plan.look_for.as_millis() / step.as_millis();
@@ -275,11 +313,13 @@ fn held_round(
     }
 
     let tries = kit.plan.tries;
-    let mut is_free = try_until_free(kit, tries, refused, &mut story)?;
+    let mut is_free = try_until_free(kit, tries, refused, story)?;
     if !is_free {
+        let hint = kit.in_use_hint();
+        kit.world.say(&hint);
         for action in [Action::QuitApps, Action::PlugInAgain] {
             kit.world.act(action);
-            is_free = try_until_free(kit, tries, refused, &mut story)?;
+            is_free = try_until_free(kit, tries, refused, story)?;
             if is_free {
                 story.push(match action {
                     Action::QuitApps => "quitting the other apps freed it".into(),
@@ -290,11 +330,14 @@ fn held_round(
         }
         steps.push(is_free);
     }
-    Ok(story.join(", "))
+    Ok(())
 }
 
 /// Tries to connect once a second. Returns whether it worked before the tries ran out.
 /// Tries before the phone offers its files don't count, because that needs a person.
+///
+/// If the last try failed for another reason than "in use", that is an error: the steps
+/// that free a phone are not meant for it.
 fn try_until_free(
     kit: &mut Kit,
     tries: usize,
@@ -304,6 +347,7 @@ fn try_until_free(
     let mut told = false;
     let mut count = 0;
     let mut first_answer = None;
+    let mut last = Code::InUse;
     while count < tries {
         // Before trying, because afterwards the holder could be this tool.
         let holder = kit.world.usb(&kit.phone).holder.map(|holder| holder.public);
@@ -316,6 +360,7 @@ fn try_until_free(
             ));
             return Ok(true);
         };
+        last = code.clone();
         if matches!(code, Code::Gone | Code::NotReady) && holder.is_none() {
             if !told {
                 kit.world.say(
@@ -333,12 +378,16 @@ fn try_until_free(
         }
         kit.check()?;
         if kit.world.typed() == Some(Typed::Skip) {
-            return Err(End::Skipped);
+            return Err(End::NotOpened(last));
         }
         kit.world.pause(Duration::from_secs(1));
     }
     story.push(format!("still not connected after {tries} tries"));
-    Ok(false)
+    if last == Code::InUse {
+        Ok(false)
+    } else {
+        Err(End::NotOpened(last))
+    }
 }
 
 // Test 3
@@ -659,7 +708,7 @@ pub fn locking(kit: &mut Kit) -> Result<(), End> {
                 None => kit.report.measure(
                     9,
                     "Locked",
-                    "the copy was complete before the phone was locked",
+                    "the copy was complete before the phone was locked long enough",
                 ),
             }
         }
@@ -709,8 +758,11 @@ fn locked_copy(kit: &mut Kit) -> Result<Option<Sign>, End> {
         skipped || locked.is_some_and(|since| since.elapsed() >= long)
     };
     let moved = kit.pull(BIG, &mut during)?;
+    let locked = locked.map(|since| since.elapsed());
     kit.check()?;
-    let seen = if locked.is_some() {
+    // A copy that ended with an error did so because of something.
+    let is_too_short = moved.result.is_ok() && locked < Some(kit.plan.lock_at_least);
+    let seen = if locked.is_some() && !is_too_short {
         let copy = match &moved.result {
             // It went on until the end, or until this tool stopped it.
             Ok(()) | Err(Code::Stopped) => None,
@@ -833,7 +885,14 @@ pub fn browsing(kit: &mut Kit) -> Result<(), End> {
     }
     report.conclude(Q::PreviewTime, within(&previews, limit));
     report.conclude(Q::BrowseTime, within(&folders, limit));
-    report.conclude(Q::CopySpeed, slowdown(&without, &with));
+    report.conclude(
+        Q::CopySpeed,
+        if report.is_virtual {
+            Verdict::not_tested("a virtual phone has no speed of its own")
+        } else {
+            slowdown(&without, &with)
+        },
+    );
     Ok(())
 }
 
@@ -1405,6 +1464,33 @@ mod unit {
         assert_eq!(read_tries(" 3n\n"), Some(vec![other]));
         for text in ["", "1", "1y1", "4y", "in use"] {
             assert_eq!(read_tries(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_holder_is_not_blamed_for_what_also_happens_without_one() {
+        let refused = |code: Code, is_held: bool| Refused {
+            code,
+            holder: is_held.then(|| "Photos".into()),
+        };
+        let cases = [
+            (vec![], Outcome::NotDecided),
+            (vec![refused(Code::InUse, false)], Outcome::NotDecided),
+            (vec![refused(Code::InUse, true)], Outcome::Passed),
+            (
+                vec![refused(Code::InUse, true), refused(Code::TimedOut, true)],
+                Outcome::Failed,
+            ),
+            (
+                vec![
+                    refused(Code::TimedOut, false),
+                    refused(Code::TimedOut, true),
+                ],
+                Outcome::NotDecided,
+            ),
+        ];
+        for (number, (refused, outcome)) in cases.into_iter().enumerate() {
+            assert_eq!(held_recognised(&refused).outcome, outcome, "{number}");
         }
     }
 

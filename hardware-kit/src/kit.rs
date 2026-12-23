@@ -40,6 +40,8 @@ pub struct Plan {
     pub unplug_at: f64,
     pub lock_at: f64,
     pub lock_for: Duration,
+    /// A copy that is complete sooner after locking shows nothing.
+    pub lock_at_least: Duration,
     /// How long one round of test 6 lasts, and how often it asks for something.
     pub copy_for: Duration,
     pub ask_every: Duration,
@@ -49,6 +51,9 @@ pub struct Plan {
     pub tries: usize,
     /// The bytes in one second of the video in test 10.
     pub video_second: u64,
+    /// What opening the phone returns instead of trying it.
+    #[cfg(test)]
+    pub refusal: Option<Code>,
 }
 
 impl Plan {
@@ -62,11 +67,23 @@ impl Plan {
             unplug_at: 0.5,
             lock_at: 0.1,
             lock_for: Duration::from_secs(20),
+            lock_at_least: Duration::from_secs(10),
             copy_for: Duration::from_secs(20),
             ask_every: Duration::from_secs(2),
             look_for: Duration::from_secs(10),
             tries: 30,
             video_second: 10_000_000,
+            #[cfg(test)]
+            refusal: None,
+        }
+    }
+
+    /// For little space. Too small for test 3, and for test 9 with a fast phone. Test 10
+    /// still reads another part in each round.
+    pub fn small_files() -> Self {
+        Self {
+            big: 2_000_000_000,
+            ..Self::real()
         }
     }
 
@@ -82,6 +99,7 @@ impl Plan {
             unplug_at: 0.0,
             lock_at: 0.0,
             lock_for: Duration::ZERO,
+            lock_at_least: Duration::ZERO,
             copy_for: Duration::from_millis(50),
             ask_every: Duration::ZERO,
             tries: 3,
@@ -96,6 +114,8 @@ impl Plan {
 pub enum End {
     Skipped,
     Interrupted,
+    /// The phone couldn't be opened, with the last reason.
+    NotOpened(Code),
     /// Something that isn't the subject of the test didn't work.
     Broken(Code),
     /// Anything else, for example missing space.
@@ -113,6 +133,12 @@ impl End {
         match self {
             Self::Skipped => Verdict::not_tested("you skipped it"),
             Self::Interrupted => Verdict::not_tested("the run was ended early"),
+            Self::NotOpened(code) if code.needs_a_person() => Verdict::not_tested(format!(
+                "skipped or given up while the phone was \"{code}\""
+            )),
+            Self::NotOpened(code) => {
+                Verdict::not_decided(format!("the phone couldn't be opened: {code}"))
+            }
             Self::Broken(Code::Unsupported) => Verdict::new(
                 Outcome::NotSupported,
                 "the phone doesn't support what the test needs",
@@ -159,6 +185,8 @@ pub struct Kit<'a> {
     has_offered: bool,
     /// The large file is complete on the phone.
     has_big: bool,
+    /// How many folders of other runs were seen on the phone and stay there.
+    others: usize,
 }
 
 /// The order puts tests that need hands first, so that the person can leave.
@@ -168,8 +196,10 @@ const ORDER: [u8; 11] = [2, 0, 7, 8, 3, 4, 5, 9, 11, 6, 10];
 pub struct Finished {
     pub report: Report,
     pub path: PathBuf,
-    /// Whether nothing is left on the phone and in the Mac's folder for copies.
+    /// Whether nothing of this run is left on the phone, and no copy on the Mac.
     pub is_clean: bool,
+    /// Folders of other runs stay on the phone.
+    pub has_seen_others: bool,
 }
 
 /// Runs the chosen tests. Without a phone, it returns why.
@@ -183,15 +213,19 @@ pub fn run(
 ) -> Result<Finished, String> {
     let store = Store::open(home).map_err(|error| match error {
         OpenError::AlreadyRunning => "This tool is already running.".to_owned(),
-        OpenError::Io(error) => format!("Could not use the folder {}: {error}", home.display()),
+        OpenError::Io(error) => format!("Could not use the folder {}: {error}", short(home)),
     })?;
     // Without the list, nobody would know what is left on a phone.
-    store.unfinished().map_err(|error| {
+    let earlier = store.unfinished().map_err(|error| {
         format!(
             "Could not read the list of earlier runs in {}: {error}",
-            home.display()
+            short(home)
         )
     })?;
+    // These copies can be large, and no phone is needed to remove them.
+    for run in &earlier {
+        clear_mac(world, &store, run);
+    }
     let manager = DeviceManager::new();
     let phone = wait_for_phone(world, &manager, which, &interrupt)?;
 
@@ -199,6 +233,7 @@ pub fn run(
     private.extend(phone.serial.clone());
     let mut facts = world.facts();
     facts.speed = phone.speed;
+    facts.big_file = plan.big;
     let mut kit = Kit {
         world,
         plan,
@@ -213,6 +248,7 @@ pub fn run(
         no_folder: None,
         has_offered: false,
         has_big: false,
+        others: 0,
     };
     kit.run_tests(chosen);
     let is_clean = kit.finish();
@@ -226,6 +262,7 @@ pub fn run(
         report: kit.report,
         path,
         is_clean,
+        has_seen_others: kit.others > 0,
     })
 }
 
@@ -254,7 +291,15 @@ fn wait_for_phone(
             told = Some(problem);
         }
         if world.typed() == Some(Typed::Skip) || interrupt.is_set() {
-            return Err("No phone was tested.".into());
+            let mut text = "No phone was tested.".to_owned();
+            if world.facts().sandboxed == Some(true) {
+                text.push_str(
+                    " If the build without the sandbox (hardware-kit/start.sh) finds the phone and \
+                     this one doesn't, then the sandbox hides it. That is an important result, so \
+                     please report it.",
+                );
+            }
+            return Err(text);
         }
         // Looking also opens USB devices that don't say what they are, so not too often.
         world.pause(Duration::from_secs(2));
@@ -289,6 +334,9 @@ impl Kit<'_> {
                 Err(_) if self.interrupt.is_set() => End::Interrupted,
                 Err(end) => end,
             };
+            if let (0, End::NotOpened(code)) = (number, &end) {
+                tests::not_opened(self, code);
+            }
             let verdict = end.verdict();
             self.world
                 .say(&format!("{}: {}.", verdict.outcome.text(), verdict.because));
@@ -339,6 +387,10 @@ impl Kit<'_> {
 
     /// Tries once to open the phone and to read its storages.
     pub fn try_open(&self) -> Result<Arc<Session>, Code> {
+        #[cfg(test)]
+        if let Some(code) = &self.plan.refusal {
+            return Err(code.clone());
+        }
         block_on(async {
             let session = self.manager.open(&self.phone.id).await?;
             session.storages().await?;
@@ -346,42 +398,52 @@ impl Kit<'_> {
         })
     }
 
-    /// Waits until the phone can be used, however long that takes.
+    /// Waits until the phone can be used. That takes as long as the person needs, but
+    /// problems that a person can't solve end it after some tries.
     pub fn connect(&mut self) -> Result<Arc<Session>, End> {
         let mut told = None;
+        let mut problems = 0;
         loop {
             let code = match self.try_open() {
                 Ok(session) => return Ok(session),
                 Err(code) => code,
             };
+            if code.needs_a_person() {
+                problems = 0;
+            } else {
+                problems += 1;
+                if problems >= self.plan.tries {
+                    return Err(End::NotOpened(code));
+                }
+            }
             if told.as_ref() != Some(&code) {
                 let hint = match &code {
                     Code::Gone => CONNECT.into(),
                     Code::NotReady => {
                         "Unlock the phone and choose \"File transfer\" on it.".to_owned()
                     }
-                    Code::InUse => {
-                        "Something else uses the phone. Quit Tether, Photos, Image Capture and Android tools."
-                            .into()
+                    Code::InUse => self.in_use_hint(),
+                    code => {
+                        format!("The phone can't be used: {code}. Unplug it and plug it in again.")
                     }
-                    code => format!("The phone can't be used: {code}. Unplug it and plug it in again."),
                 };
                 self.world
                     .say(&format!("{hint} (Or type s and Return to skip.)"));
-                told = Some(code);
+                told = Some(code.clone());
             }
-            self.wait_a_little()?;
+            self.check()?;
+            if self.world.typed() == Some(Typed::Skip) {
+                return Err(End::NotOpened(code));
+            }
+            self.world.pause(Duration::from_secs(1));
         }
     }
 
-    /// Waits before looking again, unless the person has had enough.
-    fn wait_a_little(&mut self) -> Result<(), End> {
-        self.check()?;
-        if self.world.typed() == Some(Typed::Skip) {
-            return Err(End::Skipped);
-        }
-        self.world.pause(Duration::from_secs(1));
-        Ok(())
+    /// What to do about whatever holds the phone.
+    pub fn in_use_hint(&mut self) -> String {
+        let view = self.world.usb(&self.phone);
+        let holder = view.holder.or(view.holds_device);
+        in_use_hint(holder.map(|holder| holder.name).as_deref())
     }
 
     /// Waits until something has happened. If the Mac can't tell, the person does, with
@@ -632,6 +694,7 @@ impl Kit<'_> {
         let on_phone = on_phone + if self.has_big { self.plan.big } else { 0 };
         let disk = rustix::fs::statvfs(self.work()?).map_err(|_| Code::Mac)?;
         let on_mac = disk.f_bavail.saturating_mul(disk.f_frsize);
+        let on_mac = with_original(on_mac, &self.work()?);
         for (free, place) in [(on_phone, "phone"), (on_mac, "Mac")] {
             if free < needed {
                 return Err(End::Because(Verdict::not_tested(format!(
@@ -689,47 +752,68 @@ impl Kit<'_> {
                 "\nAn earlier run on \"{}\" was interrupted.",
                 printable(&run.phone)
             ));
-            self.offer_to_remove(&run);
+            if !self.offer_to_remove(&run, true) {
+                self.others += 1;
+            }
         }
         // Found by its name only, so it could be anybody's.
-        let unknown = self
-            .connect()
-            .ok()
-            .and_then(|session| unknown_folders(&session, &self.store));
-        if let Some(count @ 1..) = unknown.filter(|_| current.is_none()) {
-            self.world.say(&format!(
-                "There are {count} other folders on the phone whose names begin with {FOLDER}. This \
-                 Mac has no record of them, so the tool leaves them alone. You can delete them on \
-                 the phone."
-            ));
+        let unknown = match self.connect() {
+            Ok(session) => block_on(unknown_folders(&session, &self.store)).unwrap_or_default(),
+            Err(_) => return,
+        };
+        if unknown.is_empty() {
+            return;
         }
+        self.others += unknown.len();
+        let (other, command) = if self.report.facts.sandboxed == Some(true) {
+            ("without the sandbox", "hardware-kit/start.sh --only 0")
+        } else {
+            (
+                "with the sandbox",
+                "hardware-kit/start.sh sandboxed --only 0",
+            )
+        };
+        self.world.say(&format!(
+            "\nThis is on the phone too, and this build has no record of it:\n\n    {}\n\nMaybe the \
+             build {other} made it. If so, this offers to remove it:\n\n    {command}\n\nOtherwise it \
+             comes from another Mac, and you can delete it on the phone. This build leaves it alone.",
+            unknown.join("\n    ")
+        ));
     }
 
-    /// Says what a run left, asks, and removes exactly that.
-    fn offer_to_remove(&mut self, run: &Run) -> bool {
-        let Ok(session) = self.connect() else {
-            return false;
+    /// Says what a run left, asks, and removes exactly that. Returns whether nothing is
+    /// left.
+    fn offer_to_remove(&mut self, run: &Run, is_earlier: bool) -> bool {
+        let left = match self.connect() {
+            Ok(session) => block_on(left_on_phone(&session, run)),
+            Err(end) => Err(why(end)),
         };
-        let left = match block_on(left_on_phone(&session, run)) {
+        let left = match left {
             Ok(left) => left,
             Err(code) => {
-                self.world
-                    .say(&format!("Could not look at the phone: {code}."));
+                self.say_it_stays(run, &code);
                 return false;
             }
         };
         if left.folders == 0 {
-            if run.phone != self.phone.name {
-                self.world.say("Its folder isn't on this phone.");
-                let text = "Should the tool stop looking for it? Say no if you will connect that phone later.";
-                if self.world.ask(Ask::Forget, text) != Reply::Yes {
-                    return false;
-                }
+            // It can be on another phone with the same name.
+            let text = format!(
+                "Its folder {} isn't on this phone. Should the tool stop looking for it? Say no if it \
+                 could be on another phone.",
+                run.folder()
+            );
+            if is_earlier && self.world.ask(Ask::Forget, &text) != Reply::Yes {
+                return false;
             }
             return self.forget(run);
         }
+        let others = match left.others {
+            0 => String::new(),
+            count => format!(" {count} other things in it are not from this tool and stay."),
+        };
         let text = format!(
-            "The folder {} is still on the phone, with {} test files ({:.1} MB). Remove it?",
+            "The folder {} is still on the phone, with {} test files ({:.1} MB).{others} Remove the test \
+             files?",
             run.folder(),
             left.files,
             crate::stats::megabytes(left.bytes)
@@ -750,8 +834,7 @@ impl Kit<'_> {
                 let interrupt = self.interrupt.clone();
                 block_on(remove_from_phone(&session, run, &interrupt))
             }
-            Err(End::Broken(code)) => Err(code),
-            Err(_) => Err(Code::Stopped),
+            Err(end) => Err(why(end)),
         };
         match removed {
             Ok(0) => {
@@ -766,26 +849,22 @@ impl Kit<'_> {
                 false
             }
             Err(code) => {
-                self.world.say(&format!(
-                    "The folder {} is still on the phone: {code}. The tool offers to remove it the next time.",
-                    run.folder()
-                ));
+                self.say_it_stays(run, &code);
                 false
             }
         }
     }
 
+    fn say_it_stays(&mut self, run: &Run, code: &Code) {
+        self.world.say(&format!(
+            "The folder {} may still be on the phone, because the tool couldn't remove it: {code}. \
+             Connect the phone and start the tool again in the same way. It then offers to remove it.",
+            run.folder()
+        ));
+    }
+
     fn forget(&mut self, run: &Run) -> bool {
-        // The folder on the Mac is only forgotten once it is gone, too.
-        let is_gone = matches!(self.store.clear_work(run), Ok(true));
-        if !is_gone {
-            let folder = self.store.work(run);
-            self.world.say(&format!(
-                "Some files stay on the Mac, in {}.",
-                folder.display()
-            ));
-        }
-        self.store.end(run).is_ok() && is_gone
+        self.store.end(run).is_ok()
     }
 
     fn finish(&mut self) -> bool {
@@ -796,18 +875,82 @@ impl Kit<'_> {
         self.report.ended_early |= was_interrupted;
         // The next Ctrl+C ends the cleaning up.
         self.interrupt.clear();
-        if was_interrupted {
-            self.offer_to_remove(&run)
+        // First, because this works without the phone and whatever the person answers.
+        let is_mac_clear = clear_mac(self.world, &self.store, &run);
+        let is_phone_clear = if was_interrupted {
+            self.offer_to_remove(&run, false)
         } else {
             self.world.say("\nRemoving the test files.");
             self.remove(&run)
-        }
+        };
+        is_mac_clear && is_phone_clear
     }
 
     /// Tells the person to plug the phone in, and waits for it.
     pub fn plug_in(&mut self) -> Result<Arc<Session>, End> {
         self.world.act(Action::PlugIn);
         self.connect()
+    }
+}
+
+/// Removes a run's copies from the Mac. Returns whether nothing is left.
+fn clear_mac(world: &mut dyn World, store: &Store, run: &Run) -> bool {
+    let is_gone = matches!(store.clear_work(run), Ok(true));
+    if !is_gone {
+        world.say(&format!(
+            "Some files stay on the Mac, in {}.",
+            short(&store.work(run))
+        ));
+    }
+    is_gone
+}
+
+/// A path without the name of the person's home folder, for the screen.
+pub fn short(path: &Path) -> String {
+    let text = path.display().to_string();
+    let Some(home) = std::env::home_dir() else {
+        return text;
+    };
+    let home = home.display().to_string();
+    // Inside the sandbox, the home folder is a folder in the real one.
+    let home = home.split("/Library/Containers/").next().unwrap_or(&home);
+    match text.strip_prefix(home) {
+        Some(rest) if !home.is_empty() && rest.starts_with('/') => format!("~{rest}"),
+        _ => text,
+    }
+}
+
+/// Free space, including that of the large file's original. It is still there after an
+/// interrupted copy, and is used again.
+fn with_original(free: u64, work: &Path) -> u64 {
+    free.saturating_add(fs::metadata(work.join(BIG)).map_or(0, |file| file.len()))
+}
+
+/// Why the phone can't be used for cleaning up.
+fn why(end: End) -> Code {
+    match end {
+        End::Broken(code) | End::NotOpened(code) => code,
+        _ => Code::Stopped,
+    }
+}
+
+/// What to do about the program that holds the phone, if that is known.
+fn in_use_hint(holder: Option<&str>) -> String {
+    let again = "If that doesn't help, unplug the phone, wait 5 seconds and plug it in again.";
+    match holder {
+        Some("adb") => format!(
+            "The Android tool adb uses the phone. Quit Android Studio and similar apps. Then open a \
+             second Terminal window and run \"adb kill-server\", which ends adb until an app starts it \
+             again. {again}"
+        ),
+        Some("ptpcamerad" | "mscamerad-xpc") => format!(
+            "A part of macOS that looks for cameras uses the phone. It has no window. Quit Photos and \
+             Image Capture. {again}"
+        ),
+        Some(name) => format!("{} uses the phone. Quit it. {again}", printable(name)),
+        None => format!(
+            "Something else uses the phone. Quit Tether, Photos, Image Capture and Android tools. {again}"
+        ),
     }
 }
 
@@ -898,15 +1041,18 @@ impl<'a, 'b> Watch<'a, 'b> {
 
 struct Left {
     folders: usize,
+    /// Test files and their size.
     files: usize,
     bytes: u64,
+    /// Things that the kit didn't make.
+    others: usize,
 }
 
-/// Finds the folders of a run, on every storage.
-async fn folders_of(
+/// Finds folders at the top of every storage.
+async fn folders_like(
     session: &Arc<Session>,
-    run: &Run,
-) -> Result<Vec<(tether_core::StorageId, DevicePath)>, Code> {
+    is_wanted: impl Fn(&str) -> bool,
+) -> Result<Vec<(tether_core::StorageId, DevicePath, String)>, Code> {
     let top = DevicePath::new("/")?;
     let mut folders = Vec::new();
     for storage in session.storages().await? {
@@ -914,8 +1060,8 @@ async fn folders_of(
         let mut listing = session.list(storage.id, &top).await?;
         while let Some(page) = listing.next_page().await? {
             for entry in page {
-                if entry.kind == EntryKind::Folder && entry.name == run.folder() {
-                    folders.push((storage.id, top.child(&entry.name)?));
+                if entry.kind == EntryKind::Folder && is_wanted(&entry.name) {
+                    folders.push((storage.id, top.child(&entry.name)?, entry.name));
                 }
             }
         }
@@ -924,17 +1070,29 @@ async fn folders_of(
 }
 
 async fn left_on_phone(session: &Arc<Session>, run: &Run) -> Result<Left, Code> {
-    let folders = folders_of(session, run).await?;
+    let folders = folders_like(session, |name| name == run.folder()).await?;
     let mut left = Left {
         folders: folders.len(),
         files: 0,
         bytes: 0,
+        others: 0,
     };
-    for (storage, folder) in folders {
-        for entry in list(session, storage, &folder).await? {
-            if let EntryKind::File { size } = entry.kind {
-                left.files += 1;
-                left.bytes += size;
+    for (storage, folder, _) in folders {
+        let moved = folder.child(MOVED)?;
+        for path in [&folder, &moved] {
+            let entries = match list(session, storage, path).await {
+                Err(Code::NotFound) if path == &moved => continue,
+                entries => entries?,
+            };
+            for entry in entries {
+                match entry.kind {
+                    EntryKind::File { size } if is_ours(&entry.name) => {
+                        left.files += 1;
+                        left.bytes += size;
+                    }
+                    EntryKind::Folder if path == &folder && entry.name == MOVED => {}
+                    _ => left.others += 1,
+                }
             }
         }
     }
@@ -952,7 +1110,7 @@ async fn remove_from_phone(
     interrupt: &Interrupt,
 ) -> Result<usize, Code> {
     let mut foreign = 0;
-    for (storage, folder) in folders_of(session, run).await? {
+    for (storage, folder, _) in folders_like(session, |name| name == run.folder()).await? {
         let moved = folder.child(MOVED)?;
         for path in [&moved, &folder] {
             let entries = match list(session, storage, path).await {
@@ -981,13 +1139,54 @@ async fn remove_from_phone(
     Ok(foreign)
 }
 
-/// Folders that look like the kit's but aren't in the list.
-fn unknown_folders(session: &Arc<Session>, store: &Store) -> Option<usize> {
-    let known: Vec<_> = store.unfinished().ok()?.iter().map(Run::folder).collect();
-    let top = DevicePath::new("/").ok()?;
-    let storage = internal(session).ok()?.id;
-    let entries = block_on(list(session, storage, &top)).ok()?;
-    let looks_like =
-        |entry: &&Entry| entry.name.starts_with(FOLDER) && !known.contains(&entry.name);
-    Some(entries.iter().filter(looks_like).count())
+/// The names of folders that look like the kit's but aren't in the list.
+async fn unknown_folders(session: &Arc<Session>, store: &Store) -> Result<Vec<String>, Code> {
+    let known: Vec<_> = store.unfinished()?.iter().map(Run::folder).collect();
+    let mut names: Vec<_> = folders_like(session, |name| {
+        name.starts_with(FOLDER) && !known.iter().any(|known| known == name)
+    })
+    .await?
+    .into_iter()
+    .map(|(_, _, name)| printable(&name))
+    .collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+
+    #[test]
+    fn the_advice_fits_whatever_holds_the_phone() {
+        assert!(in_use_hint(Some("adb")).contains("adb kill-server"));
+        assert!(in_use_hint(Some("ptpcamerad")).contains("part of macOS"));
+        assert!(in_use_hint(Some("OpenMTP")).starts_with("OpenMTP uses the phone."));
+        for holder in [None, Some("adb"), Some("ptpcamerad"), Some("OpenMTP")] {
+            assert!(
+                in_use_hint(holder).contains("plug it in again"),
+                "{holder:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_original_that_is_used_again_counts_as_free_space() {
+        let work = tempfile::tempdir().unwrap();
+        assert_eq!(with_original(5, work.path()), 5);
+        fs::write(work.path().join(BIG), [0; 100]).unwrap();
+        fs::write(work.path().join("holiday.jpg"), [0; 100]).unwrap();
+        assert_eq!(with_original(5, work.path()), 105);
+    }
+
+    #[test]
+    fn paths_on_the_screen_do_not_name_the_person() {
+        let home = std::env::home_dir().unwrap();
+        assert_eq!(
+            short(&home.join("Tether Hardware Test")),
+            "~/Tether Hardware Test"
+        );
+        assert_eq!(short(Path::new("/tmp/x")), "/tmp/x");
+    }
 }
