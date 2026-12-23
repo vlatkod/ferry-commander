@@ -27,6 +27,13 @@ impl DeviceId {
         Self(key)
     }
 
+    /// The ID of a device that doesn't exist.
+    #[cfg(feature = "stand-ins")]
+    #[must_use]
+    pub fn stand_in(key: &str) -> Self {
+        Self(key.to_owned())
+    }
+
     /// The whole ID. It can hold the serial number, so don't log or store it.
     pub(crate) fn key(&self) -> &str {
         &self.0
@@ -125,6 +132,15 @@ impl From<Result<Vec<Storage>, Error>> for DeviceStatus {
 /// Devices may number their storages differently next time, so don't save it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct StorageId(pub(crate) u64);
+
+#[cfg(feature = "stand-ins")]
+impl StorageId {
+    /// The ID of a storage that doesn't exist.
+    #[must_use]
+    pub fn stand_in(number: u64) -> Self {
+        Self(number)
+    }
+}
 
 /// One storage on a device, such as the internal storage or an SD card.
 #[derive(Debug, Clone, PartialEq, Eq)]

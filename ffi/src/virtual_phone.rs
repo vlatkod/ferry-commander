@@ -3,11 +3,38 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use mtp_rs::virtual_device::{
     VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device, unregister_virtual_device,
 };
+
+use crate::error::{Detail, detail};
+use crate::types::{DeviceId, StorageId};
+
+/// The ID of a phone that doesn't exist, for tests without the core. The same key
+/// always gives the same ID.
+#[uniffi::export]
+#[must_use]
+#[expect(clippy::needless_pass_by_value, reason = "Swift passes a copy anyway")]
+pub fn stand_in_device(key: String) -> Arc<DeviceId> {
+    Arc::new(DeviceId(tether_core::DeviceId::stand_in(&key)))
+}
+
+/// The ID of a storage that doesn't exist.
+#[uniffi::export]
+#[must_use]
+pub fn stand_in_storage(number: u64) -> Arc<StorageId> {
+    Arc::new(StorageId(tether_core::StorageId::stand_in(number)))
+}
+
+/// What a phone says about a problem.
+#[uniffi::export]
+#[must_use]
+pub fn stand_in_detail(text: String) -> Arc<Detail> {
+    detail(text)
+}
 
 /// A phone made of a folder on the Mac, for tests only. It stays connected for as
 /// long as this object exists.

@@ -15,8 +15,9 @@ publish.workspace = true
 [features]
 # The generator of the Swift code. Never part of the library.
 bindgen = ["uniffi/cli"]
-# A phone made of a folder, for the Swift tests. Refused in release builds.
-virtual-phone = ["dep:mtp-rs", "mtp-rs/virtual-device"]
+# A phone made of a folder, and IDs of phones that don't exist, for the Swift tests.
+# Refused in release builds.
+virtual-phone = ["dep:mtp-rs", "mtp-rs/virtual-device", "tether-core/stand-ins"]
 
 [[bin]]
 name = "uniffi-bindgen-swift"
@@ -35,6 +36,7 @@ uniffi.workspace = true
 [dev-dependencies]
 mtp-rs = { workspace = true, features = ["virtual-device"] }
 tempfile.workspace = true
+tether-core = { workspace = true, features = ["stand-ins"] }
 
 [lints]
 workspace = true

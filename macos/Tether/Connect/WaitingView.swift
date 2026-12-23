@@ -68,7 +68,8 @@ struct WaitingView: View {
     }
 }
 
-private struct ConnectStep: View {
+/// One of several things to do, with its number.
+struct ConnectStep: View {
     let number: Int
     let text: Text
 

@@ -1,0 +1,153 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+import Testing
+
+/// Stands in for the Rust core. Tests decide which phones there are and when a page of a
+/// folder arrives.
+@MainActor
+final class StandInCore: PhoneCore {
+    /// What is in a folder.
+    struct Contents {
+        var pages: [[FolderEntry]]
+        var unreadable: UInt64 = 0
+        /// Thrown instead of the last page.
+        var error: DeviceError?
+        /// Pages arrive only when the test calls `deliver`.
+        var isHeld = false
+    }
+
+    private var folders: [PhoneFolder: Contents] = [:]
+    /// Every folder that was read, in order.
+    private(set) var reads: [PhoneFolder] = []
+    private(set) var cancelled: [PhoneFolder] = []
+    private(set) var closed: [DeviceId] = []
+    private(set) var checks: UInt64 = 0
+    var closeError: DeviceError?
+    private var held: [PhoneFolder: (stream: AsyncStream<Void>, continuation: AsyncStream<Void>.Continuation)] = [:]
+    private let snapshots = AsyncThrowingStream.makeStream(of: DeviceSnapshot.self)
+
+    // MARK: What tests do
+
+    func send(_ devices: [Device], error: DeviceError? = nil) {
+        snapshots.continuation.yield(DeviceSnapshot(devices: devices, error: error))
+    }
+
+    func failToFollow() {
+        snapshots.continuation.finish(throwing: DeviceError.Internal)
+    }
+
+    func set(_ folder: PhoneFolder, _ contents: Contents) {
+        folders[folder] = contents
+        if contents.isHeld { held[folder] = AsyncStream.makeStream(of: Void.self) } else { held[folder] = nil }
+    }
+
+    func set(_ folder: PhoneFolder, _ names: [String]) {
+        set(folder, Contents(pages: [names.map { file($0) }]))
+    }
+
+    /// Lets one more page of a held folder arrive.
+    func deliver(_ folder: PhoneFolder) {
+        held[folder]?.continuation.yield()
+    }
+
+    // MARK: PhoneCore
+
+    nonisolated func follow(_ receive: @MainActor @Sendable (DeviceSnapshot) -> Void) async throws {
+        for try await snapshot in snapshots.stream { await receive(snapshot) }
+        try Task.checkCancellation()
+    }
+
+    nonisolated func checkNow() -> UInt64 {
+        MainActor.assumeIsolated {
+            checks += 1
+            return checks
+        }
+    }
+
+    nonisolated func read(_ folder: PhoneFolder, _ receive: @Sendable (FolderPage) async -> Bool) async throws {
+        let (contents, permits) = try await begin(folder)
+        var permit = permits?.makeAsyncIterator()
+        for page in contents.pages {
+            _ = await permit?.next()
+            try await check(folder)
+            guard await receive(FolderPage(entries: page, unreadable: 0, isLast: false)) else { return }
+        }
+        _ = await permit?.next()
+        try await check(folder)
+        if let error = contents.error { throw error }
+        _ = await receive(FolderPage(entries: [], unreadable: contents.unreadable, isLast: true))
+    }
+
+    private func begin(_ folder: PhoneFolder) throws -> (Contents, AsyncStream<Void>?) {
+        reads.append(folder)
+        guard let contents = folders[folder] else { throw DeviceError.NotFound }
+        return (contents, held[folder]?.stream)
+    }
+
+    private func check(_ folder: PhoneFolder) throws {
+        guard Task.isCancelled else { return }
+        cancelled.append(folder)
+        throw CancellationError()
+    }
+
+    nonisolated func close(_ id: DeviceId) async throws {
+        try await noteClosed(id)
+    }
+
+    private func noteClosed(_ id: DeviceId) throws {
+        closed.append(id)
+        if let closeError { throw closeError }
+    }
+
+    nonisolated func shutDown() async throws {}
+}
+
+// MARK: Making phones and files
+
+func file(_ name: String, size: UInt64 = 1, modified: DeviceDate? = nil) -> FolderEntry {
+    FolderEntry(name: name, kind: .file(size: size), modified: modified)
+}
+
+func directory(_ name: String) -> FolderEntry {
+    FolderEntry(name: name, kind: .folder, modified: nil)
+}
+
+func storage(_ number: UInt64 = 1, name: String = "Internal storage", isRemovable: Bool = false) -> DeviceStorage {
+    DeviceStorage(
+        id: standInStorage(number: number), name: name, isRemovable: isRemovable,
+        capacity: 256_000_000_000, free: 143_000_000_000
+    )
+}
+
+func phone(
+    _ status: DeviceStatus = .ready(storages: [storage()]), key: String = "pixel", name: String? = "Pixel 9 Pro",
+    connections: UInt64 = 1, checks: UInt64 = 0
+) -> Device {
+    Device(id: standInDevice(key: key), name: name, status: status, connections: connections, checks: checks)
+}
+
+func folder(_ path: String, on device: String = "pixel", storage: UInt64 = 1) -> PhoneFolder {
+    // Only a mistake in a test could make this fail.
+    PhoneFolder(
+        device: standInDevice(key: device), storage: standInStorage(number: storage),
+        path: try! DevicePath(text: path)
+    )
+}
+
+func items(_ entries: [FolderEntry], in place: PhoneFolder = folder("/")) -> [PhoneItem] {
+    var reader = ItemReader(folder: place)
+    return reader.items(entries)
+}
+
+/// Lets background work go on until something is true. The time limit of the test ends it
+/// otherwise.
+@MainActor
+func waitUntil(_ isTrue: () -> Bool) async throws {
+    while !isTrue() {
+        try Task.checkCancellation()
+        try await Task.sleep(for: .milliseconds(1))
+    }
+}

@@ -19,7 +19,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building or releasing guide yet |
 | `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders and changes. No copying or queue yet |
-| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. A static screen and folder access in Settings. No screen uses the core yet |
+| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones in one pane, and has folder access in Settings. No copying, changes to files or second pane yet |
 | `.github/` | Workflows, website link check, issue and pull request templates | Started. No release workflow yet |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
 
@@ -199,6 +199,45 @@ moving and copying wait for each other. A copy lets the others go on as soon as 
 device has created its temporary file. Some phones lose a file's date unless it is
 sent in one piece, and then everything else waits for that file.
 
+## Browsing in the Mac app
+
+The views in `macos/Tether/` only show what models hold, and pass on what the user does.
+The models get the core as a `PhoneCore`, so tests can use a stand-in.
+
+| Model | What it holds |
+|---|---|
+| `BrowserModel` | Everything behind the main window. There is one |
+| `DeviceList` | The latest snapshot, "Try Again" and ejecting |
+| `ShortcutFinder` | Which shortcuts in the sidebar exist on each phone |
+| `PaneModel` | One pane: its phone, its history, and what it shows instead of files |
+| `FolderContents` | One visit to a folder: items, order, search, selection, scroll position, and whether it was read completely |
+| `Quitting` | Waiting for the phones before the app quits |
+
+**Connection states** come only from snapshots. The app reads a phone only while it is
+`Ready`. As soon as it isn't, its items are dropped, so nothing old is on the screen.
+When it is back, the pane returns to the same folder if there is one. After a new
+connection nothing stays selected, because it may be another phone.
+
+**Items** are told apart by folder and exact name, and by a number if a phone has several
+with the same name. After a refresh, one of those stays selected only if none of them
+changed. Actions must use `selectedItems`, which leaves out what a search hides.
+
+**Reading** ends when the pane moves on. A list that is incomplete says so. A refresh
+replaces a complete list only with another complete one. Sorting and filtering run in the
+background.
+
+**Names from phones** are shown through `SafeText`, which makes characters visible that
+could hide something or change the direction of the text. Dates have no time zone and are
+shown as the phone gives them.
+
+**Lists** are `NSTableView` and `NSCollectionView`. With 10,000 files, SwiftUI's `Table`
+took more than 20 times as long to show a new order, and about 3 times as long per step
+of scrolling. `ListBenchmark` in the tests repeats the measurement.
+
+**Quitting** waits for `DeviceManager.shutDown()`. After three seconds, a message offers
+"Quit Anyway". There is no way back, because nothing can begin after `shutDown()`.
+The app has one main window, and quits when it is closed.
+
 ## The two Mac app versions
 
 Both versions are one app target built from the same code. Each difference is a
@@ -269,4 +308,6 @@ when it comes to connecting, locking or speed, so those are covered by the
 The Mac app's unit tests run without starting the app: the test target compiles
 the app's source files itself, except `TetherApp.swift`. Code that keeps settings
 takes its store as a parameter, so that tests never use `UserDefaults.standard`. They
-link their own build of the core, which can connect virtual phones.
+link their own build of the core, which can connect virtual phones. For states that a
+virtual phone can't have, such as locked or in use, `StandInCore` takes the place of the
+core.
