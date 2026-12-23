@@ -17,11 +17,14 @@ unused-ignored-advisory = "deny"
 [licenses]
 # Only licences that allow App Store distribution. Review before adding one.
 unused-allowed-license = "deny"
-allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
-# Permissive licences, used only by the virtual test phone and never shipped.
+# MPL-2.0 is also the licence of Tether itself.
+allow = ["MIT", "Apache-2.0", "MPL-2.0", "Unicode-3.0"]
+# Permissive licences of crates that are never shipped. The first two belong to
+# the virtual test phone, the last to the generator of the Swift code.
 exceptions = [
     { crate = "notify", allow = ["CC0-1.0"] },
     { crate = "xxhash-rust", allow = ["BSL-1.0"] },
+    { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
 ]
 
 [licenses.private]

@@ -84,7 +84,6 @@ pub struct Abilities {
 /// Except for [`PartlyDeleted`](Self::PartlyDeleted) and
 /// [`Unknown`](Self::Unknown), nothing on the device was changed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
 pub enum ChangeError {
     /// The name can't be used.
     #[error(transparent)]

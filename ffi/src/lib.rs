@@ -1,0 +1,49 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The interface between the core and the Mac app, turned into Swift by UniFFI.
+//!
+//! This crate only translates. Everything it does is done by [`tether_core`], which
+//! knows nothing about Swift or UniFFI. The app doesn't use the objects called
+//! `Core…` directly but through the types in `macos/Tether/Core/`.
+//!
+//! To add an operation, follow [`CoreSession::storages`] if it only reads, or
+//! [`CoreSession::rename`] if it changes something:
+//!
+//! - It runs through [`Requests`](requests::Requests), so it is finished whatever
+//!   happens in Swift. UniFFI alone would run it only while Swift asks for it.
+//! - Each enum of the core is translated without a `_` arm, so a new case can't be
+//!   forgotten.
+//! - Text that must not end up in a log is wrapped in [`Detail`], and so is
+//!   everything that identifies a device in an object of its own. Swift can print
+//!   every field of a record, but not what is inside an object.
+
+#[cfg(panic = "abort")]
+compile_error!("a panic must not end the app, so this crate needs panic = \"unwind\"");
+
+#[cfg(all(feature = "virtual-phone", not(debug_assertions)))]
+compile_error!("the virtual phone is for tests only and must not be in a release build");
+
+mod convert;
+mod devices;
+mod error;
+mod requests;
+mod session;
+#[cfg(test)]
+mod tests;
+mod types;
+#[cfg(any(test, feature = "virtual-phone"))]
+mod virtual_phone;
+
+pub use devices::{CoreDevices, CoreUpdates};
+pub use error::{ChangeError, Detail, DeviceError, NameError, check_name};
+pub use session::{CoreListing, CoreSession};
+pub use types::{
+    Abilities, Device, DeviceDate, DeviceId, DevicePath, DeviceSnapshot, DeviceStatus,
+    DeviceStorage, EntryKind, FolderEntry, FolderPage, StorageId,
+};
+#[cfg(any(test, feature = "virtual-phone"))]
+pub use virtual_phone::VirtualPhone;
+
+uniffi::setup_scaffolding!();

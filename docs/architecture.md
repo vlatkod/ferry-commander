@@ -18,8 +18,8 @@ tables below say which parts exist. The behaviour each part must have is in
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building or releasing guide yet |
-| Swift binding crate | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Planned |
-| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. A static screen and folder access in Settings. The core is not linked yet |
+| `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders and changes. No copying or queue yet |
+| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. A static screen and folder access in Settings. No screen uses the core yet |
 | `.github/` | Workflows, website link check, issue and pull request templates | Started. No release workflow yet |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
 
@@ -31,7 +31,7 @@ Releases to Homebrew go through a separate tap repository,
 ```
   Mac app (SwiftUI, AppKit)          Terminal app (ratatui and commands)
              │                                      │
-   UniFFI binding crate                             │
+   UniFFI interface (ffi)                           │
              └──────────────────┬───────────────────┘
                             Rust core
                                 │
@@ -103,6 +103,61 @@ request to it fails. `checks` doesn't change during that time either.
 A running request is never abandoned, because some phones then stop answering. So
 stopping the watch lets the last request finish first.
 
+## From Rust to Swift
+
+`ffi/` translates the core's interface, and UniFFI generates Swift code from it. The app
+uses that through three small types in `macos/Tether/Core/`:
+
+| Swift | What it does |
+|---|---|
+| `DeviceManager` | Follows the devices, opens and closes them. `snapshots` can be read by several windows |
+| `DeviceSession` | Reads and changes one phone. `pages(of:on:)` reads a folder |
+| `waitUnlessCancelled` | Lets a cancelled task stop waiting |
+
+**Requests always finish.** Rust futures run only while someone asks for them, and
+dropping one abandons its request, after which some phones stop answering. So `ffi/`
+runs each request on a thread of its own, and Swift only waits for the result:
+
+| What happens in Swift | What happens to a running request |
+|---|---|
+| The task is cancelled | It goes on. Reading stops waiting and throws `CancellationError`. A change keeps waiting, so that its result is known. UniFFI itself ignores cancellation |
+| The session, a loop or the device manager is released | It goes on, and holds what it needs until it is done |
+| The app quits | It would be cut off. The app has to wait for `DeviceManager.shutDown()` first, which takes up to 30 seconds if a phone doesn't answer |
+| The app crashes or is killed | It is cut off |
+
+A change that throws `CancellationError` was never begun. Otherwise it throws a
+`ChangeError`, of which only `PartlyDeleted` and `Unknown` mean that something may have
+changed.
+
+**Threads.** No request runs on the main thread or on Swift's own threads. Only calls
+that don't talk to a device do, such as building a path. Releasing a session or listing
+can let go of the USB device, so that happens on another thread too.
+
+**Panics** are mistakes in the Rust code. One ends only the request it happens in. Swift
+gets `Internal`, or for a change `Unknown`, because the phone may have been asked
+already. The release build must keep `panic = "unwind"`, and `ffi/` refuses to compile
+without it.
+
+**Text from phones** reaches Swift unchanged. Swift's `==` takes two ways of writing an
+accented letter as equal, although a phone can have a file for each. So don't use a name
+to identify an entry. Paths are compared by the core. Serial numbers and technical details are
+kept inside objects, which show nothing when they are printed.
+
+**How it is built.** `macos/build-core.sh` runs before every Xcode build. Nothing it
+makes is committed:
+
+| | For the app | For the tests |
+|---|---|---|
+| In `build/core/` | `app/` | `tests/` |
+| Library | Optimised, for both processors, in an XCFramework | Not optimised, for this Mac only |
+| Virtual phone | No. The compiler refuses it, the script searches the library, and CI searches the released app | Yes |
+
+The library is linked statically, because the hardened runtime could refuse a separate
+one. Xcode takes it from the folder inside the XCFramework: it can't plan a build with
+an XCFramework that doesn't exist yet. The script needs the network and Cargo's folder in the home directory, so its
+two targets, `Core` and `CoreForTests`, run outside Xcode's sandbox for scripts. No
+other target does.
+
 ## The two Mac app versions
 
 Both versions are one app target built from the same code. Each difference is a
@@ -172,4 +227,5 @@ when it comes to connecting, locking or speed, so those are covered by the
 
 The Mac app's unit tests run without starting the app: the test target compiles
 the app's source files itself, except `TetherApp.swift`. Code that keeps settings
-takes its store as a parameter, so that tests never use `UserDefaults.standard`.
+takes its store as a parameter, so that tests never use `UserDefaults.standard`. They
+link their own build of the core, which can connect virtual phones.

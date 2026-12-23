@@ -38,7 +38,9 @@ cargo install --locked cargo-deny@0.22.3
 The first installs the Rust version named in `rust-toolchain.toml`. The second
 compiles cargo-deny, the version CI uses, which takes a few minutes.
 
-The Mac app also needs Xcode 26.6 or later, but no Apple account.
+The Mac app also needs Xcode 26.6 or later, but no Apple account. Xcode builds the
+Rust core before the app, so there is no extra step. The first time takes a few
+minutes and downloads the crates.
 
 ## Check your change
 
@@ -55,7 +57,7 @@ cargo deny --config deny.toml --locked check
 `cargo fmt` without `--check` fixes the formatting. `cargo check` matters because
 the tests turn on the virtual phone, and this builds without it, as released.
 
-If you changed something in `macos/`, also test one version of the Mac app and
+If you changed something in `macos/`, `ffi/` or `core/`, also test one version of the Mac app and
 build the other:
 
 ```sh
@@ -93,6 +95,9 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
   Xcode picks up new files by itself, so `project.pbxproj` does not change.
 - **Build settings** belong in the `.xcconfig` files in `macos/Config/`, not in the
   project. If Xcode writes one into `project.pbxproj`, move it.
+- **The Rust core:** use the types in `macos/Tether/Core/`, and not the generated ones
+  called `Core…`. The generated code is in `build/core/`. To see it, or to find out why
+  it can't be built, run `macos/build-core.sh app`.
 - **The two versions:** code asks `Distribution.current` which one it is part of.
   [architecture.md](docs/architecture.md#the-two-mac-app-versions) lists the
   differences.
@@ -106,6 +111,8 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
   back to its key. Pass `bundle: #bundle`, which is right in the app and in tests.
   Pass in a settings store too: `UserDefaults.standard` would keep values between
   test runs.
+- **Tests with a phone:** [CoreTests.swift](macos/TetherTests/CoreTests.swift) shows how
+  to connect a virtual one. Only the tests have it. The app must build without it.
 - **Text:** write English text in the code with `bundle: #bundle` and a `comment`
   for translators, as in `Text("Unlock the device.", bundle: #bundle, comment: "…")`.
   Xcode adds it to `macos/Tether/Localizable.xcstrings` when it builds. `xcodebuild`
@@ -119,6 +126,14 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
 
   If the catalog has a merge conflict, keep the entries of both sides, then build
   and run the command. It does not bring back lost plural forms or translations.
+
+## The interface between Rust and Swift
+
+`ffi/` turns the core into Swift with [UniFFI](https://mozilla.github.io/uniffi-rs/).
+The comment at the top of [ffi/src/lib.rs](ffi/src/lib.rs) says how to add something,
+and [architecture.md](docs/architecture.md#from-rust-to-swift) why it is built this way.
+Keep it small, and leave decisions to the core. `cargo test -p tether-ffi` tests it
+without Xcode.
 
 ## Code
 

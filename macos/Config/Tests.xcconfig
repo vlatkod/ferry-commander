@@ -10,3 +10,7 @@
 PRODUCT_NAME = TetherTests
 PRODUCT_BUNDLE_IDENTIFIER = $(inherited).tests
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @loader_path/../Frameworks
+
+// This one contains the virtual phone, which the app must never have.
+CORE_LIBRARY = $(SRCROOT)/../build/core/tests/lib
+CORE_LINKER_FLAGS = -ltether_ffi -liconv -framework CoreFoundation -framework CoreServices -framework IOKit

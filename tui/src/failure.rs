@@ -94,7 +94,7 @@ impl Failure {
                     printable(detail)
                 ),
             ),
-            other => Self::new(FAILED, printable(&other.to_string())),
+            Error::InvalidPath => Self::new(FAILED, printable(&error.to_string())),
         }
     }
 }

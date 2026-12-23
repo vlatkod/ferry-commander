@@ -112,10 +112,12 @@ jobs:
     needs: rust
     if: needs.rust.outputs.mac == 'true'
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
+      # As in build-core.sh, so that it can use what the tests compiled.
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,6 +131,7 @@ jobs:
       # The runner is Apple silicon and runs the Intel tests through Rosetta.
       - run: cargo test --locked --workspace --target aarch64-apple-darwin --target x86_64-apple-darwin
 
+      # Xcode builds the core for the app and for its tests, with build-core.sh.
       # Nothing is signed, so no Apple account or key is needed. One version is
       # built for tests and the other as released, for both processors: that
       # covers everything without building each version twice.
@@ -149,3 +152,14 @@ jobs:
           xcodebuild build -quiet -project macos/Tether.xcodeproj -scheme Tether-Homebrew
           -configuration Release-Homebrew -destination 'generic/platform=macOS'
           -derivedDataPath build CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+      # The first check makes sure that the second one looks for the right name.
+      - name: Check that only the tests contain the virtual phone
+        run: |
+          products=build/Build/Products
+          grep -q VirtualPhone "$products/Debug-AppStore/TetherTests.xctest/Contents/MacOS/TetherTests"
+          if grep -q -e VirtualPhone -e virtual_device \
+            "$products/Release-Homebrew/Tether.app/Contents/MacOS/Tether"
+          then
+            echo "::error::The virtual phone is in the released app."
+            exit 1
+          fi

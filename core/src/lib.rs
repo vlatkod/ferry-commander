@@ -6,7 +6,8 @@
 //!
 //! This crate knows nothing about user interfaces. It returns typed states and
 //! errors; each app supplies its own wording and translations. The `Display`
-//! text of [`Error`] is for logs only.
+//! text of [`Error`] is for logs only. Enums that are passed on to Swift
+//! are not `#[non_exhaustive]`, so that a new case can't be overlooked there.
 //!
 //! Start with a [`DeviceManager`]. It finds devices and opens one [`Session`]
 //! for each, which stays open between operations. Everything that reads or

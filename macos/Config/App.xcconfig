@@ -11,3 +11,6 @@ LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/../Frameworks
 
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.utilities
+
+CORE_LIBRARY = $(SRCROOT)/../build/core/app/TetherCore.xcframework/macos-arm64_x86_64
+CORE_LINKER_FLAGS = -ltether_ffi -liconv -framework CoreFoundation -framework IOKit

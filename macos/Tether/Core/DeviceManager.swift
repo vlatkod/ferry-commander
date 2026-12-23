@@ -1,0 +1,85 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// Finds phones and keeps them open. Create one for the whole app: a phone can be
+/// opened only once.
+///
+/// The work happens in the Rust core, on threads of its own. Nothing here blocks the
+/// calling thread.
+final class DeviceManager: Sendable {
+    private let core = CoreDevices()
+
+    /// The connected devices, now and after every change. Each window can have its own
+    /// loop over this. The first one starts looking for devices, which then goes on
+    /// until `shutDown`.
+    ///
+    /// The loop ends when its task is cancelled or the app quits. It throws
+    /// `DeviceError.Discovery` or `.Internal` if devices can't be followed, and a new
+    /// loop then starts afresh.
+    var snapshots: DeviceSnapshots {
+        DeviceSnapshots(core: core)
+    }
+
+    /// Checks all devices now, for “Try Again”. A device was checked once its `checks`
+    /// reach the returned number, which can take 30 seconds.
+    @discardableResult
+    func checkNow() -> UInt64 {
+        core.checkNow()
+    }
+
+    /// Returns the open session of a device, or opens the device.
+    ///
+    /// Throws `DeviceError`, or `CancellationError` if the task is cancelled. The device
+    /// may be opened nevertheless.
+    func open(_ id: DeviceId) async throws -> DeviceSession {
+        let core = core
+        return DeviceSession(core: try await waitUnlessCancelled { try await core.open(id: id) })
+    }
+
+    /// Lets go of a device, so that it can be unplugged. Ends all of its sessions.
+    ///
+    /// Waits for the result even if the task is cancelled, like the changes in
+    /// `DeviceSession`.
+    func close(_ id: DeviceId) async throws {
+        try await core.close(id: id)
+    }
+
+    /// Call this before the app quits, and quit when it returns. Whatever runs on a phone
+    /// is finished first, because quitting in the middle could leave a change half done
+    /// or the phone unable to answer. Nothing new can begin.
+    ///
+    /// That takes up to 30 seconds if a phone doesn't answer.
+    func shutDown() async {
+        await core.shutDown()
+    }
+}
+
+/// See `DeviceManager.snapshots`.
+struct DeviceSnapshots: AsyncSequence, Sendable {
+    fileprivate let core: CoreDevices
+
+    func makeAsyncIterator() -> Iterator {
+        Iterator(core: core)
+    }
+
+    struct Iterator: AsyncIteratorProtocol {
+        fileprivate let core: CoreDevices
+        private var updates: CoreUpdates?
+
+        fileprivate init(core: CoreDevices) {
+            self.core = core
+        }
+
+        mutating func next() async throws -> DeviceSnapshot? {
+            let updates = try updates ?? core.updates()
+            self.updates = updates
+            // UniFFI doesn't tell Rust about a cancelled task.
+            return try await withTaskCancellationHandler {
+                try await updates.next()
+            } onCancel: {
+                updates.cancel()
+            }
+        }
+    }
+}

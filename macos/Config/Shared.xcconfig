@@ -15,6 +15,13 @@ SUPPORTED_PLATFORMS = macosx
 MACOSX_DEPLOYMENT_TARGET = 14.0
 ARCHS = arm64 x86_64
 
+// The Rust core, built by build-core.sh. App.xcconfig and Tests.xcconfig say
+// which folder it is in. It is linked statically: the hardened runtime could
+// refuse a separate library. The rest is what the core itself needs.
+LIBRARY_SEARCH_PATHS = $(inherited) $(CORE_LIBRARY)
+SWIFT_INCLUDE_PATHS = $(inherited) $(CORE_LIBRARY)/Headers
+OTHER_LDFLAGS = $(inherited) $(CORE_LINKER_FLAGS)
+
 SWIFT_VERSION = 6.0
 SWIFT_STRICT_CONCURRENCY = complete
 

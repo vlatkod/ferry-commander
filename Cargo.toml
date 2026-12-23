@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["core", "tui"]
+members = ["core", "ffi", "tui"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,6 +22,7 @@ tether-core = { path = "core" }
 mtp-rs = "=0.43.1"
 
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+futures-channel = { version = "0.3.34", default-features = false, features = ["std"] }
 futures-executor = "0.3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
@@ -31,6 +32,7 @@ serde_json = "1.0.157"
 tempfile = "3"
 thiserror = "2.0.21"
 unicode-normalization = "0.1.26"
+uniffi = { version = "0.33.0", default-features = false, features = ["macro-scaffolding"] }
 unicode-width = "0.2"
 
 [workspace.lints.rust]
@@ -42,6 +44,11 @@ all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 expect_used = "warn"
+
+# A panic must stay in the thread it happens in. Aborting would end the whole app
+# in the middle of a transfer.
+[profile.release]
+panic = "unwind"
 
 # The virtual test phone compares every name in a folder with every other. With
 # 10,000 files that takes minutes in an unoptimised build.

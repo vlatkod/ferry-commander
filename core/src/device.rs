@@ -82,7 +82,6 @@ pub struct Device {
 
 /// Whether a device's files can be used right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum DeviceStatus {
     /// Files are available on at least one storage.
     Ready {

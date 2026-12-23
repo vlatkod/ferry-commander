@@ -1,0 +1,11 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# How the Swift code is generated. macos/build-core.sh passes this file on.
+[crates.tether_ffi.bindings.swift]
+module_name = "TetherCore"
+generate_immutable_records = true
+# Without this, an error would describe itself with the names of its Swift cases.
+# The app has its own wording for every case.
+omit_localized_error_conformance = true

@@ -19,7 +19,6 @@ pub struct Entry {
 
 /// What an [`Entry`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum EntryKind {
     /// A file.
     File {
