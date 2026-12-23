@@ -13,7 +13,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | Path | Contents | State |
 |---|---|---|
 | `Cargo.toml` | Rust workspace root | Exists |
-| `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes. No transfer queue or history yet |
+| `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes, and copies from the device. No copying to the device, transfer queue or history yet |
 | `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. No full-screen interface yet |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |

@@ -1,0 +1,816 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Writes copies into folders on the Mac.
+//!
+//! Everything is opened relative to a folder that is already open, one name at a
+//! time and without following symbolic links. So no name from a device can lead
+//! out of the folder, even if someone swaps a folder for a link meanwhile.
+
+use std::fs::{File, TryLockError};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::fd::OwnedFd;
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use jiff::civil;
+use jiff::tz::{Offset, TimeZone};
+use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, Stat, XattrFlags};
+use rustix::io::Errno;
+
+use crate::device::stable_hash;
+use crate::{DateTime, DeviceId, DevicePath, OnConflict, PullError, StorageId};
+
+/// The extended attribute of a temporary file that says what it is a copy of.
+const RECORD: &str = "dev.tether.unfinished-copy";
+
+/// After this many bytes, what has arrived is made safe from a crash.
+const SAVE_EVERY: u64 = 256 * 1024 * 1024;
+
+/// The longest name that every Mac file system can store, in bytes.
+const MAX_NAME: usize = 255;
+
+/// A folder on the Mac to copy into.
+///
+/// It stays the same folder if it is renamed or moved while it is in use.
+#[derive(Debug)]
+pub struct MacFolder(OwnedFd);
+
+impl MacFolder {
+    /// Opens a folder.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PullError::Disk`] if it isn't there, isn't a folder, or can't be
+    /// read.
+    pub fn open(path: &Path) -> Result<Self, PullError> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let folder = rustix::fs::openat(CWD, path, flags, Mode::empty())?;
+        Ok(Self(folder))
+    }
+
+    /// Opens a folder in this folder. `None` means there is nothing by that name.
+    pub(crate) fn subfolder(&self, name: &str) -> Result<Option<Self>, PullError> {
+        check_name(name)?;
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        match rustix::fs::openat(&self.0, name, flags, Mode::empty()) {
+            Ok(folder) => Ok(Some(Self(folder))),
+            Err(Errno::NOENT) => Ok(None),
+            // A file or a symbolic link.
+            Err(Errno::NOTDIR | Errno::LOOP) => Err(PullError::NameTaken),
+            Err(error) => Err(name_error(error)),
+        }
+    }
+
+    /// Opens a folder in this folder, and creates it if necessary.
+    pub(crate) fn make_subfolder(&self, name: &str) -> Result<Self, PullError> {
+        if let Some(folder) = self.subfolder(name)? {
+            return Ok(folder);
+        }
+        match rustix::fs::mkdirat(&self.0, name, Mode::from_raw_mode(0o777)) {
+            Ok(()) => self.flush()?,
+            Err(Errno::EXIST) => {}
+            Err(error) => return Err(name_error(error)),
+        }
+        self.subfolder(name)?.ok_or_else(|| PullError::Disk {
+            detail: "a new folder disappeared".into(),
+        })
+    }
+
+    /// Whether something has this name, in the sense of this file system. Most
+    /// ignore upper and lower case.
+    pub(crate) fn has(&self, name: &str) -> Result<bool, PullError> {
+        check_name(name)?;
+        Ok(self.stat(name).map_err(name_error)?.is_some())
+    }
+
+    /// Tells this folder apart from all others that exist at the same time.
+    pub(crate) fn identity(&self) -> Result<(i64, u64), PullError> {
+        let stat = rustix::fs::fstat(&self.0)?;
+        Ok((i64::from(stat.st_dev), stat.st_ino))
+    }
+
+    /// Free space in bytes. macOS can sometimes make more room by deleting caches,
+    /// which isn't counted.
+    pub(crate) fn free(&self) -> Result<u64, PullError> {
+        #[cfg(test)]
+        if let Some(free) = faults::FREE.get() {
+            return Ok(free);
+        }
+        let stat = rustix::fs::fstatfs(&self.0)?;
+        Ok(stat.f_bavail.saturating_mul(u64::from(stat.f_bsize)))
+    }
+
+    /// How many bytes of this source are here already, from an unfinished copy.
+    pub(crate) fn unfinished(&self, source: &Source) -> Result<u64, PullError> {
+        Ok(self.find_unfinished(source)?.map_or(0, |(_, _, kept)| kept))
+    }
+
+    /// Continues the unfinished copy of this source, or starts a new one.
+    pub(crate) fn partial(&self, source: Source) -> Result<Partial<'_>, PullError> {
+        let (name, file, len) = match self.find_unfinished(&source)? {
+            Some(found) => found,
+            None => self.create_unfinished(&source)?,
+        };
+        let mut partial = Partial {
+            folder: self,
+            name,
+            file,
+            source,
+            len: 0,
+            saved: 0,
+            fate: Fate::Keep,
+        };
+        partial.cut(len)?;
+        // Without the note, which some file systems can't store, the file can't be
+        // recognised later.
+        if partial.note(len).is_err() {
+            partial.fate = Fate::Remove;
+        }
+        Ok(partial)
+    }
+
+    /// Finds this source's temporary file, and the number of its bytes that can be
+    /// trusted. That is 0 if the source has changed.
+    ///
+    /// The file is locked until it is closed, so two copies never share one.
+    fn find_unfinished(&self, source: &Source) -> Result<Option<(String, File, u64)>, PullError> {
+        let flags = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        for number in 0..4 {
+            let name = source.temporary_name(number);
+            let Ok(file) = rustix::fs::openat(&self.0, &*name, flags, Mode::empty()) else {
+                continue;
+            };
+            let file = File::from(file);
+            if file.try_lock().is_err() {
+                continue;
+            }
+            let stat = rustix::fs::fstat(&file)?;
+            // Before it was locked, another copy may have given it its final name.
+            // A second name means that someone else relies on the contents.
+            if !self.is_at(&name, &file)?
+                || FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
+                || stat.st_nlink != 1
+            {
+                continue;
+            }
+            let mut record = [0; 256];
+            let record = rustix::fs::fgetxattr(&file, RECORD, &mut record)
+                .ok()
+                .and_then(|len| record.get(..len))
+                .and_then(|record| std::str::from_utf8(record).ok());
+            if let Some(kept) = record.and_then(|record| source.trusted_len(record)) {
+                let is_whole = u64::try_from(stat.st_size).is_ok_and(|len| kept <= len);
+                return Ok(Some((name, file, if is_whole { kept } else { 0 })));
+            }
+        }
+        Ok(None)
+    }
+
+    fn create_unfinished(&self, source: &Source) -> Result<(String, File, u64), PullError> {
+        let flags = OFlags::RDWR
+            | OFlags::CREATE
+            | OFlags::EXCL
+            | OFlags::NOFOLLOW
+            | OFlags::NONBLOCK
+            | OFlags::CLOEXEC;
+        for number in 0..100 {
+            let name = source.temporary_name(number);
+            let file = match rustix::fs::openat(&self.0, &*name, flags, Mode::from_raw_mode(0o666))
+            {
+                Ok(file) => File::from(file),
+                Err(Errno::EXIST) => continue,
+                Err(error) => return Err(error.into()),
+            };
+            // Without support for locks nobody can lock it, so nobody else uses it.
+            if let Err(TryLockError::WouldBlock) = file.try_lock() {
+                continue;
+            }
+            return Ok((name, file, 0));
+        }
+        Err(PullError::NameTaken)
+    }
+
+    fn stat(&self, name: &str) -> Result<Option<Stat>, Errno> {
+        match rustix::fs::statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(stat) => Ok(Some(stat)),
+            Err(Errno::NOENT) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Whether this open file is the one that has this name.
+    fn is_at(&self, name: &str, file: &File) -> Result<bool, Errno> {
+        // Both are asked now: exFAT renumbers a file once it isn't empty any more.
+        let open = rustix::fs::fstat(file)?;
+        let found = self.stat(name)?;
+        Ok(found.is_some_and(|found| found.st_dev == open.st_dev && found.st_ino == open.st_ino))
+    }
+
+    /// Gives a file its final name. Returns `EXIST` if anything has that name, even
+    /// if it appeared just now.
+    fn rename_to_free_name(&self, from: &str, to: &str) -> Result<(), Errno> {
+        let rename =
+            || rustix::fs::renameat_with(&self.0, from, &self.0, to, RenameFlags::NOREPLACE);
+        #[cfg(test)]
+        let rename = || {
+            if faults::NO_EXCLUSIVE_RENAME.get() {
+                return Err(Errno::NOTSUP);
+            }
+            rename()
+        };
+        let renamed = rename();
+        if !matches!(
+            renamed,
+            Err(Errno::NOTSUP | Errno::OPNOTSUPP | Errno::INVAL | Errno::NOSYS)
+        ) {
+            return renamed;
+        }
+
+        // exFAT can't do that in one step, nor can some network drives. There, an
+        // empty file reserves the name first. Creating it fails if the name is
+        // taken, so the rename can only ever replace our own empty file. A crash
+        // between the two steps leaves the empty file behind.
+        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+        let reserved = rustix::fs::openat(&self.0, to, flags, Mode::from_raw_mode(0o666))?;
+        let reserved = File::from(reserved);
+        let is_untouched =
+            || Ok(self.is_at(to, &reserved)? && rustix::fs::fstat(&reserved)?.st_size == 0);
+        if !is_untouched()? {
+            return Err(Errno::EXIST);
+        }
+        let renamed = rustix::fs::renameat(&self.0, from, &self.0, to);
+        if renamed.is_err() && is_untouched()? {
+            rustix::fs::unlinkat(&self.0, to, AtFlags::empty())?;
+        }
+        renamed
+    }
+
+    /// Waits until names given or removed in this folder are on the disk.
+    fn flush(&self) -> Result<(), PullError> {
+        flush(&self.0)
+    }
+}
+
+/// What a temporary file is a copy of.
+#[derive(Debug, Clone)]
+pub(crate) struct Source {
+    /// Stands for the device, the storage and the path. It is a hash, because a
+    /// serial number doesn't belong in a file that people may pass on.
+    place: u64,
+    /// The size and date. `None` if the device doesn't tell the date: then nobody
+    /// can say later whether the file has changed.
+    version: Option<String>,
+}
+
+impl Source {
+    pub(crate) fn new(
+        device: &DeviceId,
+        storage: StorageId,
+        path: &DevicePath,
+        size: u64,
+        modified: Option<DateTime>,
+    ) -> Self {
+        Self {
+            place: stable_hash(&format!("{:?} {} {path}", device.key(), storage.0)),
+            version: modified.map(|date| {
+                let DateTime {
+                    year,
+                    month,
+                    day,
+                    hour,
+                    minute,
+                    second,
+                    utc_offset_minutes: offset,
+                } = date;
+                let offset = offset.map_or("-".into(), |offset| offset.to_string());
+                format!("{size} {year}-{month}-{day}T{hour}:{minute}:{second} {offset}")
+            }),
+        }
+    }
+
+    fn temporary_name(&self, number: u32) -> String {
+        format!(".tether-{:016x}-{number}.partial", self.place)
+    }
+
+    fn record(&self, len: u64) -> String {
+        let version = self.version.as_deref().unwrap_or("unknown");
+        format!("1 {:016x} {len} {version}", self.place)
+    }
+
+    /// Reads a record. `None` means that it belongs to another source.
+    fn trusted_len(&self, record: &str) -> Option<u64> {
+        let mut parts = record.splitn(4, ' ');
+        let is_same_place = parts.next()? == "1" && parts.next()? == format!("{:016x}", self.place);
+        let len = parts.next()?.parse().ok()?;
+        let version = parts.next()?;
+        is_same_place.then_some(if self.version.as_deref() == Some(version) {
+            len
+        } else {
+            0
+        })
+    }
+}
+
+/// A copy that isn't complete yet, under a temporary name.
+///
+/// When it is dropped, for whatever reason, what has arrived is kept to continue
+/// later, unless it can't be recognised again or [`remove`](Self::remove) was
+/// called.
+pub(crate) struct Partial<'a> {
+    folder: &'a MacFolder,
+    name: String,
+    file: File,
+    source: Source,
+    /// Bytes written without an error.
+    len: u64,
+    /// Bytes that are safe on the disk and noted in the record.
+    saved: u64,
+    fate: Fate,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fate {
+    Keep,
+    Remove,
+    /// It has its final name.
+    Placed,
+}
+
+/// A copy that has its final name.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Placed {
+    pub(crate) name: String,
+    pub(crate) date_kept: bool,
+}
+
+impl Partial<'_> {
+    pub(crate) fn len(&self) -> u64 {
+        self.len
+    }
+
+    pub(crate) fn write(&mut self, bytes: &[u8]) -> Result<(), PullError> {
+        #[cfg(test)]
+        if faults::FULL_AT.get().is_some_and(|full| self.len >= full) {
+            return Err(Errno::NOSPC.into());
+        }
+        self.file.write_all(bytes)?;
+        self.len += bytes.len() as u64;
+        if self.len - self.saved >= SAVE_EVERY {
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    /// The last bytes, at most `len` of them.
+    pub(crate) fn tail(&mut self, len: u64) -> Result<Vec<u8>, PullError> {
+        let len = len.min(self.len);
+        let mut tail = Vec::new();
+        self.file.seek(SeekFrom::Start(self.len - len))?;
+        (&self.file).take(len).read_to_end(&mut tail)?;
+        self.file.seek(SeekFrom::Start(self.len))?;
+        Ok(tail)
+    }
+
+    /// Throws away what has arrived, to start again.
+    pub(crate) fn restart(&mut self) -> Result<(), PullError> {
+        self.cut(0)?;
+        if self.fate == Fate::Keep {
+            self.note(0)?;
+        }
+        Ok(())
+    }
+
+    /// Removes the file now instead of keeping it for later.
+    pub(crate) fn remove(mut self) {
+        self.fate = Fate::Remove;
+    }
+
+    /// Checks the size, sets the date and gives the file its final name. Returns
+    /// `None` if the name is taken and `on_conflict` says to skip.
+    ///
+    /// Everything is on the disk before the name changes, so the final name never
+    /// shows an incomplete file, not even after a power failure.
+    pub(crate) fn finish(
+        mut self,
+        name: &str,
+        size: u64,
+        modified: Option<DateTime>,
+        on_conflict: OnConflict,
+    ) -> Result<Option<Placed>, PullError> {
+        check_name(name)?;
+        let written = self.file.metadata()?.len();
+        if self.len != size || written != size {
+            let actual = if self.len == size { written } else { self.len };
+            self.fate = Fate::Remove;
+            return Err(PullError::WrongSize {
+                expected: size,
+                actual,
+            });
+        }
+        // The contents matter more than the date.
+        let date_kept = modified
+            .and_then(|date| system_time(date, &TimeZone::try_system().ok()?))
+            .is_some_and(|date| self.file.set_modified(date).is_ok());
+        flush(&self.file)?;
+        self.saved = size;
+        if !self.folder.is_at(&self.name, &self.file)? {
+            self.fate = Fate::Remove;
+            return Err(PullError::Disk {
+                detail: "the temporary file was moved or replaced".into(),
+            });
+        }
+
+        let mut name = name.to_owned();
+        let original = name.clone();
+        let mut number = 2;
+        loop {
+            match self.folder.rename_to_free_name(&self.name, &name) {
+                Ok(()) => break,
+                Err(Errno::EXIST) if on_conflict == OnConflict::Skip => {
+                    self.fate = Fate::Remove;
+                    return Ok(None);
+                }
+                Err(Errno::EXIST) if number < 10_000 => {
+                    name = numbered(&original, number);
+                    number += 1;
+                }
+                Err(error) => return Err(name_error(error)),
+            }
+        }
+        self.fate = Fate::Placed;
+        // Only a note for ourselves, which means nothing on a finished file.
+        let _ = rustix::fs::fremovexattr(&self.file, RECORD);
+        self.folder.flush()?;
+
+        let written = self.file.metadata()?.len();
+        if written != size || !self.folder.is_at(&name, &self.file)? {
+            return Err(PullError::Disk {
+                detail: "the finished copy was changed or moved".into(),
+            });
+        }
+        Ok(Some(Placed { name, date_kept }))
+    }
+
+    fn cut(&mut self, len: u64) -> Result<(), PullError> {
+        self.file.set_len(len)?;
+        self.file.seek(SeekFrom::Start(len))?;
+        self.len = len;
+        self.saved = self.saved.min(len);
+        Ok(())
+    }
+
+    /// Makes what has arrived safe, then notes how much it is.
+    fn save(&mut self) -> Result<(), PullError> {
+        flush(&self.file)?;
+        if self.fate == Fate::Keep {
+            self.note(self.len)?;
+        }
+        self.saved = self.len;
+        Ok(())
+    }
+
+    fn note(&self, len: u64) -> Result<(), PullError> {
+        let record = self.source.record(len);
+        rustix::fs::fsetxattr(&self.file, RECORD, record.as_bytes(), XattrFlags::empty())?;
+        Ok(())
+    }
+}
+
+impl Drop for Partial<'_> {
+    fn drop(&mut self) {
+        let is_kept = match self.fate {
+            Fate::Placed => true,
+            Fate::Remove => false,
+            Fate::Keep => {
+                self.len > 0
+                    && self.source.version.is_some()
+                    && (self.saved == self.len || self.save().is_ok())
+            }
+        };
+        if !is_kept && self.folder.is_at(&self.name, &self.file) == Ok(true) {
+            let _ = rustix::fs::unlinkat(&self.folder.0, &*self.name, AtFlags::empty());
+        }
+    }
+}
+
+/// Refuses names that would lead somewhere else, or that a Mac can't store.
+fn check_name(name: &str) -> Result<(), PullError> {
+    if matches!(name, "" | "." | "..") || name.contains(['/', '\0']) {
+        return Err(PullError::NameNotAllowed);
+    }
+    Ok(())
+}
+
+/// For requests in which only the name can be invalid.
+fn name_error(error: Errno) -> PullError {
+    match error {
+        Errno::NAMETOOLONG | Errno::ILSEQ | Errno::INVAL => PullError::NameNotAllowed,
+        error => error.into(),
+    }
+}
+
+/// The name for "Keep Both", such as `photo 2.jpg`.
+fn numbered(name: &str, number: u32) -> String {
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let end = format!(" {number}{extension}");
+    let stem = &stem[..stem.floor_char_boundary(MAX_NAME.saturating_sub(end.len()))];
+    format!("{stem}{end}")
+}
+
+/// Waits until everything written is on the disk itself, not only in its cache.
+fn flush(file: impl rustix::fd::AsFd) -> Result<(), PullError> {
+    match rustix::fs::fcntl_fullfsync(&file) {
+        // Some network drives only know the weaker kind.
+        Err(Errno::NOTSUP | Errno::OPNOTSUPP | Errno::INVAL | Errno::NOTTY) => {
+            rustix::fs::fsync(&file)?;
+        }
+        result => result?,
+    }
+    Ok(())
+}
+
+/// Phones usually give the local time without a time zone. It is read as the
+/// Mac's local time, with the rules for that day, so the copy shows the same clock
+/// time as the phone. An hour that happens twice, when clocks go back, means the
+/// first one.
+fn system_time(date: DateTime, zone: &TimeZone) -> Option<SystemTime> {
+    let civil = civil::DateTime::new(
+        i16::try_from(date.year).ok()?,
+        i8::try_from(date.month).ok()?,
+        i8::try_from(date.day).ok()?,
+        i8::try_from(date.hour).ok()?,
+        i8::try_from(date.minute).ok()?,
+        i8::try_from(date.second).ok()?,
+        0,
+    )
+    .ok()?;
+    let timestamp = match date.utc_offset_minutes {
+        Some(minutes) => Offset::from_seconds(i32::from(minutes) * 60)
+            .ok()?
+            .to_timestamp(civil)
+            .ok()?,
+        None => zone.to_timestamp(civil).ok()?,
+    };
+    let seconds = Duration::from_secs(timestamp.as_second().unsigned_abs());
+    if timestamp.as_second() < 0 {
+        UNIX_EPOCH.checked_sub(seconds)
+    } else {
+        UNIX_EPOCH.checked_add(seconds)
+    }
+}
+
+/// Problems that a test can't cause for real.
+#[cfg(test)]
+pub(crate) mod faults {
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(crate) static FREE: Cell<Option<u64>> = const { Cell::new(None) };
+        /// The disk is full once a file has this size.
+        pub(crate) static FULL_AT: Cell<Option<u64>> = const { Cell::new(None) };
+        /// As on exFAT.
+        pub(crate) static NO_EXCLUSIVE_RENAME: Cell<bool> = const { Cell::new(false) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DATE: DateTime = DateTime {
+        year: 2026,
+        month: 7,
+        day: 1,
+        hour: 12,
+        minute: 30,
+        second: 5,
+        utc_offset_minutes: None,
+    };
+
+    fn source(size: u64) -> Source {
+        let path = DevicePath::new("/a.jpg").unwrap();
+        let device = DeviceId::new("serial-number".into());
+        Source::new(&device, StorageId(1), &path, size, Some(DATE))
+    }
+
+    fn folder() -> (tempfile::TempDir, MacFolder) {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = MacFolder::open(directory.path()).unwrap();
+        (directory, folder)
+    }
+
+    fn names(directory: &tempfile::TempDir) -> Vec<String> {
+        let entries = std::fs::read_dir(directory.path()).unwrap();
+        let mut names: Vec<_> = entries
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Leaves an unfinished copy of three bytes and returns its path.
+    fn interrupt(directory: &tempfile::TempDir, folder: &MacFolder) -> std::path::PathBuf {
+        let mut partial = folder.partial(source(5)).unwrap();
+        partial.write(b"abc").unwrap();
+        let path = directory.path().join(&partial.name);
+        drop(partial);
+        assert_eq!(folder.unfinished(&source(5)), Ok(3));
+        path
+    }
+
+    #[test]
+    fn an_unfinished_copy_belongs_to_one_version_of_one_file() {
+        let (directory, folder) = folder();
+        let path = interrupt(&directory, &folder);
+        assert!(!path.to_string_lossy().contains("serial-number"));
+
+        assert_eq!(folder.unfinished(&source(6)), Ok(0));
+        let other_date = Source::new(
+            &DeviceId::new("serial-number".into()),
+            StorageId(1),
+            &DevicePath::new("/a.jpg").unwrap(),
+            5,
+            Some(DateTime { second: 6, ..DATE }),
+        );
+        assert_eq!(folder.unfinished(&other_date), Ok(0));
+        for (device, storage, path) in [
+            ("other", 1, "/a.jpg"),
+            ("serial-number", 2, "/a.jpg"),
+            ("serial-number", 1, "/b.jpg"),
+        ] {
+            let path = DevicePath::new(path).unwrap();
+            let device = DeviceId::new(device.into());
+            let other = Source::new(&device, StorageId(storage), &path, 5, Some(DATE));
+            assert!(folder.find_unfinished(&other).unwrap().is_none());
+        }
+
+        // A new version replaces the old one's leftovers.
+        let partial = folder.partial(source(6)).unwrap();
+        assert_eq!(partial.len(), 0);
+        assert_eq!(std::fs::read(&path).unwrap(), b"");
+        drop(partial);
+        assert_eq!(names(&directory), [""; 0]);
+    }
+
+    #[test]
+    fn bytes_after_the_last_safe_point_are_not_trusted() {
+        let (directory, folder) = folder();
+        let path = interrupt(&directory, &folder);
+        let longer = File::options().append(true).open(&path);
+        longer.unwrap().write_all(b"\0\0\0").unwrap();
+        let mut partial = folder.partial(source(5)).unwrap();
+        assert_eq!(partial.tail(2).unwrap(), b"bc");
+        partial.write(b"de").unwrap();
+        let placed = partial.finish("a.jpg", 5, None, OnConflict::Skip);
+        assert_eq!(placed.unwrap().unwrap().name, "a.jpg");
+        assert_eq!(
+            std::fs::read(directory.path().join("a.jpg")).unwrap(),
+            b"abcde"
+        );
+
+        // Shorter than it should be.
+        let path = interrupt(&directory, &folder);
+        let shorter = File::options().write(true).open(&path);
+        shorter.unwrap().set_len(2).unwrap();
+        assert_eq!(folder.unfinished(&source(5)), Ok(0));
+    }
+
+    #[test]
+    fn files_of_others_are_never_used_as_temporary_files() {
+        let (directory, folder) = folder();
+        let foreign = directory.path().join(source(5).temporary_name(0));
+        std::fs::write(&foreign, "mine").unwrap();
+        let outside = tempfile::NamedTempFile::new().unwrap();
+        let link = directory.path().join(source(5).temporary_name(1));
+        std::os::unix::fs::symlink(outside.path(), link).unwrap();
+
+        let mut partial = folder.partial(source(5)).unwrap();
+        partial.write(b"abc").unwrap();
+        drop(partial);
+        assert_eq!(std::fs::read(foreign).unwrap(), b"mine");
+        assert_eq!(outside.as_file().metadata().unwrap().len(), 0);
+        assert_eq!(folder.unfinished(&source(5)), Ok(3));
+    }
+
+    #[test]
+    fn a_temporary_file_with_the_note_of_another_file_is_left_alone() {
+        let (directory, folder) = folder();
+        let path = interrupt(&directory, &folder);
+        let other = Source {
+            place: 1,
+            ..source(5)
+        };
+        std::fs::rename(path, directory.path().join(other.temporary_name(0))).unwrap();
+        assert_eq!(folder.unfinished(&other), Ok(0));
+        assert_eq!(folder.partial(other).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_temporary_file_with_a_second_name_is_left_alone() {
+        let (directory, folder) = folder();
+        let path = interrupt(&directory, &folder);
+        std::fs::hard_link(path, directory.path().join("kept")).unwrap();
+        folder.partial(source(5)).unwrap().write(b"xyz").unwrap();
+        assert_eq!(
+            std::fs::read(directory.path().join("kept")).unwrap(),
+            b"abc"
+        );
+    }
+
+    #[test]
+    fn two_copies_never_share_a_temporary_file() {
+        let (directory, folder) = folder();
+        interrupt(&directory, &folder);
+        let mut first = folder.partial(source(5)).unwrap();
+        let mut second = folder.partial(source(5)).unwrap();
+        assert_ne!(first.name, second.name);
+        assert_eq!((first.len(), second.len()), (3, 0));
+        first.write(b"de").unwrap();
+        second.write(b"abcde").unwrap();
+        for partial in [first, second] {
+            let placed = partial.finish("a.jpg", 5, None, OnConflict::KeepBoth);
+            assert!(placed.unwrap().is_some());
+        }
+        assert_eq!(names(&directory), ["a 2.jpg", "a.jpg"]);
+    }
+
+    #[test]
+    fn a_replaced_temporary_file_never_gets_the_final_name() {
+        let (directory, folder) = folder();
+        let mut partial = folder.partial(source(3)).unwrap();
+        partial.write(b"abc").unwrap();
+        let path = directory.path().join(&partial.name);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, "xyz").unwrap();
+        let placed = partial.finish("a.jpg", 3, None, OnConflict::Skip);
+        assert!(matches!(placed, Err(PullError::Disk { .. })));
+        assert_eq!(std::fs::read(&path).unwrap(), b"xyz");
+        assert!(!directory.path().join("a.jpg").exists());
+    }
+
+    #[test]
+    fn a_file_that_is_too_short_on_the_disk_is_noticed() {
+        let (directory, folder) = folder();
+        let mut partial = folder.partial(source(3)).unwrap();
+        partial.write(b"abc").unwrap();
+        partial.file.set_len(2).unwrap();
+        let placed = partial.finish("a.jpg", 3, None, OnConflict::Skip);
+        let wrong_size = PullError::WrongSize {
+            expected: 3,
+            actual: 2,
+        };
+        assert_eq!(placed, Err(wrong_size));
+        assert_eq!(names(&directory), [""; 0]);
+    }
+
+    #[test]
+    fn numbers_go_before_the_extension_and_names_stay_short_enough() {
+        assert_eq!(numbered("photo.jpg", 2), "photo 2.jpg");
+        assert_eq!(numbered("a.b.c", 10), "a.b 10.c");
+        assert_eq!(numbered(".nomedia", 2), ".nomedia 2");
+        assert_eq!(numbered("README", 2), "README 2");
+        let long = numbered(&format!("{}.jpg", "é".repeat(125)), 2);
+        assert_eq!(long, format!("{}.jpg", "é".repeat(124) + " 2"));
+        assert!(long.len() <= MAX_NAME);
+    }
+
+    #[test]
+    fn a_time_without_a_zone_is_the_macs_local_time_on_that_day() {
+        let berlin = TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+        let seconds = |date| {
+            let time = system_time(date, &berlin)?;
+            Some(time.duration_since(UNIX_EPOCH).ok()?.as_secs())
+        };
+        // 10:30:05 UTC, because summer time applies in July.
+        assert_eq!(seconds(DATE), Some(1_782_901_805));
+        let winter = DateTime { month: 1, ..DATE };
+        assert_eq!(seconds(winter), Some(1_767_267_005));
+        let with_zone = DateTime {
+            utc_offset_minutes: Some(-90),
+            ..DATE
+        };
+        assert_eq!(seconds(with_zone), Some(1_782_914_405));
+        // 02:30 happens twice on that day. The first one is at 00:30 UTC.
+        let twice = DateTime {
+            month: 10,
+            day: 25,
+            hour: 2,
+            ..DATE
+        };
+        assert_eq!(seconds(twice), Some(1_792_888_205));
+
+        let before_1970 = DateTime { year: 1969, ..DATE };
+        assert!(system_time(before_1970, &berlin).unwrap() < UNIX_EPOCH);
+        let impossible = DateTime {
+            month: 2,
+            day: 30,
+            ..DATE
+        };
+        assert_eq!(seconds(impossible), None);
+    }
+}

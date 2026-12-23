@@ -14,7 +14,9 @@ publish.workspace = true
 
 [dependencies]
 futures-util.workspace = true
+jiff.workspace = true
 mtp-rs.workspace = true
+rustix.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
 

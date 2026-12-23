@@ -115,7 +115,7 @@ impl DeviceManager {
             let mut current = slot.session.lock().await;
             let Some(session) = current.clone() else {
                 // Still locked, so that nobody opens the device at the same time.
-                return self.probe(found.address).await;
+                return self.probe(found).await;
             };
             if !session.is_open() {
                 *current = None;
@@ -132,8 +132,8 @@ impl DeviceManager {
     }
 
     /// Opens a device only to read its storages.
-    async fn probe(&self, address: u64) -> Option<DeviceStatus> {
-        let storages = match self.connect(address).await {
+    async fn probe(&self, found: &Discovered) -> Option<DeviceStatus> {
+        let storages = match self.connect(found).await {
             Ok(session) => {
                 let storages = session.storages().await;
                 session.close().await;
@@ -147,9 +147,11 @@ impl DeviceManager {
         }
     }
 
-    async fn connect(&self, address: u64) -> Result<Session, Error> {
-        let connection = self.transport.connect(address).await;
-        connection.map(Session::new).map_err(Error::or_not_ready)
+    async fn connect(&self, found: &Discovered) -> Result<Session, Error> {
+        let connection = self.transport.connect(found.address).await;
+        connection
+            .map(|connection| Session::new(found.device.id.clone(), connection))
+            .map_err(Error::or_not_ready)
     }
 
     /// Returns the device's session, opening the device first if necessary.
@@ -183,7 +185,7 @@ impl DeviceManager {
             .iter()
             .find(|found| found.device.id == *id)
             .ok_or(Error::Disconnected)?;
-        let session = Arc::new(self.connect(found.address).await?);
+        let session = Arc::new(self.connect(found).await?);
         state.opens.fetch_add(1, Ordering::AcqRel);
         *slot = Some(Arc::clone(&session));
         Ok(session)
@@ -278,7 +280,7 @@ impl DeviceManager {
     /// Connects to a device where it was found earlier. If that fails, no device had
     /// to be looked for.
     async fn connect_again(&self, found: &Discovered) -> Result<Arc<Session>, Error> {
-        let session = self.connect(found.address).await?;
+        let session = self.connect(found).await?;
         // Another phone can be there by now. It must not get this one's ID.
         let is_same = self.transport.discover().await.map(|now| {
             now.iter()

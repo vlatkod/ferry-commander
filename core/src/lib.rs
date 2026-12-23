@@ -23,9 +23,11 @@ mod entry;
 mod error;
 #[cfg(test)]
 mod fake;
+mod mac_folder;
 mod manager;
 mod name;
 mod path;
+mod pull;
 mod session;
 mod transport;
 mod usb;
@@ -35,8 +37,13 @@ pub use change::{Abilities, ChangeError};
 pub use device::{Device, DeviceId, DeviceStatus, FoundDevice, Storage, StorageId};
 pub use entry::{DateTime, Entry, EntryKind};
 pub use error::Error;
+pub use mac_folder::MacFolder;
 pub use manager::DeviceManager;
 pub use name::{NameError, check_name};
 pub use path::DevicePath;
+pub use pull::{
+    FileResult, IncompleteFolder, OnConflict, Progress, PullError, PullReport, PullRequest,
+    PulledFile, Stop, VerifiedCopy,
+};
 pub use session::{Listing, Session};
 pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};

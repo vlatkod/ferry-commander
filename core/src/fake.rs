@@ -14,9 +14,11 @@ use std::task::{Context, Poll};
 use futures_util::Stream;
 
 use crate::transport::{
-    BoxFuture, Change, Changes, Connection, Discovered, Item, Items, ObjectId, Transport,
+    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, Transport,
 };
-use crate::{Abilities, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
+use crate::{
+    Abilities, DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId,
+};
 
 pub(crate) const STORAGE: StorageId = StorageId(1);
 
@@ -33,6 +35,9 @@ impl State {
 #[derive(Clone, Default)]
 pub(crate) struct FakePhone(Arc<Mutex<State>>);
 
+/// Called with the number of bytes read so far.
+type OnRead = Box<dyn FnMut(&mut State, usize) + Send>;
+
 #[derive(Default)]
 #[expect(clippy::struct_excessive_bools, reason = "independent test switches")]
 pub(crate) struct State {
@@ -43,6 +48,18 @@ pub(crate) struct State {
     pub(crate) reads_before_later: usize,
     /// `folders_later` applies just before that read answers, not after it.
     pub(crate) later_during: bool,
+    /// What the files contain. Set with [`put`](Self::put).
+    pub(crate) contents: HashMap<u64, Vec<u8>>,
+    /// Runs before each piece of a file is returned.
+    pub(crate) on_read: Option<OnRead>,
+    /// Files can only be read from the start.
+    pub(crate) whole_files_only: bool,
+    /// Where each reading started.
+    pub(crate) reads: Vec<u64>,
+    /// Readings that hold the phone, because they are neither over nor stopped.
+    pub(crate) unfinished_reads: usize,
+    /// Readings that were dropped, which some phones don't survive.
+    pub(crate) abandoned_reads: usize,
     pub(crate) locked: bool,
     /// Requests don't get an answer until this is turned off.
     pub(crate) stuck: bool,
@@ -75,6 +92,41 @@ pub(crate) struct State {
     pub(crate) answer: Option<Result<Result<(), Error>, Error>>,
     /// Requests for the storages that were driven to their end.
     pub(crate) answers: usize,
+}
+
+impl State {
+    /// Adds a file to a folder, or replaces it.
+    pub(crate) fn put(
+        &mut self,
+        folder: Option<u64>,
+        id: u64,
+        name: &str,
+        modified: Option<DateTime>,
+        contents: &[u8],
+    ) {
+        let items = self.folders.entry(folder).or_default();
+        items.retain(|item| !matches!(item, Item::Known(ObjectId(known), _) if *known == id));
+        items.push(Item::Known(
+            ObjectId(id),
+            Entry {
+                name: name.into(),
+                kind: EntryKind::File {
+                    size: contents.len() as u64,
+                },
+                modified,
+            },
+        ));
+        self.contents.insert(id, contents.to_vec());
+    }
+
+    fn entry(&self, object: ObjectId) -> Option<(Option<u64>, &Entry)> {
+        self.folders.iter().find_map(|(folder, items)| {
+            items.iter().find_map(|item| match item {
+                Item::Known(id, entry) if *id == object => Some((*folder, entry)),
+                _ => None,
+            })
+        })
+    }
 }
 
 impl FakePhone {
@@ -211,6 +263,7 @@ impl FakeConnection {
         if state.broken || state.unplugged || is_released {
             return Err(Error::Disconnected);
         }
+        assert_eq!(state.unfinished_reads, 0, "a real phone would never answer");
         Ok(state)
     }
 }
@@ -274,17 +327,35 @@ impl Connection for FakeConnection {
     ) -> BoxFuture<'_, Result<Option<Entry>, Error>> {
         Box::pin(async move {
             let state = self.state()?;
-            for (parent, items) in &state.folders {
-                for item in items {
-                    if let Item::Known(id, entry) = item
-                        && *id == object
-                    {
-                        let is_there = *parent == folder.map(|folder| folder.0);
-                        return Ok(is_there.then(|| entry.clone()));
-                    }
-                }
+            let (parent, entry) = state.entry(object).ok_or(Error::Changed)?;
+            let is_there = parent == folder.map(|folder| folder.0);
+            Ok(is_there.then(|| entry.clone()))
+        })
+    }
+
+    fn read(
+        &self,
+        _storage: StorageId,
+        file: ObjectId,
+        _size: u64,
+        from: u64,
+    ) -> BoxFuture<'_, Result<Option<Box<dyn Contents>>, Error>> {
+        Box::pin(async move {
+            let mut state = self.state()?;
+            if from > 0 && state.whole_files_only {
+                return Ok(None);
             }
-            Err(Error::Changed)
+            let (_, entry) = state.entry(file).ok_or(Error::Changed)?;
+            let entry = entry.clone();
+            state.reads.push(from);
+            state.unfinished_reads += 1;
+            Ok(Some(Box::new(FakeContents {
+                phone: self.phone.clone(),
+                file,
+                entry,
+                position: usize::try_from(from).unwrap(),
+                is_over: false,
+            }) as Box<dyn Contents>))
         })
     }
 
@@ -323,6 +394,79 @@ impl Items for FakeItems {
             }
             self.returned += 1;
             self.items.pop_front().map(Ok)
+        })
+    }
+}
+
+/// Bytes in one piece of a file.
+pub(crate) const PIECE: usize = 1000;
+
+struct FakeContents {
+    phone: FakePhone,
+    file: ObjectId,
+    entry: Entry,
+    position: usize,
+    is_over: bool,
+}
+
+impl FakeContents {
+    fn end(&mut self) {
+        if !self.is_over {
+            self.is_over = true;
+            self.phone.state().unfinished_reads -= 1;
+        }
+    }
+}
+
+impl Drop for FakeContents {
+    fn drop(&mut self) {
+        if !self.is_over {
+            self.phone.state().abandoned_reads += 1;
+            self.end();
+        }
+    }
+}
+
+impl Contents for FakeContents {
+    fn size(&self) -> u64 {
+        match self.entry.kind {
+            EntryKind::File { size } => size,
+            EntryKind::Folder => 0,
+        }
+    }
+
+    fn modified(&self) -> Option<DateTime> {
+        self.entry.modified
+    }
+
+    fn next(&mut self) -> BoxFuture<'_, Option<Result<Vec<u8>, Error>>> {
+        Box::pin(async {
+            let on_read = self.phone.state().on_read.take();
+            if let Some(mut on_read) = on_read {
+                on_read(&mut self.phone.state(), self.position);
+                self.phone.state().on_read = Some(on_read);
+            }
+            self.phone.answer().await;
+            if self.phone.state().broken {
+                self.end();
+                return Some(Err(Error::Disconnected));
+            }
+            let all = self.phone.state().contents[&self.file.0].clone();
+            let end = all.len().min(self.position + PIECE);
+            let piece = all.get(self.position..end).unwrap_or_default().to_vec();
+            self.position = end;
+            if piece.is_empty() {
+                self.end();
+                return None;
+            }
+            Some(Ok(piece))
+        })
+    }
+
+    fn stop(&mut self) -> BoxFuture<'_, Result<(), Error>> {
+        Box::pin(async {
+            self.end();
+            Ok(())
         })
     }
 }

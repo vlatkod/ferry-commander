@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::transport::{Connection, Item, Items, ObjectId};
-use crate::{DevicePath, Entry, EntryKind, Error, Storage, StorageId};
+use crate::{DeviceId, DevicePath, Entry, EntryKind, Error, Storage, StorageId};
 
 /// Items in one page of a listing. A phone that has to describe files one by one
 /// needs about a second for this many.
@@ -26,6 +26,7 @@ pub(crate) type Folder = (StorageId, Option<ObjectId>);
 /// answering when a request is abandoned. Between two requests, such as two pages
 /// of a [`Listing`], stopping is always safe.
 pub struct Session {
+    device: DeviceId,
     connection: Box<dyn Connection>,
     open: AtomicBool,
     /// Requests being made right now.
@@ -55,8 +56,9 @@ pub(crate) struct Seen {
 }
 
 impl Session {
-    pub(crate) fn new(connection: Box<dyn Connection>) -> Self {
+    pub(crate) fn new(device: DeviceId, connection: Box<dyn Connection>) -> Self {
         Self {
+            device,
             connection,
             open: AtomicBool::new(true),
             requests: AtomicUsize::new(0),
@@ -68,6 +70,16 @@ impl Session {
 
     pub(crate) fn is_open(&self) -> bool {
         self.open.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn device(&self) -> &DeviceId {
+        &self.device
+    }
+
+    /// Marks the session as busy for as long as the result is kept, for an
+    /// operation that consists of many requests.
+    pub(crate) fn busy(&self) -> impl Drop + '_ {
+        Running::new(&self.requests)
     }
 
     pub(crate) async fn close(&self) {
@@ -136,7 +148,7 @@ impl Session {
 
     /// Finds the folder at a path. If an ID goes out of date on the way, starts
     /// again from the top once.
-    async fn find_folder(
+    pub(crate) async fn find_folder(
         self: &Arc<Self>,
         storage: StorageId,
         path: &DevicePath,
