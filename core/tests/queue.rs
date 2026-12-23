@@ -5,9 +5,8 @@
 //! The queue with virtual phones, the whole MTP exchange and the real watch.
 
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 
 use futures_executor::block_on;
@@ -192,38 +191,48 @@ fn moves_until_it_is_killed() {
     register("queue-killed", &folder.join("phone"));
     let app = open(&folder);
     app.move_camera("queue-killed", folder.join("mac"));
-    app.wait_for(|snapshot| snapshot.transfers.iter().any(|transfer| transfer.files > 2));
-    // This is what the other process waits for.
-    println!("\nmoving");
     app.wait_for(|snapshot| is_done(snapshot, 1));
+}
+
+/// Whether a phone or the Mac has this file with all its contents.
+fn has(folder: &Path, number: usize) -> bool {
+    let file = fs::read(folder.join(format!("Camera/{number}.jpg")));
+    file.is_ok_and(|file| file == contents(number))
+}
+
+/// Starts a process that moves everything from `phone`, and kills it as soon as the first
+/// file is gone from there. Returns whether that was in time.
+#[expect(clippy::unwrap_used, reason = "a failed setup should fail the test")]
+fn kill_while_moving(folder: &Path, phone: &Path) -> bool {
+    let mut process = Command::new(std::env::current_exe().unwrap())
+        .args(["moves_until_it_is_killed", "--exact"])
+        .env(FOLDER, folder)
+        .spawn()
+        .unwrap();
+    let is_there = |number| phone.join(format!("Camera/{number}.jpg")).exists();
+    while (0..FILES).all(is_there) {
+        if process.try_wait().unwrap().is_some() {
+            assert!(!(0..FILES).all(is_there), "it moved nothing");
+        }
+        std::thread::yield_now();
+    }
+    process.kill().unwrap();
+    process.wait().unwrap();
+    (0..FILES).any(is_there)
 }
 
 #[test]
 fn a_killed_app_continues_its_move() {
-    let folder = tempfile::tempdir().unwrap();
+    // On a fast disk, everything can be moved before the process is killed.
+    let killed = (0..50).find_map(|_| {
+        let folder = tempfile::tempdir().unwrap();
+        let phone = folder.path().join("phone");
+        fill(&phone);
+        fs::create_dir(folder.path().join("mac")).unwrap();
+        kill_while_moving(folder.path(), &phone).then_some(folder)
+    });
+    let folder = killed.expect("never killed in time");
     let (phone, mac) = (folder.path().join("phone"), folder.path().join("mac"));
-    fill(&phone);
-    fs::create_dir(&mac).unwrap();
-    let mut process = Command::new(std::env::current_exe().unwrap())
-        .args(["moves_until_it_is_killed", "--exact", "--nocapture"])
-        .env(FOLDER, folder.path())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut lines = BufReader::new(process.stdout.take().unwrap()).lines();
-    assert!(lines.any(|line| line.unwrap() == "moving"));
-    process.kill().unwrap();
-    process.wait().unwrap();
-
-    let has = |folder: &Path, number: usize| {
-        let file = fs::read(folder.join(format!("Camera/{number}.jpg")));
-        file.is_ok_and(|file| file == contents(number))
-    };
-    let on_phone = (0..FILES).filter(|number| has(&phone, *number)).count();
-    assert!(
-        (1..FILES).contains(&on_phone),
-        "killed too early or too late"
-    );
     for number in 0..FILES {
         assert!(has(&phone, number) || has(&mac, number), "{number} is lost");
     }
