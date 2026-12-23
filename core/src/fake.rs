@@ -7,10 +7,15 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::future::poll_fn;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::task::Poll;
+use std::task::{Context, Poll};
 
-use crate::transport::{BoxFuture, Connection, Discovered, Item, Items, ObjectId, Transport};
+use futures_util::Stream;
+
+use crate::transport::{
+    BoxFuture, Change, Changes, Connection, Discovered, Item, Items, ObjectId, Transport,
+};
 use crate::{Abilities, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
 
 pub(crate) const STORAGE: StorageId = StorageId(1);
@@ -47,7 +52,16 @@ pub(crate) struct State {
     pub(crate) refuses: bool,
     /// Requests fail as if the phone had been unplugged and plugged in again.
     pub(crate) broken: bool,
+    /// Set with [`unplug`](FakePhone::unplug) to have it reported too.
     pub(crate) unplugged: bool,
+    /// Whether it was plugged in, for each change that wasn't reported yet.
+    reports: VecDeque<bool>,
+    /// The system can't report changes.
+    pub(crate) silent: bool,
+    /// Looking for phones panics.
+    pub(crate) panics: bool,
+    /// How often phones were looked for.
+    pub(crate) looks: usize,
     /// Used instead of the usual ID.
     pub(crate) id: Option<DeviceId>,
     pub(crate) connects: usize,
@@ -66,6 +80,18 @@ pub(crate) struct State {
 impl FakePhone {
     pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.0.lock().unwrap()
+    }
+
+    pub(crate) fn unplug(&self) {
+        let mut state = self.state();
+        state.unplugged = true;
+        state.reports.push_back(false);
+    }
+
+    pub(crate) fn plug_in(&self) {
+        let mut state = self.state();
+        state.unplugged = false;
+        state.reports.push_back(true);
     }
 
     /// The ID of the only phone, or of the first one.
@@ -110,7 +136,9 @@ fn item(id: u64, name: &str, kind: EntryKind) -> Item {
 impl Transport for Vec<FakePhone> {
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
         let found = (0..).zip(self).filter_map(|(address, phone)| {
-            let state = phone.state();
+            let mut state = phone.state();
+            state.looks += 1;
+            assert!(!state.panics, "expected by the test");
             let id = state.id.clone();
             (!state.unplugged).then(|| Discovered {
                 device: FoundDevice {
@@ -122,6 +150,11 @@ impl Transport for Vec<FakePhone> {
         });
         let found = found.collect();
         Box::pin(async { Ok(found) })
+    }
+
+    fn changes(&self) -> Option<Changes> {
+        let is_silent = self.iter().any(|phone| phone.state().silent);
+        (!is_silent).then(|| Box::pin(FakeChanges(self.clone())) as Changes)
     }
 
     fn connect(&self, address: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
@@ -145,6 +178,26 @@ impl Transport for Vec<FakePhone> {
     }
 }
 
+/// It doesn't wake anyone, so tests have to look by themselves.
+struct FakeChanges(Vec<FakePhone>);
+
+impl Stream for FakeChanges {
+    type Item = Change;
+
+    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Change>> {
+        for (address, phone) in (0..).zip(&self.0) {
+            if let Some(is_here) = phone.state().reports.pop_front() {
+                return Poll::Ready(Some(if is_here {
+                    Change::Arrived
+                } else {
+                    Change::Left(address)
+                }));
+            }
+        }
+        Poll::Pending
+    }
+}
+
 struct FakeConnection {
     phone: FakePhone,
     released: Mutex<bool>,
@@ -152,8 +205,10 @@ struct FakeConnection {
 
 impl FakeConnection {
     fn state(&self) -> Result<MutexGuard<'_, State>, Error> {
+        // Read first, because `release` takes the locks in this order.
+        let is_released = *self.released.lock().unwrap();
         let state = self.phone.state();
-        if state.broken || state.unplugged || *self.released.lock().unwrap() {
+        if state.broken || state.unplugged || is_released {
             return Err(Error::Disconnected);
         }
         Ok(state)

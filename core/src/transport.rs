@@ -10,6 +10,8 @@
 
 use std::pin::Pin;
 
+use futures_util::Stream;
+
 use crate::change::Modify;
 use crate::{Entry, Error, FoundDevice, Storage, StorageId};
 
@@ -23,12 +25,27 @@ pub(crate) struct ObjectId(pub(crate) u64);
 
 /// Finds devices and connects to them.
 pub(crate) trait Transport: Send + Sync {
-    /// Lists the connected devices without opening them. Every ID is different,
+    /// Lists the connected devices without connecting to them. Every ID is different,
     /// and a device keeps its ID for as long as it stays connected.
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>>;
 
+    /// Reports devices as they are plugged in and unplugged, or returns `None` if
+    /// the system can't do that. Something may be missed, so look from time to time.
+    fn changes(&self) -> Option<Changes>;
+
     /// Opens a device. The caller makes sure it isn't open already.
     fn connect(&self, address: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>>;
+}
+
+pub(crate) type Changes = Pin<Box<dyn Stream<Item = Change> + Send>>;
+
+/// Something that happened to a connected device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Change {
+    Arrived,
+    /// The device at this address was unplugged. The same or another one can be
+    /// there by now.
+    Left(u64),
 }
 
 /// A device that can be connected to.

@@ -21,7 +21,9 @@ fn wait_until(
 ) -> Option<WatchedDevice> {
     // The test decides when to look, so it doesn't depend on the regular times.
     watch.check_now();
-    while let Some(snapshot) = block_on(watch.next()) {
+    let mut revision = 0;
+    while let Some(snapshot) = block_on(watch.next(revision)) {
+        revision = snapshot.revision;
         let mut devices = snapshot.devices.into_iter();
         let phone = devices.find(|found| found.device.name.as_deref() == Some("Watched Phone"));
         if is_reached(phone.as_ref()) {
@@ -78,6 +80,6 @@ fn a_phone_is_followed_through_unplugging_and_reconnecting() {
     assert_eq!((first.connections, second.connections), (1, 2));
 
     watch.stop();
-    assert_eq!(block_on(watch.next()), None);
+    assert_eq!(block_on(watch.next(0)), None);
     unregister_virtual_device(info.location_id);
 }

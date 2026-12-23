@@ -5,11 +5,16 @@
 //! Devices connected over USB, through `mtp-rs`.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use futures_util::StreamExt;
+use mtp_rs::mtp::{HotplugEvent, watch_devices};
 use mtp_rs::{ListingItem, MtpDevice, MtpDeviceInfo, ObjectHandle, ObjectListing, StorageType};
 
-use crate::transport::{BoxFuture, Connection, Discovered, Item, Items, ObjectId, Transport};
+use crate::transport::{
+    BoxFuture, Change, Changes, Connection, Discovered, Item, Items, ObjectId, Transport,
+};
 use crate::{DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
 
 mod change;
@@ -17,8 +22,17 @@ mod change;
 /// Connects over USB.
 #[derive(Default)]
 pub(crate) struct Usb {
+    last: Mutex<Last>,
+    /// Listings started so far.
+    listings: AtomicU64,
+}
+
+#[derive(Default)]
+struct Last {
     /// The devices found last time, by address.
-    last: Mutex<HashMap<u64, Identity>>,
+    devices: HashMap<u64, Identity>,
+    /// The number of that listing.
+    listing: u64,
 }
 
 #[derive(Clone)]
@@ -31,12 +45,30 @@ struct Identity {
 impl Transport for Usb {
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
         Box::pin(async {
-            let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+            let listing = self.listings.fetch_add(1, Ordering::Relaxed) + 1;
+            // This also opens every USB device that doesn't say what it is, such as
+            // some keyboards and hubs, so it must not be done all the time. It can
+            // take a while, so nothing is locked yet.
             let found = MtpDevice::list_devices().map_err(|error| Error::Discovery {
                 detail: error.to_string(),
             })?;
-            Ok(identify(&found, &mut last))
+            let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+            if listing > last.listing {
+                last.listing = listing;
+                Ok(identify(&found, &mut last.devices))
+            } else {
+                // A newer listing was faster. This one must not overwrite it.
+                Ok(identify(&found, &mut last.devices.clone()))
+            }
         })
+    }
+
+    fn changes(&self) -> Option<Changes> {
+        let changes = watch_devices().ok()?.map(|event| match event {
+            HotplugEvent::Arrived(_) => Change::Arrived,
+            HotplugEvent::Left(info) => Change::Left(info.location_id),
+        });
+        Some(Box::pin(changes))
     }
 
     fn connect(&self, address: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
