@@ -1,0 +1,209 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::sync::Arc;
+
+use super::super::record::{Saved, SavedState};
+use super::super::{Route, TransferOutcome};
+use super::*;
+use crate::{DeviceId, DevicePath, Storage, StorageId};
+
+const NAME: &str = "queue.jsonl";
+
+fn transfer(id: u64, original: &str) -> Record {
+    Record::Transfer(Box::new(Saved {
+        id,
+        operation: 1,
+        device: DeviceId::new("serial-number".into()),
+        device_name: None,
+        storage: Storage {
+            id: StorageId(1),
+            name: "Internal".into(),
+            removable: false,
+            capacity: 1,
+            free: 1,
+        },
+        route: Arc::new(Route::ToDevice {
+            original: original.into(),
+            into: DevicePath::new("/").unwrap(),
+        }),
+        moves: false,
+        asks: true,
+        decision: None,
+        decided: 0,
+        state: SavedState::Waiting,
+        unfinished: Vec::new(),
+        outcome: Arc::<TransferOutcome>::default(),
+        total_files: 0,
+        total_bytes: 0,
+        is_emptied: false,
+        is_cleared: false,
+    }))
+}
+
+fn ids(records: &[Record]) -> Vec<u64> {
+    let ids = records.iter().map(|record| match record {
+        Record::Transfer(saved) => saved.id,
+        _ => 0,
+    });
+    ids.collect()
+}
+
+/// Another test may have started a program that has the lock for a moment.
+fn open(folder: &Path) -> Result<(Journal, Loaded), QueueError> {
+    loop {
+        match Journal::open(folder, NAME) {
+            Err(QueueError::InUse) => std::thread::yield_now(),
+            result => return result,
+        }
+    }
+}
+
+/// A file with one transfer from the start and two that were added.
+fn create(folder: &Path) -> Vec<u8> {
+    let (mut journal, _) = open(folder).unwrap();
+    journal.rewrite([transfer(1, "/a")].into_iter()).unwrap();
+    for id in 2..=3 {
+        journal.append(&[transfer(id, "/a")], true).unwrap();
+    }
+    fs::read(folder.join(NAME)).unwrap()
+}
+
+#[test]
+fn a_cut_off_end_only_loses_what_was_being_added() {
+    let folder = tempfile::tempdir().unwrap();
+    let all = create(folder.path());
+    let ends: Vec<_> = (0..all.len()).filter(|at| all[*at] == b'\n').collect();
+    // The header and the first transfer were written in one step.
+    for len in ends[1] + 1..=all.len() {
+        fs::write(folder.path().join(NAME), &all[..len]).unwrap();
+        let (_, loaded) = open(folder.path()).unwrap();
+        let complete = ends.iter().filter(|end| **end < len).count() - 1;
+        assert_eq!(loaded.damaged, None);
+        assert_eq!(ids(&loaded.records), [1, 2, 3][..complete], "{len} bytes");
+    }
+}
+
+#[test]
+fn a_damaged_file_is_kept_and_what_can_be_read_is_used() {
+    let folder = tempfile::tempdir().unwrap();
+    let all = create(folder.path());
+    let mut lines: Vec<_> = all
+        .split(|byte| *byte == b'\n')
+        .map(<[u8]>::to_vec)
+        .collect();
+    // A changed letter in the second transfer.
+    let place = lines[2].len() / 2;
+    lines[2][place] ^= 1;
+    let damaged = lines.join(&b'\n');
+    for number in 1..=2 {
+        fs::write(folder.path().join(NAME), &damaged).unwrap();
+        let (mut journal, loaded) = open(folder.path()).unwrap();
+        assert_eq!(ids(&loaded.records), [1, 3]);
+        let aside = folder.path().join(format!("{NAME}.damaged-{number}"));
+        assert_eq!(loaded.damaged.as_ref(), Some(&aside));
+        assert_eq!(fs::read(aside).unwrap(), damaged);
+        journal.rewrite(loaded.records.into_iter()).unwrap();
+        drop(journal);
+        assert_eq!(open(folder.path()).unwrap().1.damaged, None);
+    }
+}
+
+#[test]
+fn anything_else_is_damaged_too() {
+    let folder = tempfile::tempdir().unwrap();
+    for contents in [
+        &b""[..],
+        b"\0\0\0\0",
+        b"{}\n",
+        b"{\"format\":\"other\",\"version\":1}\n",
+    ] {
+        fs::write(folder.path().join(NAME), contents).unwrap();
+        let (_, loaded) = open(folder.path()).unwrap();
+        assert!(loaded.damaged.is_some());
+        assert!(loaded.records.is_empty());
+    }
+    let file = File::create(folder.path().join(NAME)).unwrap();
+    file.set_len(MAX_SIZE + 1).unwrap();
+    assert!(open(folder.path()).unwrap().1.damaged.is_some());
+}
+
+#[test]
+fn paths_that_lead_elsewhere_are_not_used() {
+    let folder = tempfile::tempdir().unwrap();
+    for original in ["a", "/a/../b", "/"] {
+        let (mut journal, _) = open(folder.path()).unwrap();
+        let records = [transfer(1, original), transfer(2, "/a")];
+        journal.rewrite(records.into_iter()).unwrap();
+        drop(journal);
+        let (_, loaded) = open(folder.path()).unwrap();
+        assert_eq!(ids(&loaded.records), [2], "{original}");
+        assert!(loaded.damaged.is_some());
+    }
+}
+
+#[test]
+fn a_newer_file_is_not_touched() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join(NAME);
+    let contents = b"{\"format\":\"tether-queue\",\"version\":2,\"new\":[]}\nsomething new\n";
+    fs::write(&path, contents).unwrap();
+    assert_eq!(open(folder.path()).err(), Some(QueueError::Newer));
+    assert_eq!(fs::read(&path).unwrap(), contents);
+    let files = fs::read_dir(folder.path()).unwrap();
+    assert_eq!(files.count(), 2, "only the file and the lock");
+}
+
+#[test]
+fn only_the_user_can_read_the_file() {
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("new/folder");
+    create(&folder);
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&folder), 0o700);
+    assert_eq!(mode(&folder.join(NAME)), 0o600);
+    assert_eq!(mode(&folder.join(format!("{NAME}.lock"))), 0o600);
+
+    // Someone else could have put a link there.
+    let other = parent.path().join("other");
+    fs::rename(folder.join(NAME), &other).unwrap();
+    symlink(&other, folder.join(NAME)).unwrap();
+    assert!(matches!(open(&folder).err(), Some(QueueError::Disk { .. })));
+}
+
+#[test]
+fn only_one_can_use_the_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let first = open(folder.path()).unwrap();
+    let second = Journal::open(folder.path(), NAME);
+    assert_eq!(second.err(), Some(QueueError::InUse));
+    drop(first);
+    open(folder.path()).unwrap();
+}
+
+/// A change to a saved type changes this text, and then needs a new version.
+#[test]
+fn the_format_stays_the_same() {
+    let folder = tempfile::tempdir().unwrap();
+    let all = String::from_utf8(create(folder.path())).unwrap();
+    let mut lines = all.lines();
+    assert_eq!(
+        lines.next(),
+        Some(r#"{"format":"tether-queue","version":1}"#)
+    );
+    let expected = concat!(
+        r#"{"Transfer":{"id":1,"operation":1,"device":"serial-number","device_name":null,"#,
+        r#""storage":{"id":1,"name":"Internal","removable":false,"capacity":1,"free":1},"#,
+        r#""route":{"ToDevice":{"original":"/a","into":"/"}},"moves":false,"asks":true,"#,
+        r#""decision":null,"decided":0,"state":"Waiting","unfinished":[],"outcome":"#,
+        r#"{"copied":0,"skipped":0,"failed":0,"left_out":0,"kept":0,"conflicts":0,"#,
+        r#""first_conflict":null,"error":null,"failures":[],"kept_originals":[],"#,
+        r#""leftovers":[]},"total_files":0,"total_bytes":0,"is_emptied":false,"#,
+        r#""is_cleared":false}}"#
+    );
+    let (_, json) = lines.next().unwrap().split_once(' ').unwrap();
+    assert_eq!(json, expected);
+}

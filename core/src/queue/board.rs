@@ -1,0 +1,1301 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! All transfers, what has become of them, and what comes next. Nothing here waits,
+//! except for the disk when something is saved.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use super::error::End;
+use super::journal::{Journal, Loaded};
+use super::pace::Pace;
+use super::record::{OriginalIs, Record, Saved, SavedFile, SavedState, Unfinished};
+use super::state::{Event, after};
+use super::{
+    AddError, FailedFile, KeptOriginal, MAX_DETAILS, NewOperation, OperationId, QueueApp,
+    QueueLeftover, QueueSnapshot, Route, Transfer, TransferError, TransferId, TransferOutcome,
+    TransferState,
+};
+use crate::follow::{Space, Survey, Temporary, Version, Written};
+use crate::{
+    DeviceId, DeviceSnapshot, DeviceStatus, EntryKind, KeptReason, OnConflict, Progress, Stop,
+    Storage, StorageId,
+};
+
+/// So many transfers are prepared at once.
+const BATCH: usize = 256;
+
+/// After so many attempts in a row that achieved nothing, a transfer fails instead of
+/// starting again whenever the device is back.
+const MAX_ATTEMPTS: u32 = 5;
+
+pub(super) struct Board {
+    /// `None` once the queue has ended.
+    journal: Option<Journal>,
+    pub(super) written: Arc<Written>,
+    /// By ID, which is also the order. Those of one operation follow each other.
+    entries: BTreeMap<u64, Entry>,
+    next_id: u64,
+    /// The devices of all entries.
+    devices: HashSet<DeviceId>,
+    links: HashMap<DeviceId, Link>,
+    /// The devices that have a thread now.
+    workers: HashSet<DeviceId>,
+    running: BTreeSet<u64>,
+    /// Operations that have copied something since the start. A new question doesn't
+    /// hold up the rest of these.
+    begun: HashSet<u64>,
+    /// Copies from before the start that `written` doesn't know yet.
+    old_copies: Vec<OldCopy>,
+    /// That of the latest snapshot.
+    revision: u64,
+    is_changed: bool,
+    is_unsaved: bool,
+    is_quitting: bool,
+}
+
+struct Entry {
+    saved: Saved,
+    /// The finished files by [`Version::path`].
+    files: HashMap<String, SavedFile>,
+    state: TransferState,
+    revision: u64,
+    /// Set while a worker looks at it, before it has its turn.
+    preparing: Option<Stop>,
+    /// What it will need. Known before it has its turn.
+    prepared: Option<(Space, Target)>,
+    run: Option<Running>,
+    bytes: u64,
+    files_done: usize,
+    speed: Option<(u64, Duration)>,
+    /// Its unfinished copies should be removed. Not tried again and again.
+    is_cleaning_due: bool,
+    /// Attempts in a row that achieved nothing.
+    attempts: u32,
+}
+
+struct Running {
+    stop: Stop,
+    wish: Option<Wish>,
+    cell: Cell,
+    pace: Pace,
+    /// The bytes transferred so far.
+    transferred: u64,
+    files_before: usize,
+}
+
+/// How a running copy reports its progress, without waiting for anything.
+pub(super) type Cell = Arc<Mutex<Option<Progress>>>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wish {
+    Pause,
+    Cancel,
+}
+
+/// Where the space is needed.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) enum Target {
+    /// The number of the file system.
+    Mac(u64),
+    Device(DeviceId, StorageId),
+}
+
+/// What the queue knows about a device.
+#[derive(Default)]
+struct Link {
+    name: Option<String>,
+    status: LinkStatus,
+    connections: u64,
+    checks: u64,
+    block: Option<Block>,
+    was_ready: bool,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum LinkStatus {
+    #[default]
+    Away,
+    Locked,
+    Ready,
+}
+
+/// A copy has found out about a problem before the watch. Until that knows it too, its
+/// status is out of date.
+#[derive(Clone, Copy)]
+pub(super) enum Block {
+    /// The connection with this number is broken.
+    Connection(u64),
+    /// Locked until this check says otherwise.
+    Locked(u64),
+}
+
+/// A copy that a transfer made before a restart.
+#[derive(Clone)]
+pub(super) struct OldCopy {
+    pub(super) route: Arc<Route>,
+    pub(super) device: DeviceId,
+    pub(super) storage: Storage,
+    /// See [`SavedFile::copy`].
+    pub(super) copy: String,
+    pub(super) at: u64,
+}
+
+pub(super) enum Task {
+    /// Removes unfinished copies.
+    Clean(Job),
+    /// Finds out what these need and whether names are taken.
+    Prepare(Vec<Job>),
+    Run(Job),
+}
+
+/// What a worker has to know about a transfer.
+pub(super) struct Job {
+    pub(super) id: u64,
+    pub(super) storage: Storage,
+    pub(super) route: Arc<Route>,
+    pub(super) moves: bool,
+    pub(super) decision: Option<OnConflict>,
+    pub(super) decided: u64,
+    pub(super) unfinished: Vec<Unfinished>,
+    pub(super) is_emptied: bool,
+    /// Nothing will continue its unfinished copies.
+    pub(super) is_over: bool,
+    /// The finished files by [`Version::path`].
+    pub(super) files: HashMap<String, Version>,
+    pub(super) stop: Stop,
+    pub(super) cell: Cell,
+}
+
+/// What a worker has found out in advance.
+pub(super) struct Prepared {
+    pub(super) survey: Survey,
+    pub(super) total: (usize, u64),
+    pub(super) target: Target,
+    /// Free bytes there.
+    pub(super) free: u64,
+}
+
+impl Entry {
+    fn new(saved: Saved, state: TransferState) -> Self {
+        Self {
+            files: HashMap::new(),
+            state,
+            revision: 0,
+            preparing: None,
+            prepared: None,
+            run: None,
+            bytes: 0,
+            files_done: 0,
+            speed: None,
+            is_cleaning_due: !saved.unfinished.is_empty(),
+            attempts: 0,
+            saved,
+        }
+    }
+
+    fn outcome(&mut self) -> &mut TransferOutcome {
+        Arc::make_mut(&mut self.saved.outcome)
+    }
+
+    fn record(&self) -> Record {
+        let wish = self.run.as_ref().and_then(|run| run.wish);
+        Record::Transfer(Box::new(Saved {
+            state: match wish {
+                Some(Wish::Pause) => SavedState::Paused,
+                Some(Wish::Cancel) => SavedState::Canceled,
+                None => self.state.into(),
+            },
+            ..self.saved.clone()
+        }))
+    }
+
+    /// Notes a file that was copied, or what became of its original.
+    fn add_file(&mut self, file: SavedFile) {
+        let path = file.original.path.clone();
+        // After a crash, even the file that was replaced can be left.
+        let unfinished = &mut self.saved.unfinished;
+        unfinished.retain(|copy| copy.original.path != path || copy.is_repeated);
+        let kept = match file.original_is {
+            OriginalIs::Kept(reason) => Some(reason),
+            _ => None,
+        };
+        let old = self.files.insert(path.clone(), file);
+        let outcome = self.outcome();
+        match old.map(|old| old.original_is) {
+            None => outcome.copied += 1,
+            Some(OriginalIs::Kept(_)) => {
+                outcome.kept = outcome.kept.saturating_sub(1);
+                outcome.kept_originals.retain(|kept| kept.path != path);
+            }
+            Some(_) => {}
+        }
+        if let Some(reason) = kept {
+            outcome.add_kept(path, reason);
+        }
+    }
+
+    /// Forgets what the last attempt has reported, but not what it has done.
+    fn start_outcome_again(&mut self) {
+        let mut outcome = TransferOutcome {
+            copied: self.files.len(),
+            leftovers: std::mem::take(&mut self.outcome().leftovers),
+            ..TransferOutcome::default()
+        };
+        for (path, file) in &self.files {
+            if let OriginalIs::Kept(reason) = file.original_is {
+                outcome.add_kept(path.clone(), reason);
+            }
+        }
+        *self.outcome() = outcome;
+    }
+
+    /// Whether unfinished copies should be removed now.
+    fn wants_cleaning(&self, is_usable: bool) -> bool {
+        let is_over = self.is_over();
+        self.is_cleaning_due
+            && self.run.is_none()
+            && self
+                .saved
+                .unfinished
+                .iter()
+                .any(|copy| match copy.temporary {
+                    // On the Mac, the next attempt continues them.
+                    Temporary::Mac { .. } => is_over,
+                    Temporary::Device { .. } => is_usable,
+                })
+    }
+
+    fn job(&self) -> Job {
+        let files = self.files.iter();
+        Job {
+            id: self.saved.id,
+            storage: self.saved.storage.clone(),
+            route: Arc::clone(&self.saved.route),
+            moves: self.saved.moves,
+            decision: self.saved.decision,
+            decided: self.saved.decided,
+            unfinished: self.saved.unfinished.clone(),
+            is_emptied: self.saved.is_emptied,
+            is_over: self.is_over(),
+            files: files
+                .map(|(path, file)| (path.clone(), file.original.clone()))
+                .collect(),
+            stop: Stop::new(),
+            cell: Cell::default(),
+        }
+    }
+
+    fn is_waiting(&self) -> bool {
+        matches!(
+            self.state,
+            TransferState::Queued | TransferState::Interrupted | TransferState::Locked
+        )
+    }
+
+    /// Whether it will never continue. Otherwise the files that it has copied matter.
+    fn is_over(&self) -> bool {
+        self.saved.is_cleared || matches!(self.state, TransferState::Canceled | TransferState::Done)
+    }
+
+    fn transfer(&self) -> Transfer {
+        Transfer {
+            id: TransferId(self.saved.id),
+            operation: OperationId(self.saved.operation),
+            revision: self.revision,
+            device: self.saved.device.clone(),
+            route: Arc::clone(&self.saved.route),
+            moves: self.saved.moves,
+            state: self.state,
+            is_stopping: self.run.as_ref().is_some_and(|run| run.wish.is_some()),
+            bytes: self.bytes.min(self.saved.total_bytes),
+            total_bytes: self.saved.total_bytes,
+            files: self.files_done.min(self.saved.total_files),
+            total_files: self.saved.total_files,
+            speed: self.speed.map(|(speed, _)| speed),
+            time_left: self.speed.map(|(_, left)| left),
+            outcome: Arc::clone(&self.saved.outcome),
+        }
+    }
+}
+
+impl TransferOutcome {
+    pub(super) fn add_kept(&mut self, path: String, reason: KeptReason) {
+        self.kept += 1;
+        if self.kept_originals.len() < MAX_DETAILS {
+            self.kept_originals.push(KeptOriginal { path, reason });
+        }
+    }
+
+    pub(super) fn add_failure(&mut self, path: String, error: TransferError) {
+        self.failed += 1;
+        if self.failures.len() < MAX_DETAILS {
+            self.failures.push(FailedFile { path, error });
+        }
+    }
+
+    pub(super) fn add_leftover(&mut self, leftover: QueueLeftover) {
+        if self.leftovers.len() < MAX_DETAILS && !self.leftovers.contains(&leftover) {
+            self.leftovers.push(leftover);
+        }
+    }
+}
+
+impl Link {
+    /// Ends the block if the watch knows more than whoever set it.
+    fn check_block(&mut self) {
+        let is_over = match self.block {
+            Some(Block::Connection(broken)) => self.connections > broken,
+            Some(Block::Locked(check)) => self.checks >= check || self.status == LinkStatus::Away,
+            None => false,
+        };
+        if is_over {
+            self.block = None;
+        }
+    }
+
+    /// The event that a waiting transfer gets.
+    fn event(&self, device_name: Option<&String>) -> Event {
+        // A device with the same ID can still be another one. See `DeviceId`.
+        let is_other = self
+            .name
+            .as_ref()
+            .zip(device_name)
+            .is_some_and(|(a, b)| a != b);
+        match (self.status, self.block) {
+            (LinkStatus::Away, _) => Event::Unplug,
+            _ if is_other => Event::Unplug,
+            (_, Some(Block::Connection(_))) => Event::Unplug,
+            (LinkStatus::Locked, _) | (_, Some(Block::Locked(_))) => Event::Lock,
+            (LinkStatus::Ready, None) => Event::Return,
+        }
+    }
+}
+
+impl Board {
+    /// Continues what was saved. If the file was `damaged` or the app wants to ask first,
+    /// that begins with everything paused.
+    pub(super) fn new(journal: Journal, loaded: Loaded, app: QueueApp) -> Self {
+        let mut board = Self {
+            journal: Some(journal),
+            written: Arc::default(),
+            entries: BTreeMap::new(),
+            next_id: 1,
+            devices: HashSet::new(),
+            links: HashMap::new(),
+            workers: HashSet::new(),
+            running: BTreeSet::new(),
+            begun: HashSet::new(),
+            old_copies: Vec::new(),
+            revision: 0,
+            is_changed: true,
+            is_unsaved: false,
+            is_quitting: false,
+        };
+        let is_paused = app == QueueApp::Terminal || loaded.damaged.is_some();
+        board.load(loaded.records, is_paused);
+        board.save(&[], true);
+        board
+    }
+
+    fn load(&mut self, records: Vec<Record>, is_paused: bool) {
+        // They come before their transfer if the file was written anew.
+        let mut files: HashMap<u64, HashMap<String, SavedFile>> = HashMap::new();
+        for record in records {
+            match record {
+                Record::Next { id } => self.next_id = self.next_id.max(id),
+                Record::Transfer(saved) => {
+                    let id = saved.id;
+                    let known = self.entries.remove(&id).map(|entry| entry.files);
+                    let known = known.or_else(|| files.remove(&id)).unwrap_or_default();
+                    let state = match saved.state {
+                        SavedState::Waiting if is_paused => TransferState::Paused,
+                        SavedState::Waiting => TransferState::Interrupted,
+                        SavedState::Paused => TransferState::Paused,
+                        SavedState::Failed => TransferState::Failed,
+                        SavedState::Canceled => TransferState::Canceled,
+                        SavedState::Done => TransferState::Done,
+                    };
+                    let mut entry = Entry::new(*saved, state);
+                    entry.files = known;
+                    self.entries.insert(id, entry);
+                }
+                Record::Begin { id, copy } => {
+                    if let Some(entry) = self.entries.get_mut(&id) {
+                        entry.begin(copy);
+                    }
+                }
+                Record::File { id, file } => {
+                    if let Some(entry) = self.entries.get_mut(&id) {
+                        entry.add_file(file);
+                    } else {
+                        let files = files.entry(id).or_default();
+                        files.insert(file.original.path.clone(), file);
+                    }
+                }
+                Record::Remove { ids } => {
+                    for id in ids {
+                        self.entries.remove(&id);
+                    }
+                }
+            }
+        }
+
+        for (id, entry) in &mut self.entries {
+            let used = (*id).max(entry.saved.operation);
+            self.next_id = self.next_id.max(used.saturating_add(1));
+            self.written.continue_after(entry.saved.decided);
+            self.devices.insert(entry.saved.device.clone());
+
+            // The proof was only in memory, so the original stays if it is still there.
+            let left = entry.files.values();
+            let left = left.filter(|file| file.original_is == OriginalIs::Leaving);
+            for file in left.cloned().collect::<Vec<_>>() {
+                entry.add_file(SavedFile {
+                    original_is: OriginalIs::Kept(KeptReason::Interrupted),
+                    ..file
+                });
+            }
+
+            for file in entry.files.values() {
+                self.written.continue_after(file.at);
+                self.old_copies.push(OldCopy {
+                    route: Arc::clone(&entry.saved.route),
+                    device: entry.saved.device.clone(),
+                    storage: entry.saved.storage.clone(),
+                    copy: file.copy.clone(),
+                    at: file.at,
+                });
+            }
+            // Only the last note was missing.
+            if !entry.is_over()
+                && is_complete(&entry.saved.route, |path| entry.files.contains_key(path))
+            {
+                entry.state = TransferState::Done;
+            }
+            if entry.state == TransferState::Done {
+                entry.bytes = entry.saved.total_bytes;
+                entry.files_done = entry.saved.total_files;
+            } else {
+                let sizes = entry.files.values().map(|file| file.original.size);
+                entry.bytes = sizes.fold(0, u64::saturating_add);
+                entry.files_done = entry.files.len();
+            }
+            entry.revision = 1;
+        }
+    }
+
+    /// Everything that has to be in the file.
+    fn records(&self) -> impl Iterator<Item = Record> + '_ {
+        let next = Record::Next { id: self.next_id };
+        let entries = self.entries.iter().flat_map(|(id, entry)| {
+            let files = entry.files.values().map(|file| Record::File {
+                id: *id,
+                file: file.clone(),
+            });
+            files.chain(std::iter::once_with(|| entry.record()))
+        });
+        std::iter::once(next).chain(entries)
+    }
+
+    /// Saves changes that were already made here. Returns whether everything is saved.
+    fn save(&mut self, records: &[Record], is_flushed: bool) -> bool {
+        let Some(mut journal) = self.journal.take() else {
+            return false;
+        };
+        let is_added = !journal.wants_rewrite() && journal.append(records, is_flushed).is_ok();
+        let is_saved = is_added || journal.rewrite(self.records()).is_ok();
+        self.journal = Some(journal);
+        self.is_changed |= self.is_unsaved == is_saved;
+        self.is_unsaved = !is_saved;
+        is_saved
+    }
+
+    fn save_entries(&mut self, ids: &[u64]) {
+        let entries = ids.iter().filter_map(|id| self.entries.get(id));
+        let records: Vec<_> = entries.map(Entry::record).collect();
+        if !records.is_empty() {
+            self.save(&records, true);
+        }
+    }
+
+    fn entry(&mut self, id: u64) -> Option<&mut Entry> {
+        self.is_changed = true;
+        let revision = self.revision + 1;
+        let entry = self.entries.get_mut(&id)?;
+        entry.revision = revision;
+        Some(entry)
+    }
+
+    /// Changes a state if that is allowed.
+    fn apply(&mut self, id: u64, event: Event) -> bool {
+        let state = self.entries.get(&id).map(|entry| entry.state);
+        let Some(next) = state.and_then(|state| after(state, event)) else {
+            return false;
+        };
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
+        entry.state = next;
+        if next != TransferState::Queued
+            && let Some(stop) = entry.preparing.take()
+        {
+            stop.stop();
+        }
+        if !next.is_running() {
+            entry.speed = None;
+        }
+        if !matches!(next, TransferState::Queued | TransferState::Running) {
+            entry.prepared = None;
+        }
+        if next.is_finished() || next == TransferState::Paused {
+            entry.is_cleaning_due = true;
+        }
+        if next == TransferState::Done {
+            entry.bytes = entry.saved.total_bytes;
+            entry.files_done = entry.saved.total_files;
+        }
+        true
+    }
+
+    /// Lets a waiting transfer know how its device is.
+    fn follow_link(&mut self, id: u64) {
+        let Some(entry) = self.entries.get(&id).filter(|entry| entry.is_waiting()) else {
+            return;
+        };
+        let link = self.links.get(&entry.saved.device);
+        let name = entry.saved.device_name.as_ref();
+        let event = link.map_or(Event::Unplug, |link| link.event(name));
+        self.apply(id, event);
+    }
+
+    fn is_usable(&self, entry: &Entry) -> bool {
+        let link = self.links.get(&entry.saved.device);
+        link.is_some_and(|link| link.event(entry.saved.device_name.as_ref()) == Event::Return)
+    }
+
+    /// Takes over what the watch says.
+    pub(super) fn update_devices(&mut self, devices: Option<&DeviceSnapshot>) {
+        for link in self.links.values_mut() {
+            link.status = LinkStatus::Away;
+        }
+        for watched in devices.into_iter().flat_map(|devices| &devices.devices) {
+            let link = self.links.entry(watched.device.id.clone()).or_default();
+            link.name.clone_from(&watched.device.name);
+            link.status = match watched.device.status {
+                DeviceStatus::Ready { .. } => LinkStatus::Ready,
+                DeviceStatus::NotReady => LinkStatus::Locked,
+                _ => LinkStatus::Away,
+            };
+            link.connections = watched.connections;
+            link.checks = watched.checks;
+            link.check_block();
+        }
+        self.follow_links();
+    }
+
+    fn follow_links(&mut self) {
+        let mut is_back = HashSet::new();
+        for (device, link) in &mut self.links {
+            let is_ready = link.status == LinkStatus::Ready && link.block.is_none();
+            if is_ready && !std::mem::replace(&mut link.was_ready, is_ready) {
+                is_back.insert(device.clone());
+            }
+            link.was_ready = is_ready;
+        }
+        for id in self.entries.keys().copied().collect::<Vec<_>>() {
+            self.follow_link(id);
+            if let Some(entry) = self.entries.get_mut(&id)
+                && !entry.saved.unfinished.is_empty()
+                && is_back.contains(&entry.saved.device)
+            {
+                entry.is_cleaning_due = true;
+            }
+        }
+    }
+
+    /// A worker has found out that a device can't be used.
+    pub(super) fn block(&mut self, device: &DeviceId, block: Block) {
+        let link = self.links.entry(device.clone()).or_default();
+        link.block = Some(block);
+        // The watch may have been faster.
+        link.check_block();
+        self.follow_links();
+    }
+
+    pub(super) fn add(&mut self, operation: NewOperation) -> Result<OperationId, AddError> {
+        if self.is_quitting {
+            return Err(AddError::Stopped);
+        }
+        let items = operation.items;
+        if items.is_empty() || !items.iter().all(Route::is_valid) {
+            return Err(AddError::InvalidPath);
+        }
+        let first = self.next_id;
+        let decided = self.written.tick();
+        for route in items {
+            let (total_files, total_bytes) = match route {
+                Route::ToMac {
+                    kind: EntryKind::File { size },
+                    ..
+                } => (1, size),
+                _ => (0, 0),
+            };
+            let id = self.next_id;
+            self.next_id += 1;
+            let saved = Saved {
+                id,
+                operation: first,
+                device: operation.device.clone(),
+                device_name: operation.device_name.clone(),
+                storage: operation.storage.clone(),
+                route: Arc::new(route),
+                moves: operation.moves,
+                asks: operation.on_conflict.is_none(),
+                decision: operation.on_conflict,
+                decided,
+                state: SavedState::Waiting,
+                unfinished: Vec::new(),
+                outcome: Arc::default(),
+                total_files,
+                total_bytes,
+                is_emptied: false,
+                is_cleared: false,
+            };
+            self.entries
+                .insert(id, Entry::new(saved, TransferState::Queued));
+        }
+        self.devices.insert(operation.device);
+        let ids = first..self.next_id;
+        let entries = self.entries.range(ids.clone());
+        let records: Vec<_> = entries.map(|(_, entry)| entry.record()).collect();
+        if !self.save(&records, true) {
+            self.entries.retain(|id, _| !ids.contains(id));
+            return Err(AddError::NotSaved);
+        }
+        for id in ids {
+            // For its revision.
+            self.entry(id);
+            self.follow_link(id);
+        }
+        Ok(OperationId(first))
+    }
+
+    /// Changes each of the transfers that the user sees, then saves those for which
+    /// `change` returned `true`.
+    fn change_each(&mut self, ids: &[TransferId], change: impl Fn(&mut Self, u64) -> bool) {
+        let mut changed = Vec::new();
+        for TransferId(id) in ids {
+            let entry = self.entries.get(id);
+            if entry.is_some_and(|entry| !entry.saved.is_cleared) && change(self, *id) {
+                changed.push(*id);
+            }
+        }
+        self.save_entries(&changed);
+        self.forget_if_over();
+    }
+
+    /// Tells a running transfer to end. Returns whether it is running.
+    fn wish(&mut self, id: u64, wish: Wish) -> bool {
+        let Some(run) = self.entry(id).and_then(|entry| entry.run.as_mut()) else {
+            return false;
+        };
+        if run.wish != Some(Wish::Cancel) {
+            run.wish = Some(wish);
+        }
+        run.stop.stop();
+        true
+    }
+
+    pub(super) fn pause(&mut self, ids: &[TransferId]) {
+        self.change_each(ids, |board, id| {
+            board.wish(id, Wish::Pause) || board.apply(id, Event::Pause)
+        });
+    }
+
+    pub(super) fn cancel(&mut self, ids: &[TransferId]) {
+        self.change_each(ids, |board, id| {
+            board.wish(id, Wish::Cancel) || board.apply(id, Event::Cancel)
+        });
+    }
+
+    pub(super) fn resume(&mut self, ids: &[TransferId]) {
+        self.change_each(ids, |board, id| {
+            if let Some(entry) = board.entries.get_mut(&id) {
+                entry.attempts = 0;
+                // It ends all the same, but then it waits for its turn.
+                if let Some(run) = &mut entry.run
+                    && run.wish == Some(Wish::Pause)
+                {
+                    run.wish = None;
+                    board.entry(id);
+                    return true;
+                }
+            }
+            let is_changed = board.apply(id, Event::Resume);
+            board.follow_link(id);
+            is_changed
+        });
+    }
+
+    pub(super) fn retry(&mut self, ids: &[TransferId]) {
+        self.change_each(ids, |board, id| {
+            if !board.apply(id, Event::Retry) {
+                return false;
+            }
+            if let Some(entry) = board.entry(id) {
+                entry.attempts = 0;
+                entry.start_outcome_again();
+                if entry.saved.asks {
+                    entry.saved.decision = None;
+                }
+            }
+            board.follow_link(id);
+            true
+        });
+    }
+
+    pub(super) fn decide(&mut self, ids: &[TransferId], on_conflict: OnConflict) {
+        let decided = self.written.tick();
+        self.change_each(ids, |board, id| {
+            if !board.apply(id, Event::Decide) {
+                return false;
+            }
+            if let Some(entry) = board.entry(id) {
+                entry.saved.decision = Some(on_conflict);
+                entry.saved.decided = decided;
+                entry.start_outcome_again();
+            }
+            board.follow_link(id);
+            true
+        });
+    }
+
+    pub(super) fn clear(&mut self, ids: &[TransferId]) {
+        let mut removed = Vec::new();
+        let mut hidden = Vec::new();
+        for TransferId(id) in ids {
+            let Some(entry) = self.entries.get_mut(id) else {
+                continue;
+            };
+            if !entry.state.is_finished() || entry.saved.is_cleared {
+                continue;
+            }
+            if entry.saved.unfinished.is_empty() {
+                self.entries.remove(id);
+                removed.push(*id);
+            } else {
+                entry.saved.is_cleared = true;
+                entry.is_cleaning_due = true;
+                hidden.push(*id);
+            }
+            self.is_changed = true;
+        }
+        self.save_entries(&hidden);
+        if !removed.is_empty() {
+            self.save(&[Record::Remove { ids: removed }], true);
+        }
+        self.forget_if_over();
+    }
+
+    /// Once nothing can continue, nobody has to know what was copied.
+    fn forget_if_over(&mut self) {
+        if !self.entries.values().all(Entry::is_over) {
+            return;
+        }
+        self.written.forget();
+        self.old_copies.clear();
+        for entry in self.entries.values_mut() {
+            entry.files.clear();
+        }
+    }
+
+    pub(super) fn is_running(&self) -> bool {
+        !self.running.is_empty()
+    }
+
+    /// Ends everything for now.
+    pub(super) fn quit(&mut self) {
+        self.is_quitting = true;
+        for entry in self.entries.values() {
+            let run = entry.run.as_ref().map(|run| &run.stop);
+            for stop in entry.preparing.iter().chain(run) {
+                stop.stop();
+            }
+        }
+    }
+
+    /// Whether [`quit`](Self::quit) was called and all threads are done.
+    pub(super) fn has_quit(&self) -> bool {
+        self.is_quitting && self.workers.is_empty()
+    }
+
+    /// Saves what couldn't be saved before, and lets another queue open the file.
+    pub(super) fn end(&mut self) {
+        if self.is_unsaved {
+            self.save(&[], true);
+        }
+        self.is_quitting = true;
+        self.journal = None;
+    }
+
+    /// Finds the next thing to do for a device.
+    fn find_task(&self, device: &DeviceId) -> Option<Next> {
+        if self.is_quitting {
+            return None;
+        }
+        let mut run = None;
+        let mut unprepared = Vec::new();
+        // Of the operation that the loop is at.
+        let mut operation = 0;
+        let mut first = None;
+        let mut is_asking = false;
+        let can_run =
+            |operation: u64, is_asking: bool| !is_asking || self.begun.contains(&operation);
+        for (id, entry) in &self.entries {
+            if entry.saved.device != *device {
+                continue;
+            }
+            if !entry.saved.unfinished.is_empty() && entry.wants_cleaning(self.is_usable(entry)) {
+                return Some(Next::Clean(*id));
+            }
+            if entry.saved.operation != operation {
+                if can_run(operation, is_asking) {
+                    run = run.or(first);
+                }
+                (operation, first, is_asking) = (entry.saved.operation, None, false);
+            }
+            match entry.state {
+                TransferState::Asking => is_asking = true,
+                TransferState::Queued if entry.prepared.is_some() => first = first.or(Some(*id)),
+                TransferState::Queued if unprepared.len() < BATCH => unprepared.push(*id),
+                _ => {}
+            }
+        }
+        if can_run(operation, is_asking) {
+            run = run.or(first);
+        }
+        if !unprepared.is_empty() {
+            return Some(Next::Prepare(unprepared));
+        }
+        run.map(Next::Run)
+    }
+
+    /// The devices that need a thread. They count as having one from now on.
+    pub(super) fn take_wanted(&mut self) -> Vec<DeviceId> {
+        let idle = self.devices.iter().filter(|id| !self.workers.contains(*id));
+        let wanted = idle.filter(|id| self.find_task(id).is_some());
+        let wanted: Vec<_> = wanted.cloned().collect();
+        self.workers.extend(wanted.iter().cloned());
+        wanted
+    }
+
+    /// The thread of a device is done, or couldn't be started.
+    pub(super) fn release(&mut self, device: &DeviceId) {
+        self.workers.remove(device);
+    }
+
+    /// The next thing to do. Without one, the thread of the device has to end.
+    pub(super) fn next_task(&mut self, device: &DeviceId) -> Option<Task> {
+        let Some(next) = self.find_task(device) else {
+            self.release(device);
+            return None;
+        };
+        match next {
+            Next::Clean(id) => {
+                let entry = self.entries.get_mut(&id)?;
+                entry.is_cleaning_due = false;
+                Some(Task::Clean(entry.job()))
+            }
+            Next::Prepare(ids) => {
+                let stop = Stop::new();
+                let jobs = ids.iter().filter_map(|id| {
+                    let entry = self.entries.get_mut(id)?;
+                    entry.preparing = Some(stop.clone());
+                    Some(Job {
+                        stop: stop.clone(),
+                        ..entry.job()
+                    })
+                });
+                Some(Task::Prepare(jobs.collect()))
+            }
+            Next::Run(id) => {
+                self.apply(id, Event::Start);
+                self.running.insert(id);
+                let entry = self.entry(id)?;
+                entry.start_outcome_again();
+                let job = entry.job();
+                entry.run = Some(Running {
+                    stop: job.stop.clone(),
+                    wish: None,
+                    cell: Arc::clone(&job.cell),
+                    pace: Pace::default(),
+                    transferred: 0,
+                    files_before: entry.files.len(),
+                });
+                let operation = entry.saved.operation;
+                self.begun.insert(operation);
+                Some(Task::Run(job))
+            }
+        }
+    }
+
+    /// Copies from before the start, for a worker that can look for them. It has to
+    /// give back those that it can't find out about.
+    pub(super) fn take_old_copies(&mut self, device: Option<&DeviceId>) -> Vec<OldCopy> {
+        let is_wanted = |copy: &OldCopy| match (&*copy.route, device) {
+            (Route::ToMac { .. }, None) => true,
+            (Route::ToDevice { .. }, Some(device)) => copy.device == *device,
+            _ => false,
+        };
+        let copies = std::mem::take(&mut self.old_copies);
+        let (wanted, others) = copies.into_iter().partition(is_wanted);
+        self.old_copies = others;
+        wanted
+    }
+
+    pub(super) fn return_old_copies(&mut self, copies: Vec<OldCopy>) {
+        self.old_copies.extend(copies);
+    }
+
+    /// Takes over what was found out about transfers that are to run.
+    pub(super) fn finish_preparing(&mut self, results: Vec<(u64, Result<Prepared, End>)>) {
+        let mut results: HashMap<_, _> = results.into_iter().collect();
+        let mut reserved: HashMap<Target, Space> = HashMap::new();
+        let mut changed = Vec::new();
+        for id in self.entries.keys().copied().collect::<Vec<_>>() {
+            if let Some(result) = results.remove(&id)
+                && self.take_prepared(id, result, &reserved)
+            {
+                changed.push(id);
+            }
+            let Some(entry) = self.entries.get(&id) else {
+                continue;
+            };
+            if let Some((space, target)) = &entry.prepared {
+                let space = match &entry.run {
+                    Some(run) => space.after(run.written()),
+                    None => *space,
+                };
+                reserved
+                    .entry(target.clone())
+                    .or_default()
+                    .follow_with(space);
+            }
+        }
+        self.save_entries(&changed);
+    }
+
+    /// Returns whether something has to be saved.
+    fn take_prepared(
+        &mut self,
+        id: u64,
+        result: Result<Prepared, End>,
+        reserved: &HashMap<Target, Space>,
+    ) -> bool {
+        // If it isn't there, the user has changed something in the meantime.
+        let is_current = |entry: &mut Entry| entry.preparing.take().is_some();
+        if !self.entries.get_mut(&id).is_some_and(is_current) {
+            return false;
+        }
+        let Prepared {
+            survey,
+            total,
+            target,
+            free,
+        } = match result {
+            Ok(prepared) => prepared,
+            Err(End::Failed(error)) => return self.fail(id, error),
+            // It has another turn once the device can be used.
+            Err(End::Stopped | End::Unplugged | End::Locked) => return false,
+        };
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
+        (entry.saved.total_files, entry.saved.total_bytes) = total;
+        if entry.saved.decision.is_none() && survey.conflicts > 0 {
+            let outcome = entry.outcome();
+            outcome.conflicts = survey.conflicts;
+            outcome.first_conflict = survey.first_conflict;
+            return self.apply(id, Event::Conflict);
+        }
+        let mut all = reserved.get(&target).copied().unwrap_or_default();
+        all.follow_with(survey.space);
+        if survey.space.needed() > 0 && all.needed() > free {
+            return self.fail(
+                id,
+                TransferError::NotEnoughSpace {
+                    needed: all.needed(),
+                    available: free,
+                },
+            );
+        }
+        entry.prepared = Some((survey.space, target));
+        false
+    }
+
+    fn fail(&mut self, id: u64, error: TransferError) -> bool {
+        if !self.apply(id, Event::Fail) {
+            return false;
+        }
+        if let Some(entry) = self.entry(id) {
+            entry.outcome().error = Some(error);
+        }
+        true
+    }
+
+    /// Notes an unfinished copy that is about to be created.
+    pub(super) fn begin(&mut self, id: u64, copy: Unfinished) {
+        if let Some(entry) = self.entry(id) {
+            entry.begin(copy.clone());
+            self.save(&[Record::Begin { id, copy }], false);
+        }
+    }
+
+    /// Notes a copied file. Returns whether that is saved.
+    pub(super) fn add_file(&mut self, id: u64, file: SavedFile) -> bool {
+        // Losing the others in a power failure costs time, but no file.
+        let is_flushed = file.original_is != OriginalIs::Copied;
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
+        entry.add_file(file.clone());
+        self.save(&[Record::File { id, file }], is_flushed)
+    }
+
+    /// Notes that the last thing left to delete is the folder itself.
+    pub(super) fn set_emptied(&mut self, id: u64) -> bool {
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
+        entry.saved.is_emptied = true;
+        let record = entry.record();
+        self.save(&[record], true)
+    }
+
+    /// Notes something else about a transfer, which is saved with its next state.
+    pub(super) fn note(&mut self, id: u64, note: impl FnOnce(&mut TransferOutcome)) {
+        if let Some(entry) = self.entry(id) {
+            note(entry.outcome());
+        }
+    }
+
+    /// An unfinished copy is gone, or has to stay as it is.
+    pub(super) fn forget_unfinished(&mut self, id: u64, copies: &[Unfinished]) {
+        if let Some(entry) = self.entry(id) {
+            entry.saved.unfinished.retain(|copy| !copies.contains(copy));
+        }
+    }
+
+    /// Keeps only some of the unfinished copies.
+    pub(super) fn retain_unfinished(&mut self, id: u64, keep: impl Fn(&Unfinished) -> bool) {
+        if let Some(entry) = self.entry(id) {
+            entry.saved.unfinished.retain(keep);
+        }
+    }
+
+    /// The original isn't what it was when it was added. The next attempt takes it as it
+    /// is.
+    pub(super) fn set_original(&mut self, id: u64, route: Route) {
+        if let Some(entry) = self.entry(id) {
+            entry.saved.route = Arc::new(route);
+        }
+    }
+
+    pub(super) fn finish_cleaning(&mut self, id: u64) {
+        let Some(entry) = self.entries.get(&id) else {
+            return;
+        };
+        if entry.saved.is_cleared && entry.saved.unfinished.is_empty() {
+            self.entries.remove(&id);
+            self.save(&[Record::Remove { ids: vec![id] }], true);
+        } else {
+            self.save_entries(&[id]);
+        }
+        self.forget_if_over();
+    }
+
+    /// A transfer that had its turn is over, for now or for good.
+    pub(super) fn finish(&mut self, id: u64, end: Result<(), End>) {
+        self.read_progress(id, None);
+        self.running.remove(&id);
+        let Some(entry) = self.entry(id) else {
+            return;
+        };
+        let Some(run) = entry.run.take() else {
+            return;
+        };
+        entry.prepared = None;
+        let has_advanced = entry.files.len() > run.files_before
+            // Only a copy to the Mac continues in the middle of a file.
+            || matches!(*entry.saved.route, Route::ToMac { .. }) && run.transferred > 0;
+        entry.attempts = if has_advanced { 0 } else { entry.attempts + 1 };
+        let is_undecided = entry.saved.decision.is_none();
+        let attempts = entry.attempts;
+        let outcome = entry.outcome();
+        let event = match end {
+            Ok(()) if is_undecided && outcome.skipped > 0 => {
+                outcome.conflicts = std::mem::take(&mut outcome.skipped);
+                Event::Conflict
+            }
+            Ok(()) if outcome.failed > 0 => Event::Fail,
+            Ok(()) => Event::Finish,
+            Err(End::Failed(error)) => {
+                outcome.error = Some(error);
+                Event::Fail
+            }
+            Err(End::Stopped) => Event::Quit,
+            Err(End::Unplugged | End::Locked) if attempts >= MAX_ATTEMPTS => {
+                outcome.error = Some(TransferError::Device {
+                    detail: "the connection ends each time".into(),
+                });
+                Event::Fail
+            }
+            Err(End::Unplugged) => Event::Unplug,
+            Err(End::Locked) => Event::Lock,
+        };
+        // What the user wanted comes first, unless everything is done anyway.
+        let event = match (run.wish, event) {
+            (_, Event::Finish) => Event::Finish,
+            (Some(Wish::Cancel), _) => Event::Cancel,
+            (Some(Wish::Pause), Event::Quit | Event::Unplug | Event::Lock) => Event::Pause,
+            (_, event) => event,
+        };
+        self.apply(id, event);
+        self.follow_link(id);
+        self.save_entries(&[id]);
+        self.forget_if_over();
+    }
+
+    /// Something went wrong that never should. The transfers of this task fail, so that
+    /// it doesn't happen again and again.
+    pub(super) fn fail_task(&mut self, ids: &[u64]) {
+        for id in ids {
+            if self.running.contains(id) {
+                self.finish(*id, Err(End::Failed(TransferError::Internal)));
+                continue;
+            }
+            let is_preparing = |entry: &mut Entry| entry.preparing.take().is_some();
+            if self.entries.get_mut(id).is_some_and(is_preparing) {
+                self.fail(*id, TransferError::Internal);
+            }
+        }
+        self.save_entries(ids);
+    }
+
+    /// Takes over the progress of a running transfer. `now` counts from any moment.
+    fn read_progress(&mut self, id: u64, now: Option<Duration>) {
+        let run = self.entries.get(&id).and_then(|entry| entry.run.as_ref());
+        let Some(progress) = run.and_then(Running::progress) else {
+            return;
+        };
+        let Some(entry) = self.entry(id) else {
+            return;
+        };
+        (entry.saved.total_files, entry.saved.total_bytes) =
+            (progress.total_files, progress.total_bytes);
+        (entry.files_done, entry.bytes) = (progress.files, progress.bytes);
+        if let Some(run) = &mut entry.run {
+            run.transferred = progress.transferred;
+            if let Some(now) = now {
+                let missing = progress.total_bytes.saturating_sub(progress.bytes);
+                entry.speed = run.pace.update(now, progress.transferred, missing);
+            }
+        }
+        if progress.bytes >= progress.total_bytes {
+            self.apply(id, Event::Arrive);
+        }
+    }
+
+    /// The first snapshot that shows everything that has happened.
+    #[cfg(test)]
+    pub(super) fn next_revision(&self) -> u64 {
+        self.revision + u64::from(self.is_changed)
+    }
+
+    /// Whether nothing happens until something changes.
+    #[cfg(test)]
+    pub(super) fn is_idle(&self) -> bool {
+        let has_task = |device| self.find_task(device).is_some();
+        self.workers.is_empty() && !self.devices.iter().any(has_task)
+    }
+
+    /// Whether [`snapshot`](Self::snapshot) could have something new.
+    pub(super) fn has_news(&self) -> bool {
+        self.is_changed || self.is_running()
+    }
+
+    /// The state to tell the app, if there is something new.
+    pub(super) fn snapshot(&mut self, now: Duration) -> Option<QueueSnapshot> {
+        for id in self.running.iter().copied().collect::<Vec<_>>() {
+            self.read_progress(id, Some(now));
+        }
+        if !std::mem::take(&mut self.is_changed) {
+            return None;
+        }
+        self.revision += 1;
+        let entries = self.entries.values();
+        Some(QueueSnapshot {
+            revision: self.revision,
+            transfers: entries
+                .filter(|entry| !entry.saved.is_cleared)
+                .map(Entry::transfer)
+                .collect(),
+            is_unsaved: self.is_unsaved,
+        })
+    }
+}
+
+/// Whether a transfer is about a single file, and that was copied.
+fn is_complete(route: &Route, has_copied: impl Fn(&str) -> bool) -> bool {
+    match route {
+        Route::ToMac { original, kind, .. } => {
+            matches!(kind, EntryKind::File { .. }) && has_copied(&original.to_string())
+        }
+        // A file in a folder has the folder's name before its own.
+        Route::ToDevice { original, .. } => {
+            let name = original.file_name().and_then(|name| name.to_str());
+            name.is_some_and(has_copied)
+        }
+    }
+}
+
+enum Next {
+    Clean(u64),
+    Prepare(Vec<u64>),
+    Run(u64),
+}
+
+impl Job {
+    /// Whether there is nothing left to do, although nobody has noted that.
+    pub(super) fn is_complete(&self) -> bool {
+        is_complete(&self.route, |path| self.files.contains_key(path))
+    }
+}
+
+impl Entry {
+    fn begin(&mut self, copy: Unfinished) {
+        let mut copy = copy;
+        // On the Mac, the name of the unfinished copy is the same each time.
+        if let Temporary::Mac { .. } = copy.temporary {
+            let unfinished = &mut self.saved.unfinished;
+            let known = unfinished.len();
+            unfinished.retain(|other| other.original.path != copy.original.path);
+            copy.is_repeated |= unfinished.len() < known;
+        }
+        self.saved.unfinished.push(copy);
+    }
+}
+
+impl Running {
+    fn progress(&self) -> Option<Progress> {
+        *self.cell.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn written(&self) -> u64 {
+        self.progress().map_or(0, |progress| progress.transferred)
+    }
+}

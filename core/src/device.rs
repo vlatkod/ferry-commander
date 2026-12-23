@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::Error;
 
 /// Identifies one physical phone, even next to another of the same model.
@@ -34,7 +36,8 @@ impl DeviceId {
         Self(key.to_owned())
     }
 
-    /// The whole ID. It can hold the serial number, so don't log or store it.
+    /// The whole ID. It can hold the serial number, so don't log it. The only file that
+    /// may hold it is the transfer queue, which nobody else can read.
     pub(crate) fn key(&self) -> &str {
         &self.0
     }
@@ -129,8 +132,8 @@ impl From<Result<Vec<Storage>, Error>> for DeviceStatus {
 
 /// Identifies a storage while its device stays connected.
 ///
-/// Devices may number their storages differently next time, so don't save it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Devices may number their storages differently next time, so don't save it alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct StorageId(pub(crate) u64);
 
 #[cfg(feature = "stand-ins")]
@@ -143,7 +146,7 @@ impl StorageId {
 }
 
 /// One storage on a device, such as the internal storage or an SD card.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Storage {
     /// Tells this storage apart from the others on the same device.

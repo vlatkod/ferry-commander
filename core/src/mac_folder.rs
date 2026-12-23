@@ -22,6 +22,8 @@ use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, Stat, XattrF
 use rustix::io::Errno;
 
 use crate::device::stable_hash;
+use crate::follow::Guard;
+use crate::steps::step;
 use crate::{DateTime, DeviceId, DevicePath, OnConflict, PullError, StorageId};
 
 mod read;
@@ -170,6 +172,7 @@ impl MacFolder {
             len: 0,
             saved: 0,
             fate: Fate::Keep,
+            guard: None,
         };
         if let Some(old) = old {
             partial.hide_like(old)?;
@@ -180,6 +183,7 @@ impl MacFolder {
         if partial.note(len).is_err() {
             partial.fate = Fate::Remove;
         }
+        step("a partial file is there");
         Ok(partial)
     }
 
@@ -218,6 +222,77 @@ impl MacFolder {
             }
         }
         Ok(empty)
+    }
+
+    /// Removes what unfinished copies of one original have left, by its
+    /// [`Source::place`]. Returns the names of files that are called like one but aren't
+    /// marked as one. After a crash that can be the file that was to be replaced.
+    pub(crate) fn discard_unfinished(&self, place: u64) -> Result<Vec<String>, PullError> {
+        let flags = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let mut others = Vec::new();
+        for number in 0..4 {
+            let name = temporary_name(place, number);
+            let file = match rustix::fs::openat(&self.0, &*name, flags, Mode::empty()) {
+                Ok(file) => File::from(file),
+                Err(Errno::NOENT) => continue,
+                Err(_) => {
+                    others.push(name);
+                    continue;
+                }
+            };
+            // Another copy of the same original may be using it.
+            if let Err(TryLockError::WouldBlock) = file.try_lock() {
+                continue;
+            }
+            let Some(size) = self.size_if_temporary(&name, &file)? else {
+                others.push(name);
+                continue;
+            };
+            let start = format!("1 {place:016x} ");
+            let is_ours = read_note(&file).is_some_and(|note| note.starts_with(&start));
+            if is_ours || size == 0 {
+                rustix::fs::unlinkat(&self.0, &*name, AtFlags::empty())?;
+            } else {
+                others.push(name);
+            }
+        }
+        Ok(others)
+    }
+
+    /// Whether an unfinished copy of this original could be here.
+    pub(crate) fn has_unfinished(&self, place: u64) -> bool {
+        (0..4).any(|number| {
+            let found = self.stat(&temporary_name(place, number));
+            !matches!(found, Ok(None))
+        })
+    }
+
+    /// Whether a finished copy is still where it was put.
+    pub(crate) fn has_copy(&self, copy: &Placed, size: u64) -> Result<bool, Errno> {
+        let Some(stat) = self.stat(&copy.name)? else {
+            return Ok(false);
+        };
+        let is_file = FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile;
+        // Some disks give an empty file a new number each time.
+        let is_same = size == 0 || identity(&stat) == copy.identity;
+        Ok(is_file && is_same && u64::try_from(stat.st_size) == Ok(size))
+    }
+
+    /// Whether the file with this name could be a copy with this size and date.
+    pub(crate) fn looks_like(&self, name: &str, size: u64, modified: Option<DateTime>) -> bool {
+        let date = modified.and_then(|date| system_time(date, &TimeZone::try_system().ok()?));
+        let (Some(date), Ok(Some(file))) = (date, self.original(name)) else {
+            return false;
+        };
+        let distance = |found: SystemTime| {
+            let distance = found.duration_since(date);
+            distance.unwrap_or_else(|error| error.duration())
+        };
+        // FAT32 only stores every second second.
+        file.version().size() == size
+            && file
+                .modified()
+                .is_some_and(|found| distance(found) <= Duration::from_secs(2))
     }
 
     fn create_unfinished(
@@ -348,7 +423,7 @@ impl MacFolder {
 
     /// Waits until names given or removed in this folder are on the disk.
     fn flush(&self) -> Result<(), PullError> {
-        flush(&self.0)
+        Ok(flush(&self.0)?)
     }
 }
 
@@ -448,8 +523,12 @@ impl Source {
         }
     }
 
+    pub(crate) fn place(&self) -> u64 {
+        self.place
+    }
+
     fn temporary_name(&self, number: u32) -> String {
-        format!(".tether-{:016x}-{number}.partial", self.place)
+        temporary_name(self.place, number)
     }
 
     fn record(&self, len: u64) -> String {
@@ -471,6 +550,10 @@ impl Source {
     }
 }
 
+fn temporary_name(place: u64, number: u32) -> String {
+    format!(".tether-{place:016x}-{number}.partial")
+}
+
 /// A copy that isn't complete yet, under a temporary name.
 ///
 /// When it is dropped, for whatever reason, what has arrived is kept to continue
@@ -486,6 +569,8 @@ pub(crate) struct Partial<'a> {
     /// Bytes that are safe on the disk and noted in the record.
     saved: u64,
     fate: Fate,
+    /// Knows the files that must not be replaced.
+    guard: Option<Guard<'a>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -504,7 +589,12 @@ pub(crate) struct Placed {
     pub(crate) identity: (u64, u64),
 }
 
-impl Partial<'_> {
+impl<'a> Partial<'a> {
+    /// Protects the copies that are made at the same time or have been made before.
+    pub(crate) fn guard(&mut self, guard: Guard<'a>) {
+        self.guard = Some(guard);
+    }
+
     pub(crate) fn len(&self) -> u64 {
         self.len
     }
@@ -521,6 +611,7 @@ impl Partial<'_> {
             return Err(error.into());
         }
         self.len += bytes.len() as u64;
+        step("bytes were written");
         if self.len - self.saved >= SAVE_EVERY {
             self.save()?;
         }
@@ -579,12 +670,17 @@ impl Partial<'_> {
             .and_then(|date| system_time(date, &TimeZone::try_system().ok()?))
             .is_some_and(|date| self.file.set_modified(date).is_ok());
         flush(&self.file)?;
+        step("the copy is complete");
         if !self.folder.is_at(&self.name, &self.file)? {
             return Err(PullError::Disk {
                 detail: "the temporary file was moved or replaced".into(),
             });
         }
 
+        // Held until this copy is known, so that another one that ends at the same time
+        // can't take its name.
+        let guard = self.guard;
+        let mut made = guard.map(|guard| guard.written.made());
         let mut name = name.to_owned();
         let original = name.clone();
         let mut number = 2;
@@ -596,7 +692,12 @@ impl Partial<'_> {
                 Ok(()) => break,
                 Err(Errno::EXIST) if on_conflict == OnConflict::Skip => return Ok(None),
                 Err(Errno::EXIST) if on_conflict == OnConflict::Replace => {
-                    self.replace(&name, size)?;
+                    self.replace(&name, size, |old| {
+                        let made = guard.zip(made.as_deref());
+                        made.is_some_and(|(guard, made)| {
+                            guard.keeps_file(made, self.folder, &name, old)
+                        })
+                    })?;
                     break;
                 }
                 Err(Errno::EXIST) if number < 10_000 => {
@@ -607,6 +708,7 @@ impl Partial<'_> {
             }
         }
         self.fate = Fate::Placed;
+        step("the copy has its name");
         // Only a note for ourselves, which means nothing on a finished file.
         let _ = rustix::fs::fremovexattr(&self.file, RECORD);
         self.folder.flush()?;
@@ -619,7 +721,11 @@ impl Partial<'_> {
                 detail: "the finished copy was changed or moved".into(),
             });
         }
-        let identity = identity(&rustix::fs::fstat(&self.file)?);
+        let file = Replaceable(rustix::fs::fstat(&self.file)?);
+        let identity = file.identity();
+        if let Some((guard, made)) = guard.zip(made.as_deref_mut()) {
+            made.add_file(self.folder.identity()?, &name, &file, guard.written.tick());
+        }
         Ok(Some(Placed {
             name,
             date_kept,
@@ -631,10 +737,18 @@ impl Partial<'_> {
     ///
     /// The two files trade their names in one step, so at every moment one of them
     /// has the final name and is complete. The old one is deleted at the very end.
-    fn replace(&self, name: &str, size: u64) -> Result<(), PullError> {
+    fn replace(
+        &self,
+        name: &str,
+        size: u64,
+        is_kept: impl Fn(&Replaceable) -> bool,
+    ) -> Result<(), PullError> {
         let folder = self.folder;
         // Nothing is there if only the name's companion was in the way.
         let old = folder.replaceable(name)?.ok_or(PullError::NameTaken)?;
+        if is_kept(&old) {
+            return Err(PullError::NameTaken);
+        }
         #[cfg(test)]
         faults::reach(faults::Moment::Replacing);
         let exchange = || {
@@ -690,6 +804,7 @@ impl Partial<'_> {
         }
         #[cfg(test)]
         faults::reach(faults::Moment::Exchanged);
+        step("the files have traded names");
         if self.file.metadata()?.len() != size || !folder.is_at(name, &self.file)? {
             return Err(PullError::Disk {
                 detail: format!(
@@ -700,6 +815,7 @@ impl Partial<'_> {
         }
         // The new file is safe, so failing to delete the old one costs only space.
         let _ = rustix::fs::unlinkat(&folder.0, &*self.name, AtFlags::empty());
+        step("the replaced file is deleted");
         Ok(())
     }
 
@@ -782,7 +898,7 @@ impl Partial<'_> {
             // What couldn't be written may be gone from memory too. Another try can
             // then succeed without having written it, so it would prove nothing.
             self.fate = Fate::Remove;
-            return Err(error);
+            return Err(error.into());
         }
         if self.fate == Fate::Keep {
             self.note(self.len)?;
@@ -883,16 +999,16 @@ fn is_unsupported(error: Errno) -> bool {
 }
 
 /// Waits until everything written is on the disk itself, not only in its cache.
-fn flush(file: impl rustix::fd::AsFd) -> Result<(), PullError> {
+pub(crate) fn flush(file: impl rustix::fd::AsFd) -> Result<(), Errno> {
     #[cfg(test)]
     faults::flush()?;
     #[cfg(target_vendor = "apple")]
     match rustix::fs::fcntl_fullfsync(&file) {
         // Some network drives only know the weaker kind.
         Err(error) if is_unsupported(error) => {}
-        result => return Ok(result?),
+        result => return result,
     }
-    Ok(rustix::fs::fsync(&file)?)
+    rustix::fs::fsync(&file)
 }
 
 /// The reverse of [`system_time`]: what a clock in this time zone showed.

@@ -1,0 +1,1028 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Copies and moves on a thread of its own, one transfer after the other for one device.
+
+use std::collections::HashSet;
+use std::io::ErrorKind;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError};
+
+use futures_executor::block_on;
+
+use super::board::{Block, Job, OldCopy, Prepared, Target, Task};
+use super::coordinator::Shared;
+use super::error::End;
+use super::record::{OriginalIs, SavedFile, Unfinished};
+use super::{QueueLeftover, Route, TransferError};
+use crate::follow::{Follow, Guard, Stamp, Survey, Temporary, Version};
+use crate::mac_folder::MacItem;
+use crate::moving::delete_empty_mac_folder;
+use crate::pull::PullPlan;
+use crate::push::{Known, PushPlan};
+use crate::transport::BoxFuture;
+use crate::{
+    DateTime, DeviceId, DevicePath, EntryKind, Error, FileResult, KeptReason, LeftOut, Leftover,
+    LeftoverKind, MacFolder, OnConflict, Progress, PullError, PullRequest, PulledFile, PushRequest,
+    PushResult, PushedFile, Session, Storage, StorageId,
+};
+
+/// Works until there is nothing left to do for this device.
+pub(super) fn work(shared: &Arc<Shared>, device: &DeviceId) {
+    let mut worker = Worker {
+        shared,
+        device,
+        link: None,
+        opens: 0,
+        known: None,
+    };
+    loop {
+        let task = shared.board().next_task(device);
+        let Some(task) = task else {
+            // The coordinator may be waiting for this thread, or have something new.
+            shared.alarm.ring();
+            return;
+        };
+        let ids: Vec<_> = match &task {
+            Task::Clean(job) | Task::Run(job) => vec![job.id],
+            Task::Prepare(jobs) => jobs.iter().map(|job| job.id).collect(),
+        };
+        // One transfer must not take the others with it.
+        let done = catch_unwind(AssertUnwindSafe(|| block_on(worker.perform(task))));
+        if done.is_err() {
+            worker.known = None;
+            shared.board().fail_task(&ids);
+        }
+        shared.alarm.ring();
+    }
+}
+
+struct Worker<'a> {
+    shared: &'a Shared,
+    device: &'a DeviceId,
+    link: Option<Link>,
+    /// The number of the connection that was used last. The watch may have opened a new
+    /// one by now.
+    opens: u64,
+    /// The names in the folder that the last upload went to.
+    known: Option<Known>,
+}
+
+#[derive(Clone)]
+struct Link {
+    session: Arc<Session>,
+    storages: Vec<Storage>,
+}
+
+/// A folder on the Mac together with the right to use it.
+struct OpenFolder {
+    folder: MacFolder,
+    _access: Box<dyn Send>,
+}
+
+impl Worker<'_> {
+    async fn perform(&mut self, task: Task) {
+        match task {
+            Task::Clean(job) => {
+                self.clean(&job).await;
+                self.shared.board().finish_cleaning(job.id);
+            }
+            Task::Prepare(jobs) => {
+                // Free space may have changed.
+                self.link = None;
+                let mut results = Vec::with_capacity(jobs.len());
+                let mut end = None;
+                for job in &jobs {
+                    let result = match &end {
+                        Some(end) => Err(End::clone(end)),
+                        None => self.prepare(job).await,
+                    };
+                    if let Err(error @ (End::Stopped | End::Unplugged | End::Locked)) = &result {
+                        end = Some(error.clone());
+                    }
+                    results.push((job.id, result));
+                }
+                if let Some(end) = &end {
+                    self.report(end);
+                }
+                self.shared.board().finish_preparing(results);
+            }
+            Task::Run(job) => {
+                let end = self.run(&job).await;
+                if let Err(end) = &end {
+                    self.report(end);
+                }
+                self.shared.board().finish(job.id, end);
+            }
+        }
+    }
+
+    /// The device's open session. This never opens one: the watch does that, unless the
+    /// user has ejected the device.
+    async fn link(&mut self) -> Result<Link, End> {
+        let (session, opens) = self.shared.manager.opened(self.device).await;
+        self.opens = opens;
+        let session = session.ok_or(End::Unplugged)?;
+        if let Some(link) = &self.link
+            && Arc::ptr_eq(&link.session, &session)
+        {
+            return Ok(link.clone());
+        }
+        self.known = None;
+        let storages = session.storages().await?;
+        Ok(self.link.insert(Link { session, storages }).clone())
+    }
+
+    /// Lets the queue know what a copy has found out about its device.
+    fn report(&mut self, end: &End) {
+        let block = match end {
+            End::Unplugged => Block::Connection(self.opens),
+            End::Locked => Block::Locked(self.shared.source.check_now()),
+            End::Stopped | End::Failed(_) => return,
+        };
+        self.link = None;
+        self.known = None;
+        self.shared.board().block(self.device, block);
+    }
+
+    fn open(&self, path: &Path) -> Result<OpenFolder, TransferError> {
+        let access = (self.shared.access)(path).ok_or(TransferError::NoAccess)?;
+        let folder = MacFolder::open(path).map_err(|error| {
+            match std::fs::read_dir(path).map_err(|error| error.kind()) {
+                Err(ErrorKind::NotFound | ErrorKind::NotADirectory) => TransferError::TargetMissing,
+                Err(ErrorKind::PermissionDenied) => TransferError::NoAccess,
+                _ => match End::from(error) {
+                    End::Failed(error) => error,
+                    _ => TransferError::Internal,
+                },
+            }
+        })?;
+        Ok(OpenFolder {
+            folder,
+            _access: access,
+        })
+    }
+
+    /// Opens the folder that holds an original on the Mac.
+    fn open_original<'p>(&self, path: &'p Path) -> Result<(OpenFolder, &'p str), TransferError> {
+        let name = path.file_name().and_then(|name| name.to_str());
+        let (parent, name) = path.parent().zip(name).ok_or(TransferError::Internal)?;
+        match self.open(parent) {
+            Err(TransferError::TargetMissing) => Err(TransferError::OriginalMissing),
+            folder => Ok((folder?, name)),
+        }
+    }
+
+    /// Finds out what a transfer needs. Changes nothing but the notes about an earlier
+    /// attempt.
+    async fn prepare(&mut self, job: &Job) -> Result<Prepared, End> {
+        let mut link = self.link().await?;
+        let storage = find_storage(&link.storages, &job.storage)?;
+        if job.is_complete() {
+            return Ok(Prepared {
+                survey: Survey::default(),
+                total: (1, 0),
+                target: Target::Device(self.device.clone(), storage.id),
+                free: 0,
+            });
+        }
+        match &*job.route {
+            Route::ToMac {
+                original,
+                kind,
+                modified,
+                into,
+            } => {
+                let folder = self.open(into)?;
+                let into = &folder.folder;
+                let mut done = job.files.clone();
+                for file in self.settle(job, original, into) {
+                    done.insert(file.path.clone(), file);
+                }
+                let plan = plan_pull(&link.session, storage.id, original, *kind, *modified, job);
+                let plan = match plan.await {
+                    Err(error) if is_moved_away(job, &error) => PullPlan::nothing(),
+                    plan => plan?,
+                };
+                let request = PullRequest {
+                    storage: storage.id,
+                    path: original,
+                    into,
+                    on_conflict: job.decision.unwrap_or(OnConflict::Skip),
+                };
+                let is_single = matches!(kind, EntryKind::File { .. }) && !done.is_empty();
+                let is_done = |file: &Version| is_single || is_same(done.get(&file.path), file);
+                let survey = link.session.survey_pull(request, &plan, &is_done)?;
+                Ok(Prepared {
+                    survey,
+                    total: plan.total(),
+                    target: Target::Mac(into.identity()?.0),
+                    free: into.free()?,
+                })
+            }
+            Route::ToDevice { original, into } => {
+                let prepared = |survey, total| Prepared {
+                    survey,
+                    total,
+                    target: Target::Device(self.device.clone(), storage.id),
+                    free: storage.free,
+                };
+                let is_done = |file: &Version| is_same(job.files.get(&file.path), file);
+                let opened = self.open_original(original).map_err(End::Failed);
+                let plan = opened.and_then(|(from, name)| {
+                    Ok((PushPlan::new(&from.folder, name, &job.stop)?, from, name))
+                });
+                let (plan, from, name) = match plan {
+                    Ok(plan) => plan,
+                    Err(error) if is_moved_away(job, &error) => {
+                        return Ok(prepared(Survey::default(), (0, 0)));
+                    }
+                    Err(error) => return Err(error),
+                };
+                let request = PushRequest {
+                    from: &from.folder,
+                    name,
+                    storage: storage.id,
+                    into,
+                    on_conflict: job.decision.unwrap_or(OnConflict::Skip),
+                };
+                let session = &mut link.session;
+                let known = Some(&mut self.known);
+                let survey = session.survey_push(request, &plan, &is_done, known).await;
+                Ok(prepared(survey?.0, plan.total()))
+            }
+        }
+    }
+
+    #[expect(clippy::too_many_lines, reason = "two directions, step by step")]
+    async fn run(&mut self, job: &Job) -> Result<(), End> {
+        if job.is_complete() {
+            return Ok(());
+        }
+        let link = self.link().await?;
+        let storage = find_storage(&link.storages, &job.storage)?.id;
+        let replaces = job.decision == Some(OnConflict::Replace);
+        if replaces {
+            self.remember_copies(&link, matches!(*job.route, Route::ToDevice { .. }));
+        }
+        let mut progress = |progress: Progress| {
+            // Only the snapshot reads this, and it never waits meanwhile.
+            *job.cell.lock().unwrap_or_else(PoisonError::into_inner) = Some(progress);
+            self.shared.alarm.ring();
+        };
+        let written = Arc::clone(&self.shared.board().written);
+        let guard = Guard {
+            written: &written,
+            decided: job.decided,
+        };
+        let mut follower = Follower {
+            shared: self.shared,
+            session: &link.session,
+            job,
+            from: None,
+            staying: Staying::default(),
+            wrong_original: None,
+        };
+        match &*job.route {
+            Route::ToMac {
+                original,
+                kind,
+                modified,
+                into,
+            } => {
+                let folder = self.open(into)?;
+                let plan = plan_pull(&link.session, storage, original, *kind, *modified, job);
+                let plan = match plan.await {
+                    Err(error) if is_moved_away(job, &error) => return Ok(()),
+                    plan => plan?,
+                };
+                let request = PullRequest {
+                    storage,
+                    path: original,
+                    into: &folder.folder,
+                    on_conflict: job.decision.unwrap_or(OnConflict::Skip),
+                };
+                let folders = plan.paths();
+                let report = link
+                    .session
+                    .pull_planned(
+                        request,
+                        plan,
+                        &job.stop,
+                        &mut progress,
+                        guard,
+                        &mut follower,
+                    )
+                    .await?;
+                if let Some(file) = follower.wrong_original.take() {
+                    let route = Route::ToMac {
+                        original: original.clone(),
+                        kind: EntryKind::File { size: file.size },
+                        modified: file.stamp.device(),
+                        into: into.clone(),
+                    };
+                    self.shared.board().set_original(job.id, route);
+                }
+                for folder in report.incomplete_folders() {
+                    follower.add_problem(folder.folder.to_string(), folder.reason.clone().into());
+                }
+                if let Some(error) = report.ended {
+                    return Err(error.into());
+                }
+                if job.moves {
+                    let folders = folders.iter().map(ToString::to_string).collect();
+                    follower.delete_folders(folders, storage).await?;
+                }
+            }
+            Route::ToDevice { original, into } => {
+                let opened = self.open_original(original).map_err(End::Failed);
+                let plan = opened.and_then(|(from, name)| {
+                    Ok((PushPlan::new(&from.folder, name, &job.stop)?, from, name))
+                });
+                let (plan, from, name) = match plan {
+                    Err(error) if is_moved_away(job, &error) => return Ok(()),
+                    plan => plan?,
+                };
+                follower.from = Some(&from.folder);
+                let request = PushRequest {
+                    from: &from.folder,
+                    name,
+                    storage,
+                    into,
+                    on_conflict: job.decision.unwrap_or(OnConflict::Skip),
+                };
+                let folders = plan.paths();
+                let report = link
+                    .session
+                    .push_planned(
+                        request,
+                        plan,
+                        &job.stop,
+                        &mut progress,
+                        guard,
+                        &mut follower,
+                        Some(&mut self.known),
+                    )
+                    .await?;
+                for folder in report.incomplete_folders() {
+                    let path = folder.folder.to_string_lossy().into_owned();
+                    follower.add_problem(path, folder.reason.clone().into());
+                }
+                self.shared.board().note(job.id, |outcome| {
+                    for leftover in report.earlier_leftovers() {
+                        outcome.add_leftover(leftover.clone().into());
+                    }
+                });
+                if let Some(error) = report.ended {
+                    return Err(error.into());
+                }
+                if job.moves {
+                    let folders = folders.iter();
+                    let folders = folders.map(|path| path.to_string_lossy().into_owned());
+                    follower.delete_folders(folders.collect(), storage).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Recognises files that were complete when the app or the Mac crashed, before the
+    /// queue heard of it. Their names were free when they were begun, or they wouldn't
+    /// have been.
+    fn settle(&self, job: &Job, original: &DevicePath, into: &MacFolder) -> Vec<Version> {
+        let mut settled = Vec::new();
+        if !matches!(job.decision, None | Some(OnConflict::Skip)) {
+            return settled;
+        }
+        for copy in &job.unfinished {
+            let Temporary::Mac { place } = copy.temporary else {
+                continue;
+            };
+            let Some((folders, name)) = place_on_mac(original, &copy.original.path) else {
+                continue;
+            };
+            let Ok(Below::Folder(folder)) = open_below(into, &folders) else {
+                continue;
+            };
+            let folder = folder.as_ref().unwrap_or(into);
+            let date = copy.original.stamp.device();
+            if folder.has_unfinished(place) || !folder.looks_like(&name, copy.original.size, date) {
+                continue;
+            }
+            let path = [folders, vec![name]].concat().join("/");
+            self.add_settled(job, copy, path);
+            settled.push(copy.original.clone());
+        }
+        settled
+    }
+
+    fn add_settled(&self, job: &Job, copy: &Unfinished, path: String) {
+        let mut board = self.shared.board();
+        let file = SavedFile {
+            original: copy.original.clone(),
+            copy: path,
+            at: board.written.tick(),
+            original_is: if job.moves {
+                OriginalIs::Kept(KeptReason::Interrupted)
+            } else {
+                OriginalIs::Copied
+            },
+        };
+        board.add_file(job.id, file);
+    }
+
+    /// Finds copies from before a restart again, so that nothing replaces them.
+    fn remember_copies(&self, link: &Link, is_on_device: bool) {
+        let device = is_on_device.then_some(self.device);
+        let (copies, written) = {
+            let mut board = self.shared.board();
+            let copies = board.take_old_copies(device);
+            (copies, Arc::clone(&board.written))
+        };
+        let mut unknown = Vec::new();
+        let mut last: Option<(PathBuf, OpenFolder)> = None;
+        for copy in copies {
+            let is_known = match &*copy.route {
+                Route::ToDevice { .. } => {
+                    let storage = find_storage(&link.storages, &copy.storage);
+                    let path = DevicePath::new(&copy.copy);
+                    storage.ok().zip(path.ok()).is_some_and(|(storage, path)| {
+                        let name = link.session.written_name(storage.id, &path);
+                        written.made().add_path(name, copy.at);
+                        true
+                    })
+                }
+                Route::ToMac { into, .. } => {
+                    if last.as_ref().is_none_or(|(path, _)| path != into) {
+                        last = self.open(into).ok().map(|folder| (into.clone(), folder));
+                    }
+                    let into = last.as_ref().map(|(_, into)| &into.folder);
+                    into.is_some_and(|into| remember_copy(into, &copy, &written).is_ok())
+                }
+            };
+            if !is_known {
+                unknown.push(copy);
+            }
+        }
+        self.shared.board().return_old_copies(unknown);
+    }
+
+    /// Removes the unfinished copies that a transfer has noted, as far as that is
+    /// possible now.
+    async fn clean(&mut self, job: &Job) {
+        let mut done = Vec::new();
+        let mut leftovers = Vec::new();
+        for copy in &job.unfinished {
+            match (&copy.temporary, &*job.route) {
+                (Temporary::Mac { place }, Route::ToMac { original, into, .. }) => {
+                    // The next attempt continues it.
+                    if !job.is_over {
+                        continue;
+                    }
+                    let place_on_mac = place_on_mac(original, &copy.original.path);
+                    let Some((folders, _)) = place_on_mac else {
+                        done.push(copy.clone());
+                        continue;
+                    };
+                    let Ok(into_folder) = self.open(into) else {
+                        continue;
+                    };
+                    let Ok(Below::Folder(folder)) = open_below(&into_folder.folder, &folders)
+                    else {
+                        // Gone, or something else has its name.
+                        done.push(copy.clone());
+                        continue;
+                    };
+                    let folder = folder.as_ref().unwrap_or(&into_folder.folder);
+                    let Ok(others) = folder.discard_unfinished(*place) else {
+                        continue;
+                    };
+                    let path = into.join(folders.iter().collect::<PathBuf>());
+                    leftovers.extend(others.into_iter().map(|name| QueueLeftover::OnMac {
+                        path: path.join(name),
+                    }));
+                    done.push(copy.clone());
+                }
+                (Temporary::Device { folder, name }, Route::ToDevice { original, .. }) => {
+                    let removed = self.clean_device(job, copy, original, folder, name).await;
+                    match removed {
+                        Ok(leftover) => {
+                            leftovers.extend(leftover);
+                            done.push(copy.clone());
+                        }
+                        Err(End::Failed(_)) => {}
+                        Err(end) => {
+                            self.report(&end);
+                            break;
+                        }
+                    }
+                }
+                // Not something that this transfer could have noted.
+                _ => done.push(copy.clone()),
+            }
+        }
+        let mut board = self.shared.board();
+        board.forget_unfinished(job.id, &done);
+        board.note(job.id, |outcome| {
+            for leftover in leftovers {
+                outcome.add_leftover(leftover);
+            }
+        });
+    }
+
+    /// Removes an upload that was interrupted. Returns what is left of it.
+    async fn clean_device(
+        &mut self,
+        job: &Job,
+        copy: &Unfinished,
+        original: &Path,
+        folder: &str,
+        name: &str,
+    ) -> Result<Option<QueueLeftover>, End> {
+        let link = self.link().await?;
+        let storage = find_storage(&link.storages, &job.storage)?.id;
+        let into = DevicePath::new(folder)?;
+        let leftover = |kind| {
+            let path = into.child(name).ok();
+            path.map(|path| QueueLeftover::OnDevice { path, kind })
+        };
+        let there = match link.session.find_folder(storage, &into).await {
+            Ok(there) => link.session.names(there).await?,
+            // `remove_unfinished` finds out whether that is true.
+            Err(Error::NotFound) => None,
+            Err(error) => return Err(error.into()),
+        };
+        let has_original = self.has_mac_original(original, &copy.original);
+        if let Some(names) = there
+            && !names.contains_key(name)
+        {
+            // It has its final name, or it was never there.
+            let file = Path::new(&copy.original.path).file_name();
+            let file = file.and_then(|file| file.to_str()).unwrap_or_default();
+            let is_complete = names.get(file).is_some_and(|seen| {
+                !seen.is_folder && !seen.is_duplicate && seen.size == copy.original.size
+            });
+            let is_undecided = matches!(job.decision, None | Some(OnConflict::Skip));
+            if is_complete && is_undecided && !job.is_over && has_original {
+                let path = into.child(file)?.to_string();
+                self.add_settled(job, copy, path);
+            }
+            return Ok(None);
+        }
+        // It could be complete. Without the original, it would be the only one.
+        if !has_original {
+            return Ok(leftover(LeftoverKind::Unnamed));
+        }
+        self.known = None;
+        let removed = link.session.remove_unfinished(storage, &into, name).await?;
+        Ok(leftover(LeftoverKind::Incomplete).filter(|_| !removed))
+    }
+
+    /// Whether the Mac still has an original as it was.
+    fn has_mac_original(&self, original: &Path, version: &Version) -> bool {
+        let Ok((from, _)) = self.open_original(original) else {
+            return false;
+        };
+        let mut names: Vec<_> = version.path.split('/').map(String::from).collect();
+        let Some(name) = names.pop() else {
+            return false;
+        };
+        let Ok(Below::Folder(folder)) = open_below(&from.folder, &names) else {
+            return false;
+        };
+        let item = folder.as_ref().unwrap_or(&from.folder).item(&name);
+        matches!(item, Ok(Some(MacItem::File { size, modified }))
+            if size == version.size && Stamp::Mac(modified.0, modified.1) == version.stamp)
+    }
+}
+
+/// Notes what becomes of each file, and deletes its original if it is to be moved.
+struct Follower<'a> {
+    shared: &'a Shared,
+    session: &'a Arc<Session>,
+    job: &'a Job,
+    /// The folder that holds the original, if that is on the Mac.
+    from: Option<&'a MacFolder>,
+    staying: Staying,
+    /// The file that is there instead of the one that was to be copied.
+    wrong_original: Option<Version>,
+}
+
+/// The folders that something certainly stays in. They are not looked at again, and only
+/// what keeps them is reported.
+#[derive(Default)]
+struct Staying(HashSet<String>);
+
+impl Staying {
+    /// Notes everything around this path.
+    fn add_parents(&mut self, path: &str) {
+        let mut path = path;
+        while let Some((parent, _)) = path.rsplit_once('/') {
+            if !self.0.insert(parent.into()) {
+                break;
+            }
+            path = parent;
+        }
+    }
+
+    fn add(&mut self, path: &str) {
+        self.add_parents(path);
+        self.0.insert(path.into());
+    }
+}
+
+impl Follower<'_> {
+    fn note_begin(&self, original: Version, temporary: Temporary) {
+        let copy = Unfinished {
+            original,
+            temporary,
+            is_repeated: false,
+        };
+        self.shared.board().begin(self.job.id, copy);
+    }
+
+    /// Notes a file that has arrived. `delete` turns the copy into a move.
+    async fn note_copy(
+        &mut self,
+        original: Version,
+        copy: String,
+        delete: impl Future<Output = Result<(), KeptReason>>,
+    ) {
+        let id = self.job.id;
+        let mut file = SavedFile {
+            original,
+            copy,
+            at: 0,
+            original_is: if self.job.moves {
+                OriginalIs::Leaving
+            } else {
+                OriginalIs::Copied
+            },
+        };
+        let is_saved = {
+            let mut board = self.shared.board();
+            file.at = board.written.tick();
+            board.add_file(id, file.clone())
+        };
+        if !self.job.moves {
+            return;
+        }
+        // Without the note, a restarted queue wouldn't know that there is a copy.
+        let deleted = if is_saved {
+            delete.await
+        } else {
+            Err(KeptReason::NotSaved)
+        };
+        if deleted.is_err() {
+            self.staying.add_parents(&file.original.path);
+        }
+        file.original_is = deleted.map_or_else(OriginalIs::Kept, |()| OriginalIs::Deleted);
+        self.shared.board().add_file(id, file);
+    }
+
+    fn note_skipped(&mut self, path: String) {
+        self.staying.add_parents(&path);
+        let mut board = self.shared.board();
+        board.note(self.job.id, |outcome| {
+            outcome.skipped += 1;
+            if self.job.decision.is_none() {
+                outcome.first_conflict.get_or_insert(path);
+            }
+        });
+    }
+
+    /// Notes a file that wasn't copied. If the whole copy has ended, it is just not done
+    /// yet.
+    fn note_failed(&mut self, path: String, error: End) {
+        self.staying.add_parents(&path);
+        if let End::Failed(error) = error {
+            let mut board = self.shared.board();
+            board.note(self.job.id, |outcome| outcome.add_failure(path, error));
+        }
+    }
+
+    /// Notes a folder that wasn't read or copied completely.
+    fn add_problem(&mut self, path: String, error: End) {
+        self.staying.add(&path);
+        self.note_failed(path, error);
+    }
+
+    /// Deletes the folders that are empty now. Each one comes after the one it is in.
+    async fn delete_folders(
+        &mut self,
+        folders: Vec<String>,
+        storage: StorageId,
+    ) -> Result<(), End> {
+        let top = folders.first().cloned();
+        for path in folders.into_iter().rev() {
+            if self.job.stop.is_stopped() {
+                return Err(End::Stopped);
+            }
+            if self.staying.0.contains(&path) {
+                continue;
+            }
+            // After this one, nothing shows any more that there was something to move.
+            let is_noted =
+                top.as_ref() != Some(&path) || self.shared.board().set_emptied(self.job.id);
+            let deleted = if !is_noted {
+                Err(KeptReason::NotSaved)
+            } else if let Some(from) = self.from {
+                delete_empty_mac_folder(from, Path::new(&path))
+            } else {
+                let path = DevicePath::new(&path)?;
+                self.session.delete_empty_folder(storage, &path).await
+            };
+            let Err(reason) = deleted else {
+                continue;
+            };
+            if self.from.is_none() {
+                // If the device is gone, the rest follows when it is back.
+                self.session.storages().await?;
+            }
+            self.staying.add(&path);
+            let mut board = self.shared.board();
+            board.note(self.job.id, |outcome| outcome.add_kept(path, reason));
+        }
+        Ok(())
+    }
+
+    fn forget_unfinished(&self, path: &str, is_gone: impl Fn(&Temporary) -> bool) {
+        // Also those that this run has noted.
+        self.shared.board().retain_unfinished(self.job.id, |copy| {
+            copy.original.path != path || !is_gone(&copy.temporary)
+        });
+    }
+}
+
+impl Follow<PulledFile> for Follower<'_> {
+    fn is_done(&self, original: &Version) -> bool {
+        is_same(self.job.files.get(&original.path), original)
+    }
+
+    fn begin(&mut self, original: Version, temporary: Temporary) -> bool {
+        // The user has decided about another file than this one. It may even be another
+        // phone with the same ID.
+        if let Route::ToMac {
+            kind: EntryKind::File { size },
+            modified,
+            ..
+        } = &*self.job.route
+            && self.job.decision == Some(OnConflict::Replace)
+            && (original.size != *size || original.stamp != Stamp::from(*modified))
+        {
+            self.wrong_original = Some(original);
+            return false;
+        }
+        self.note_begin(original, temporary);
+        true
+    }
+
+    fn end<'a>(
+        &'a mut self,
+        file: &'a PulledFile,
+        copies: Option<&'a MacFolder>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let path = file.folder.child(&file.name);
+            let path = path.map_or_else(|_| file.name.clone(), |path| path.to_string());
+            match &file.result {
+                FileResult::Complete(copy) => {
+                    let original = match &*self.job.route {
+                        Route::ToMac { original, .. } => original,
+                        Route::ToDevice { .. } => return,
+                    };
+                    let place = place_on_mac(original, &path);
+                    let mut place = place.map_or_else(Vec::new, |(folders, _)| folders);
+                    place.push(copy.name().into());
+                    let session = self.session;
+                    let delete = async {
+                        let copies = copies.ok_or(KeptReason::Problem)?;
+                        session.delete_original(copy, copies).await
+                    };
+                    self.note_copy(copy.version(), place.join("/"), delete)
+                        .await;
+                }
+                FileResult::Skipped => {
+                    self.forget_unfinished(&path, |_| true);
+                    self.note_skipped(path);
+                }
+                FileResult::NotCopied(error) => self.note_failed(path, error.clone().into()),
+            }
+        })
+    }
+}
+
+impl Follow<PushedFile> for Follower<'_> {
+    fn is_done(&self, original: &Version) -> bool {
+        is_same(self.job.files.get(&original.path), original)
+    }
+
+    fn begin(&mut self, original: Version, temporary: Temporary) -> bool {
+        self.note_begin(original, temporary);
+        true
+    }
+
+    fn end<'a>(&'a mut self, file: &'a PushedFile, _: Option<&'a MacFolder>) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let path = file.original.to_string_lossy().into_owned();
+            if !matches!(file.result, PushResult::Complete(_)) {
+                // An upload that may still be there is removed later.
+                let is_left = |folder: &str, name: &str| {
+                    let mut left = file.leftovers.iter();
+                    left.any(|left| {
+                        left.kind == LeftoverKind::Incomplete
+                            && left.path.split().is_some_and(|(parent, left)| {
+                                parent.to_string() == folder && left == name
+                            })
+                    })
+                };
+                self.forget_unfinished(&path, |temporary| match temporary {
+                    Temporary::Device { folder, name } => !is_left(folder, name),
+                    Temporary::Mac { .. } => true,
+                });
+            }
+            // The queue takes care of the incomplete ones, and says so if it can't.
+            let others = file.leftovers.iter();
+            let others = others.filter(|left| left.kind != LeftoverKind::Incomplete);
+            self.shared.board().note(self.job.id, |outcome| {
+                for leftover in others {
+                    outcome.add_leftover(leftover.clone().into());
+                }
+            });
+            match &file.result {
+                PushResult::Complete(copy) => {
+                    let (session, from) = (self.session, self.from);
+                    let delete = async {
+                        let from = from.ok_or(KeptReason::Problem)?;
+                        session
+                            .delete_mac_original(copy, from, &file.original)
+                            .await
+                    };
+                    let place = copy.path().to_string();
+                    self.note_copy(copy.version(&file.original), place, delete)
+                        .await;
+                }
+                PushResult::Skipped => self.note_skipped(path),
+                PushResult::LeftOut(LeftOut::MacOnly) => {}
+                PushResult::LeftOut(_) => {
+                    self.staying.add_parents(&path);
+                    let mut board = self.shared.board();
+                    board.note(self.job.id, |outcome| outcome.left_out += 1);
+                }
+                PushResult::NotCopied(error) => self.note_failed(path, error.clone().into()),
+            }
+        })
+    }
+}
+
+impl From<Leftover> for QueueLeftover {
+    fn from(leftover: Leftover) -> Self {
+        Self::OnDevice {
+            path: leftover.path,
+            kind: leftover.kind,
+        }
+    }
+}
+
+impl From<TransferError> for End {
+    fn from(error: TransferError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+fn is_same(done: Option<&Version>, file: &Version) -> bool {
+    file.stamp != Stamp::Unknown && done == Some(file)
+}
+
+/// Whether an original is gone because everything in it was moved.
+fn is_moved_away(job: &Job, error: &End) -> bool {
+    job.is_emptied && *error == End::Failed(TransferError::OriginalMissing)
+}
+
+async fn plan_pull(
+    session: &Arc<Session>,
+    storage: StorageId,
+    path: &DevicePath,
+    kind: EntryKind,
+    modified: Option<DateTime>,
+    job: &Job,
+) -> Result<PullPlan, End> {
+    if let (EntryKind::File { size }, Some((folder, name))) = (kind, path.split()) {
+        // The copy itself asks for the file, so that isn't necessary now.
+        return Ok(PullPlan::file(folder, name.into(), size, modified));
+    }
+    Ok(session.plan_pull(storage, path, &job.stop).await?)
+}
+
+/// Finds the storage that a transfer is about. Devices may number them anew.
+fn find_storage<'a>(storages: &'a [Storage], wanted: &Storage) -> Result<&'a Storage, End> {
+    let is_same = |storage: &&Storage| {
+        (&storage.name, storage.removable, storage.capacity)
+            == (&wanted.name, wanted.removable, wanted.capacity)
+    };
+    let same: Vec<_> = storages.iter().filter(is_same).collect();
+    if let [storage] = same[..] {
+        return Ok(storage);
+    }
+    let found = same.into_iter().find(|storage| storage.id == wanted.id);
+    found.ok_or(End::Failed(TransferError::StorageMissing))
+}
+
+/// The folders below the target that the copy of a file goes to, and its name.
+fn place_on_mac(original: &DevicePath, file: &str) -> Option<(Vec<String>, String)> {
+    let file = DevicePath::new(file).ok()?;
+    let above = original.components().count().saturating_sub(1);
+    let mut names: Vec<_> = file.components().skip(above).map(String::from).collect();
+    let name = names.pop()?;
+    Some((names, name))
+}
+
+enum Below {
+    /// `None` is the folder where the search began.
+    Folder(Option<MacFolder>),
+    Missing,
+}
+
+/// Opens a folder below another one.
+fn open_below(folder: &MacFolder, names: &[String]) -> Result<Below, PullError> {
+    let mut below: Option<MacFolder> = None;
+    for name in names {
+        let Some(next) = below.as_ref().unwrap_or(folder).subfolder(name)? else {
+            return Ok(Below::Missing);
+        };
+        below = Some(next);
+    }
+    Ok(Below::Folder(below))
+}
+
+/// Notes a copy from before a restart, if it is still there.
+fn remember_copy(
+    into: &MacFolder,
+    copy: &OldCopy,
+    written: &crate::follow::Written,
+) -> Result<(), PullError> {
+    let mut names: Vec<_> = copy.copy.split('/').map(String::from).collect();
+    let name = names.pop().unwrap_or_default();
+    let Below::Folder(folder) = open_below(into, &names)? else {
+        return Ok(());
+    };
+    let folder = folder.as_ref().unwrap_or(into);
+    match folder.replaceable(&name) {
+        Ok(Some(file)) => {
+            let place = folder.identity()?;
+            written.made().add_file(place, &name, &file, copy.at);
+            Ok(())
+        }
+        // Gone, or something else has its name.
+        Ok(None) | Err(PullError::NameTaken) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_lies_below_its_target_like_its_original() {
+        let place = |original, file| place_on_mac(&DevicePath::new(original).unwrap(), file);
+        let expected = |folders: &[&str], name: &str| {
+            let folders = folders.iter().map(ToString::to_string).collect();
+            Some((folders, name.to_string()))
+        };
+        assert_eq!(place("/DCIM/a.jpg", "/DCIM/a.jpg"), expected(&[], "a.jpg"));
+        assert_eq!(
+            place("/DCIM", "/DCIM/Camera/a.jpg"),
+            expected(&["DCIM", "Camera"], "a.jpg")
+        );
+        assert_eq!(place("/", "/DCIM/a.jpg"), expected(&["DCIM"], "a.jpg"));
+    }
+
+    #[test]
+    fn a_storage_is_recognised_without_its_number() {
+        let storage = |id, name: &str| Storage {
+            id: StorageId(id),
+            name: name.into(),
+            removable: false,
+            capacity: 100,
+            free: id,
+        };
+        let found = |storages: &[Storage], wanted: &Storage| {
+            find_storage(storages, wanted)
+                .ok()
+                .map(|storage| storage.id.0)
+        };
+        let wanted = storage(1, "Internal");
+        assert_eq!(
+            found(&[storage(1, "Card"), storage(2, "Internal")], &wanted),
+            Some(2)
+        );
+        // Two that look the same are only told apart by their number.
+        let twins = [storage(1, "Internal"), storage(2, "Internal")];
+        assert_eq!(found(&twins, &wanted), Some(1));
+        assert_eq!(found(&twins, &storage(3, "Internal")), None);
+        assert_eq!(found(&[storage(1, "Card")], &wanted), None);
+    }
+}

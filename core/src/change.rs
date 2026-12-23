@@ -122,7 +122,7 @@ pub enum ChangeError {
 }
 
 /// Turns the device's answer into the result of a change.
-fn outcome(answer: Result<Answer, Error>) -> Result<(), ChangeError> {
+pub(crate) fn outcome(answer: Result<Answer, Error>) -> Result<(), ChangeError> {
     match answer {
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => Err(ChangeError::Refused(error)),
@@ -279,7 +279,7 @@ impl Session {
         }
     }
 
-    async fn require(
+    pub(crate) async fn require(
         &self,
         storage: StorageId,
         is_able: fn(Abilities) -> bool,

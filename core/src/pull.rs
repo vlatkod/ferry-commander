@@ -13,8 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use rustix::io::Errno;
+use serde::{Deserialize, Serialize};
 
-use crate::mac_folder::{Partial, Placed, Replaceable, Source};
+use crate::follow::{Alone, Follow, Guard, Survey, Temporary, Version, Written};
+use crate::mac_folder::{Partial, Placed, Source};
 use crate::transport::{Contents, ObjectId};
 use crate::{DateTime, DevicePath, Entry, EntryKind, Error, MacFolder, Session, StorageId};
 
@@ -45,7 +47,7 @@ pub struct PullRequest<'a> {
 /// the Mac or on the device.
 ///
 /// Folders are merged: a file goes into the folder that is already there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum OnConflict {
     /// Leave the file out.
@@ -106,6 +108,9 @@ pub struct Progress {
     pub files: usize,
     /// All files.
     pub total_files: usize,
+    /// Bytes that really went over the connection. Unlike [`bytes`](Self::bytes), this
+    /// tells how fast the copy is.
+    pub transferred: u64,
 }
 
 /// What became of a copy.
@@ -117,6 +122,8 @@ pub struct Progress {
 pub struct PullReport {
     files: Vec<PulledFile>,
     incomplete_folders: Vec<IncompleteFolder>,
+    /// Why it ended before every file had its turn.
+    pub(crate) ended: Option<PullError>,
 }
 
 impl PullReport {
@@ -192,6 +199,22 @@ pub struct VerifiedCopy {
 }
 
 impl VerifiedCopy {
+    pub(crate) fn object(&self) -> ObjectId {
+        self.object
+    }
+
+    pub(crate) fn copy(&self) -> &Placed {
+        &self.copy
+    }
+
+    pub(crate) fn version(&self) -> Version {
+        Version {
+            path: self.path.to_string(),
+            size: self.size,
+            stamp: self.modified.into(),
+        }
+    }
+
     /// The storage that the original is on.
     #[must_use]
     pub fn storage(&self) -> StorageId {
@@ -371,63 +394,89 @@ impl Session {
         progress: &mut (dyn FnMut(Progress) + Send),
     ) -> Result<PullReport, PullError> {
         let _busy = self.busy();
-        let folders = self.plan(request, stop).await?;
+        let plan = self.plan_pull(request.storage, request.path, stop).await?;
+        let written = Written::default();
+        let guard = Guard {
+            written: &written,
+            decided: 0,
+        };
+        self.pull_planned(request, plan, stop, progress, guard, &mut Alone)
+            .await
+    }
 
-        let mut space = Space::default();
-        let mut replaced = HashSet::new();
-        for folder in &folders {
-            self.add_space(request, folder, &mut space, &mut replaced)?;
-        }
-        check_space(request.into, space.needed())?;
+    /// Copies what [`plan_pull`](Self::plan_pull) has found.
+    pub(crate) async fn pull_planned(
+        self: &Arc<Self>,
+        request: PullRequest<'_>,
+        plan: PullPlan,
+        stop: &Stop,
+        progress: &mut (dyn FnMut(Progress) + Send),
+        guard: Guard<'_>,
+        follow: &mut dyn Follow<PulledFile>,
+    ) -> Result<PullReport, PullError> {
+        let _busy = self.busy();
+        let is_done = |file: &Version| follow.is_done(file);
+        let survey = self.survey_pull(request, &plan, &is_done)?;
+        check_space(request.into, survey.space.needed())?;
 
-        let files = || folders.iter().flat_map(|folder| &folder.files);
         let mut run = Run {
             session: self,
             request,
             stop,
-            meter: Meter::new(progress, files().map(|file| file.size)),
+            meter: Meter::new(progress, plan.files().map(|file| file.size)),
             used: HashMap::new(),
-            written: HashSet::new(),
-            written_empty: Vec::new(),
+            guard,
+            follow,
             ended: None,
         };
         let mut report = PullReport {
-            files: Vec::with_capacity(files().count()),
+            files: Vec::with_capacity(plan.files().count()),
             incomplete_folders: Vec::new(),
+            ended: None,
         };
-        for folder in folders {
+        for folder in plan.folders {
             run.pull_folder(folder, &mut report).await;
         }
         run.meter.finish();
+        report.ended = run.ended;
         Ok(report)
     }
 
-    /// Finds everything that is to be copied.
-    async fn plan(
-        self: &Arc<Self>,
+    /// Finds out what a copy will need on the Mac and what is in its way. Changes
+    /// nothing.
+    pub(crate) fn survey_pull(
+        &self,
         request: PullRequest<'_>,
+        plan: &PullPlan,
+        is_done: &(dyn Fn(&Version) -> bool + Sync),
+    ) -> Result<Survey, PullError> {
+        let mut survey = Survey::default();
+        let mut replaced = HashSet::new();
+        for folder in &plan.folders {
+            self.survey_folder(request, folder, is_done, &mut survey, &mut replaced)?;
+        }
+        Ok(survey)
+    }
+
+    /// Finds everything that is to be copied.
+    pub(crate) async fn plan_pull(
+        self: &Arc<Self>,
+        storage: StorageId,
+        path: &DevicePath,
         stop: &Stop,
-    ) -> Result<Vec<PlannedFolder>, PullError> {
-        let names: Vec<_> = request.path.components().collect();
+    ) -> Result<PullPlan, PullError> {
+        let names: Vec<_> = path.components().collect();
         let mut top = PlannedFolder::default();
         if let Some((name, parents)) = names.split_last() {
             stop.check()?;
             let parent = parents
                 .iter()
                 .try_fold(DevicePath::top(), |path, name| path.child(name))?;
-            let (_, entry) = self.find(request.storage, &parent, name).await?;
+            let (_, entry) = self.find(storage, &parent, name).await?;
             if let EntryKind::File { size } = entry.kind {
-                return Ok(vec![PlannedFolder {
-                    path: parent,
-                    files: vec![PlannedFile {
-                        name: entry.name,
-                        size,
-                        modified: entry.modified,
-                    }],
-                    ..PlannedFolder::default()
-                }]);
+                return Ok(PullPlan::file(parent, entry.name, size, entry.modified));
             }
-            top.path = request.path.clone();
+            top.path = path.clone();
             top.on_mac = vec![(*name).to_owned()];
         }
 
@@ -436,7 +485,7 @@ impl Session {
         while let Some(mut folder) = waiting.pop() {
             stop.check()?;
             let result = self
-                .read_folder(request.storage, &mut folder, &mut waiting, stop)
+                .read_folder(storage, &mut folder, &mut waiting, stop)
                 .await;
             match result {
                 Ok(()) => {}
@@ -451,7 +500,7 @@ impl Session {
             }
             done.push(folder);
         }
-        Ok(done)
+        Ok(PullPlan { folders: done })
     }
 
     async fn read_folder(
@@ -502,23 +551,26 @@ impl Session {
         Ok(())
     }
 
-    /// Adds what this folder will need on the disk. Changes nothing there.
-    /// `replaced` collects the files that will make room.
-    fn add_space(
+    /// The part of [`survey_pull`](Self::survey_pull) for one folder. `replaced`
+    /// collects the files that will make room.
+    fn survey_folder(
         &self,
         request: PullRequest<'_>,
         folder: &PlannedFolder,
-        space: &mut Space,
+        is_done: &(dyn Fn(&Version) -> bool + Sync),
+        survey: &mut Survey,
         replaced: &mut HashSet<(u64, u64)>,
     ) -> Result<(), PullError> {
+        let files = || {
+            let files = folder.files.iter();
+            files.filter(|file| !folder.version(file).is_some_and(|file| is_done(&file)))
+        };
         let mut here = None;
         for name in &folder.on_mac {
             match here.as_ref().unwrap_or(request.into).subfolder(name) {
                 Ok(Some(next)) => here = Some(next),
                 Ok(None) => {
-                    for file in &folder.files {
-                        space.add(file.size, 0);
-                    }
+                    files().for_each(|file| survey.space.add(file.size, 0));
                     return Ok(());
                 }
                 // Nothing will be copied. The reason is reported later.
@@ -526,12 +578,19 @@ impl Session {
             }
         }
         let here = here.as_ref().unwrap_or(request.into);
-        for file in &folder.files {
+        for file in files() {
             let Ok(path) = folder.path.child(&file.name) else {
                 continue;
             };
-            if request.on_conflict == OnConflict::Skip && here.has(&file.name).unwrap_or(true) {
-                continue;
+            if request.on_conflict == OnConflict::Skip {
+                match here.has(&file.name) {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        survey.add_conflict(&path.to_string());
+                        continue;
+                    }
+                    Err(_) => continue,
+                }
             }
             let mut freed = 0;
             if request.on_conflict == OnConflict::Replace {
@@ -555,7 +614,7 @@ impl Session {
                 file.modified,
             );
             let missing = file.size.saturating_sub(here.unfinished(&source)?);
-            space.add(missing, freed);
+            survey.space.add(missing, freed);
         }
         Ok(())
     }
@@ -600,6 +659,59 @@ impl Session {
     }
 }
 
+/// What a copy to the Mac consists of.
+pub(crate) struct PullPlan {
+    folders: Vec<PlannedFolder>,
+}
+
+impl PullPlan {
+    /// The plan for a single file that is known already.
+    pub(crate) fn file(
+        folder: DevicePath,
+        name: String,
+        size: u64,
+        modified: Option<DateTime>,
+    ) -> Self {
+        Self {
+            folders: vec![PlannedFolder {
+                path: folder,
+                files: vec![PlannedFile {
+                    name,
+                    size,
+                    modified,
+                }],
+                ..PlannedFolder::default()
+            }],
+        }
+    }
+
+    pub(crate) fn nothing() -> Self {
+        Self {
+            folders: Vec::new(),
+        }
+    }
+
+    fn files(&self) -> impl Iterator<Item = &PlannedFile> {
+        self.folders.iter().flat_map(|folder| &folder.files)
+    }
+
+    /// The number of files, and their bytes.
+    pub(crate) fn total(&self) -> (usize, u64) {
+        self.files().fold((0, 0), |(files, bytes), file| {
+            (files + 1, bytes.saturating_add(file.size))
+        })
+    }
+
+    /// The folders on the device, each after the one it is in.
+    pub(crate) fn paths(&self) -> Vec<DevicePath> {
+        let copied = self
+            .folders
+            .iter()
+            .filter(|folder| !folder.on_mac.is_empty());
+        copied.map(|folder| folder.path.clone()).collect()
+    }
+}
+
 /// A folder on the device and the files directly in it.
 struct PlannedFolder {
     path: DevicePath,
@@ -621,6 +733,17 @@ impl Default for PlannedFolder {
     }
 }
 
+impl PlannedFolder {
+    /// `None` if the file has a name that can't be copied.
+    fn version(&self, file: &PlannedFile) -> Option<Version> {
+        Some(Version {
+            path: self.path.child(&file.name).ok()?.to_string(),
+            size: file.size,
+            stamp: file.modified.into(),
+        })
+    }
+}
+
 struct PlannedFile {
     name: String,
     size: u64,
@@ -635,18 +758,23 @@ struct Run<'a> {
     meter: Meter<'a>,
     /// Which folder on the device each folder on the Mac was used for.
     used: HashMap<(u64, u64), DevicePath>,
-    /// The copies made so far. Replacing one of them would lose a file. The disk
-    /// decides which names mean the same file, because every one does it differently.
-    written: HashSet<(u64, u64)>,
-    /// The empty ones with their folders. exFAT and FAT32 number an empty file anew
-    /// each time.
-    written_empty: Vec<((u64, u64), String)>,
+    /// Knows the copies made so far. Replacing one of them would lose a file.
+    guard: Guard<'a>,
+    follow: &'a mut dyn Follow<PulledFile>,
     /// Why nothing else can be copied.
     ended: Option<PullError>,
 }
 
 impl Run<'_> {
     async fn pull_folder(&mut self, folder: PlannedFolder, report: &mut PullReport) {
+        let is_done: Vec<_> = folder
+            .files
+            .iter()
+            .map(|file| {
+                let version = folder.version(file);
+                version.is_some_and(|version| self.follow.is_done(&version))
+            })
+            .collect();
         let PlannedFolder {
             path,
             on_mac,
@@ -666,8 +794,12 @@ impl Run<'_> {
             });
         }
 
-        for file in files {
+        for (file, is_done) in files.into_iter().zip(is_done) {
             self.meter.start_file(file.size);
+            if is_done {
+                self.meter.end_file();
+                continue;
+            }
             let mut result = match (&into, &self.ended) {
                 (_, Some(error)) | (Err(error), None) => Err(error.clone()),
                 (Ok(into), None) => {
@@ -682,8 +814,7 @@ impl Run<'_> {
                 self.ended = Some(reason.clone());
                 result = Err(reason);
             }
-            self.meter.end_file();
-            report.files.push(PulledFile {
+            let file = PulledFile {
                 folder: path.clone(),
                 name: file.name,
                 result: match result {
@@ -691,7 +822,12 @@ impl Run<'_> {
                     Ok(None) => FileResult::Skipped,
                     Err(error) => FileResult::NotCopied(error),
                 },
-            });
+            };
+            let copies = into.as_ref().ok();
+            let copies = copies.map(|into| into.as_ref().unwrap_or(self.request.into));
+            self.follow.end(&file, copies).await;
+            self.meter.end_file();
+            report.files.push(file);
         }
     }
 
@@ -735,7 +871,11 @@ impl Run<'_> {
             OnConflict::Skip if into.has(name)? => return Ok(None),
             OnConflict::Replace => {
                 old = into.replaceable(name)?;
-                if old.is_some_and(|old| self.is_ours(into, name, &old)) {
+                let is_kept = |old| {
+                    let made = self.guard.written.made();
+                    self.guard.keeps_file(&made, into, name, &old)
+                };
+                if old.is_some_and(is_kept) {
                     return Err(PullError::NameTaken);
                 }
             }
@@ -748,7 +888,17 @@ impl Run<'_> {
         };
         let modified = entry.modified;
         let source = Source::new(self.session.device(), storage, &path, size, modified);
+        let version = Version {
+            path: path.to_string(),
+            size,
+            stamp: modified.into(),
+        };
+        let place = source.place();
+        if !self.follow.begin(version, Temporary::Mac { place }) {
+            return Err(Error::Changed.into());
+        }
         let mut partial = into.partial(source, old.as_ref())?;
+        partial.guard(self.guard);
         check_space(into, size.saturating_sub(partial.len()))?;
 
         let received = self.receive(object, size, modified, &mut partial).await;
@@ -763,13 +913,6 @@ impl Run<'_> {
             return Err(error);
         }
         let copy = partial.finish(name, size, modified, on_conflict)?;
-        if let Some(copy) = &copy {
-            self.written.insert(copy.identity);
-            if size == 0 {
-                let name = copy.name.clone();
-                self.written_empty.push((into.identity()?, name));
-            }
-        }
         Ok(copy.map(|copy| VerifiedCopy {
             storage,
             object,
@@ -778,21 +921,6 @@ impl Run<'_> {
             modified,
             copy,
         }))
-    }
-
-    /// Whether the file that `name` stands for was copied just now.
-    fn is_ours(&self, into: &MacFolder, name: &str, old: &Replaceable) -> bool {
-        if self.written.contains(&old.identity()) {
-            return true;
-        }
-        let Ok(folder) = into.identity() else {
-            return true;
-        };
-        let mut empty = self.written_empty.iter().filter(|_| old.is_empty());
-        empty.any(|(parent, copy)| {
-            // In doubt, nothing is replaced.
-            *parent == folder && into.is_same(name, copy).unwrap_or(true)
-        })
     }
 
     /// Reads what is missing from `partial`.
@@ -890,7 +1018,7 @@ impl Run<'_> {
                 });
             }
             partial.write(new)?;
-            self.meter.advance(partial.len());
+            self.meter.advance(partial.len(), new.len() as u64);
         }
         if !expected.is_empty() {
             return Ok(Received::SomethingElse);
@@ -923,29 +1051,6 @@ impl Run<'_> {
     }
 }
 
-/// Works out how much free space a copy needs. Files are copied one after the other,
-/// so one that is replaced makes room for the next.
-#[derive(Default)]
-pub(crate) struct Space {
-    /// Bytes added so far. Less than 0 if more were freed.
-    used: i128,
-    peak: i128,
-}
-
-impl Space {
-    /// Counts a file of `new` bytes, after which `freed` bytes are deleted.
-    pub(crate) fn add(&mut self, new: u64, freed: u64) {
-        self.used += i128::from(new);
-        self.peak = self.peak.max(self.used);
-        self.used -= i128::from(freed);
-    }
-
-    /// The most that is needed at any time.
-    pub(crate) fn needed(&self) -> u64 {
-        u64::try_from(self.peak).unwrap_or(u64::MAX)
-    }
-}
-
 /// Adds up what is done, and reports it from time to time.
 pub(crate) struct Meter<'a> {
     report: &'a mut (dyn FnMut(Progress) + Send),
@@ -975,6 +1080,7 @@ impl<'a> Meter<'a> {
                 total_bytes,
                 files: 0,
                 total_files,
+                transferred: 0,
             },
             file_start: 0,
             file_end: 0,
@@ -987,8 +1093,10 @@ impl<'a> Meter<'a> {
         self.file_end = self.file_start.saturating_add(size);
     }
 
-    /// Notes how many bytes of the current file are done.
-    pub(crate) fn advance(&mut self, done: u64) {
+    /// Notes how many bytes of the current file are done, and how many of them arrived
+    /// just now.
+    pub(crate) fn advance(&mut self, done: u64, new: u64) {
+        self.state.transferred += new;
         // The file may have grown since the total was added up.
         self.state.bytes = self.file_start.saturating_add(done).min(self.file_end);
         self.report_if_due();

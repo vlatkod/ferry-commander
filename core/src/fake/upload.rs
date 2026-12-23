@@ -171,6 +171,8 @@ impl Upload for FakeUpload {
                 contents.extend(bytes);
             }
             state.set_size(self.object, self.sent);
+            drop(state);
+            crate::steps::step("the phone has received bytes");
             Ok(())
         })
     }
@@ -186,6 +188,8 @@ impl Upload for FakeUpload {
             state.set_size(self.object, kept);
             let contents = state.contents.get_mut(&self.object.0).unwrap();
             contents.truncate(usize::try_from(kept).unwrap());
+            drop(state);
+            crate::steps::step("the phone has a whole file");
             Ok(self.object)
         })
     }
