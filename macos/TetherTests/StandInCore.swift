@@ -133,9 +133,12 @@ func storage(_ number: UInt64 = 1, name: String = "Internal storage", isRemovabl
 
 func phone(
     _ status: DeviceStatus = .ready(storages: [storage()]), key: String = "pixel", name: String? = "Pixel 9 Pro",
-    connections: UInt64 = 1, checks: UInt64 = 0
+    connections: UInt64 = 1, checks: UInt64 = 0, location: UInt64 = 0
 ) -> Device {
-    Device(id: standInDevice(key: key), name: name, status: status, connections: connections, checks: checks)
+    Device(
+        id: standInDevice(key: key), name: name, status: status, connections: connections, checks: checks,
+        location: location
+    )
 }
 
 func folder(_ path: String, on device: String = "pixel", storage: UInt64 = 1) -> PhoneFolder {

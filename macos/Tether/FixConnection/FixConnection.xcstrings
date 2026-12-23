@@ -1,0 +1,56 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ is in use by %@" : {
+      "comment" : "Title in place of the file list. The first variable is the name of a phone, the second the name of an app.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ is in use by %2$@"
+          }
+        }
+      }
+    },
+    "%@ is in use by the Android tool adb" : {
+      "comment" : "Title in place of the file list. The variable is the name of a phone. “adb” is the name of a tool for developers."
+    },
+    "%@ is in use by the terminal app" : {
+      "comment" : "Title in place of the file list. The variable is the name of a phone. The terminal app is Tether’s own."
+    },
+    "An import may be running. When it’s finished, quit %@. Tether then connects by itself, or offers to fix the connection." : {
+      "comment" : "Below “macOS is using …”. The variable is “Photos”, “Image Capture”, or both, as in “Photos and Image Capture”. “Tether” is the app’s name."
+    },
+    "Fix Connection" : {
+      "comment" : "Button that stops the macOS service that uses a phone, so that Tether can connect to it."
+    },
+    "If it’s still in use, run “adb kill-server” in Terminal. The Android tool adb has the device open too." : {
+      "comment" : "Last step for a phone that another app uses. “adb kill-server” is a command and stays as it is."
+    },
+    "Only one app can use the device at a time. Quit %@, and Tether connects by itself." : {
+      "comment" : "Below “… is in use by …”. The variable is the name of the other app. “Tether” is the app’s name."
+    },
+    "Only one app can use the device at a time. Quit Tether in your terminal, and this app connects by itself." : {
+      "comment" : "Below “… is in use by the terminal app”. “Tether” is the name of both apps."
+    },
+    "Quit Android Studio and similar tools. If that doesn’t help, run “adb kill-server” in Terminal. Tether then connects by itself." : {
+      "comment" : "Below “… is in use by the Android tool adb”. “adb kill-server” is a command and stays as it is. “Tether” is the app’s name."
+    },
+    "That didn’t help. The device is still in use. Try the steps above instead." : {
+      "comment" : "Appears after “Fix Connection” didn’t help. The device is a phone. Three steps are shown above it."
+    },
+    "The device is still in use." : {
+      "comment" : "Appears after “Try Again” if another app still uses the phone. The text above says which app to quit."
+    },
+    "The macOS service didn’t stop. Try the steps above instead." : {
+      "comment" : "Appears after “Fix Connection” didn’t help. Three steps are shown above it."
+    },
+    "macOS is using %@" : {
+      "comment" : "Title in place of the file list. The variable is the name of a phone."
+    },
+    "“Fix Connection” stops the macOS service that imports photos, and any import that is running." : {
+      "comment" : "Says what the button “Fix Connection” will do, before the user clicks it. Use the same words as the button."
+    }
+  },
+  "version" : "1.0"
+}

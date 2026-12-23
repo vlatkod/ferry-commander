@@ -61,10 +61,10 @@ If you changed something in `macos/`, `ffi/` or `core/`, also test one version o
 build the other:
 
 ```sh
-xcodebuild test -project macos/Tether.xcodeproj -scheme Tether-AppStore \
+xcodebuild test -project macos/Tether.xcodeproj -scheme Tether-Homebrew \
   -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
-xcodebuild build -project macos/Tether.xcodeproj -scheme Tether-Homebrew \
-  -configuration Release-Homebrew -destination 'generic/platform=macOS' \
+xcodebuild build -project macos/Tether.xcodeproj -scheme Tether-AppStore \
+  -configuration Release-AppStore -destination 'generic/platform=macOS' \
   -derivedDataPath build CODE_SIGNING_ALLOWED=NO
 ```
 
@@ -110,7 +110,8 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
   it can't be built, run `macos/build-core.sh app`.
 - **The two versions:** code asks `Distribution.current` which one it is part of.
   [architecture.md](docs/architecture.md#the-two-mac-app-versions) lists the
-  differences.
+  differences. "Fix Connection" is the exception: its files begin with `FixConnection`,
+  which keeps them out of the App Store version.
 - **Permissions:** `macos/Config/AppStore.entitlements` holds only what
   [requirements.md](docs/requirements.md) lists. Explain any addition in the pull
   request.
@@ -128,13 +129,8 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
 - **Text:** write English text in the code with `bundle: #bundle` and a `comment`
   for translators, as in `Text("Unlock the device.", bundle: #bundle, comment: "…")`.
   Xcode adds it to `macos/Tether/Localizable.xcstrings` when it builds. `xcodebuild`
-  does not, so after the test command above, run this. CI fails if the catalog is
-  out of date.
-
-  ```sh
-  xcrun xcstringstool sync macos/Tether/Localizable.xcstrings --stringsdata \
-    build/Build/Intermediates.noindex/Tether.build/Debug-AppStore/Tether.build/Objects-normal/"$(uname -m)"/*.stringsdata
-  ```
+  does not, so after the test command above, run `macos/sync-text.sh`. CI fails if the
+  catalog is out of date.
 
   If the catalog has a merge conflict, keep the entries of both sides, then build
   and run the command. It does not bring back lost plural forms or translations.

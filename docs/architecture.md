@@ -213,6 +213,7 @@ The models get the core as a `PhoneCore`, so tests can use a stand-in.
 | `PaneModel` | One pane: its phone, its history, and what it shows instead of files |
 | `FolderContents` | One visit to a folder: items, order, search, selection, scroll position, and whether it was read completely |
 | `Quitting` | Waiting for the phones before the app quits |
+| `FixConnection` | Who holds a phone, and taking it back from macOS. [Homebrew version only](#fix-connection) |
 
 **Connection states** come only from snapshots. The app reads a phone only while it is
 `Ready`. As soon as it isn't, its items are dropped, so nothing old is on the screen.
@@ -248,7 +249,8 @@ The app has one main window, and quits when it is closed.
 ## The two Mac app versions
 
 Both versions are one app target built from the same code. Each difference is a
-build setting (REL-1), and Swift code reads it from `Distribution.current`.
+build setting (REL-1), and Swift code reads it from `Distribution.current`. Only
+[Fix Connection](#fix-connection) is left out when the App Store version is compiled.
 
 | | Mac App Store | Homebrew |
 |---|---|---|
@@ -256,6 +258,7 @@ build setting (REL-1), and Swift code reads it from `Distribution.current`.
 | Settings | `macos/Config/AppStore.xcconfig` | `macos/Config/Homebrew.xcconfig` |
 | App Sandbox | Yes, with USB access and access to folders the user chooses | No |
 | Hardened runtime | Yes | Yes |
+| A phone that is in use | Shows steps | Also says who uses it, if that is certain, and offers "Fix Connection" |
 
 The Homebrew version runs outside the sandbox because a sandboxed app can't stop
 the macOS process that holds the phone, which "Fix Connection" has to do (CON-2).
@@ -281,6 +284,37 @@ Release builds and archives have it. Make releases with `xcodebuild archive`:
 
 The app icon and the menu bar symbol in `macos/Tether/Assets.xcassets` are copies
 of the files in `design/icon/`, so the build reads nothing from `design/`.
+
+## Fix Connection
+
+Only in the Homebrew version (CON-2). **No part of this was tried with a real phone
+yet.** It rests on the assumption that `ptpcamerad`, the macOS service for cameras, holds
+the phone, and that stopping it frees the phone.
+
+**Who holds the phone** is in the I/O Registry, which `FixConnection` reads every two
+seconds while a phone is in use. The phone is found by its `location` in the snapshot. A
+name is shown only if one program holds the part of the phone for files. If a program only
+has the phone open as a whole, as `adb` does, it may not be in the way, so it isn't blamed.
+
+**Only `ptpcamerad` is ever stopped**, and only after a click. The process must have the
+path `/usr/libexec/ptpcamerad`, Apple's signature for a part of macOS, and the same user. It
+is asked to end with `SIGTERM`, and never forced. The signal goes to its audit token, not
+to its number, so it can't reach another process that got the same number. That needs macOS
+14.4. Older versions show the steps only.
+
+**Photos and Image Capture** import through that service. While one of them is open, there
+is no button, only the advice to quit it when the import is finished. Tether can't tell
+whether other apps are importing, so the text above the button mentions it. When Photos is
+quit, the button replaces "Try Again", so it can't be used in its first second.
+
+**After stopping it**, the app connects at once, because macOS can start the service again
+at any time. After three tries it says that this didn't help, and shows the steps. The core
+goes on trying by itself all the time.
+
+**Left out of the App Store version:** all of it is in files called `FixConnection…`, with
+a string catalog of their own. `AppStore.xcconfig` excludes them, and `#if HOMEBREW` marks
+the places that use them. CI searches the built app with `macos/check-app-store.sh`, whose
+comment says what that proves. To remove the feature, delete those files and places.
 
 ## Access to Mac folders
 

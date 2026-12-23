@@ -9,6 +9,9 @@ struct PaneView: View {
     let pane: PaneModel
     let devices: DeviceList
     let preferences: BrowsePreferences
+    #if HOMEBREW
+        let fix: FixConnection
+    #endif
 
     var body: some View {
         let screen = pane.screen
@@ -34,7 +37,7 @@ struct PaneView: View {
 
     @ViewBuilder
     private func content(_ screen: PaneModel.Screen) -> some View {
-        if let message = PaneMessage(screen, device: pane.deviceName ?? "", stillFails: stillFails) {
+        if let message = message(screen) {
             PaneMessageView(message: message, isWaiting: isChecking) { act(message.action) }
         } else if let contents = pane.contents {
             FileView(
@@ -51,15 +54,37 @@ struct PaneView: View {
         }
     }
 
-    private var stillFails: Bool { pane.device.map(devices.stillFails) ?? false }
-    private var isChecking: Bool { pane.device.map(devices.isChecking) ?? false }
+    func message(_ screen: PaneModel.Screen) -> PaneMessage? {
+        let name = pane.deviceName ?? ""
+        #if HOMEBREW
+            if screen == .device(.inUse), let device = pane.device,
+               let message = FixConnectionWording.message(fix, device, device: name, stillFails: stillFails) {
+                return message
+            }
+        #endif
+        return PaneMessage(screen, device: name, stillFails: stillFails)
+    }
 
-    private func act(_ action: PaneMessage.Action?) {
+    private var stillFails: Bool { pane.device.map(devices.stillFails) ?? false }
+    private var isChecking: Bool {
+        guard let device = pane.device else { return false }
+        #if HOMEBREW
+            if fix.isFixing(device) { return true }
+        #endif
+        return devices.isChecking(device)
+    }
+
+    /// What the button of a message does.
+    func act(_ action: PaneMessage.Action?) {
         switch action {
         case .tryAgain:
             if case .device = pane.screen { devices.tryAgain() } else { pane.refresh() }
         case .clearSearch:
             pane.query = ""
+        #if HOMEBREW
+            case .fixConnection:
+                if let device = pane.device { Task { await fix.fix(device) } }
+        #endif
         case nil:
             break
         }

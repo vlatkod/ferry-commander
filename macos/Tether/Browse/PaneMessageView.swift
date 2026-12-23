@@ -60,9 +60,13 @@ struct PaneMessageView: View {
                         TryAgainLabel()
                     case .clearSearch:
                         Text("Clear Search", bundle: #bundle, comment: "Button that empties the search field, so that all files are shown again.")
+                    #if HOMEBREW
+                        case .fixConnection:
+                            FixConnectionLabel()
+                    #endif
                     }
                 }
-                .disabled(isWaiting)
+                .disabled(isWaiting || message.isActionOff)
                 .overlay(alignment: .trailing) {
                     if isWaiting {
                         ProgressView()
@@ -71,6 +75,9 @@ struct PaneMessageView: View {
                             .accessibilityHidden(true)
                     }
                 }
+                // Another button and not the same with another text, so it doesn't keep the
+                // keyboard focus, or a click that has begun.
+                .id(action)
             }
         }
         .multilineTextAlignment(.center)
