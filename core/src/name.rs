@@ -113,6 +113,14 @@ pub(crate) fn fold(name: &str) -> String {
         .collect()
 }
 
+/// Whether two names differ at most in upper and lower case and in how an accent is
+/// written. [`fold`] finds more names equal, which is right for refusing one but not
+/// for choosing what to replace: "kız" and "kiz" are two people's names.
+pub(crate) fn is_same_name(a: &str, b: &str) -> bool {
+    let normal = |name: &str| name.nfc().collect::<String>().to_lowercase();
+    normal(a) == normal(b)
+}
+
 /// `Default_Ignorable_Code_Point` from `DerivedCoreProperties.txt` of Unicode
 /// 18.0.0, all of it. Linux leaves these out when it ignores case.
 fn is_ignorable(character: char) -> bool {
@@ -186,6 +194,17 @@ mod tests {
             "Pho\u{200b}to.jpg",
         ] {
             assert_eq!(check(name), Err(NameError::Taken), "{name:?}");
+        }
+        for (a, b, is_same) in [
+            ("A.JPG", "a.jpg", true),
+            ("CAF\u{c9}", "cafe\u{301}", true),
+            ("k\u{131}z", "kiz", false),
+            ("K\u{131}z", "KIZ", false),
+            ("Ma\u{df}e", "Masse", false),
+            ("a\u{200b}", "a", false),
+        ] {
+            assert_eq!(fold(a), fold(b));
+            assert_eq!(is_same_name(a, b), is_same, "{a} {b}");
         }
         for name in [" a", ".hidden", "Cafe", "写真 😀", "a+b,c;d=e[f]"] {
             assert_eq!(check(name), Ok(()), "{name}");

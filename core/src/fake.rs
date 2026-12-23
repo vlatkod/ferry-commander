@@ -436,15 +436,19 @@ impl Items for FakeItems {
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>> {
         Box::pin(async {
             self.phone.answer().await;
-            let stuck_after = {
+            let is_gone = poll_fn(|context| {
                 let state = self.phone.state();
                 if state.broken || state.unplugged {
-                    return Some(Err(Error::Disconnected));
+                    Poll::Ready(true)
+                } else if state.stuck_after == Some(self.returned) {
+                    context.waker().wake_by_ref();
+                    Poll::Pending
+                } else {
+                    Poll::Ready(false)
                 }
-                state.stuck_after
-            };
-            if stuck_after == Some(self.returned) {
-                std::future::pending::<()>().await;
+            });
+            if is_gone.await {
+                return Some(Err(Error::Disconnected));
             }
             self.returned += 1;
             self.items.pop_front().map(Ok)

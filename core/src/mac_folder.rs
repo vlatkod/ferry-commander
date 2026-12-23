@@ -26,7 +26,7 @@ use crate::{DateTime, DeviceId, DevicePath, OnConflict, PullError, StorageId};
 
 mod read;
 
-pub(crate) use read::{MacItem, Original, Version, is_same_date};
+pub(crate) use read::{Copied, MacItem, Original, is_same_date};
 
 /// The extended attribute of a temporary file that says what it is a copy of.
 #[cfg(target_vendor = "apple")]
@@ -34,6 +34,15 @@ const RECORD: &str = "dev.tether.unfinished-copy";
 /// Linux only allows names that start like this. The tests also run there.
 #[cfg(not(target_vendor = "apple"))]
 const RECORD: &str = "user.dev.tether.unfinished-copy";
+
+/// The tags that the Finder shows, in the form in which it stores them.
+#[cfg(target_vendor = "apple")]
+const TAGS: &str = "com.apple.metadata:_kMDItemUserTags";
+#[cfg(not(target_vendor = "apple"))]
+const TAGS: &str = "user.dev.tether.tags";
+
+/// Far more than any real list of tags needs, in bytes.
+const MAX_TAGS: usize = 64 * 1024;
 
 /// After this many bytes, what has arrived is made safe from a crash.
 const SAVE_EVERY: u64 = 256 * 1024 * 1024;
@@ -97,14 +106,22 @@ impl MacFolder {
 
     /// The file that a copy called `name` would replace. Anything else with that name
     /// is in the way.
-    pub(crate) fn replaceable(&self, name: &str) -> Result<Option<Stat>, PullError> {
+    pub(crate) fn replaceable(&self, name: &str) -> Result<Option<Replaceable>, PullError> {
         check_name(name)?;
         match self.stat(name).map_err(name_error)? {
             Some(stat) if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile => {
                 Err(PullError::NameTaken)
             }
-            found => Ok(found),
+            found => Ok(found.map(Replaceable)),
         }
+    }
+
+    /// Whether two names stand for the same file on this disk.
+    pub(crate) fn is_same(&self, a: &str, b: &str) -> Result<bool, Errno> {
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        // While it is open, its number can't change.
+        let file = File::from(rustix::fs::openat(&self.0, a, flags, Mode::empty())?);
+        self.is_at(b, &file)
     }
 
     /// Tells this folder apart from all others that exist at the same time.
@@ -158,7 +175,10 @@ impl MacFolder {
     /// Finds this source's temporary file, and the number of its bytes that can be
     /// trusted. That is 0 if the source has changed.
     ///
-    /// The file is locked until it is closed, so two copies never share one.
+    /// The file is locked until it is closed, so two copies never share one. If this
+    /// program starts another one, that holds the lock too for a moment. Then this
+    /// takes the file for one in use, and the copy starts again in a second file.
+    /// A lock can only ever keep a file from being used, so nothing else happens.
     ///
     /// An empty file without a note is used too, but only if there is nothing
     /// better. It is left over from a crash right after it was created, or another
@@ -318,6 +338,60 @@ impl MacFolder {
     }
 }
 
+/// A file that a copy can replace, as it was when it was looked at.
+#[derive(Clone, Copy)]
+pub(crate) struct Replaceable(Stat);
+
+impl Replaceable {
+    pub(crate) fn identity(&self) -> (u64, u64) {
+        identity(&self.0)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.st_size == 0
+    }
+
+    /// The bytes that become free when it is deleted. After "Duplicate" on APFS it
+    /// can be less, which only shows at the next check of the free space.
+    pub(crate) fn space(&self) -> u64 {
+        if self.0.st_nlink > 1 {
+            return 0;
+        }
+        let stored = u64::try_from(self.0.st_blocks).unwrap_or(0);
+        let size = u64::try_from(self.0.st_size).unwrap_or(0);
+        size.min(stored.saturating_mul(512))
+    }
+
+    /// Who may read and write it. Not the bits that let a program run as someone
+    /// else, because the new contents come from elsewhere.
+    fn mode(&self) -> Mode {
+        Mode::from_raw_mode(self.0.st_mode) & (Mode::RWXU | Mode::RWXG | Mode::RWXO)
+    }
+
+    /// Whether it is still the same file with the same contents.
+    fn is(&self, other: &Self) -> bool {
+        let version = |stat: &Stat| {
+            let modified = (stat.st_mtime, stat.st_mtime_nsec);
+            (stat.st_dev, stat.st_ino, stat.st_size, modified)
+        };
+        version(&self.0) == version(&other.0)
+    }
+}
+
+/// Tells a file or folder apart from all others that exist at the same time.
+#[allow(
+    clippy::unnecessary_cast,
+    clippy::cast_sign_loss,
+    reason = "the types depend on the system"
+)]
+fn identity(stat: &Stat) -> (u64, u64) {
+    #[cfg(test)]
+    if faults::RENUMBERS_EMPTY.get() && stat.st_size == 0 {
+        return faults::new_identity();
+    }
+    (stat.st_dev as u64, stat.st_ino as u64)
+}
+
 /// What a temporary file is a copy of.
 #[derive(Debug, Clone)]
 pub(crate) struct Source {
@@ -408,6 +482,7 @@ enum Fate {
 pub(crate) struct Placed {
     pub(crate) name: String,
     pub(crate) date_kept: bool,
+    pub(crate) identity: (u64, u64),
 }
 
 impl Partial<'_> {
@@ -525,7 +600,12 @@ impl Partial<'_> {
                 detail: "the finished copy was changed or moved".into(),
             });
         }
-        Ok(Some(Placed { name, date_kept }))
+        let identity = identity(&rustix::fs::fstat(&self.file)?);
+        Ok(Some(Placed {
+            name,
+            date_kept,
+            identity,
+        }))
     }
 
     /// Puts the checked copy in the place of the file called `name`.
@@ -555,9 +635,10 @@ impl Partial<'_> {
                 RenameFlags::EXCHANGE,
             )
         };
+        self.take_attributes(name, &old)?;
         // Not every disk can undo this, so make sure right before.
         let now = folder.replaceable(name)?;
-        if !now.is_some_and(|now| is_same_file(&now, &old)) {
+        if !now.is_some_and(|now| now.is(&old)) {
             return Err(PullError::NameTaken);
         }
         #[cfg(test)]
@@ -572,14 +653,14 @@ impl Partial<'_> {
             }
             result => result?,
         }
-        let displaced = folder.stat(&self.name);
+        let displaced = folder.replaceable(&self.name);
         if matches!(displaced, Ok(None)) {
             // macOS claims to exchange files on FAT32, but only renames there. The
             // caller checks that the new file is in its place.
             return Ok(());
         }
         // Someone else's file could have taken the name since it was looked at.
-        let is_old = matches!(displaced, Ok(Some(now)) if is_same_file(&now, &old));
+        let is_old = matches!(displaced, Ok(Some(now)) if now.is(&old));
         if !is_old {
             exchange()?;
             return Err(PullError::NameTaken);
@@ -600,6 +681,65 @@ impl Partial<'_> {
         }
         // The new file is safe, so failing to delete the old one costs only space.
         let _ = rustix::fs::unlinkat(&folder.0, &*self.name, AtFlags::empty());
+        Ok(())
+    }
+
+    /// Makes sure that while it arrives, nobody can read it who couldn't read the
+    /// file that it will replace.
+    pub(crate) fn hide_like(&self, old: &Replaceable) -> Result<(), PullError> {
+        // Continuing it later needs both.
+        let mode = old.mode() | Mode::RUSR | Mode::WUSR;
+        self.set_access(old, mode)
+    }
+
+    /// Takes over who may read the file that is replaced, and its Finder tags.
+    ///
+    /// Other extended attributes, such as where it was downloaded from, describe the
+    /// old contents and are lost. So are access control lists, which can't be read
+    /// here. The new file has those that its folder hands down.
+    fn take_attributes(&self, name: &str, old: &Replaceable) -> Result<(), PullError> {
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        // Losing the tags is no reason to fail.
+        if let Ok(file) = rustix::fs::openat(&self.folder.0, name, flags, Mode::empty())
+            && let Ok(tags) = tags(&File::from(file))
+        {
+            let _ = set_tags(&self.file, &tags);
+        }
+        // Only a note for ourselves. A file that nobody may write to keeps its
+        // attributes, so the permissions come last.
+        let _ = rustix::fs::fremovexattr(&self.file, RECORD);
+        self.set_access(old, old.mode())
+    }
+
+    fn set_access(&self, old: &Replaceable, mut mode: Mode) -> Result<(), PullError> {
+        let everyone = Mode::RWXG | Mode::RWXO;
+        let gid = old.0.st_gid;
+        if rustix::fs::fstat(&self.file)?.st_gid != gid {
+            // First without the group, so that the wrong one never gets access.
+            let _ = rustix::fs::fchmod(&self.file, mode - Mode::RWXG);
+            let _ = rustix::fs::fchown(&self.file, None, Some(rustix::fs::Gid::from_raw(gid)));
+            if rustix::fs::fstat(&self.file)?.st_gid != gid {
+                mode -= Mode::RWXG;
+            }
+        }
+        // Some disks have the same rights for every file and refuse to change them.
+        // That is fine unless more people can read it now.
+        let change = || rustix::fs::fchmod(&self.file, mode);
+        #[cfg(test)]
+        let change = || {
+            if faults::NO_MODES.get() {
+                return Err(Errno::PERM);
+            }
+            change()
+        };
+        let changed = change();
+        let now = Mode::from_raw_mode(rustix::fs::fstat(&self.file)?.st_mode) & everyone;
+        if !mode.contains(now) {
+            changed?;
+            return Err(PullError::Disk {
+                detail: "the permissions of the old file can't be kept".into(),
+            });
+        }
         Ok(())
     }
 
@@ -654,8 +794,19 @@ impl Drop for Partial<'_> {
     }
 }
 
+pub(crate) fn tags(file: &File) -> Result<Vec<u8>, Errno> {
+    let mut tags = vec![0; MAX_TAGS];
+    let len = rustix::fs::fgetxattr(file, TAGS, &mut tags)?;
+    tags.truncate(len);
+    Ok(tags)
+}
+
+pub(crate) fn set_tags(file: &File, tags: &[u8]) -> Result<(), Errno> {
+    rustix::fs::fsetxattr(file, TAGS, tags, XattrFlags::empty())
+}
+
 /// Reads the note that says what a temporary file is a copy of.
-fn read_note(file: &File) -> Option<String> {
+pub(crate) fn read_note(file: &File) -> Option<String> {
     let mut note = [0; 256];
     let len = rustix::fs::fgetxattr(file, RECORD, &mut note).ok()?;
     String::from_utf8(note.get(..len)?.to_vec()).ok()
@@ -680,15 +831,6 @@ fn name_error(error: Errno) -> PullError {
         Errno::NAMETOOLONG | Errno::ILSEQ | Errno::INVAL => PullError::NameNotAllowed,
         error => error.into(),
     }
-}
-
-/// Whether two answers are about the same file with the same contents.
-fn is_same_file(a: &Stat, b: &Stat) -> bool {
-    let version = |stat: &Stat| {
-        let modified = (stat.st_mtime, stat.st_mtime_nsec);
-        (stat.st_dev, stat.st_ino, stat.st_size, modified)
-    };
-    version(a) == version(b)
 }
 
 /// The name for "Keep Both", such as `photo 2.jpg`, with at most `max` bytes.
@@ -800,6 +942,11 @@ pub(crate) mod faults {
 
     type Action = Box<dyn FnOnce()>;
 
+    pub(crate) fn new_identity() -> (u64, u64) {
+        NEXT_NUMBER.set(NEXT_NUMBER.get() + 1);
+        (u64::MAX, NEXT_NUMBER.get())
+    }
+
     /// Runs what the test wants to happen at this moment.
     pub(crate) fn reach(moment: Moment) {
         let action = AT.with_borrow_mut(|at| at.take_if(|(at, _)| *at == moment));
@@ -832,6 +979,11 @@ pub(crate) mod faults {
         pub(crate) static NO_EXCLUSIVE_RENAME: Cell<bool> = const { Cell::new(false) };
         /// As on exFAT.
         pub(crate) static NO_EXCHANGE: Cell<bool> = const { Cell::new(false) };
+        /// An empty file has another number each time, as on exFAT.
+        pub(crate) static RENUMBERS_EMPTY: Cell<bool> = const { Cell::new(false) };
+        static NEXT_NUMBER: Cell<u64> = const { Cell::new(0) };
+        /// The disk refuses to change permissions.
+        pub(crate) static NO_MODES: Cell<bool> = const { Cell::new(false) };
         /// The disk says that it exchanges two files, but replaces one.
         pub(crate) static ONLY_CLAIMS_EXCHANGE: Cell<bool> = const { Cell::new(false) };
     }

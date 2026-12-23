@@ -187,6 +187,13 @@ complete then. The core reports what is left, also at the next copy to that fold
 and never deletes anything because of its name alone. A device that can't rename
 files gets no copies, because an incomplete one would look complete there.
 
+Which file is replaced is decided more strictly than whether a name is free. On a
+device, two names must be the same apart from upper and lower case and the way an
+accent is written. If the device could confuse them in other ways, such as "ß" and
+"ss", nothing is replaced. On the Mac, the disk decides. The new file there keeps the
+old one's permissions and Finder tags, but not its access control list or other
+attributes.
+
 Looking up a free name and using it is one step for the session: creating, renaming,
 moving and copying wait for each other. A copy lets the others go on as soon as the
 device has created its temporary file. Some phones lose a file's date unless it is

@@ -74,7 +74,7 @@ impl MacFolder {
         };
         let metadata = file.metadata().map_err(|error| errno(&error))?;
         Ok(metadata.is_file().then(|| Original {
-            version: Version::new(&metadata),
+            copied: Copied::new(&metadata),
             file,
         }))
     }
@@ -83,7 +83,7 @@ impl MacFolder {
 /// An open file that is being copied.
 pub(crate) struct Original {
     file: File,
-    version: Version,
+    copied: Copied,
 }
 
 /// Which file it is, and which state of it.
@@ -125,7 +125,11 @@ impl Version {
 
 impl Original {
     pub(crate) fn version(&self) -> Version {
-        self.version
+        self.copied.version
+    }
+
+    pub(crate) fn copied(&self) -> Copied {
+        self.copied
     }
 
     /// Reads the next bytes, at most `len`. There are fewer only at the end.
@@ -142,7 +146,37 @@ impl Original {
     /// sets the old date again isn't noticed.
     pub(crate) fn is_unchanged(&self, folder: &MacFolder, name: &str) -> Result<bool, Errno> {
         let now = Version::new(&self.file.metadata().map_err(|error| errno(&error))?);
-        Ok(now == self.version && folder.is_at(name, &self.file)?)
+        Ok(now == self.copied.version && folder.is_at(name, &self.file)?)
+    }
+}
+
+/// The state of a copied original, to compare with right before it is deleted.
+///
+/// Unlike [`Version`], it includes when anything about the file last changed, even
+/// its name or tags. No program can set that. While copying, it would only cause
+/// needless errors, because the Finder changes attributes at any time. But an
+/// original that stays without need does no harm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Copied {
+    pub(crate) version: Version,
+    changed: (i64, i64),
+}
+
+impl Copied {
+    fn new(metadata: &Metadata) -> Self {
+        Self {
+            version: Version::new(metadata),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        }
+    }
+
+    /// Whether the file with this name is still exactly what was copied. A link
+    /// isn't followed.
+    pub(crate) fn is_at(&self, folder: &MacFolder, name: &str) -> Result<bool, Errno> {
+        let Some(now) = folder.original(name)? else {
+            return Ok(false);
+        };
+        Ok(now.copied == *self)
     }
 }
 

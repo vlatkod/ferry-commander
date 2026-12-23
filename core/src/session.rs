@@ -53,6 +53,8 @@ pub(crate) type Names = HashMap<String, Seen>;
 pub(crate) struct Seen {
     pub(crate) object: ObjectId,
     pub(crate) is_folder: bool,
+    /// 0 for a folder.
+    pub(crate) size: u64,
     /// Another item in the folder has the same name.
     pub(crate) is_duplicate: bool,
 }
@@ -202,6 +204,7 @@ impl Session {
                 Ok(Some(entry)) if entry.name == name => {
                     return Ok(Seen {
                         is_folder: entry.kind == EntryKind::Folder,
+                        size: size(entry.kind),
                         ..seen
                     });
                 }
@@ -294,6 +297,13 @@ impl Drop for Running<'_> {
     }
 }
 
+fn size(kind: EntryKind) -> u64 {
+    match kind {
+        EntryKind::File { size } => size,
+        EntryKind::Folder => 0,
+    }
+}
+
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -375,6 +385,7 @@ impl Listing {
             .or_insert(Seen {
                 object,
                 is_folder: entry.kind == EntryKind::Folder,
+                size: size(entry.kind),
                 is_duplicate: false,
             });
     }

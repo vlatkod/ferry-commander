@@ -7,6 +7,7 @@
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -240,6 +241,45 @@ fn a_phone_without_enough_space_gets_nothing() {
             let result = push(&session, storage, &path, OnConflict::Skip, None).await;
             assert!(matches!(result, Err(PushError::NotEnoughSpace { .. })));
             assert_eq!(names(folder.path()), [""; 0]);
+        },
+    );
+}
+
+#[test]
+fn a_pipe_that_takes_the_place_of_a_file_is_not_opened() {
+    // Not a unit test: a child process holds on to the locks of tests that run at
+    // the same moment.
+    let (folder, mac) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let trip = mac.path().join("trip");
+    fs::create_dir(&trip).unwrap();
+    write(&trip.join("a.jpg"), b"a");
+    write(&trip.join("z.jpg"), b"z");
+    with_phone(
+        &phone("tether-push-pipe", folder.path()),
+        async |session, storage| {
+            let pipe = trip.join("z.jpg");
+            let mut progress = |_: Progress| {
+                if fs::metadata(&pipe).unwrap().is_file() {
+                    fs::remove_file(&pipe).unwrap();
+                    let made = Command::new("mkfifo").arg(&pipe).status();
+                    assert!(made.unwrap().success());
+                }
+            };
+            let request = PushRequest {
+                from: &MacFolder::open(mac.path()).unwrap(),
+                name: "trip",
+                storage,
+                into: &DevicePath::new("/").unwrap(),
+                on_conflict: OnConflict::Skip,
+            };
+            let report = session.push(request, &Stop::new(), &mut progress).await;
+            let report = report.unwrap();
+            assert!(matches!(report.files()[0].result, PushResult::Complete(_)));
+            assert!(matches!(
+                report.files()[1].result,
+                PushResult::NotCopied(PushError::OriginalMissing)
+            ));
+            assert_eq!(names(&folder.path().join("trip")), ["a.jpg"]);
         },
     );
 }

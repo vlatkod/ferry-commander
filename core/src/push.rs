@@ -19,16 +19,16 @@
 //! sent. In between, the unfinished file needs no protection: its temporary name is
 //! random, and whether the final name is free is only decided at the end.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use rustix::io::Errno;
 
-use crate::mac_folder::{MacItem, Original, Version, is_same_date, numbered, with_suffix};
-use crate::name::{fold, is_taken};
-use crate::pull::{MAX_DEPTH, Meter};
+use crate::mac_folder::{Copied, MacItem, Original, is_same_date, numbered, with_suffix};
+use crate::name::{fold, is_same_name, is_taken};
+use crate::pull::{MAX_DEPTH, Meter, Space};
 use crate::session::{Folder, Names, Seen, lock};
 use crate::transport::{ObjectId, SendError, SendFailure, Upload};
 use crate::{
@@ -56,7 +56,9 @@ pub struct PushRequest<'a> {
     /// The folder on the device that will contain the copy. It must exist.
     pub into: &'a DevicePath,
     /// What to do about names that are taken. Names that differ only in upper and
-    /// lower case or in how an accent is written count as the same.
+    /// lower case or in how an accent is written count as the same. If a device could
+    /// confuse two names in other ways, such as "ß" and "ss", nothing is replaced and
+    /// the result is [`NameError::Taken`].
     pub on_conflict: OnConflict,
 }
 
@@ -162,7 +164,7 @@ pub enum LeftOut {
 #[derive(Debug, PartialEq, Eq)]
 pub struct VerifiedUpload {
     /// What was read. Before the original is deleted, the file must still be this.
-    original: Version,
+    original: Copied,
     storage: StorageId,
     object: ObjectId,
     path: DevicePath,
@@ -186,7 +188,37 @@ impl VerifiedUpload {
     /// The size of the original and of the copy, in bytes.
     #[must_use]
     pub fn size(&self) -> u64 {
-        self.original.size()
+        self.original.version.size()
+    }
+
+    /// Whether the original is still exactly what was copied. Ask right before
+    /// deleting it. `from` and `original` are those of the [`PushRequest`] and the
+    /// [`PushedFile`].
+    #[cfg_attr(not(test), expect(dead_code, reason = "moving files needs it"))]
+    pub(crate) fn has_original(
+        &self,
+        from: &MacFolder,
+        original: &Path,
+    ) -> Result<bool, PushError> {
+        let mut names = Vec::new();
+        for part in original.components() {
+            match part {
+                Component::Normal(name) => names.extend(name.to_str()),
+                _ => return Ok(false),
+            }
+        }
+        let Some((name, folders)) = names.split_last() else {
+            return Ok(false);
+        };
+        let mut here = None;
+        for folder in folders {
+            here = match here.as_ref().unwrap_or(from).subfolder(folder) {
+                Ok(Some(next)) => Some(next),
+                Err(PullError::Disk { detail }) => return Err(PushError::Disk { detail }),
+                Ok(None) | Err(_) => return Ok(false),
+            };
+        }
+        Ok(self.original.is_at(here.as_ref().unwrap_or(from), name)?)
     }
 
     /// Whether the copy has the original's modification date. Many devices give it
@@ -223,7 +255,8 @@ pub struct Leftover {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LeftoverKind {
-    /// A copy under a temporary name, usually cut off. Treat it as useless.
+    /// A copy under a temporary name, usually cut off, or a tiny file that was only
+    /// sent to try something out. Treat it as useless.
     Incomplete,
     /// The new copy. It is complete, but may still have its temporary name.
     Unnamed,
@@ -256,8 +289,9 @@ pub enum PushError {
     /// The device has too little free space. Nothing was sent.
     #[error("not enough space: {needed} bytes needed, {available} available")]
     NotEnoughSpace {
-        /// Bytes to be copied. A file that is replaced doesn't make room for the new
-        /// one, because it stays until the end.
+        /// The most that is needed at any time. A file that is replaced makes room
+        /// only for the files after it, because it stays until the new one is
+        /// complete.
         needed: u64,
         /// Bytes that are free.
         available: u64,
@@ -381,7 +415,9 @@ impl Session {
         if !abilities.create_folder || !abilities.rename {
             return Err(PushError::Unsupported);
         }
-        let needed = self.space_on_device(request, &plan).await?;
+        let needed = self
+            .space_on_device(request, &plan, abilities.delete)
+            .await?;
         self.check_space(request.storage, needed).await?;
         check_stop(stop)?;
 
@@ -399,6 +435,7 @@ impl Session {
             left: Vec::new(),
             found: Vec::new(),
             is_first: true,
+            known: None,
             is_examined: false,
             ended: None,
         };
@@ -420,30 +457,20 @@ impl Session {
         Ok(report)
     }
 
-    /// Bytes that will be added to the storage. Every new file counts in full,
-    /// because a file that is replaced stays until the new one is complete.
+    /// The most free space that is needed at any time. A file that is replaced stays
+    /// until the new one is complete, and then makes room for the next.
     async fn space_on_device(
         self: &Arc<Self>,
         request: PushRequest<'_>,
         plan: &[PlannedFolder],
+        can_delete: bool,
     ) -> Result<u64, PushError> {
         let into = self.looked_up(
             async { Ok(self.trace(request.storage, request.into).await?.0) },
             async { Ok(self.trace(request.storage, request.into).await?.0) },
         );
         let into = into.await?;
-        let sum = |files: &[PlannedFile]| {
-            let sizes = files.iter().map(|file| file.size);
-            sizes.fold(0_u64, u64::saturating_add)
-        };
-        if request.on_conflict != OnConflict::Skip {
-            return Ok(plan.iter().fold(0_u64, |needed, folder| {
-                needed.saturating_add(sum(&folder.files))
-            }));
-        }
-
-        // Files that are there already need no space.
-        let mut needed = 0_u64;
+        let mut space = Space::default();
         let mut there: Vec<Option<Arc<Names>>> = Vec::with_capacity(plan.len());
         for folder in plan {
             let here = match (folder.names.last(), folder.parent) {
@@ -454,21 +481,38 @@ impl Session {
                 _ => Some(into),
             };
             let names = match here {
-                Some(here) => self.names(here).await?,
-                None => None,
-            };
-            needed = needed.saturating_add(match &names {
-                Some(names) => {
-                    let taken: HashSet<_> = names.keys().map(|name| fold(name)).collect();
-                    let new = folder.files.iter();
-                    new.filter(|file| !taken.contains(&fold(&file.name)))
-                        .fold(0, |sum, file| sum.saturating_add(file.size))
+                // Both files are kept, so it doesn't matter what is there.
+                Some(here) if request.on_conflict != OnConflict::KeepBoth => {
+                    self.names(here).await?
                 }
-                None => sum(&folder.files),
-            });
+                _ => None,
+            };
+            let mut same: HashMap<String, Vec<(&str, Seen)>> = HashMap::new();
+            for (name, seen) in names.iter().flat_map(|names| names.iter()) {
+                same.entry(fold(name)).or_default().push((name, *seen));
+            }
+            let mut used = HashSet::new();
+            for file in &folder.files {
+                let name = fold(&file.name);
+                let same = same.get(&name).map_or(&[][..], Vec::as_slice);
+                // The second of two files with the same name isn't copied.
+                if request.on_conflict != OnConflict::KeepBoth && !used.insert(name) {
+                    continue;
+                }
+                let freed = match (request.on_conflict, same) {
+                    (_, []) | (OnConflict::KeepBoth, _) => 0,
+                    (OnConflict::Skip, _) => continue,
+                    (OnConflict::Replace, same) => match file_to_replace(same, &file.name) {
+                        Ok((_, seen)) if can_delete => seen.size,
+                        Ok(_) => 0,
+                        Err(_) => continue,
+                    },
+                };
+                space.add(file.size, freed);
+            }
             there.push(names);
         }
-        Ok(needed)
+        Ok(space.needed())
     }
 
     /// Asks the device for its free space now.
@@ -761,7 +805,9 @@ fn old_name(name: &str, number: u32) -> String {
 
 /// Recognises what an earlier copy has left.
 fn recognise(name: &str) -> Option<LeftoverKind> {
-    if is_temporary(name) {
+    // `mtp-rs` creates and deletes such a file to try out whether dates are kept.
+    let is_probe = name.starts_with(".mtp-rs-date-probe-");
+    if is_temporary(name) || is_probe {
         return Some(LeftoverKind::Incomplete);
     }
     let is_old = name.split('.').skip(1).any(|part| {
@@ -782,14 +828,28 @@ fn same_names<'a>(names: &'a Names, name: &str) -> Vec<(&'a str, Seen)> {
     same.map(|(other, seen)| (other.as_str(), *seen)).collect()
 }
 
-/// The folder to use for `name`, under the name that the device has for it.
+/// The one file that `name` is to replace, out of the [`same_names`]. This is
+/// stricter than whether a name is free: what is replaced is lost.
+fn file_to_replace<'a>(same: &[(&'a str, Seen)], name: &str) -> Result<(&'a str, Seen), NameError> {
+    match same {
+        [(old, seen)] if !seen.is_folder && !seen.is_duplicate && is_same_name(old, name) => {
+            Ok((*old, *seen))
+        }
+        _ => Err(NameError::Taken),
+    }
+}
+
+/// The folder to use for `name`, under the name that the device has for it. Folders
+/// that are only similar aren't mixed.
 fn same_folder<'a>(names: &'a Names, name: &str) -> Result<Option<(&'a str, Seen)>, NameError> {
     let same = same_names(names, name);
     let exact = same.iter().find(|(other, _)| *other == name);
     match exact.or(same.first()).copied() {
         None => Ok(None),
         Some((other, seen))
-            if seen.is_folder && !seen.is_duplicate && (exact.is_some() || same.len() == 1) =>
+            if seen.is_folder
+                && !seen.is_duplicate
+                && (exact.is_some() || (same.len() == 1 && is_same_name(other, name))) =>
         {
             Ok(Some((other, seen)))
         }
@@ -835,16 +895,17 @@ fn target(
             let numbered = |name: &str, number| numbered(name, number, MAX_NAME);
             Ok(Target::Name(free(numbered, 2, name)?))
         }
-        (OnConflict::Replace, [(old, seen)])
-            if !seen.is_folder && !seen.is_duplicate && !is_written(old) =>
-        {
+        (OnConflict::Replace, same) => {
+            let (old, seen) = file_to_replace(same, name)?;
+            if is_written(old) {
+                return Err(NameError::Taken);
+            }
             Ok(Target::Replace(Old {
                 object: seen.object,
-                name: (*old).into(),
+                name: old.into(),
                 aside: free(old_name, 1, old)?,
             }))
         }
-        (OnConflict::Replace, _) => Err(NameError::Taken),
     }
 }
 
@@ -872,6 +933,10 @@ struct Run<'a> {
     found: Vec<Leftover>,
     /// Nobody has looked for that yet.
     is_first: bool,
+    /// The names in the current folder as last read, with the copies made since.
+    /// They only show early what is in the way. Reading a large folder can take
+    /// minutes, so it is done once more per file, and only right before renaming.
+    known: Option<(Folder, Arc<Names>)>,
     /// The device has been asked whether it still answers after the last error.
     is_examined: bool,
     /// Why nothing else can be copied.
@@ -879,20 +944,20 @@ struct Run<'a> {
 }
 
 /// A file that the device may have, but that doesn't have its final name.
-struct Unfinished {
+struct Unfinished<'a> {
     folder: Folder,
     /// The path of that folder.
     into: DevicePath,
-    name: String,
+    name: Sending<'a>,
     /// The size it is meant to have.
     size: u64,
     /// `None` as long as nobody knows the ID.
     object: Option<ObjectId>,
 }
 
-impl Unfinished {
+impl Unfinished<'_> {
     fn leftover(&self, kind: LeftoverKind) -> Option<Leftover> {
-        leftover(&self.into, &self.name, kind)
+        leftover(&self.into, &self.name.1, kind)
     }
 }
 
@@ -928,11 +993,17 @@ impl Job<'_> {
         into: &DevicePath,
         name: &str,
         temporary: &str,
+        known: Option<&(Folder, Arc<Names>)>,
     ) -> Result<(Folder, Arc<Names>, bool), ChangeError> {
         let session = self.session;
         let (folder, path) = session.trace(self.request.storage, into).await?;
-        let names = session.names(folder).await?;
-        let names = names.ok_or(ChangeError::IncompleteFolder)?;
+        let names = match known {
+            Some((known, names)) if *known == folder => Arc::clone(names),
+            _ => {
+                let names = session.names(folder).await?;
+                names.ok_or(ChangeError::IncompleteFolder)?
+            }
+        };
         let target = self.target(&names, into, name)?;
         if is_taken(temporary, names.keys().map(String::as_str)) {
             return Err(NameError::Taken.into());
@@ -952,7 +1023,7 @@ impl Job<'_> {
     async fn cancel(
         &self,
         upload: Box<dyn Upload>,
-        unfinished: &mut Unfinished,
+        unfinished: &mut Unfinished<'_>,
         problem: PushError,
     ) -> PushError {
         let cancel = async { Ok(upload.cancel().await) };
@@ -964,7 +1035,7 @@ impl Job<'_> {
     /// replaces. Makes sure of the ID of each file involved.
     async fn find_for_place(
         &self,
-        new: &Unfinished,
+        new: &Unfinished<'_>,
         object: ObjectId,
         name: &str,
     ) -> Result<(Folder, Target, u64), ChangeError> {
@@ -979,7 +1050,7 @@ impl Job<'_> {
             let found = session.file(folder, old.object, &old.name).await?;
             old_size = found.ok_or(Error::Changed)?.0;
         }
-        match session.file(folder, object, &new.name).await? {
+        match session.file(folder, object, &new.name.1).await? {
             Some((size, _)) if size == new.size => Ok((folder, target, old_size)),
             _ => Err(Error::Changed.into()),
         }
@@ -1002,7 +1073,7 @@ impl Job<'_> {
     }
 
     /// Removes a file that didn't get its final name. Returns whether it is gone.
-    async fn is_removed(&self, unfinished: &Unfinished) -> bool {
+    async fn is_removed(&self, unfinished: &Unfinished<'_>) -> bool {
         let Unfinished {
             folder, name, size, ..
         } = unfinished;
@@ -1010,7 +1081,7 @@ impl Job<'_> {
         let object = unfinished.object.filter(|_| self.can_delete);
         // Some devices already give the size that it was meant to have.
         let is_size = |found| found <= *size;
-        self.session.remove(*folder, object, name, is_size).await
+        self.session.remove(*folder, object, &name.1, is_size).await
     }
 }
 
@@ -1047,6 +1118,7 @@ impl Run<'_> {
         }
 
         self.is_first = true;
+        self.known = None;
         for file in folder.files {
             self.meter.start_file(file.size);
             self.is_examined = false;
@@ -1065,7 +1137,10 @@ impl Run<'_> {
                     PushResult::Complete(copy)
                 }
                 Ok(None) => PushResult::Skipped,
-                Err(error) => PushResult::NotCopied(self.examine(error, 0).await),
+                Err(error) => {
+                    self.known = None;
+                    PushResult::NotCopied(self.examine(error, 0).await)
+                }
             };
             self.meter.end_file();
             report.files.push(PushedFile {
@@ -1158,15 +1233,16 @@ impl Run<'_> {
         let original = from.original(&file.name)?;
         let mut original = original.ok_or(PushError::OriginalMissing)?;
 
+        let session = self.job.session;
         let mut unfinished = None;
         let result = async {
             let is_sent = self
-                .send(from, file, &mut original, into, &mut unfinished)
+                .send(from, file, &mut original, into, session, &mut unfinished)
                 .await?;
             if !is_sent {
                 return Ok(None);
             }
-            self.place(file, original.version(), &mut unfinished).await
+            self.place(file, original.copied(), &mut unfinished).await
         };
         let result = result.await;
         let result = match result {
@@ -1184,16 +1260,16 @@ impl Run<'_> {
     ///
     /// `unfinished` is set as soon as the device may have something. An error comes
     /// with the number of bytes that weren't sent.
-    async fn send(
+    async fn send<'a>(
         &mut self,
         from: &MacFolder,
         file: &PlannedFile,
         original: &mut Original,
         into: &DevicePath,
-        unfinished: &mut Option<Unfinished>,
+        session: &'a Arc<Session>,
+        unfinished: &mut Option<Unfinished<'a>>,
     ) -> Result<bool, (PushError, u64)> {
         let nothing_sent = |error: PushError| (error, 0);
-        let session = self.job.session;
         let storage = self.job.request.storage;
         let size = original.version().size();
         // Read before the device starts to wait for it.
@@ -1206,9 +1282,10 @@ impl Run<'_> {
         }
 
         let temporary = Sending::new(session);
-        let name = &temporary.1;
+        let name = &temporary.1.clone();
         let changing = session.changing.lock().await;
-        let lookup = || self.job.find_for_send(into, &file.name, name);
+        let known = self.known.as_ref();
+        let lookup = || self.job.find_for_send(into, &file.name, name, known);
         let (folder, names, is_skipped) = session
             .looked_up(lookup(), lookup())
             .await
@@ -1219,6 +1296,7 @@ impl Run<'_> {
             self.found
                 .extend(others.filter_map(|name| leftover(into, name, recognise(name)?)));
         }
+        self.known = Some((folder, names));
         if is_skipped {
             return Ok(false);
         }
@@ -1227,7 +1305,7 @@ impl Run<'_> {
         let unfinished = unfinished.insert(Unfinished {
             folder,
             into: into.clone(),
-            name: name.clone(),
+            name: temporary,
             size,
             object: None,
         });
@@ -1302,8 +1380,8 @@ impl Run<'_> {
     async fn place(
         &mut self,
         file: &PlannedFile,
-        original: Version,
-        unfinished: &mut Option<Unfinished>,
+        original: Copied,
+        unfinished: &mut Option<Unfinished<'_>>,
     ) -> Result<Option<VerifiedUpload>, (PushError, u64)> {
         let no_space_missing = |error: PushError| (error, 0);
         let session = self.job.session;
@@ -1347,7 +1425,7 @@ impl Run<'_> {
             }
         }
         let renamed = session
-            .rename_file(folder, object, new.size, &new.name, &name)
+            .rename_file(folder, object, new.size, &new.name.1, &name)
             .await;
         let entry = match renamed {
             Renamed::Yes(entry) => entry,
@@ -1368,6 +1446,7 @@ impl Run<'_> {
                 return Err(no_space_missing(error.into()));
             }
         };
+        let new_size = new.size;
         *unfinished = None;
 
         if let Some(old) = &old {
@@ -1378,9 +1457,11 @@ impl Run<'_> {
                 self.left.extend(old_left);
             }
         }
+        self.note_copy(&name, object, new_size, old.as_ref());
         let is_kept = |sent: DateTime| entry.modified.is_some_and(|now| is_same_date(sent, now));
+        let date = original.version.date();
         Ok(Some(VerifiedUpload {
-            date_kept: original.date().is_some_and(is_kept),
+            date_kept: date.is_some_and(is_kept),
             original,
             storage: folder.0,
             object,
@@ -1388,8 +1469,26 @@ impl Run<'_> {
         }))
     }
 
+    /// Adds a copy to the names that are known. A replaced file that couldn't be
+    /// deleted needs no mention, because its name is only looked up when renaming.
+    fn note_copy(&mut self, name: &str, object: ObjectId, size: u64, old: Option<&Old>) {
+        if let Some((_, names)) = &mut self.known {
+            let names = Arc::make_mut(names);
+            if let Some(old) = old {
+                names.remove(&old.name);
+            }
+            let seen = Seen {
+                object,
+                is_folder: false,
+                size,
+                is_duplicate: false,
+            };
+            names.insert(name.into(), seen);
+        }
+    }
+
     /// Removes a file that didn't get its final name, or notes that it is left.
-    async fn clean_up(&mut self, unfinished: &Unfinished) {
+    async fn clean_up(&mut self, unfinished: &Unfinished<'_>) {
         // Without a device that answers, there is nothing to try.
         let is_lost = matches!(self.ended, Some(PushError::Device(_)));
         if is_lost || !self.job.is_removed(unfinished).await {
@@ -1400,7 +1499,7 @@ impl Run<'_> {
 }
 
 /// Notes what a failed upload has left.
-fn failed(error: SendError, unfinished: &mut Unfinished, missing: u64) -> (PushError, u64) {
+fn failed(error: SendError, unfinished: &mut Unfinished<'_>, missing: u64) -> (PushError, u64) {
     unfinished.object = error.left;
     (error.reason.into(), missing)
 }

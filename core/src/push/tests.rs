@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_executor::block_on;
 use futures_util::FutureExt;
+use futures_util::future::maybe_done;
 
 use super::*;
 use crate::fake::{FakePhone, Fault, STORAGE, State, folder as fake_folder};
@@ -943,49 +944,67 @@ fn what_cannot_be_read_is_reported() {
     }
 }
 
+fn trip_with_two_photos(setup: &Setup) {
+    let trip = setup.mac.path().join("trip");
+    fs::create_dir(&trip).unwrap();
+    fs::write(trip.join("a.jpg"), photo()).unwrap();
+    fs::write(trip.join("b.jpg"), photo()).unwrap();
+}
+
 #[test]
-fn too_little_space_is_noticed_before_anything_is_sent() {
-    let trip = |setup: &Setup| {
-        let trip = setup.mac.path().join("trip");
-        fs::create_dir(&trip).unwrap();
-        fs::write(trip.join("a.jpg"), photo()).unwrap();
-        fs::write(trip.join("b.jpg"), photo()).unwrap();
-    };
-    let needed = 2 * photo().len() as u64;
-    let available = needed - 1;
-    for on_conflict in [OnConflict::Skip, OnConflict::Replace] {
+fn space_is_counted_file_by_file() {
+    let size = photo().len() as u64;
+    // Which files the phone has, what to do about them, and what is needed.
+    for (there, on_conflict, can_delete, needed) in [
+        (&[][..], OnConflict::Replace, true, 2 * size),
+        (&["a.jpg"][..], OnConflict::Skip, true, size),
+        (&["a.jpg"], OnConflict::KeepBoth, true, 2 * size),
+        // The old and the new file are there at the same time, but only one pair.
+        (&["a.jpg", "b.jpg"], OnConflict::Replace, true, size),
+        (&["a.jpg"], OnConflict::Replace, true, size),
+        // The space comes too late for the first file.
+        (&["b.jpg"], OnConflict::Replace, true, 2 * size),
+        (&["a.jpg", "b.jpg"], OnConflict::Replace, false, 2 * size),
+    ] {
+        let when = format!("{there:?} {on_conflict:?} {can_delete}");
         let setup = Setup {
             on_conflict,
             ..setup()
         };
-        trip(&setup);
+        trip_with_two_photos(&setup);
         {
             let mut state = setup.phone.state();
             let items = state.folders.get_mut(&DCIM).unwrap();
             items.push(fake_folder(10, "trip"));
-            state.put(Some(10), 11, "a.jpg", None, &photo());
-            state.put(Some(10), 12, "other.jpg", None, &photo());
-            state.free = Some(available);
+            state.folders.insert(Some(10), Vec::new());
+            for (id, name) in (11..).zip(there) {
+                state.put(Some(10), id, name, None, &photo());
+            }
+            state.free = Some(needed - 1);
+            state.abilities = Some(Abilities {
+                read_only: false,
+                create_folder: true,
+                rename: true,
+                move_items: true,
+                delete: can_delete,
+            });
         }
-        let result = setup.push("trip");
-        if on_conflict == OnConflict::Replace {
-            // The old and the new file are there at the same time.
-            let no_space = PushError::NotEnoughSpace { needed, available };
-            assert_eq!(result.unwrap_err(), no_space);
-            assert_eq!(setup.phone.state().sending.started, 0);
-            assert_eq!(setup.phone.state().changes, [""; 0]);
-            setup.phone.state().free = Some(needed);
-            assert!(setup.push("trip").unwrap().is_complete());
-        } else {
-            // One of the files is skipped and needs nothing.
-            let _ = result.unwrap();
-            assert_eq!(setup.phone.state().sending.started, 1);
-        }
+        let available = needed - 1;
+        let no_space = PushError::NotEnoughSpace { needed, available };
+        assert_eq!(setup.push("trip").unwrap_err(), no_space, "{when}");
+        assert_eq!(setup.phone.state().sending.started, 0);
+        assert_eq!(setup.phone.state().changes, [""; 0]);
+        setup.phone.state().free = Some(needed);
+        let _ = setup.push("trip").unwrap();
+        assert!(setup.phone.state().sending.started > 0);
     }
+}
 
+#[test]
+fn space_that_others_take_is_noticed_before_the_next_file() {
     // Others take the space after the first file.
     let setup = setup();
-    trip(&setup);
+    trip_with_two_photos(&setup);
     setup.on_send(|state, _| state.free = Some(0));
     let report = setup.push("trip").unwrap();
     let no_space = PushError::NotEnoughSpace {
@@ -1333,22 +1352,287 @@ fn a_copy_can_run_on_any_thread() {
     check(setup.session.push(request, &stop, &mut progress));
 }
 
+/// Runs `action` once, after the given number of further questions about single
+/// objects was answered.
+fn after_questions(
+    state: &mut State,
+    count: usize,
+    action: impl FnOnce(&mut State) + Send + 'static,
+) {
+    let (mut count, mut action) = (count, Some(action));
+    on_child(state, move |state| {
+        count -= 1;
+        if count == 0
+            && let Some(action) = action.take()
+        {
+            action(state);
+        }
+        count == 0
+    });
+}
+
+fn entry_of(state: &mut State, object: u64) -> &mut Entry {
+    let mut items = state.folders.values_mut().flatten();
+    items
+        .find_map(|item| match item {
+            Item::Known(id, entry) if id.0 == object => Some(entry),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// Names that some devices take for the same, but people don't.
+const SIMILAR: [(&str, &str); 4] = [
+    ("k\u{131}z.jpg", "kiz.jpg"),
+    ("Ma\u{df}e.jpg", "Masse.jpg"),
+    ("a\u{200b}.jpg", "a.jpg"),
+    ("a.jpg", "a\u{fe0f}.jpg"),
+];
+
 #[test]
-fn a_pipe_that_takes_the_place_of_a_file_is_not_opened() {
-    let setup = setup();
-    let trip = setup.mac.path().join("trip");
-    fs::create_dir(&trip).unwrap();
-    fs::write(trip.join("a.jpg"), "a").unwrap();
-    fs::write(trip.join("z.jpg"), "z").unwrap();
-    let path = trip.join("z.jpg");
-    setup.on_send(move |_, sent| {
-        if sent == 0 {
-            fs::remove_file(&path).unwrap();
-            let status = std::process::Command::new("mkfifo").arg(&path).status();
-            assert!(status.unwrap().success());
+fn a_file_with_a_similar_name_is_never_replaced() {
+    for (new, old) in SIMILAR {
+        let setup = Setup {
+            on_conflict: OnConflict::Replace,
+            ..setup()
+        };
+        setup.write(new, b"new");
+        setup.phone.state().put(DCIM, OLD, old, None, OLD_PHOTO);
+        let file = only(setup.push(new).unwrap());
+        assert_eq!(error(&file), NameError::Taken.into(), "{new}");
+        assert_eq!(setup.files(), [(old.into(), OLD_PHOTO.to_vec())]);
+        assert_eq!(setup.phone.state().changes, [""; 0]);
+
+        // It only appears while the file is sent.
+        setup.phone.state().folders.insert(DCIM, Vec::new());
+        setup.on_send(move |state, _| state.put(DCIM, OLD, old, None, OLD_PHOTO));
+        let file = only(setup.push(new).unwrap());
+        assert_eq!(error(&file), NameError::Taken.into(), "{new}");
+        assert_eq!(setup.files(), [(old.into(), OLD_PHOTO.to_vec())]);
+    }
+    // The same name for people too.
+    for (new, old) in [("caf\u{e9}.jpg", "CAFE\u{301}.JPG"), ("A.JPG", "a.jpg")] {
+        let setup = Setup {
+            on_conflict: OnConflict::Replace,
+            ..setup()
+        };
+        fs::rename(setup.mac.path().join("a.jpg"), setup.mac.path().join(new)).unwrap();
+        setup.phone.state().put(DCIM, OLD, old, None, OLD_PHOTO);
+        copy(only(setup.push(new).unwrap()));
+        assert_eq!(setup.files(), [(new.into(), photo())]);
+    }
+}
+
+#[test]
+fn a_folder_with_a_similar_name_is_never_mixed() {
+    for (new, old) in SIMILAR {
+        for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth, OnConflict::Replace] {
+            let setup = Setup {
+                on_conflict,
+                ..setup()
+            };
+            let folder = setup.mac.path().join("folders").join(new);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("new"), "new").unwrap();
+            {
+                let mut state = setup.phone.state();
+                let items = state.folders.get_mut(&DCIM).unwrap();
+                items.push(fake_folder(9, "folders"));
+                state.folders.insert(Some(9), vec![fake_folder(10, old)]);
+                state.put(Some(10), 11, "old", None, OLD_PHOTO);
+            }
+            let report = setup.push("folders").unwrap();
+            assert_eq!(report.incomplete_folders().len(), 1);
+            let reason = &report.incomplete_folders()[0].reason;
+            assert_eq!(*reason, NameError::Taken.into(), "{new}");
+            assert_eq!(setup.files_in(Some(10)).len(), 1);
+            assert_eq!(setup.phone.state().changes, [""; 0]);
+        }
+    }
+}
+
+#[test]
+fn a_large_folder_is_read_once_per_file_and_once_before() {
+    for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth, OnConflict::Replace] {
+        let setup = Setup {
+            on_conflict,
+            ..setup()
+        };
+        let trip = setup.mac.path().join("trip");
+        fs::create_dir(&trip).unwrap();
+        for number in 0..50 {
+            fs::write(trip.join(format!("{number:02}")), "x").unwrap();
+        }
+        // Everything is new, then everything is there.
+        for is_new in [true, false] {
+            setup.phone.state().lists = 0;
+            let report = setup.push("trip").unwrap();
+            let is_sent = is_new || on_conflict != OnConflict::Skip;
+            assert_eq!(report.is_complete(), is_sent);
+            let lists = setup.phone.state().lists;
+            let per_file = if is_sent { 50 } else { 0 };
+            // For the space, for creating "trip", and before its first file.
+            assert!(lists <= per_file + 6, "{on_conflict:?}: {lists}");
+        }
+    }
+}
+
+#[test]
+fn an_old_file_that_changed_meanwhile_is_not_deleted() {
+    let setup = setup_replace();
+    setup.on_send(|state, sent| {
+        if sent == photo().len() as u64 {
+            on_child(state, |state| {
+                // The new file has its name, and the old one is still to go.
+                let is_due = state.changes.len() == 2;
+                if is_due {
+                    entry_of(state, OLD).kind = EntryKind::File { size: 1 };
+                }
+                is_due
+            });
         }
     });
-    let report = setup.push("trip").unwrap();
-    assert_eq!(error(&report.files()[1]), PushError::OriginalMissing);
-    assert_eq!(setup.phone.state().sending.started, 1);
+    let file = setup.push_photo();
+    assert_eq!(setup.phone.state().changes.len(), 2);
+    assert_eq!(file.leftovers.len(), 1);
+    assert_eq!(file.leftovers[0].kind, LeftoverKind::Replaced);
+    copy(file);
+    assert_eq!(setup.names(), ["a.jpg", "a.tether-old.jpg"]);
+}
+
+#[test]
+fn one_of_two_files_with_exactly_the_same_name_is_not_replaced() {
+    let setup = setup_replace();
+    setup.phone.state().put(DCIM, 10, "a.jpg", None, OLD_PHOTO);
+    assert_eq!(error(&setup.push_photo()), NameError::Taken.into());
+    assert_eq!(setup.names(), ["a.jpg", "a.jpg"]);
+    assert_eq!(setup.phone.state().sending.started, 0);
+}
+
+#[test]
+fn a_size_that_changes_while_renaming_is_noticed() {
+    let setup = setup();
+    setup.on_send(|state, sent| {
+        if sent == photo().len() as u64 {
+            // After sending: the file, twice the folder, and the file again.
+            after_questions(state, 4, |state| {
+                assert_eq!(state.changes, [""; 0]);
+                entry_of(state, 1001).kind = EntryKind::File { size: 1 };
+            });
+        }
+    });
+    let file = setup.push_photo();
+    assert_eq!(setup.phone.state().changes.len(), 1);
+    assert_eq!(error(&file), Error::Changed.into());
+    assert_eq!(file.leftovers.len(), 1);
+}
+
+#[test]
+fn a_folder_that_is_renamed_meanwhile_gets_nothing() {
+    // While its names are read, before sending and before renaming.
+    for is_sent in [false, true] {
+        let setup = setup();
+        let rename = |state: &mut State| entry_of(state, 1).name = "Private".into();
+        if is_sent {
+            setup.on_send(move |state, sent| {
+                if sent == photo().len() as u64 {
+                    after_questions(state, 2, rename);
+                }
+            });
+        } else {
+            // The folder is found for the space first.
+            after_questions(&mut setup.phone.state(), 1, rename);
+        }
+        let file = setup.push_photo();
+        assert_eq!(error(&file), Error::NotFound.into(), "{is_sent}");
+        let state = setup.phone.state();
+        assert_eq!(state.sending.started, usize::from(is_sent));
+        // Only the deletion of what was sent.
+        assert_eq!(state.changes.len(), usize::from(is_sent));
+        assert_eq!(state.folders[&DCIM].len(), 0);
+    }
+}
+
+#[test]
+fn a_running_copy_is_never_reported_as_a_leftover() {
+    for polls in 0.. {
+        // This way, the second copy reads the folder only while nothing can change.
+        let setup = Setup {
+            on_conflict: OnConflict::KeepBoth,
+            ..setup()
+        };
+        setup.write("b.jpg", b"b");
+        let into = DevicePath::new("/DCIM").unwrap();
+        let (stop, mut progress) = (Stop::new(), |_: Progress| {});
+        let mut other_progress = |_: Progress| {};
+        let first = setup.request("a.jpg", &into);
+        let mut first = pin!(setup.session.push(first, &stop, &mut progress));
+        let mut context = Context::from_waker(Waker::noop());
+        if (0..polls).any(|_| first.as_mut().poll(&mut context).is_ready()) {
+            assert!(polls > 6);
+            break;
+        }
+        let second = setup.request("b.jpg", &into);
+        let second = setup.session.push(second, &stop, &mut other_progress);
+        let mut first = pin!(maybe_done(first));
+        let mut second = pin!(maybe_done(second));
+        // The first goes as far as it can while the second reads the folder.
+        setup.phone.state().stuck_after = Some(0);
+        let _ = second.as_mut().poll(&mut context);
+        for _ in 0..20 {
+            let _ = first.as_mut().poll(&mut context);
+        }
+        setup.phone.state().stuck_after = None;
+        block_on(async { futures_util::join!(first.as_mut(), second.as_mut()) });
+        let first = first.take_output().unwrap().unwrap();
+        let second = second.take_output().unwrap().unwrap();
+        assert!(first.is_complete() && second.is_complete());
+        assert_eq!(first.earlier_leftovers(), []);
+        assert_eq!(second.earlier_leftovers(), [], "after {polls}");
+    }
+}
+
+#[test]
+fn a_file_that_the_library_left_is_reported() {
+    let setup = setup();
+    let probe = ".mtp-rs-date-probe-123-0abcdef0.tmp";
+    setup.phone.state().put(DCIM, OLD, probe, None, b"x");
+    let report = setup.push("a.jpg").unwrap();
+    assert_eq!(
+        report.earlier_leftovers(),
+        [Leftover {
+            path: DevicePath::new(&format!("/DCIM/{probe}")).unwrap(),
+            kind: LeftoverKind::Incomplete,
+        }]
+    );
+    assert_eq!(setup.names(), [probe, "a.jpg"]);
+}
+
+#[test]
+fn an_original_is_compared_again_before_it_is_deleted() {
+    let setup = setup();
+    fs::create_dir(setup.mac.path().join("trip")).unwrap();
+    setup.write("trip/a.jpg", b"original");
+    let path = setup.mac.path().join("trip/a.jpg");
+    let file = only(setup.push("trip").unwrap());
+    let original = file.original.clone();
+    let copy = copy(file);
+    let is_there = || copy.has_original(&setup.from, &original).unwrap();
+    assert!(is_there());
+
+    // The same size and date, which only the change time tells apart.
+    let date = fs::metadata(&path).unwrap().modified().unwrap();
+    fs::write(&path, "tampered").unwrap();
+    let file = File::options().write(true).open(&path).unwrap();
+    file.set_modified(date).unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), date);
+    assert!(!is_there());
+
+    fs::remove_file(&path).unwrap();
+    assert!(!is_there());
+    symlink("../a.jpg", &path).unwrap();
+    assert!(!is_there());
+    for path in ["../trip/a.jpg", "/a.jpg", ""] {
+        assert_eq!(copy.has_original(&setup.from, path.as_ref()), Ok(false));
+    }
 }
