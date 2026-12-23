@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+#[cfg(target_vendor = "apple")]
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -382,6 +383,13 @@ fn a_file_without_a_date_is_copied_but_never_continued() {
 
 #[test]
 fn a_name_that_is_taken_at_the_last_moment_is_not_replaced() {
+    // The same name on a Mac. CI also runs on Linux, where it isn't.
+    const OTHER: &str = if cfg!(target_vendor = "apple") {
+        "A.JPG"
+    } else {
+        "a.jpg"
+    };
+
     for no_exclusive_rename in [false, true] {
         faults::NO_EXCLUSIVE_RENAME.set(no_exclusive_rename);
         for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth] {
@@ -389,7 +397,7 @@ fn a_name_that_is_taken_at_the_last_moment_is_not_replaced() {
                 on_conflict,
                 ..setup()
             };
-            let path = setup.mac.path().join("A.JPG");
+            let path = setup.mac.path().join(OTHER);
             setup.on_read(move |_, position| {
                 if position > 10 * PIECE {
                     fs::write(&path, "other").unwrap();
@@ -400,7 +408,7 @@ fn a_name_that_is_taken_at_the_last_moment_is_not_replaced() {
             assert_eq!(setup.temporary_files(), 0);
             if on_conflict == OnConflict::Skip {
                 assert!(matches!(result, FileResult::Skipped));
-                assert_eq!(setup.names(), ["A.JPG"]);
+                assert_eq!(setup.names(), [OTHER]);
             } else {
                 assert_eq!(copy(result).name(), "a 2.jpg");
                 assert_eq!(setup.read("a 2.jpg"), photo());
@@ -491,6 +499,8 @@ fn names_from_the_phone_cannot_leave_the_folder() {
     assert!(!parent.join("b.jpg").exists() && !parent.join("up").exists());
 }
 
+// CI also runs on Linux, where these names differ.
+#[cfg(target_vendor = "apple")]
 #[test]
 fn names_that_are_equal_on_the_mac_never_replace_each_other() {
     for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth] {

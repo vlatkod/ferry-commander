@@ -204,7 +204,11 @@ fn a_file_over_4_gb_continues_after_4_gb() {
         let file = File::options().write(true).open(&temporary).unwrap();
         file.set_len(THERE).unwrap();
         let mut note = [0; 256];
-        let attribute = "dev.tether.unfinished-copy";
+        let attribute = if cfg!(target_vendor = "apple") {
+            "dev.tether.unfinished-copy"
+        } else {
+            "user.dev.tether.unfinished-copy"
+        };
         let len = rustix::fs::fgetxattr(&file, attribute, &mut note).unwrap();
         let note = String::from_utf8(note[..len].to_vec()).unwrap();
         let mut parts: Vec<_> = note.split(' ').map(str::to_owned).collect();

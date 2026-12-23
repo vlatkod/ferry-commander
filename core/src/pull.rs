@@ -586,7 +586,7 @@ struct Run<'a> {
     reported: Option<Instant>,
     state: Progress,
     /// Which folder on the device each folder on the Mac was used for.
-    used: HashMap<(i64, u64), DevicePath>,
+    used: HashMap<(u64, u64), DevicePath>,
     /// Why nothing else can be copied.
     ended: Option<PullError>,
 }

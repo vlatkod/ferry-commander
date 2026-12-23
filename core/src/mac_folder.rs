@@ -11,6 +11,7 @@
 use std::fs::{File, TryLockError};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -23,7 +24,11 @@ use crate::device::stable_hash;
 use crate::{DateTime, DeviceId, DevicePath, OnConflict, PullError, StorageId};
 
 /// The extended attribute of a temporary file that says what it is a copy of.
+#[cfg(target_vendor = "apple")]
 const RECORD: &str = "dev.tether.unfinished-copy";
+/// Linux only allows names that start like this. The tests also run there.
+#[cfg(not(target_vendor = "apple"))]
+const RECORD: &str = "user.dev.tether.unfinished-copy";
 
 /// After this many bytes, what has arrived is made safe from a crash.
 const SAVE_EVERY: u64 = 256 * 1024 * 1024;
@@ -86,9 +91,9 @@ impl MacFolder {
     }
 
     /// Tells this folder apart from all others that exist at the same time.
-    pub(crate) fn identity(&self) -> Result<(i64, u64), PullError> {
-        let stat = rustix::fs::fstat(&self.0)?;
-        Ok((i64::from(stat.st_dev), stat.st_ino))
+    pub(crate) fn identity(&self) -> Result<(u64, u64), PullError> {
+        let metadata = File::from(self.0.try_clone()?).metadata()?;
+        Ok((metadata.dev(), metadata.ino()))
     }
 
     /// Free space in bytes. macOS can sometimes make more room by deleting caches,
@@ -99,7 +104,9 @@ impl MacFolder {
             return Ok(free);
         }
         let stat = rustix::fs::fstatfs(&self.0)?;
-        Ok(stat.f_bavail.saturating_mul(u64::from(stat.f_bsize)))
+        // The type of the block size depends on the system.
+        let block = u64::try_from(i128::from(stat.f_bsize)).unwrap_or(0);
+        Ok(stat.f_bavail.saturating_mul(block))
     }
 
     /// How many bytes of this source are here already, from an unfinished copy.
@@ -221,10 +228,7 @@ impl MacFolder {
             rename()
         };
         let renamed = rename();
-        if !matches!(
-            renamed,
-            Err(Errno::NOTSUP | Errno::OPNOTSUPP | Errno::INVAL | Errno::NOSYS)
-        ) {
+        if !renamed.is_err_and(is_unsupported) {
             return renamed;
         }
 
@@ -522,16 +526,23 @@ fn numbered(name: &str, number: u32) -> String {
     format!("{stem}{end}")
 }
 
+/// Whether a file system says that it can't do something.
+fn is_unsupported(error: Errno) -> bool {
+    // On Linux, the first two are the same.
+    error == Errno::NOTSUP
+        || error == Errno::OPNOTSUPP
+        || [Errno::INVAL, Errno::NOSYS, Errno::NOTTY].contains(&error)
+}
+
 /// Waits until everything written is on the disk itself, not only in its cache.
 fn flush(file: impl rustix::fd::AsFd) -> Result<(), PullError> {
+    #[cfg(target_vendor = "apple")]
     match rustix::fs::fcntl_fullfsync(&file) {
         // Some network drives only know the weaker kind.
-        Err(Errno::NOTSUP | Errno::OPNOTSUPP | Errno::INVAL | Errno::NOTTY) => {
-            rustix::fs::fsync(&file)?;
-        }
-        result => result?,
+        Err(error) if is_unsupported(error) => {}
+        result => return Ok(result?),
     }
-    Ok(())
+    Ok(rustix::fs::fsync(&file)?)
 }
 
 /// Phones usually give the local time without a time zone. It is read as the
