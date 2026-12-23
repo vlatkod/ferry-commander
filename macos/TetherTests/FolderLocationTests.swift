@@ -152,5 +152,10 @@ struct FolderLocationTests {
         #expect(throws: FolderPathError.folderChanged) {
             try session(device: info.st_dev + 1).blockingLocation(of: ["a"], for: .contents)
         }
+
+        let open = try session(device: info.st_dev)
+        try files.delete("Chosen")
+        try files.makeLink("Chosen", to: "Outside")
+        #expect(throws: FolderPathError.folderChanged) { try open.blockingLocation(of: ["a"], for: .contents) }
     }
 }

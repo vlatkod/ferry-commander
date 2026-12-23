@@ -124,6 +124,9 @@ final class FolderAccess {
     }
 
     /// Looks again whether each folder can be used.
+    ///
+    /// This can return while another refresh still waits for a drive, so a status may be
+    /// old. `open(_:forWriting:)` always gives a current answer.
     func refresh() async {
         await withTaskGroup { group in
             for id in folders.map(\.id) {
@@ -227,7 +230,12 @@ final class FolderAccess {
             .sorted { $0.path.utf8.count > $1.path.utf8.count }
 
         var failure: SearchFailure?
+        var takenPath: String?
         for folder in candidates {
+            // Something else took the place of a chosen folder, so a folder further out
+            // must not give access to it either. Another entry for the same path may be the
+            // one that is there now: two drives can have the same name.
+            if let takenPath, !takenPath.utf8.elementsEqual(folder.path.utf8) { break }
             do throws(FolderProblem) {
                 let session = try await open(folder.id, forWriting: forWriting)
                 let names = Array(wanted.dropFirst(PathNames.split(folder.path).count))
@@ -235,9 +243,9 @@ final class FolderAccess {
             } catch {
                 let found = SearchFailure(problem: error, folderID: folder.id)
                 switch error {
-                // The path now leads to something else than the user chose, so an outer
-                // folder must not give access to it either.
-                case .moved, .inTrash, .replaced, .driveNotConnected: return .failure(found)
+                case .moved, .inTrash, .replaced, .driveNotConnected:
+                    if takenPath == nil { failure = found }
+                    takenPath = folder.path
                 case .notChosen, .missing, .unreadableBookmark, .noAccess, .notReadable, .readOnly:
                     failure = failure ?? found
                 }

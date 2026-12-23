@@ -303,6 +303,24 @@ struct FolderAccessTests {
         #expect(chooser.requests.last?.wanted?.problem == .driveNotConnected(name: "Card"))
     }
 
+    @Test("Two drives with the same name can each have a chosen folder at the same path (ACC-5)")
+    func samePathOnTwoDrives() async throws {
+        let system = FakeFolderSystem()
+        let chooser = FakeChooser(photos, photos)
+        let access = makeAccess(chooser, system: system)
+        try await access.chooseFolder()
+        system.change { $0.volume.identifier = "usb-2" }
+        try await access.chooseFolder()
+        #expect(access.folders.map(\.path) == [photos, photos])
+
+        guard case let .granted(location) = await access.requestAccess(toFolderAt: photos, forWriting: true) else {
+            Issue.record("Expected access to the drive that is connected")
+            return
+        }
+        #expect(path(location) == photos)
+        #expect(chooser.requests.count == 2, "Nothing to ask")
+    }
+
     @Test("An outer folder helps when only the permission for an inner one is lost")
     func unreadableInnerFolder() async throws {
         let album = "\(photos)/Album"

@@ -91,7 +91,9 @@ final class FolderSession: Sendable {
         guard lstat(root, &info) == 0 else {
             throw errno == ENOENT || errno == ENOTDIR ? .folderChanged : .notReadable(errno: errno)
         }
-        guard info.st_dev == device, fileNumber == nil || fileNumber == UInt64(info.st_ino) else {
+        // Without file numbers, a link in place of the folder would go unnoticed.
+        guard info.st_mode & S_IFMT == S_IFDIR, info.st_dev == device,
+              fileNumber == nil || fileNumber == UInt64(info.st_ino) else {
             throw .folderChanged
         }
     }
