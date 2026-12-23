@@ -12,14 +12,15 @@
 //! MTP can't check and change in one step. The last check and the change are
 //! separate requests, and another request on the device, even a long one of a
 //! transfer, can come between them. A file added on the phone in that gap can't
-//! be detected, and could then be overwritten.
+//! be detected, and could then be overwritten. Nor can a renumbering in that
+//! gap, which could make the change hit the wrong item.
 
 use std::sync::Arc;
 
 use crate::name::is_taken;
 use crate::session::{Folder, Seen};
 use crate::transport::{BoxFuture, ObjectId};
-use crate::{DevicePath, Error, NameError, Session, StorageId, check_name};
+use crate::{DevicePath, EntryKind, Error, NameError, Session, StorageId, check_name};
 
 /// How a device answered a change: done, or not done and why.
 ///
@@ -413,14 +414,16 @@ impl Session {
     }
 
     /// Asks the device by ID whether each step is still where it was, under the
-    /// same name. It never reads a folder: a lookup may have taken IDs from a
+    /// same name, and still a file or a folder as before. It never reads a folder: a lookup may have taken IDs from a
     /// listing of a folder whose own ID had gone to another folder meanwhile.
     async fn confirm(&self, steps: &[Step]) -> Result<(), Error> {
         for step in steps {
             let (storage, parent) = step.folder;
             let child = self.connection().child(storage, parent, step.found.object);
             match self.request(child).await? {
-                Some(entry) if entry.name == step.name => {}
+                Some(entry)
+                    if entry.name == step.name
+                        && (entry.kind == EntryKind::Folder) == step.found.is_folder => {}
                 _ => return Err(Error::Changed),
             }
         }

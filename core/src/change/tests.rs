@@ -166,6 +166,64 @@ fn ids_that_change_while_a_folder_is_read_are_not_used() {
     }
 }
 
+/// Remembers the top folder, and replaces the folders once `/A` has been read.
+fn replace_after_reading_a(phone: &FakePhone, session: &Arc<Session>, later: Folders) {
+    block_on(async {
+        let mut listing = session.list(STORAGE, &path("/")).await.unwrap();
+        while listing.next_page().await.unwrap().is_some() {}
+    });
+    phone.state().folders_later = Some(
+        later
+            .iter()
+            .map(|(id, items)| (*id, items.to_vec()))
+            .collect(),
+    );
+}
+
+#[test]
+fn an_item_that_moved_to_another_folder_is_not_used() {
+    for (kind, expected) in [
+        (Kind::Delete, "delete 13"),
+        (Kind::Rename, "rename 13 b.jpg"),
+        (Kind::Move, "move 13 Some(2)"),
+    ] {
+        let (phone, session) = two_folders();
+        // The old ID of `/A/a.jpg` keeps its name, in another folder.
+        replace_after_reading_a(
+            &phone,
+            &session,
+            &[
+                (None, &[folder(1, "A"), folder(2, "B"), folder(5, "C")]),
+                (Some(1), &[file(13, "a.jpg")]),
+                (Some(2), &[]),
+                (Some(5), &[file(3, "a.jpg")]),
+            ],
+        );
+        assert_eq!(block_on(make(&session, kind)), Ok(()), "{kind:?}");
+        assert_eq!(phone.state().changes, [expected]);
+    }
+}
+
+#[test]
+fn a_file_that_became_a_folder_is_looked_up_again() {
+    let (phone, session) = two_folders();
+    replace_after_reading_a(
+        &phone,
+        &session,
+        &[
+            (None, &[folder(1, "A"), folder(2, "B")]),
+            (Some(1), &[folder(3, "a.jpg")]),
+            (Some(2), &[]),
+        ],
+    );
+    let failed = Error::Device {
+        detail: "partial deletion".into(),
+    };
+    phone.state().answer = Some(Ok(Err(failed.clone())));
+    let result = block_on(make(&session, Kind::Delete));
+    assert_eq!(result, Err(ChangeError::PartlyDeleted(failed)));
+}
+
 #[test]
 fn a_name_taken_while_the_item_is_looked_up_is_seen() {
     let (phone, session) = two_folders();
