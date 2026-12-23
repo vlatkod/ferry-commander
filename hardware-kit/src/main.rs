@@ -30,11 +30,12 @@ mod usb_view;
 mod verdict;
 #[cfg(any(test, feature = "virtual-phone"))]
 mod virtual_phone;
+mod witness;
 mod world;
 
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -60,6 +61,10 @@ struct Cli {
     #[cfg(feature = "virtual-phone")]
     #[arg(long = "virtual")]
     is_virtual: bool,
+    /// Leave the virtual phone unplugged
+    #[cfg(feature = "virtual-phone")]
+    #[arg(long, requires = "is_virtual")]
+    unplugged: bool,
     /// Use a file of 2 GB instead of 4.4 GB. Needs less space, but test 3 then can't
     /// say whether files over 4 GB work
     #[arg(long)]
@@ -74,10 +79,22 @@ enum Command {
     Explain,
     /// Try to connect while another copy of this tool uses the phone, for test 11
     SecondApp,
+    /// Try to use the phone and print whether that works, for `sandbox-check`
+    CanConnect,
+    /// Find out whether the sandbox is why the sandboxed build couldn't use the phone,
+    /// and print a report about that
+    SandboxCheck {
+        /// The sandboxed build
+        program: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    #[cfg(feature = "virtual-phone")]
+    if cli.is_virtual {
+        return virtual_phone::main(cli);
+    }
     match cli.command {
         Some(Command::Explain) => {
             print!("{}", catalogue::markdown());
@@ -87,14 +104,30 @@ fn main() -> ExitCode {
             println!("{}", second_app());
             ExitCode::SUCCESS
         }
-        None => {
-            #[cfg(feature = "virtual-phone")]
-            if cli.is_virtual {
-                return virtual_phone::demonstrate(&cli.only);
-            }
-            run_for_real(&cli.only, cli.small_files)
+        Some(Command::CanConnect) => {
+            can_connect(&Which::Real);
+            ExitCode::SUCCESS
         }
+        Some(Command::SandboxCheck { program }) => {
+            sandbox_check(&Which::Real, &program);
+            ExitCode::SUCCESS
+        }
+        None => run_for_real(&cli.only, cli.small_files),
     }
+}
+
+/// How long to wait before each try to connect.
+const WAIT: Duration = Duration::from_secs(1);
+
+fn can_connect(which: &Which) {
+    println!("{}", witness::answer(which, WAIT, mac::is_sandboxed()));
+}
+
+fn sandbox_check(which: &Which, program: &Path) {
+    let ask = || usb_view::output(program, &["can-connect"]);
+    let say = |text: &str| eprintln!("{text}");
+    let report = witness::check(which, WAIT, mac::facts(), mac::private(), ask, say);
+    print!("{}", report.text());
 }
 
 const WELCOME: &str = "\
@@ -130,6 +163,9 @@ fn run_for_real(only: &[u8], small_files: bool) -> ExitCode {
     })
 }
 
+/// Tells `start.sh` that the phone could never be used.
+const NO_PHONE: u8 = 3;
+
 /// Runs the tests and shows the report.
 fn show(
     world: &mut dyn World,
@@ -141,7 +177,9 @@ fn show(
             world.say(&format!("\n{text}\n{}", finished.report.summary()));
             let saved = copy_for_the_person(&text).unwrap_or_else(|| short(&finished.path));
             world.say(&end_text(&finished, &saved));
-            if finished.is_clean {
+            if !finished.has_used_phone && !finished.report.ended_early {
+                ExitCode::from(NO_PHONE)
+            } else if finished.is_clean {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::FAILURE
@@ -162,6 +200,7 @@ fn end_text(finished: &Finished, saved: &str) -> String {
         None => format!("\"{saved}\""),
     };
     let left = match (finished.is_clean, finished.has_seen_others) {
+        _ if !finished.has_used_phone => "The phone could never be used in this run.",
         (true, false) => "Nothing is left on the phone.",
         (true, true) => {
             "This run left nothing on the phone, but folders of other runs may still be there. See above."
@@ -181,8 +220,8 @@ fn end_text(finished: &Finished, saved: &str) -> String {
 /// in a better place, and says here what it is called.
 fn copy_for_the_person(text: &str) -> Option<String> {
     let name = std::env::var("TETHER_KIT_COPY").ok()?;
-    let mut file = File::options().write(true).open("/dev/fd/3").ok()?;
-    file.write_all(text.as_bytes()).ok()?;
+    let file = File::options().write(true).open("/dev/fd/3").ok()?;
+    store::write_or_empty(file, |file| file.write_all(text.as_bytes())).ok()?;
     Some(name)
 }
 
@@ -202,9 +241,7 @@ fn second_app() -> String {
             continue;
         };
         let holder = usb_view::look(&phone).holder;
-        let result = block_on(manager.open(&phone.id))
-            .map(drop)
-            .map_err(Code::from);
+        let result = phone::try_to_use(&manager, &phone.id).map(drop);
         block_on(manager.close(&phone.id));
         out.push(match result {
             Err(Code::InUse) => '1',

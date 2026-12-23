@@ -39,6 +39,28 @@ impl Code {
     pub fn needs_a_person(&self) -> bool {
         matches!(self, Self::Gone | Self::NotReady | Self::InUse)
     }
+
+    /// Whether a text from another copy of this tool is one that a code prints.
+    pub fn is_text_of_one(text: &str) -> bool {
+        let all = [
+            Self::Gone,
+            Self::NotReady,
+            Self::InUse,
+            Self::AccessDenied,
+            Self::NotFound,
+            Self::Changed,
+            Self::Unsupported,
+            Self::TimedOut,
+            Self::Full,
+            Self::Stopped,
+            Self::WrongSize,
+            Self::NameTaken,
+            Self::Mac,
+        ];
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || " ()'".contains(c);
+        all.iter().any(|code| code.to_string() == text)
+            || text.starts_with("other error (") && text.len() <= 100 && text.chars().all(is_plain)
+    }
 }
 
 impl fmt::Display for Code {

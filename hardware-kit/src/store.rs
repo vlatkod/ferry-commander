@@ -70,6 +70,18 @@ impl Run {
     }
 }
 
+/// Writes a file, or empties it if that fails, for example because the disk is full.
+pub fn write_or_empty(
+    mut file: File,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let result = write(&mut file).and_then(|()| file.sync_all());
+    if result.is_err() {
+        file.set_len(0)?;
+    }
+    result
+}
+
 pub struct Store {
     home: PathBuf,
     /// Held as long as the kit runs. Otherwise a second one would take the folders of
@@ -179,9 +191,15 @@ impl Store {
         for number in 1.. {
             let path = self.home.join(format!("report{kind}-{number}.md"));
             match File::create_new(&path) {
-                Ok(mut file) => {
-                    file.write_all(text.as_bytes())?;
-                    return Ok(path);
+                Ok(file) => {
+                    // Better none than one that isn't complete.
+                    return match write_or_empty(file, |file| file.write_all(text.as_bytes())) {
+                        Ok(()) => Ok(path),
+                        Err(error) => {
+                            let _ = fs::remove_file(&path);
+                            Err(error)
+                        }
+                    };
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
@@ -247,6 +265,20 @@ mod tests {
         assert!(store.clear_work(&run).unwrap());
         assert!(!work.exists());
         assert!(store.clear_work(&run).unwrap());
+    }
+
+    #[test]
+    fn a_report_that_does_not_fit_leaves_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("report");
+        let result = write_or_empty(File::create(&path).unwrap(), |file| {
+            file.write_all(b"half a rep")?;
+            Err(io::ErrorKind::StorageFull.into())
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::metadata(&path).unwrap().len(), 0);
+        write_or_empty(File::create(&path).unwrap(), |file| file.write_all(b"all")).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"all");
     }
 
     #[test]

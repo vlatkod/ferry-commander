@@ -505,6 +505,58 @@ fn a_phone_that_waits_for_a_person_is_no_failure_but_named() {
 }
 
 #[test]
+fn problems_that_nobody_can_solve_end_the_waiting() {
+    let mut setup = Setup::new();
+    setup.plan.refusal = Some(Code::TimedOut);
+    assert!(!setup.run(&[0]).has_used_phone);
+    // Otherwise the virtual person gives up after 1000.
+    assert!(setup.world.all_waits <= setup.plan.tries);
+}
+
+#[test]
+fn the_sandboxed_build_does_not_wait_for_ever_for_a_phone_it_never_used() {
+    for code in [Code::Gone, Code::NotReady, Code::InUse] {
+        for sandboxed in [true, false] {
+            let mut setup = Setup::new();
+            setup.plan.refusal = Some(code.clone());
+            setup.world.script.sandboxed = Some(sandboxed);
+            assert!(!setup.run(&[0, 11]).has_used_phone);
+            assert_eq!(setup.world.all_waits < 100, sandboxed, "{code}");
+        }
+    }
+    // Also if macOS doesn't even list it.
+    let mut setup = Setup::new();
+    setup.world.unplug();
+    setup.world.script.sandboxed = Some(true);
+    assert!(!setup.run(&[]).has_used_phone);
+    assert!(setup.world.all_waits < 100);
+
+    // Once it was used, a person can have locked it.
+    let mut setup = Setup::new();
+    setup.world.script.sandboxed = Some(true);
+    setup.world.script.refuses = vec![Action::PlugIn];
+    assert!(setup.run(&[4]).has_used_phone);
+    assert!(setup.world.all_waits > 1000);
+}
+
+#[test]
+fn an_original_that_is_still_there_is_no_reason_to_miss_space() {
+    let mut setup = Setup::new();
+    // Just enough for one large file.
+    setup.plan.disk = Some(setup.plan.big + setup.plan.spare);
+    // Skipping leaves the original on the Mac, for the next test.
+    setup.world.script.refuses = vec![Action::Unplug];
+    let finished = setup.run(&[5, 6]);
+    assert_outcomes(
+        &finished,
+        &[
+            (Q::RestartsCleanly, Outcome::NotTested),
+            (Q::BrowseTime, Outcome::Passed),
+        ],
+    );
+}
+
+#[test]
 fn a_phone_that_stays_in_use_shows_that_the_steps_do_not_work() {
     let mut setup = Setup::new();
     setup.plan.refusal = Some(Code::InUse);
@@ -550,7 +602,11 @@ fn copies_of_a_run_that_was_cut_off_are_removed_without_a_phone() {
     let which = setup.world.which();
     let (plan, interrupt) = (setup.plan.clone(), setup.world.interrupt.clone());
     let home = setup.home.path().to_path_buf();
-    assert!(run(&mut setup.world, plan, &which, &[], &home, interrupt).is_err());
+    let finished = run(&mut setup.world, plan, &which, &[], &home, interrupt).unwrap();
+    assert!(!finished.has_used_phone);
+    assert_outcomes(&finished, &[(Q::Lists, Outcome::NotTested)]);
+    let report = fs::read_to_string(&finished.path).unwrap();
+    assert!(report.contains("macOS listed no phone") && report.contains(VIRTUAL));
     // The phone's folder is still remembered.
     assert_eq!((setup.unfinished(), setup.copies()), (1, 0));
 }

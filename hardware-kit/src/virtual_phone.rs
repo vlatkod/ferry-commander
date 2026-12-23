@@ -58,6 +58,8 @@ pub struct VirtualWorld {
     open: Option<&'static str>,
     /// How often the kit waited since something last happened.
     waits: usize,
+    /// How often it waited in all.
+    all_waits: usize,
     prints: bool,
 }
 
@@ -95,6 +97,7 @@ impl VirtualWorld {
             typed: None,
             open: None,
             waits: 0,
+            all_waits: 0,
             prints: false,
         })
     }
@@ -189,6 +192,7 @@ impl World for VirtualWorld {
 
     fn pause(&mut self, _: Duration) {
         self.waits += 1;
+        self.all_waits += 1;
         // Nobody waits for ever for something that doesn't come.
         if self.waits > 1000 {
             self.waits = 0;
@@ -236,9 +240,11 @@ impl World for VirtualWorld {
     }
 }
 
-/// Runs everything with the virtual phone and shows it, with nobody at the keyboard.
+/// Does what the real tool does, but with the virtual phone and nobody at the keyboard.
 #[cfg(feature = "virtual-phone")]
-pub fn demonstrate(only: &[u8]) -> std::process::ExitCode {
+pub fn main(cli: crate::Cli) -> std::process::ExitCode {
+    use crate::Command;
+
     let prepare = || -> std::io::Result<_> { Ok((VirtualWorld::new()?, tempfile::tempdir()?)) };
     let (mut world, home) = match prepare() {
         Ok(prepared) => prepared,
@@ -247,17 +253,30 @@ pub fn demonstrate(only: &[u8]) -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
-    println!(
-        "{}: nothing here says anything about real phones.\n",
-        crate::report::VIRTUAL
-    );
-    world.prints = true;
-    world.plug_in();
+    if !cli.unplugged {
+        world.plug_in();
+    }
     let (which, interrupt) = (world.which(), world.interrupt.clone());
-    crate::show(&mut world, |world| {
-        let plan = crate::kit::Plan::virtual_phone();
-        crate::kit::run(world, plan, &which, only, home.path(), interrupt)
-    })
+    match cli.command {
+        Some(Command::CanConnect) => crate::can_connect(&which),
+        Some(Command::SandboxCheck { program }) => crate::sandbox_check(&which, &program),
+        Some(Command::Explain | Command::SecondApp) => {
+            eprintln!("error: this doesn't work with a virtual phone");
+            return std::process::ExitCode::FAILURE;
+        }
+        None => {
+            println!(
+                "{}: nothing here says anything about real phones.\n",
+                crate::report::VIRTUAL
+            );
+            world.prints = true;
+            return crate::show(&mut world, |world| {
+                let plan = crate::kit::Plan::virtual_phone();
+                crate::kit::run(world, plan, &which, &cli.only, home.path(), interrupt)
+            });
+        }
+    }
+    std::process::ExitCode::SUCCESS
 }
 
 #[cfg(test)]

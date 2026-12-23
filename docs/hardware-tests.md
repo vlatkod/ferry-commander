@@ -44,6 +44,15 @@ A report first lists these conclusions and then everything that was measured, in
 in which it was measured. So anyone can check a conclusion, or draw another one. The
 limits themselves are assumptions.
 
+**If test 1 failed,** that is only the sandbox's fault in one of these cases:
+
+- Test 0 passed in the run without the sandbox, with the same phone and Mac.
+- The report begins with a check that says "a build without the sandbox could use the phone,
+  this one couldn't". The tool makes that check when the sandboxed build could never use the
+  phone, and tries the phone without the sandbox before and after.
+
+Otherwise it can be the phone. One that no longer answers also gives "failed", after 30 tries.
+
 For the button "Fix Connection" (CON-2), test 2 shows which program holds the phone. Two
 things have to be tried by hand: whether stopping that program frees the phone and how
 soon it starts again, and whether Photos and Image Capture still work afterwards.

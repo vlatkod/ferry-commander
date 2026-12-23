@@ -41,6 +41,12 @@ hardware-kit/start.sh
 The first one has the same limits as an app from the App Store. It runs tests 0, 1, 2 and
 11. For test 11, it asks you to open a second Terminal window.
 
+If the first run can't use the phone for 2 minutes, it stops waiting. The tool then tries
+the phone without the limits, and once more with them. You only have to leave the phone
+connected and unlocked. This shows whether the limits are the reason, which would be an
+important result, so please share that report too. If it says "not decided", unlock the phone,
+quit the apps named above and start the first run again.
+
 The second one runs all tests. It asks you to unplug and lock the phone, to open and quit
 Photos and Image Capture, and to look at a folder on the phone. When it says "Reading the
 large file several times", it needs you no more, and you can leave. **Leave the lid of the
@@ -55,7 +61,7 @@ Mac open:** the tool keeps the Mac awake, but not with a closed lid.
   removes what it made itself. If one finds a folder of the other, it says which command to
   use.
 - **If the phone stays "in use"**, the tool says by what, if macOS tells. For the Android tool
-  `adb`, run `adb kill-server` in a second Terminal window. Unplugging the phone and
+  `adb`, run `killall adb` in a second Terminal window. Unplugging the phone and
   plugging it in again also helps often.
 - **If the phone no longer answers**, unplug it and plug it in again. If nothing else
   helps, press Ctrl+C three times.

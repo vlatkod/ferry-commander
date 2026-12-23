@@ -5,6 +5,7 @@
 //! Looks at what macOS says about the phone. Nothing here opens, changes or stops
 //! anything: it runs Apple's `ioreg` and `ps` and reads what they print.
 
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -75,7 +76,7 @@ impl Holder {
 }
 
 /// Runs a program that only prints something. `None` if it can't.
-pub fn output(program: &str, arguments: &[&str]) -> Option<String> {
+pub fn output(program: impl AsRef<OsStr>, arguments: &[&str]) -> Option<String> {
     let output = Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())

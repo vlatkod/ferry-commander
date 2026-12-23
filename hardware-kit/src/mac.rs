@@ -227,30 +227,39 @@ impl World for Mac {
     }
 
     fn facts(&self) -> Facts {
-        let line = |program, arguments: &[&str]| {
-            output(program, arguments).map(|text| text.trim().to_owned())
-        };
-        Facts {
-            macos: line("/usr/bin/sw_vers", &["-productVersion"]),
-            chip: line("/usr/sbin/sysctl", &["-n", "machdep.cpu.brand_string"]),
-            sandboxed: is_sandboxed(),
-            ..Facts::default()
-        }
+        facts()
     }
 
     fn private(&self) -> Vec<String> {
-        let names = ["USER", "LOGNAME"].map(|name| std::env::var(name).ok());
-        // Inside the sandbox, the home folder has another name.
-        let home = std::env::home_dir();
-        let home = home.as_deref().and_then(Path::file_name);
-        let home = home.and_then(|name| name.to_str()).map(Into::into);
-        names
-            .into_iter()
-            .chain([home])
-            .flatten()
-            .filter(|name| name != "Data")
-            .collect()
+        private()
     }
+}
+
+/// What is known about this Mac.
+pub fn facts() -> Facts {
+    let line =
+        |program, arguments: &[&str]| output(program, arguments).map(|text| text.trim().to_owned());
+    Facts {
+        macos: line("/usr/bin/sw_vers", &["-productVersion"]),
+        chip: line("/usr/sbin/sysctl", &["-n", "machdep.cpu.brand_string"]),
+        sandboxed: is_sandboxed(),
+        ..Facts::default()
+    }
+}
+
+/// Words that say who the person is.
+pub fn private() -> Vec<String> {
+    let names = ["USER", "LOGNAME"].map(|name| std::env::var(name).ok());
+    // Inside the sandbox, the home folder has another name.
+    let home = std::env::home_dir();
+    let home = home.as_deref().and_then(Path::file_name);
+    let home = home.and_then(|name| name.to_str()).map(Into::into);
+    names
+        .into_iter()
+        .chain([home])
+        .flatten()
+        .filter(|name| name != "Data")
+        .collect()
 }
 
 /// The sandboxed build, if `start.sh` has made it.

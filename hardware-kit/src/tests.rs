@@ -368,6 +368,9 @@ fn try_until_free(
                 );
                 told = true;
             }
+            if kit.is_hopeless() {
+                return Err(End::NotOpened(last));
+            }
         } else {
             first_answer.get_or_insert_with(Instant::now);
             count += 1;
@@ -806,6 +809,17 @@ fn big_file(kit: &mut Kit) -> Result<(Reader, Found), End> {
     Ok((reader, file.ok_or(Code::NotFound)?.1))
 }
 
+/// Sorts the speeds of copies by whether they were disturbed, and compares them.
+fn compare(copies: &[(bool, f64)]) -> (Vec<f64>, Vec<f64>, Verdict) {
+    let speeds = |wanted: bool| -> Vec<f64> {
+        let copies = copies.iter().filter(|(disturbed, _)| *disturbed == wanted);
+        copies.map(|(_, speed)| *speed).collect()
+    };
+    let (without, with) = (speeds(false), speeds(true));
+    let verdict = slowdown(&without, &with);
+    (without, with, verdict)
+}
+
 pub fn browsing(kit: &mut Kit) -> Result<(), End> {
     kit.need_big()?;
     send_samples(kit)?;
@@ -822,7 +836,7 @@ pub fn browsing(kit: &mut Kit) -> Result<(), End> {
     }
     let rounds = kit.plan.rounds;
     let (mut previews, mut folders, mut empty) = (Vec::new(), Vec::new(), 0);
-    let (mut without, mut with) = (Vec::new(), Vec::new());
+    let mut copies = Vec::new();
     let mut error = None;
     kit.world
         .say("Reading the large file several times. This takes a few minutes.");
@@ -860,15 +874,10 @@ pub fn browsing(kit: &mut Kit) -> Result<(), End> {
         if error.is_some() {
             break;
         }
-        let speed = speed(copy.bytes, copy.time);
-        if is_disturbed {
-            &mut with
-        } else {
-            &mut without
-        }
-        .push(speed);
+        copies.push((is_disturbed, speed(copy.bytes, copy.time)));
     }
     reader.close();
+    let (without, with, verdict) = compare(&copies);
 
     let limit = Duration::from_secs(2);
     let report = &mut kit.report;
@@ -890,7 +899,7 @@ pub fn browsing(kit: &mut Kit) -> Result<(), End> {
         if report.is_virtual {
             Verdict::not_tested("a virtual phone has no speed of its own")
         } else {
-            slowdown(&without, &with)
+            verdict
         },
     );
     Ok(())
@@ -1492,6 +1501,26 @@ mod unit {
         for (number, (refused, outcome)) in cases.into_iter().enumerate() {
             assert_eq!(held_recognised(&refused).outcome, outcome, "{number}");
         }
+    }
+
+    #[test]
+    fn a_slowdown_is_blamed_on_the_disturbed_copies() {
+        let slower = [
+            (false, 40.0),
+            (true, 20.0),
+            (false, 41.0),
+            (true, 21.0),
+            (false, 40.0),
+            (true, 20.0),
+        ];
+        let (without, with, verdict) = compare(&slower);
+        assert_eq!(
+            (without, with),
+            (vec![40.0, 41.0, 40.0], vec![20.0, 21.0, 20.0])
+        );
+        assert_eq!(verdict.outcome, Outcome::Failed);
+        let faster = slower.map(|(disturbed, speed)| (!disturbed, speed));
+        assert_eq!(compare(&faster).2.outcome, Outcome::Passed);
     }
 
     #[test]

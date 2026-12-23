@@ -19,7 +19,7 @@ use crate::catalogue::TESTS;
 use crate::code::Code;
 use crate::interrupt::Interrupt;
 use crate::pattern;
-use crate::phone::{Identity, NotOne, Reader, Which, find};
+use crate::phone::{Identity, NotOne, Reader, Which, find, try_to_use};
 use crate::report::Report;
 use crate::store::{BIG, FOLDER, MOVED, OpenError, Run, Store, is_ours};
 use crate::tests;
@@ -49,11 +49,18 @@ pub struct Plan {
     pub look_for: Duration,
     /// How often to try to connect, once a second.
     pub tries: usize,
+    /// How often the sandboxed build tries to use the phone for the first time, also if it
+    /// only seems to be locked. The sandbox could be the reason, and then nobody can
+    /// solve it. [`witness`](crate::witness) finds that out.
+    pub patience: usize,
     /// The bytes in one second of the video in test 10.
     pub video_second: u64,
     /// What opening the phone returns instead of trying it.
     #[cfg(test)]
     pub refusal: Option<Code>,
+    /// The size of a disk that has only the kit's copies on it.
+    #[cfg(test)]
+    pub disk: Option<u64>,
 }
 
 impl Plan {
@@ -72,9 +79,12 @@ impl Plan {
             ask_every: Duration::from_secs(2),
             look_for: Duration::from_secs(10),
             tries: 30,
+            patience: 120,
             video_second: 10_000_000,
             #[cfg(test)]
             refusal: None,
+            #[cfg(test)]
+            disk: None,
         }
     }
 
@@ -103,6 +113,7 @@ impl Plan {
             copy_for: Duration::from_millis(50),
             ask_every: Duration::ZERO,
             tries: 3,
+            patience: 5,
             video_second: 100_000,
             ..Self::real()
         }
@@ -187,6 +198,8 @@ pub struct Kit<'a> {
     has_big: bool,
     /// How many folders of other runs were seen on the phone and stay there.
     others: usize,
+    /// How often it was tried to use the phone. `None` once that has worked.
+    tries_so_far: Option<usize>,
 }
 
 /// The order puts tests that need hands first, so that the person can leave.
@@ -200,6 +213,8 @@ pub struct Finished {
     pub is_clean: bool,
     /// Folders of other runs stay on the phone.
     pub has_seen_others: bool,
+    /// The phone could be used at least once.
+    pub has_used_phone: bool,
 }
 
 /// Runs the chosen tests. Without a phone, it returns why.
@@ -227,13 +242,30 @@ pub fn run(
         clear_mac(world, &store, run);
     }
     let manager = DeviceManager::new();
-    let phone = wait_for_phone(world, &manager, which, &interrupt)?;
-
     let mut private = world.private();
-    private.extend(phone.serial.clone());
     let mut facts = world.facts();
-    facts.speed = phone.speed;
     facts.big_file = plan.big;
+    let patience = (facts.sandboxed == Some(true)).then_some(plan.patience);
+    let phone = match wait_for_phone(world, &manager, which, &interrupt, patience) {
+        Ok(phone) => phone,
+        Err(end) => {
+            // Also this is something to report.
+            let mut report = Report::new(facts, *which != Which::Real, private);
+            for test in TESTS {
+                report.explain(test.number, end.verdict());
+            }
+            report.ended_early = interrupt.is_set();
+            return Ok(Finished {
+                path: save(&store, &report)?,
+                report,
+                is_clean: true,
+                has_seen_others: false,
+                has_used_phone: false,
+            });
+        }
+    };
+    private.extend(phone.serial.clone());
+    facts.speed = phone.speed;
     let mut kit = Kit {
         world,
         plan,
@@ -249,21 +281,25 @@ pub fn run(
         has_offered: false,
         has_big: false,
         others: 0,
+        tries_so_far: Some(0),
     };
     kit.run_tests(chosen);
     let is_clean = kit.finish();
     kit.report.ended_early |= kit.interrupt.is_set();
-    let text = kit.report.text();
-    let path = kit
-        .store
-        .save_report(&text, kit.report.is_virtual)
-        .map_err(|error| format!("Could not save the report: {error}\n\n{text}"))?;
     Ok(Finished {
+        path: save(&kit.store, &kit.report)?,
         report: kit.report,
-        path,
         is_clean,
         has_seen_others: kit.others > 0,
+        has_used_phone: kit.tries_so_far.is_none(),
     })
+}
+
+fn save(store: &Store, report: &Report) -> Result<PathBuf, String> {
+    let text = report.text();
+    store
+        .save_report(&text, report.is_virtual)
+        .map_err(|error| format!("Could not save the report: {error}\n\n{text}"))
 }
 
 const CONNECT: &str =
@@ -274,9 +310,12 @@ fn wait_for_phone(
     manager: &DeviceManager,
     which: &Which,
     interrupt: &Interrupt,
-) -> Result<Identity, String> {
+    patience: Option<usize>,
+) -> Result<Identity, End> {
+    // Two seconds each, so half as often as opening it is tried.
+    let last = patience.map(|tries| tries / 2);
     let mut told = None;
-    loop {
+    for count in 0.. {
         let problem = match find(manager, which) {
             Ok(phone) => return Ok(phone),
             Err(problem) => problem,
@@ -290,20 +329,21 @@ fn wait_for_phone(
             world.say(&text);
             told = Some(problem);
         }
-        if world.typed() == Some(Typed::Skip) || interrupt.is_set() {
-            let mut text = "No phone was tested.".to_owned();
-            if world.facts().sandboxed == Some(true) {
-                text.push_str(
-                    " If the build without the sandbox (hardware-kit/start.sh) finds the phone and \
-                     this one doesn't, then the sandbox hides it. That is an important result, so \
-                     please report it.",
-                );
-            }
-            return Err(text);
+        if interrupt.is_set() {
+            return Err(End::Interrupted);
+        }
+        if world.typed() == Some(Typed::Skip) || Some(count) == last {
+            break;
         }
         // Looking also opens USB devices that don't say what they are, so not too often.
         world.pause(Duration::from_secs(2));
     }
+    let reason = match told {
+        Some(NotOne::Several) => "several phones were connected".to_owned(),
+        Some(NotOne::Problem(code)) => format!("macOS couldn't list the USB devices: {code}"),
+        _ => "macOS listed no phone".into(),
+    };
+    Err(End::Because(Verdict::not_tested(reason)))
 }
 
 impl Kit<'_> {
@@ -386,16 +426,23 @@ impl Kit<'_> {
     // The connection
 
     /// Tries once to open the phone and to read its storages.
-    pub fn try_open(&self) -> Result<Arc<Session>, Code> {
+    pub fn try_open(&mut self) -> Result<Arc<Session>, Code> {
+        self.tries_so_far = self.tries_so_far.map(|tries| tries + 1);
         #[cfg(test)]
         if let Some(code) = &self.plan.refusal {
             return Err(code.clone());
         }
-        block_on(async {
-            let session = self.manager.open(&self.phone.id).await?;
-            session.storages().await?;
-            Ok(session)
-        })
+        let session = try_to_use(&self.manager, &self.phone.id)?;
+        self.tries_so_far = None;
+        Ok(session)
+    }
+
+    /// Whether the sandbox has to be suspected, because the phone could never be used.
+    pub fn is_hopeless(&self) -> bool {
+        self.report.facts.sandboxed == Some(true)
+            && self
+                .tries_so_far
+                .is_some_and(|tries| tries >= self.plan.patience)
     }
 
     /// Waits until the phone can be used. That takes as long as the person needs, but
@@ -432,6 +479,9 @@ impl Kit<'_> {
                 told = Some(code.clone());
             }
             self.check()?;
+            if self.is_hopeless() {
+                return Err(End::NotOpened(code));
+            }
             if self.world.typed() == Some(Typed::Skip) {
                 return Err(End::NotOpened(code));
             }
@@ -692,9 +742,7 @@ impl Kit<'_> {
         let needed = self.plan.big + self.plan.spare;
         let on_phone = internal(&self.connect()?)?.free;
         let on_phone = on_phone + if self.has_big { self.plan.big } else { 0 };
-        let disk = rustix::fs::statvfs(self.work()?).map_err(|_| Code::Mac)?;
-        let on_mac = disk.f_bavail.saturating_mul(disk.f_frsize);
-        let on_mac = with_original(on_mac, &self.work()?);
+        let on_mac = with_original(self.free_on_mac()?, &self.work()?);
         for (free, place) in [(on_phone, "phone"), (on_mac, "Mac")] {
             if free < needed {
                 return Err(End::Because(Verdict::not_tested(format!(
@@ -704,6 +752,20 @@ impl Kit<'_> {
             }
         }
         Ok(())
+    }
+
+    fn free_on_mac(&self) -> Result<u64, End> {
+        let work = self.work()?;
+        #[cfg(test)]
+        if let Some(size) = self.plan.disk {
+            let mut used = 0;
+            for entry in fs::read_dir(&work)? {
+                used += entry?.metadata()?.len();
+            }
+            return Ok(size.saturating_sub(used));
+        }
+        let disk = rustix::fs::statvfs(work).map_err(|_| Code::Mac)?;
+        Ok(disk.f_bavail.saturating_mul(disk.f_frsize))
     }
 
     /// Makes sure that the large file is on the phone.
@@ -940,7 +1002,7 @@ fn in_use_hint(holder: Option<&str>) -> String {
     match holder {
         Some("adb") => format!(
             "The Android tool adb uses the phone. Quit Android Studio and similar apps. Then open a \
-             second Terminal window and run \"adb kill-server\", which ends adb until an app starts it \
+             second Terminal window and run \"killall adb\", which ends adb until an app starts it \
              again. {again}"
         ),
         Some("ptpcamerad" | "mscamerad-xpc") => format!(
@@ -1160,7 +1222,7 @@ mod unit {
 
     #[test]
     fn the_advice_fits_whatever_holds_the_phone() {
-        assert!(in_use_hint(Some("adb")).contains("adb kill-server"));
+        assert!(in_use_hint(Some("adb")).contains("killall adb"));
         assert!(in_use_hint(Some("ptpcamerad")).contains("part of macOS"));
         assert!(in_use_hint(Some("OpenMTP")).starts_with("OpenMTP uses the phone."));
         for holder in [None, Some("adb"), Some("ptpcamerad"), Some("OpenMTP")] {

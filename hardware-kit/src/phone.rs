@@ -8,12 +8,12 @@
 //! anything on the phone.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
 use mtp_rs::{ByteRange, DEFAULT_CANCEL_TIMEOUT, MtpDevice, MtpDeviceInfo, ObjectHandle, UsbSpeed};
-use tether_core::DeviceId;
+use tether_core::{DeviceId, Session};
 
 use crate::code::Code;
 use crate::interrupt::Interrupt;
@@ -131,6 +131,29 @@ pub fn find(manager: &tether_core::DeviceManager, which: &Which) -> Result<Ident
         name: name.unwrap_or_default(),
         id,
         speed: info.speed.and_then(speed),
+    })
+}
+
+/// Tries once to open the phone and to read its storages. A locked phone can be opened, but
+/// shows none.
+pub fn try_to_use(
+    manager: &tether_core::DeviceManager,
+    id: &DeviceId,
+) -> Result<Arc<Session>, Code> {
+    try_to_use_with(manager, id, || {})
+}
+
+/// `opened` is called in between, for the tests.
+fn try_to_use_with(
+    manager: &tether_core::DeviceManager,
+    id: &DeviceId,
+    opened: impl FnOnce(),
+) -> Result<Arc<Session>, Code> {
+    block_on(async {
+        let session = manager.open(id).await?;
+        opened();
+        session.storages().await?;
+        Ok(session)
     })
 }
 
@@ -351,5 +374,25 @@ impl Reader {
         drop(begun);
         copying.error = result.err();
         copying
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mtp_rs::virtual_device::force_operation_wedge;
+
+    use super::*;
+    use crate::virtual_phone::VirtualWorld;
+
+    /// Like a locked phone, which can be opened but shares nothing. The core tests that
+    /// this is "not ready". The virtual phone can't be locked, only broken.
+    #[test]
+    fn a_phone_that_only_opens_cannot_be_used() {
+        let mut world = VirtualWorld::new().unwrap();
+        world.plug_in();
+        let manager = tether_core::DeviceManager::new();
+        let phone = find(&manager, &world.which()).ok().unwrap();
+        let breaks = || assert!(force_operation_wedge(&world.config.serial));
+        assert!(try_to_use_with(&manager, &phone.id, breaks).is_err());
     }
 }
