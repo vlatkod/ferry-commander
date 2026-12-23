@@ -10,7 +10,7 @@
 use mtp_rs::virtual_device::{
     VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device, unregister_virtual_device,
 };
-use tether_core::{Device, DeviceStatus, devices};
+use tether_core::{Device, DeviceManager, DeviceStatus};
 
 fn phone(serial: &str, storages: &[(&str, &std::path::Path)]) -> VirtualDeviceConfig {
     VirtualDeviceConfig {
@@ -31,7 +31,7 @@ fn phone(serial: &str, storages: &[(&str, &std::path::Path)]) -> VirtualDeviceCo
 
 #[expect(clippy::unwrap_used, reason = "a failed listing should fail the test")]
 fn test_phones() -> Vec<Device> {
-    let mut found = futures_executor::block_on(devices()).unwrap();
+    let mut found = futures_executor::block_on(DeviceManager::new().devices()).unwrap();
     found.retain(|device| device.name.as_deref() == Some("Tether Test Phone"));
     found
 }

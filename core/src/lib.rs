@@ -8,11 +8,28 @@
 //! errors; each app supplies its own wording and translations. The `Display`
 //! text of [`Error`] is for logs only.
 //!
-//! `mtp-rs` types stay inside this crate, so the library can be upgraded or
-//! replaced without changing the apps.
+//! Start with a [`DeviceManager`]. It finds devices and opens one [`Session`]
+//! for each, which stays open between operations. Everything that reads or
+//! changes files goes through that session.
+//!
+//! `mtp-rs` types stay inside this crate, in the `usb` module, so the library
+//! can be upgraded or replaced without changing the apps. The rest of the crate
+//! talks to devices through the traits in the `transport` module.
 
 mod device;
+mod entry;
 mod error;
+#[cfg(test)]
+mod fake;
+mod manager;
+mod path;
+mod session;
+mod transport;
+mod usb;
 
-pub use device::{Device, DeviceId, DeviceStatus, Storage, devices};
+pub use device::{Device, DeviceId, DeviceStatus, FoundDevice, Storage, StorageId};
+pub use entry::{DateTime, Entry, EntryKind};
 pub use error::Error;
+pub use manager::DeviceManager;
+pub use path::DevicePath;
+pub use session::{Listing, Session};
