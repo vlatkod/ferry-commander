@@ -6,12 +6,16 @@
 # Runs the checks of .github/workflows/ on this Mac. If you change one, change the other.
 #
 #   scripts/check.sh         everything
-#   scripts/check.sh rust    without the Mac app: enough for tui/ and hardware-kit/
+#   scripts/check.sh rust    without the Mac app: enough if only tui/, hardware-kit/, site/,
+#                            docs/ or design/ changed
 #   scripts/check.sh mac     only the Mac app
 #
-# Stops at the first problem. It checks the files as they are, also what isn't committed.
-# Only GitHub runs the tests on Linux. This looks for errors and warnings there, but
-# can't start the tests.
+# Stops at the first problem. It checks the files as they are, but only passes if all of
+# them are committed, because only commits are merged.
+#
+# Two things are different on GitHub. The Rust tests also run on Linux, where this only looks
+# for errors and warnings. And ci.yml chooses the version of Xcode, while this uses the one
+# that is selected on this Mac.
 
 set -euo pipefail
 
@@ -32,14 +36,27 @@ what=${1:-all}
 
 PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 command -v cargo >/dev/null || fail "Rust is missing. Install it from https://rustup.rs."
-command -v cargo-deny >/dev/null || fail "cargo-deny is missing. CONTRIBUTING.md says how to install it."
 [[ $(uname) == Darwin ]] || fail "this needs a Mac."
+deny=$(sed -n 's/^ *VERSION: \([0-9.]*\)$/\1/p' .github/workflows/ci.yml)
+[[ -n $deny ]] || fail "ci.yml doesn't name the version of cargo-deny any more. Correct this script."
+[[ $(cargo-deny --version 2>/dev/null) == "cargo-deny $deny" ]] ||
+  fail "cargo-deny $deny is needed. Run: cargo install --locked cargo-deny@$deny"
 
 # GitHub checks a pull request together with the newest main. Two changes that are fine alone
 # can be broken together, even if Git merges them without a conflict.
-if git rev-parse --verify --quiet origin/main >/dev/null && ! git merge-base --is-ancestor origin/main HEAD; then
-  fail "this branch doesn't have the newest origin/main. Rebase it first."
-fi
+# In a clone of a fork, "origin" is the fork, so this looks for the remote by its address.
+repository=vlatkod/tether-commander
+remote=$(git remote -v | awk -v end="[:/]$repository([.]git)?$" '$2 ~ end { name = $1 } END { print name }')
+git fetch --quiet "${remote:-https://github.com/$repository.git}" main ||
+  fail "the newest main of $repository can't be fetched."
+git merge-base --is-ancestor FETCH_HEAD HEAD ||
+  fail "this branch doesn't have the newest main of $repository. Rebase it first."
+
+commit=$(git rev-parse --short HEAD)
+changes() {
+  git status --porcelain
+}
+[[ -z $(changes) ]] || echo "Some changes aren't committed. This run can find problems, but it can't pass."
 
 # As in macos/build-core.sh, so that it can use what the tests compiled.
 export MACOSX_DEPLOYMENT_TARGET=14.0
@@ -83,6 +100,7 @@ app() {
 
 check_mac() {
   step "Tests of the Mac app, Homebrew version"
+  xcodebuild -version
   app test -scheme Tether-Homebrew -destination "platform=macOS,arch=$(uname -m)"
 
   step "Text for translators"
@@ -122,8 +140,10 @@ if [[ $what != mac ]]; then check_rust; fi
 if [[ $what != rust ]]; then check_mac; fi
 
 echo
+[[ -z $(changes) && $(git rev-parse --short HEAD) == "$commit" ]] ||
+  fail "no problem was found, but not everything is committed. Commit it and run this again."
 case $what in
-  all) echo "Everything passed." ;;
-  rust) echo "Everything passed. The Mac app was not checked." ;;
-  mac) echo "The Mac app passed. The rest was not checked." ;;
+  all) echo "Everything passed for commit $commit." ;;
+  rust) echo "Passed for commit $commit. The Mac app was not checked." ;;
+  mac) echo "The Mac app passed for commit $commit. The rest was not checked." ;;
 esac
