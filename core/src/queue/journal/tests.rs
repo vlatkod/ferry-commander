@@ -33,7 +33,6 @@ fn transfer(id: u64, original: &str) -> Record {
         moves: false,
         asks: true,
         decision: None,
-        decided: 0,
         state: SavedState::Waiting,
         unfinished: Vec::new(),
         outcome: Arc::<TransferOutcome>::default(),
@@ -41,6 +40,7 @@ fn transfer(id: u64, original: &str) -> Record {
         total_bytes: 0,
         is_emptied: false,
         is_cleared: false,
+        is_forgotten: false,
     }))
 }
 
@@ -198,12 +198,54 @@ fn the_format_stays_the_same() {
         r#"{"Transfer":{"id":1,"operation":1,"device":"serial-number","device_name":null,"#,
         r#""storage":{"id":1,"name":"Internal","removable":false,"capacity":1,"free":1},"#,
         r#""route":{"ToDevice":{"original":"/a","into":"/"}},"moves":false,"asks":true,"#,
-        r#""decision":null,"decided":0,"state":"Waiting","unfinished":[],"outcome":"#,
+        r#""decision":null,"state":"Waiting","unfinished":[],"outcome":"#,
         r#"{"copied":0,"skipped":0,"failed":0,"left_out":0,"kept":0,"conflicts":0,"#,
         r#""first_conflict":null,"error":null,"failures":[],"kept_originals":[],"#,
         r#""leftovers":[]},"total_files":0,"total_bytes":0,"is_emptied":false,"#,
-        r#""is_cleared":false}}"#
+        r#""is_cleared":false,"is_forgotten":false}}"#
     );
     let (_, json) = lines.next().unwrap().split_once(' ').unwrap();
     assert_eq!(json, expected);
+}
+
+#[test]
+fn a_file_that_has_grown_is_written_anew() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut journal, _) = open(folder.path()).unwrap();
+    assert!(journal.wants_rewrite());
+    let all = || (1..=100).map(|id| transfer(id, "/a"));
+    journal.rewrite(all()).unwrap();
+    let first = fs::metadata(folder.path().join(NAME)).unwrap().len();
+    let mut added = 0;
+    while !journal.wants_rewrite() {
+        journal.append(&[transfer(1, "/a")], false).unwrap();
+        added += 1;
+        assert!(added < 10_000, "it only grows");
+    }
+    // Not all the time either.
+    let size = fs::metadata(folder.path().join(NAME)).unwrap().len();
+    assert!(size > 2 * first + REWRITE_AFTER);
+    journal.rewrite(all()).unwrap();
+    assert!(!journal.wants_rewrite());
+    let size = fs::metadata(folder.path().join(NAME)).unwrap().len();
+    assert_eq!(size, first);
+}
+
+#[test]
+fn nothing_is_added_to_a_file_that_was_deleted_or_replaced() {
+    for is_replaced in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut journal, _) = open(folder.path()).unwrap();
+        journal.rewrite([transfer(1, "/a")].into_iter()).unwrap();
+        fs::remove_file(folder.path().join(NAME)).unwrap();
+        if is_replaced {
+            fs::write(folder.path().join(NAME), "other").unwrap();
+        }
+        assert!(journal.append(&[transfer(2, "/a")], true).is_err());
+        assert!(journal.wants_rewrite());
+        let all = [transfer(1, "/a"), transfer(2, "/a")];
+        journal.rewrite(all.into_iter()).unwrap();
+        drop(journal);
+        assert_eq!(ids(&open(folder.path()).unwrap().1.records), [1, 2]);
+    }
 }

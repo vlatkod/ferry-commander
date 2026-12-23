@@ -6,8 +6,9 @@
 //! except for the disk when something is saved.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::error::End;
 use super::journal::{Journal, Loaded};
@@ -15,11 +16,12 @@ use super::pace::Pace;
 use super::record::{OriginalIs, Record, Saved, SavedFile, SavedState, Unfinished};
 use super::state::{Event, after};
 use super::{
-    AddError, FailedFile, KeptOriginal, MAX_DETAILS, NewOperation, OperationId, QueueApp,
-    QueueLeftover, QueueSnapshot, Route, Transfer, TransferError, TransferId, TransferOutcome,
-    TransferState,
+    AddError, CopiedFile, FailedFile, KeptOriginal, MAX_DETAILS, NewOperation, OperationId,
+    QueueApp, QueueLeftover, QueueSnapshot, Route, Transfer, TransferError, TransferId,
+    TransferOutcome, TransferState,
 };
-use crate::follow::{Space, Survey, Temporary, Version, Written};
+use crate::follow::{Space, Survey, Temporary, Version};
+use crate::guard::{Answer, Ledger, MacCopy, place_on_device, storage_key};
 use crate::{
     DeviceId, DeviceSnapshot, DeviceStatus, EntryKind, KeptReason, OnConflict, Progress, Stop,
     Storage, StorageId,
@@ -35,7 +37,7 @@ const MAX_ATTEMPTS: u32 = 5;
 pub(super) struct Board {
     /// `None` once the queue has ended.
     journal: Option<Journal>,
-    pub(super) written: Arc<Written>,
+    pub(super) ledger: Arc<Ledger>,
     /// By ID, which is also the order. Those of one operation follow each other.
     entries: BTreeMap<u64, Entry>,
     next_id: u64,
@@ -48,19 +50,21 @@ pub(super) struct Board {
     /// Operations that have copied something since the start. A new question doesn't
     /// hold up the rest of these.
     begun: HashSet<u64>,
-    /// Copies from before the start that `written` doesn't know yet.
-    old_copies: Vec<OldCopy>,
     /// That of the latest snapshot.
     revision: u64,
     is_changed: bool,
     is_unsaved: bool,
     is_quitting: bool,
+    /// How long a device is left alone after its first problem.
+    rest: Duration,
 }
 
 struct Entry {
     saved: Saved,
     /// The finished files by [`Version::path`].
     files: HashMap<String, SavedFile>,
+    /// The files that the latest question was about.
+    question: Option<Arc<Answer>>,
     state: TransferState,
     revision: u64,
     /// Set while a worker looks at it, before it has its turn.
@@ -112,6 +116,8 @@ struct Link {
     connections: u64,
     checks: u64,
     block: Option<Block>,
+    /// Until when the device is left alone, and what its transfers were told.
+    rest: Option<(Instant, Event)>,
     was_ready: bool,
 }
 
@@ -133,17 +139,6 @@ pub(super) enum Block {
     Locked(u64),
 }
 
-/// A copy that a transfer made before a restart.
-#[derive(Clone)]
-pub(super) struct OldCopy {
-    pub(super) route: Arc<Route>,
-    pub(super) device: DeviceId,
-    pub(super) storage: Storage,
-    /// See [`SavedFile::copy`].
-    pub(super) copy: String,
-    pub(super) at: u64,
-}
-
 pub(super) enum Task {
     /// Removes unfinished copies.
     Clean(Job),
@@ -159,7 +154,8 @@ pub(super) struct Job {
     pub(super) route: Arc<Route>,
     pub(super) moves: bool,
     pub(super) decision: Option<OnConflict>,
-    pub(super) decided: u64,
+    /// The files that the decision is about.
+    pub(super) answer: Arc<Answer>,
     pub(super) unfinished: Vec<Unfinished>,
     pub(super) is_emptied: bool,
     /// Nothing will continue its unfinished copies.
@@ -177,12 +173,15 @@ pub(super) struct Prepared {
     pub(super) target: Target,
     /// Free bytes there.
     pub(super) free: u64,
+    /// The files in the way that weren't decided about.
+    pub(super) seen: Answer,
 }
 
 impl Entry {
     fn new(saved: Saved, state: TransferState) -> Self {
         Self {
             files: HashMap::new(),
+            question: None,
             state,
             revision: 0,
             preparing: None,
@@ -277,7 +276,7 @@ impl Entry {
             route: Arc::clone(&self.saved.route),
             moves: self.saved.moves,
             decision: self.saved.decision,
-            decided: self.saved.decided,
+            answer: self.question.clone().unwrap_or_default(),
             unfinished: self.saved.unfinished.clone(),
             is_emptied: self.saved.is_emptied,
             is_over: self.is_over(),
@@ -370,7 +369,7 @@ impl Link {
             _ if is_other => Event::Unplug,
             (_, Some(Block::Connection(_))) => Event::Unplug,
             (LinkStatus::Locked, _) | (_, Some(Block::Locked(_))) => Event::Lock,
-            (LinkStatus::Ready, None) => Event::Return,
+            (LinkStatus::Ready, None) => self.rest.map_or(Event::Return, |(_, event)| event),
         }
     }
 }
@@ -378,10 +377,10 @@ impl Link {
 impl Board {
     /// Continues what was saved. If the file was `damaged` or the app wants to ask first,
     /// that begins with everything paused.
-    pub(super) fn new(journal: Journal, loaded: Loaded, app: QueueApp) -> Self {
+    pub(super) fn new(journal: Journal, loaded: Loaded, app: QueueApp, rest: Duration) -> Self {
         let mut board = Self {
             journal: Some(journal),
-            written: Arc::default(),
+            ledger: Arc::default(),
             entries: BTreeMap::new(),
             next_id: 1,
             devices: HashSet::new(),
@@ -389,14 +388,18 @@ impl Board {
             workers: HashSet::new(),
             running: BTreeSet::new(),
             begun: HashSet::new(),
-            old_copies: Vec::new(),
             revision: 0,
             is_changed: true,
             is_unsaved: false,
             is_quitting: false,
+            rest,
         };
         let is_paused = app == QueueApp::Terminal || loaded.damaged.is_some();
         board.load(loaded.records, is_paused);
+        if loaded.damaged.is_some() {
+            board.ask_again();
+        }
+        board.forget_if_over();
         board.save(&[], true);
         board
     }
@@ -409,7 +412,9 @@ impl Board {
                 Record::Next { id } => self.next_id = self.next_id.max(id),
                 Record::Transfer(saved) => {
                     let id = saved.id;
-                    let known = self.entries.remove(&id).map(|entry| entry.files);
+                    let known = self.entries.remove(&id);
+                    let question = known.as_ref().and_then(|entry| entry.question.clone());
+                    let known = known.map(|entry| entry.files);
                     let known = known.or_else(|| files.remove(&id)).unwrap_or_default();
                     let state = match saved.state {
                         SavedState::Waiting if is_paused => TransferState::Paused,
@@ -421,6 +426,7 @@ impl Board {
                     };
                     let mut entry = Entry::new(*saved, state);
                     entry.files = known;
+                    entry.question = question;
                     self.entries.insert(id, entry);
                 }
                 Record::Begin { id, copy } => {
@@ -436,6 +442,11 @@ impl Board {
                         files.insert(file.original.path.clone(), file);
                     }
                 }
+                Record::Question { id, files } => {
+                    if let Some(entry) = self.entries.get_mut(&id) {
+                        entry.question = Some(files);
+                    }
+                }
                 Record::Remove { ids } => {
                     for id in ids {
                         self.entries.remove(&id);
@@ -447,7 +458,6 @@ impl Board {
         for (id, entry) in &mut self.entries {
             let used = (*id).max(entry.saved.operation);
             self.next_id = self.next_id.max(used.saturating_add(1));
-            self.written.continue_after(entry.saved.decided);
             self.devices.insert(entry.saved.device.clone());
 
             // The proof was only in memory, so the original stays if it is still there.
@@ -460,15 +470,10 @@ impl Board {
                 });
             }
 
-            for file in entry.files.values() {
-                self.written.continue_after(file.at);
-                self.old_copies.push(OldCopy {
-                    route: Arc::clone(&entry.saved.route),
-                    device: entry.saved.device.clone(),
-                    storage: entry.saved.storage.clone(),
-                    copy: file.copy.clone(),
-                    at: file.at,
-                });
+            if !entry.saved.is_forgotten {
+                for file in entry.files.values() {
+                    remember(&self.ledger, &entry.saved, file);
+                }
             }
             // Only the last note was missing.
             if !entry.is_over()
@@ -496,7 +501,13 @@ impl Board {
                 id: *id,
                 file: file.clone(),
             });
-            files.chain(std::iter::once_with(|| entry.record()))
+            let question = entry.question.as_ref().map(|files| Record::Question {
+                id: *id,
+                files: Arc::clone(files),
+            });
+            files
+                .chain(std::iter::once_with(|| entry.record()))
+                .chain(question)
         });
         std::iter::once(next).chain(entries)
     }
@@ -600,7 +611,8 @@ impl Board {
     fn follow_links(&mut self) {
         let mut is_back = HashSet::new();
         for (device, link) in &mut self.links {
-            let is_ready = link.status == LinkStatus::Ready && link.block.is_none();
+            let is_ready =
+                link.status == LinkStatus::Ready && link.block.is_none() && link.rest.is_none();
             if is_ready && !std::mem::replace(&mut link.was_ready, is_ready) {
                 is_back.insert(device.clone());
             }
@@ -618,12 +630,38 @@ impl Board {
     }
 
     /// A worker has found out that a device can't be used.
-    pub(super) fn block(&mut self, device: &DeviceId, block: Block) {
+    ///
+    /// Nothing is tried with it for a while, longer after each attempt of this transfer
+    /// that has failed. Otherwise a device that is busy would be asked all the time.
+    pub(super) fn block(&mut self, id: u64, device: &DeviceId, block: Block) {
+        let attempts = self.entries.get(&id).map_or(0, |entry| entry.attempts);
+        let rest = self.rest * 2_u32.pow(attempts.min(MAX_ATTEMPTS));
         let link = self.links.entry(device.clone()).or_default();
         link.block = Some(block);
+        let event = match block {
+            Block::Connection(_) => Event::Unplug,
+            Block::Locked(_) => Event::Lock,
+        };
+        link.rest = (!rest.is_zero()).then(|| (Instant::now() + rest, event));
         // The watch may have been faster.
         link.check_block();
         self.follow_links();
+    }
+
+    /// Ends the rests that are over, and returns how long the next one still takes.
+    pub(super) fn wake(&mut self, now: Instant) -> Option<Duration> {
+        let mut has_ended = false;
+        for link in self.links.values_mut() {
+            if link.rest.is_some_and(|(until, _)| until <= now) {
+                link.rest = None;
+                has_ended = true;
+            }
+        }
+        if has_ended {
+            self.follow_links();
+        }
+        let rests = self.links.values().filter_map(|link| link.rest);
+        rests.map(|(until, _)| until - now).min()
     }
 
     pub(super) fn add(&mut self, operation: NewOperation) -> Result<OperationId, AddError> {
@@ -635,7 +673,6 @@ impl Board {
             return Err(AddError::InvalidPath);
         }
         let first = self.next_id;
-        let decided = self.written.tick();
         for route in items {
             let (total_files, total_bytes) = match route {
                 Route::ToMac {
@@ -656,7 +693,6 @@ impl Board {
                 moves: operation.moves,
                 asks: operation.on_conflict.is_none(),
                 decision: operation.on_conflict,
-                decided,
                 state: SavedState::Waiting,
                 unfinished: Vec::new(),
                 outcome: Arc::default(),
@@ -664,6 +700,7 @@ impl Board {
                 total_bytes,
                 is_emptied: false,
                 is_cleared: false,
+                is_forgotten: false,
             };
             self.entries
                 .insert(id, Entry::new(saved, TransferState::Queued));
@@ -759,14 +796,12 @@ impl Board {
     }
 
     pub(super) fn decide(&mut self, ids: &[TransferId], on_conflict: OnConflict) {
-        let decided = self.written.tick();
         self.change_each(ids, |board, id| {
             if !board.apply(id, Event::Decide) {
                 return false;
             }
             if let Some(entry) = board.entry(id) {
                 entry.saved.decision = Some(on_conflict);
-                entry.saved.decided = decided;
                 entry.start_outcome_again();
             }
             board.follow_link(id);
@@ -774,8 +809,9 @@ impl Board {
         });
     }
 
+    /// Hides finished transfers. They are only forgotten once everything is over: until
+    /// then, another one could replace what they have copied.
     pub(super) fn clear(&mut self, ids: &[TransferId]) {
-        let mut removed = Vec::new();
         let mut hidden = Vec::new();
         for TransferId(id) in ids {
             let Some(entry) = self.entries.get_mut(id) else {
@@ -784,33 +820,60 @@ impl Board {
             if !entry.state.is_finished() || entry.saved.is_cleared {
                 continue;
             }
-            if entry.saved.unfinished.is_empty() {
-                self.entries.remove(id);
-                removed.push(*id);
-            } else {
-                entry.saved.is_cleared = true;
-                entry.is_cleaning_due = true;
-                hidden.push(*id);
-            }
+            entry.saved.is_cleared = true;
+            entry.is_cleaning_due = true;
+            hidden.push(*id);
             self.is_changed = true;
         }
         self.save_entries(&hidden);
-        if !removed.is_empty() {
-            self.save(&[Record::Remove { ids: removed }], true);
-        }
         self.forget_if_over();
     }
 
-    /// Once nothing can continue, nobody has to know what was copied.
+    /// Once nothing can continue, no copy has to be protected from the others.
     fn forget_if_over(&mut self) {
         if !self.entries.values().all(Entry::is_over) {
             return;
         }
-        self.written.forget();
-        self.old_copies.clear();
-        for entry in self.entries.values_mut() {
-            entry.files.clear();
+        self.ledger.forget();
+        let mut removed = Vec::new();
+        let mut forgotten = Vec::new();
+        for (id, entry) in &mut self.entries {
+            if entry.saved.is_cleared && entry.saved.unfinished.is_empty() {
+                removed.push(*id);
+            } else if !std::mem::replace(&mut entry.saved.is_forgotten, true) {
+                forgotten.push(*id);
+            }
+            // Until then, it shows which file is the one that was to be replaced.
+            if entry.saved.unfinished.is_empty() {
+                entry.question = None;
+            }
         }
+        self.save_entries(&forgotten);
+        if !removed.is_empty() {
+            self.entries.retain(|id, _| !removed.contains(id));
+            self.save(&[Record::Remove { ids: removed }], true);
+        }
+    }
+
+    /// The file was damaged, so nobody knows any more which copies there are. No answer
+    /// from before counts, and whoever gives the next one sees what it is about.
+    fn ask_again(&mut self) {
+        for entry in self.entries.values_mut() {
+            entry.question = None;
+            if entry.saved.decision == Some(OnConflict::Replace) {
+                entry.saved.decision = None;
+                entry.saved.asks = true;
+            }
+        }
+    }
+
+    /// The files that a transfer has copied.
+    pub(super) fn copies(&self, id: TransferId) -> Vec<CopiedFile> {
+        let entry = self.entries.get(&id.0);
+        let files = entry.into_iter().flat_map(|entry| entry.files.values());
+        let mut files: Vec<_> = files.map(CopiedFile::from).collect();
+        files.sort_by(|a, b| a.original.cmp(&b.original));
+        files
     }
 
     pub(super) fn is_running(&self) -> bool {
@@ -943,24 +1006,6 @@ impl Board {
         }
     }
 
-    /// Copies from before the start, for a worker that can look for them. It has to
-    /// give back those that it can't find out about.
-    pub(super) fn take_old_copies(&mut self, device: Option<&DeviceId>) -> Vec<OldCopy> {
-        let is_wanted = |copy: &OldCopy| match (&*copy.route, device) {
-            (Route::ToMac { .. }, None) => true,
-            (Route::ToDevice { .. }, Some(device)) => copy.device == *device,
-            _ => false,
-        };
-        let copies = std::mem::take(&mut self.old_copies);
-        let (wanted, others) = copies.into_iter().partition(is_wanted);
-        self.old_copies = others;
-        wanted
-    }
-
-    pub(super) fn return_old_copies(&mut self, copies: Vec<OldCopy>) {
-        self.old_copies.extend(copies);
-    }
-
     /// Takes over what was found out about transfers that are to run.
     pub(super) fn finish_preparing(&mut self, results: Vec<(u64, Result<Prepared, End>)>) {
         let mut results: HashMap<_, _> = results.into_iter().collect();
@@ -1006,21 +1051,39 @@ impl Board {
             total,
             target,
             free,
+            seen,
         } = match result {
             Ok(prepared) => prepared,
             Err(End::Failed(error)) => return self.fail(id, error),
             // It has another turn once the device can be used.
-            Err(End::Stopped | End::Unplugged | End::Locked) => return false,
+            Err(End::Stopped) => return false,
+            Err(End::Unplugged | End::Locked) => {
+                let attempts = self.entries.get_mut(&id).map_or(0, |entry| {
+                    entry.attempts += 1;
+                    entry.attempts
+                });
+                return attempts >= MAX_ATTEMPTS && self.fail(id, TransferError::ConnectionEnds);
+            }
         };
         let Some(entry) = self.entry(id) else {
             return false;
         };
         (entry.saved.total_files, entry.saved.total_bytes) = total;
-        if entry.saved.decision.is_none() && survey.conflicts > 0 {
-            let outcome = entry.outcome();
-            outcome.conflicts = survey.conflicts;
-            outcome.first_conflict = survey.first_conflict;
-            return self.apply(id, Event::Conflict);
+        let is_open = matches!(entry.saved.decision, None | Some(OnConflict::Replace));
+        if is_open && survey.conflicts > 0 {
+            // Whoever answered before there was a question means what is there now.
+            let is_answered =
+                entry.saved.decision.is_some() && !entry.saved.asks && entry.question.is_none();
+            if !is_answered {
+                let outcome = entry.outcome();
+                outcome.conflicts = survey.conflicts;
+                outcome.first_conflict = survey.first_conflict;
+                return self.ask(id, seen);
+            }
+        }
+        // From now on, nothing else is covered.
+        if entry.saved.decision == Some(OnConflict::Replace) && entry.question.is_none() {
+            self.set_question(id, seen);
         }
         let mut all = reserved.get(&target).copied().unwrap_or_default();
         all.follow_with(survey.space);
@@ -1033,8 +1096,33 @@ impl Board {
                 },
             );
         }
-        entry.prepared = Some((survey.space, target));
+        if let Some(entry) = self.entry(id) {
+            entry.prepared = Some((survey.space, target));
+        }
         false
+    }
+
+    fn set_question(&mut self, id: u64, files: Answer) {
+        let files = Arc::new(files);
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.question = Some(Arc::clone(&files));
+            self.save(&[Record::Question { id, files }], false);
+        }
+    }
+
+    /// Asks the user about these files. An older answer doesn't count any more. Returns
+    /// whether something has to be saved.
+    fn ask(&mut self, id: u64, files: Answer) -> bool {
+        if !self.apply(id, Event::Conflict) {
+            return false;
+        }
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.saved.decision = None;
+        }
+        // Before the question, so that a crash can't leave it with the older answer.
+        self.save_entries(&[id]);
+        self.set_question(id, files);
+        true
     }
 
     fn fail(&mut self, id: u64, error: TransferError) -> bool {
@@ -1057,8 +1145,9 @@ impl Board {
 
     /// Notes a copied file. Returns whether that is saved.
     pub(super) fn add_file(&mut self, id: u64, file: SavedFile) -> bool {
-        // Losing the others in a power failure costs time, but no file.
-        let is_flushed = file.original_is != OriginalIs::Copied;
+        // This one is the note without which nothing is deleted. Losing the others in a
+        // power failure costs time, but no file.
+        let is_flushed = file.original_is == OriginalIs::Leaving;
         let Some(entry) = self.entry(id) else {
             return false;
         };
@@ -1097,6 +1186,16 @@ impl Board {
         }
     }
 
+    /// There can be another unfinished copy of this original, with the replaced file in it.
+    pub(super) fn keep_unfinished(&mut self, id: u64, path: &str) {
+        if let Some(entry) = self.entry(id) {
+            for copy in &mut entry.saved.unfinished {
+                copy.is_repeated |= copy.original.path == path;
+            }
+            self.save_entries(&[id]);
+        }
+    }
+
     /// The original isn't what it was when it was added. The next attempt takes it as it
     /// is.
     pub(super) fn set_original(&mut self, id: u64, route: Route) {
@@ -1106,20 +1205,13 @@ impl Board {
     }
 
     pub(super) fn finish_cleaning(&mut self, id: u64) {
-        let Some(entry) = self.entries.get(&id) else {
-            return;
-        };
-        if entry.saved.is_cleared && entry.saved.unfinished.is_empty() {
-            self.entries.remove(&id);
-            self.save(&[Record::Remove { ids: vec![id] }], true);
-        } else {
-            self.save_entries(&[id]);
-        }
+        self.save_entries(&[id]);
         self.forget_if_over();
     }
 
     /// A transfer that had its turn is over, for now or for good.
-    pub(super) fn finish(&mut self, id: u64, end: Result<(), End>) {
+    /// `seen` are the files in the way that weren't decided about.
+    pub(super) fn finish(&mut self, id: u64, end: Result<(), End>, seen: Answer) {
         self.read_progress(id, None);
         self.running.remove(&id);
         let Some(entry) = self.entry(id) else {
@@ -1133,11 +1225,12 @@ impl Board {
             // Only a copy to the Mac continues in the middle of a file.
             || matches!(*entry.saved.route, Route::ToMac { .. }) && run.transferred > 0;
         entry.attempts = if has_advanced { 0 } else { entry.attempts + 1 };
-        let is_undecided = entry.saved.decision.is_none();
+        // With "Replace", only what the answer doesn't cover is skipped.
+        let is_open = matches!(entry.saved.decision, None | Some(OnConflict::Replace));
         let attempts = entry.attempts;
         let outcome = entry.outcome();
         let event = match end {
-            Ok(()) if is_undecided && outcome.skipped > 0 => {
+            Ok(()) if is_open && outcome.skipped > 0 => {
                 outcome.conflicts = std::mem::take(&mut outcome.skipped);
                 Event::Conflict
             }
@@ -1149,9 +1242,7 @@ impl Board {
             }
             Err(End::Stopped) => Event::Quit,
             Err(End::Unplugged | End::Locked) if attempts >= MAX_ATTEMPTS => {
-                outcome.error = Some(TransferError::Device {
-                    detail: "the connection ends each time".into(),
-                });
+                outcome.error = Some(TransferError::ConnectionEnds);
                 Event::Fail
             }
             Err(End::Unplugged) => Event::Unplug,
@@ -1164,7 +1255,11 @@ impl Board {
             (Some(Wish::Pause), Event::Quit | Event::Unplug | Event::Lock) => Event::Pause,
             (_, event) => event,
         };
-        self.apply(id, event);
+        if event == Event::Conflict {
+            self.ask(id, seen);
+        } else {
+            self.apply(id, event);
+        }
         self.follow_link(id);
         self.save_entries(&[id]);
         self.forget_if_over();
@@ -1175,7 +1270,11 @@ impl Board {
     pub(super) fn fail_task(&mut self, ids: &[u64]) {
         for id in ids {
             if self.running.contains(id) {
-                self.finish(*id, Err(End::Failed(TransferError::Internal)));
+                self.finish(
+                    *id,
+                    Err(End::Failed(TransferError::Internal)),
+                    Answer::new(),
+                );
                 continue;
             }
             let is_preparing = |entry: &mut Entry| entry.preparing.take().is_some();
@@ -1216,6 +1315,16 @@ impl Board {
         self.revision + u64::from(self.is_changed)
     }
 
+    #[cfg(test)]
+    pub(super) fn state(&self, id: u64) -> Option<TransferState> {
+        self.entries.get(&id).map(|entry| entry.state)
+    }
+
+    #[cfg(test)]
+    pub(super) fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
     /// Whether nothing happens until something changes.
     #[cfg(test)]
     pub(super) fn is_idle(&self) -> bool {
@@ -1246,6 +1355,28 @@ impl Board {
                 .collect(),
             is_unsaved: self.is_unsaved,
         })
+    }
+}
+
+/// Lets nothing replace a copy that was made before a restart.
+fn remember(ledger: &Ledger, saved: &Saved, file: &SavedFile) {
+    match &*saved.route {
+        Route::ToMac { into, .. } => {
+            let mut folders: Vec<_> = file.copy.split('/').map(String::from).collect();
+            if let Some((name, numbers)) = folders.pop().zip(file.numbers) {
+                let copy = MacCopy {
+                    into: Path::new(into).into(),
+                    folders,
+                    name,
+                    numbers,
+                };
+                ledger.add_on_mac(copy, file.original.size == 0);
+            }
+        }
+        Route::ToDevice { .. } => {
+            let storage = storage_key(&saved.device, &saved.storage);
+            ledger.add_on_device(place_on_device(&storage, &file.copy));
+        }
     }
 }
 

@@ -12,13 +12,16 @@ use std::sync::{Arc, PoisonError};
 
 use futures_executor::block_on;
 
-use super::board::{Block, Job, OldCopy, Prepared, Target, Task};
+use super::board::{Block, Job, Prepared, Target, Task};
 use super::coordinator::Shared;
 use super::error::End;
 use super::record::{OriginalIs, SavedFile, Unfinished};
 use super::{QueueLeftover, Route, TransferError};
-use crate::follow::{Follow, Guard, Stamp, Survey, Temporary, Version};
-use crate::mac_folder::MacItem;
+use crate::follow::{Follow, Stamp, Survey, Temporary, Version};
+use crate::guard::{
+    Answer, Found, Guard, Ledger, Locate, Located, MacCopy, Numbers, place_on_device, storage_key,
+};
+use crate::mac_folder::{MacItem, Replaceable};
 use crate::moving::delete_empty_mac_folder;
 use crate::pull::PullPlan;
 use crate::push::{Known, PushPlan};
@@ -36,6 +39,7 @@ pub(super) fn work(shared: &Arc<Shared>, device: &DeviceId) {
         device,
         link: None,
         opens: 0,
+        is_connected: false,
         known: None,
     };
     loop {
@@ -66,6 +70,8 @@ struct Worker<'a> {
     /// The number of the connection that was used last. The watch may have opened a new
     /// one by now.
     opens: u64,
+    /// The watch had opened the device when it was last used.
+    is_connected: bool,
     /// The names in the folder that the last upload went to.
     known: Option<Known>,
 }
@@ -82,6 +88,24 @@ struct OpenFolder {
     _access: Box<dyn Send>,
 }
 
+fn open_folder(shared: &Shared, path: &Path) -> Result<OpenFolder, TransferError> {
+    let access = (shared.access)(path).ok_or(TransferError::NoAccess)?;
+    let folder = MacFolder::open(path).map_err(|error| {
+        match std::fs::read_dir(path).map_err(|error| error.kind()) {
+            Err(ErrorKind::NotFound | ErrorKind::NotADirectory) => TransferError::TargetMissing,
+            Err(ErrorKind::PermissionDenied) => TransferError::NoAccess,
+            _ => match End::from(error) {
+                End::Failed(error) => error,
+                _ => TransferError::Internal,
+            },
+        }
+    })?;
+    Ok(OpenFolder {
+        folder,
+        _access: access,
+    })
+}
+
 impl Worker<'_> {
     async fn perform(&mut self, task: Task) {
         match task {
@@ -95,26 +119,33 @@ impl Worker<'_> {
                 let mut results = Vec::with_capacity(jobs.len());
                 let mut end = None;
                 for job in &jobs {
-                    let result = match &end {
-                        Some(end) => Err(End::clone(end)),
-                        None => self.prepare(job).await,
-                    };
+                    if end.is_some() {
+                        results.push((job.id, Err(End::Stopped)));
+                        continue;
+                    }
+                    let mut result = self.prepare(job).await;
                     if let Err(error @ (End::Stopped | End::Unplugged | End::Locked)) = &result {
-                        end = Some(error.clone());
+                        end = Some((job.id, error.clone()));
+                        // Nothing was tried if the device is just gone.
+                        if !self.is_connected {
+                            result = Err(End::Stopped);
+                        }
                     }
                     results.push((job.id, result));
                 }
-                if let Some(end) = &end {
-                    self.report(end);
-                }
+                // First, because it is about transfers that are still in line.
                 self.shared.board().finish_preparing(results);
+                if let Some((id, end)) = &end {
+                    self.report(*id, end);
+                }
             }
             Task::Run(job) => {
-                let end = self.run(&job).await;
+                let mut seen = Answer::new();
+                let end = self.run(&job, &mut seen).await;
                 if let Err(end) = &end {
-                    self.report(end);
+                    self.report(job.id, end);
                 }
-                self.shared.board().finish(job.id, end);
+                self.shared.board().finish(job.id, end, seen);
             }
         }
     }
@@ -124,6 +155,7 @@ impl Worker<'_> {
     async fn link(&mut self) -> Result<Link, End> {
         let (session, opens) = self.shared.manager.opened(self.device).await;
         self.opens = opens;
+        self.is_connected = session.is_some();
         let session = session.ok_or(End::Unplugged)?;
         if let Some(link) = &self.link
             && Arc::ptr_eq(&link.session, &session)
@@ -136,7 +168,7 @@ impl Worker<'_> {
     }
 
     /// Lets the queue know what a copy has found out about its device.
-    fn report(&mut self, end: &End) {
+    fn report(&mut self, id: u64, end: &End) {
         let block = match end {
             End::Unplugged => Block::Connection(self.opens),
             End::Locked => Block::Locked(self.shared.source.check_now()),
@@ -144,25 +176,11 @@ impl Worker<'_> {
         };
         self.link = None;
         self.known = None;
-        self.shared.board().block(self.device, block);
+        self.shared.board().block(id, self.device, block);
     }
 
     fn open(&self, path: &Path) -> Result<OpenFolder, TransferError> {
-        let access = (self.shared.access)(path).ok_or(TransferError::NoAccess)?;
-        let folder = MacFolder::open(path).map_err(|error| {
-            match std::fs::read_dir(path).map_err(|error| error.kind()) {
-                Err(ErrorKind::NotFound | ErrorKind::NotADirectory) => TransferError::TargetMissing,
-                Err(ErrorKind::PermissionDenied) => TransferError::NoAccess,
-                _ => match End::from(error) {
-                    End::Failed(error) => error,
-                    _ => TransferError::Internal,
-                },
-            }
-        })?;
-        Ok(OpenFolder {
-            folder,
-            _access: access,
-        })
+        open_folder(self.shared, path)
     }
 
     /// Opens the folder that holds an original on the Mac.
@@ -186,8 +204,13 @@ impl Worker<'_> {
                 total: (1, 0),
                 target: Target::Device(self.device.clone(), storage.id),
                 free: 0,
+                seen: Answer::new(),
             });
         }
+        let shared = self.shared;
+        let ledger = Arc::clone(&shared.board().ledger);
+        let locate = |copy: &MacCopy| locate(shared, copy);
+        let guard = job.guard(&ledger, self.device, &locate);
         match &*job.route {
             Route::ToMac {
                 original,
@@ -196,9 +219,9 @@ impl Worker<'_> {
                 into,
             } => {
                 let folder = self.open(into)?;
-                let into = &folder.folder;
+                let (into_path, into) = (into, &folder.folder);
                 let mut done = job.files.clone();
-                for file in self.settle(job, original, into) {
+                for file in self.settle(job, original, (into_path, into)) {
                     done.insert(file.path.clone(), file);
                 }
                 let plan = plan_pull(&link.session, storage.id, original, *kind, *modified, job);
@@ -214,20 +237,22 @@ impl Worker<'_> {
                 };
                 let is_single = matches!(kind, EntryKind::File { .. }) && !done.is_empty();
                 let is_done = |file: &Version| is_single || is_same(done.get(&file.path), file);
-                let survey = link.session.survey_pull(request, &plan, &is_done)?;
+                let survey = link.session.survey_pull(request, &plan, &is_done, &guard)?;
                 Ok(Prepared {
                     survey,
                     total: plan.total(),
                     target: Target::Mac(into.identity()?.0),
                     free: into.free()?,
+                    seen: guard.into_seen(),
                 })
             }
             Route::ToDevice { original, into } => {
-                let prepared = |survey, total| Prepared {
+                let prepared = |survey, total, seen| Prepared {
                     survey,
                     total,
                     target: Target::Device(self.device.clone(), storage.id),
                     free: storage.free,
+                    seen,
                 };
                 let is_done = |file: &Version| is_same(job.files.get(&file.path), file);
                 let opened = self.open_original(original).map_err(End::Failed);
@@ -237,7 +262,7 @@ impl Worker<'_> {
                 let (plan, from, name) = match plan {
                     Ok(plan) => plan,
                     Err(error) if is_moved_away(job, &error) => {
-                        return Ok(prepared(Survey::default(), (0, 0)));
+                        return Ok(prepared(Survey::default(), (0, 0), Answer::new()));
                     }
                     Err(error) => return Err(error),
                 };
@@ -250,33 +275,29 @@ impl Worker<'_> {
                 };
                 let session = &mut link.session;
                 let known = Some(&mut self.known);
-                let survey = session.survey_push(request, &plan, &is_done, known).await;
-                Ok(prepared(survey?.0, plan.total()))
+                let survey = session.survey_push(request, &plan, &is_done, &guard, known);
+                let (survey, _) = survey.await?;
+                Ok(prepared(survey, plan.total(), guard.into_seen()))
             }
         }
     }
 
     #[expect(clippy::too_many_lines, reason = "two directions, step by step")]
-    async fn run(&mut self, job: &Job) -> Result<(), End> {
+    async fn run(&mut self, job: &Job, seen: &mut Answer) -> Result<(), End> {
         if job.is_complete() {
             return Ok(());
         }
         let link = self.link().await?;
         let storage = find_storage(&link.storages, &job.storage)?.id;
-        let replaces = job.decision == Some(OnConflict::Replace);
-        if replaces {
-            self.remember_copies(&link, matches!(*job.route, Route::ToDevice { .. }));
-        }
         let mut progress = |progress: Progress| {
             // Only the snapshot reads this, and it never waits meanwhile.
             *job.cell.lock().unwrap_or_else(PoisonError::into_inner) = Some(progress);
             self.shared.alarm.ring();
         };
-        let written = Arc::clone(&self.shared.board().written);
-        let guard = Guard {
-            written: &written,
-            decided: job.decided,
-        };
+        let shared = self.shared;
+        let ledger = Arc::clone(&shared.board().ledger);
+        let locate = |copy: &MacCopy| locate(shared, copy);
+        let guard = job.guard(&ledger, self.device, &locate);
         let mut follower = Follower {
             shared: self.shared,
             session: &link.session,
@@ -312,10 +333,11 @@ impl Worker<'_> {
                         plan,
                         &job.stop,
                         &mut progress,
-                        guard,
+                        &guard,
                         &mut follower,
                     )
                     .await?;
+                *seen = guard.into_seen();
                 if let Some(file) = follower.wrong_original.take() {
                     let route = Route::ToMac {
                         original: original.clone(),
@@ -361,11 +383,12 @@ impl Worker<'_> {
                         plan,
                         &job.stop,
                         &mut progress,
-                        guard,
+                        &guard,
                         &mut follower,
                         Some(&mut self.known),
                     )
                     .await?;
+                *seen = guard.into_seen();
                 for folder in report.incomplete_folders() {
                     let path = folder.folder.to_string_lossy().into_owned();
                     follower.add_problem(path, folder.reason.clone().into());
@@ -389,11 +412,16 @@ impl Worker<'_> {
     }
 
     /// Recognises files that were complete when the app or the Mac crashed, before the
-    /// queue heard of it. Their names were free when they were begun, or they wouldn't
-    /// have been.
-    fn settle(&self, job: &Job, original: &DevicePath, into: &MacFolder) -> Vec<Version> {
+    /// queue heard of it. When they were begun, their names were free or belonged to the
+    /// file that was to be replaced. Otherwise they wouldn't have been.
+    fn settle(
+        &self,
+        job: &Job,
+        original: &DevicePath,
+        (into_path, into): (&Path, &MacFolder),
+    ) -> Vec<Version> {
         let mut settled = Vec::new();
-        if !matches!(job.decision, None | Some(OnConflict::Skip)) {
+        if job.decision == Some(OnConflict::KeepBoth) {
             return settled;
         }
         for copy in &job.unfinished {
@@ -408,65 +436,61 @@ impl Worker<'_> {
             };
             let folder = folder.as_ref().unwrap_or(into);
             let date = copy.original.stamp.device();
-            if folder.has_unfinished(place) || !folder.looks_like(&name, copy.original.size, date) {
+            let old = job.answer.get(&copy.original.path);
+            let old = old.filter(|_| job.decision == Some(OnConflict::Replace));
+            let is_old = |file: &Replaceable| old.is_some_and(|old| old.is(&Found::on_mac(file)));
+            let left = folder.unfinished_names(place);
+            // The two may have traded names.
+            let has_old = left.iter().any(|name| {
+                let file = folder.replaceable(name).ok().flatten();
+                file.is_some_and(|file| is_old(&file))
+            });
+            let is_there = folder.looks_like(&name, copy.original.size, date);
+            let file = folder.replaceable(&name).ok().flatten();
+            let Some(file) = file.filter(|file| is_there && !is_old(file)) else {
+                continue;
+            };
+            let Ok(place) = folder.identity() else {
+                continue;
+            };
+            if left.len() != usize::from(has_old) {
                 continue;
             }
+            if has_old {
+                let path = &copy.original.path;
+                self.shared.board().keep_unfinished(job.id, path);
+            }
+            let numbers = Numbers {
+                folder: place,
+                file: file.identity(),
+            };
+            let copied = MacCopy {
+                into: into_path.into(),
+                folders: folders.clone(),
+                name: name.clone(),
+                numbers,
+            };
+            let ledger = Arc::clone(&self.shared.board().ledger);
+            ledger.add_on_mac(copied, file.is_empty());
             let path = [folders, vec![name]].concat().join("/");
-            self.add_settled(job, copy, path);
+            self.add_settled(job, copy, path, Some(numbers));
             settled.push(copy.original.clone());
         }
         settled
     }
 
-    fn add_settled(&self, job: &Job, copy: &Unfinished, path: String) {
-        let mut board = self.shared.board();
+    fn add_settled(&self, job: &Job, copy: &Unfinished, path: String, numbers: Option<Numbers>) {
         let file = SavedFile {
             original: copy.original.clone(),
             copy: path,
-            at: board.written.tick(),
+            numbers,
             original_is: if job.moves {
                 OriginalIs::Kept(KeptReason::Interrupted)
             } else {
                 OriginalIs::Copied
             },
         };
-        board.add_file(job.id, file);
-    }
-
-    /// Finds copies from before a restart again, so that nothing replaces them.
-    fn remember_copies(&self, link: &Link, is_on_device: bool) {
-        let device = is_on_device.then_some(self.device);
-        let (copies, written) = {
-            let mut board = self.shared.board();
-            let copies = board.take_old_copies(device);
-            (copies, Arc::clone(&board.written))
-        };
-        let mut unknown = Vec::new();
-        let mut last: Option<(PathBuf, OpenFolder)> = None;
-        for copy in copies {
-            let is_known = match &*copy.route {
-                Route::ToDevice { .. } => {
-                    let storage = find_storage(&link.storages, &copy.storage);
-                    let path = DevicePath::new(&copy.copy);
-                    storage.ok().zip(path.ok()).is_some_and(|(storage, path)| {
-                        let name = link.session.written_name(storage.id, &path);
-                        written.made().add_path(name, copy.at);
-                        true
-                    })
-                }
-                Route::ToMac { into, .. } => {
-                    if last.as_ref().is_none_or(|(path, _)| path != into) {
-                        last = self.open(into).ok().map(|folder| (into.clone(), folder));
-                    }
-                    let into = last.as_ref().map(|(_, into)| &into.folder);
-                    into.is_some_and(|into| remember_copy(into, &copy, &written).is_ok())
-                }
-            };
-            if !is_known {
-                unknown.push(copy);
-            }
-        }
-        self.shared.board().return_old_copies(unknown);
+        self.shared.board().add_file(job.id, file);
     }
 
     /// Removes the unfinished copies that a transfer has noted, as far as that is
@@ -514,7 +538,7 @@ impl Worker<'_> {
                         }
                         Err(End::Failed(_)) => {}
                         Err(end) => {
-                            self.report(&end);
+                            self.report(job.id, &end);
                             break;
                         }
                     }
@@ -532,7 +556,8 @@ impl Worker<'_> {
         });
     }
 
-    /// Removes an upload that was interrupted. Returns what is left of it.
+    /// Removes an upload that was interrupted, and gives a file that it was to replace its
+    /// name back. Returns what is left.
     async fn clean_device(
         &mut self,
         job: &Job,
@@ -540,7 +565,7 @@ impl Worker<'_> {
         original: &Path,
         folder: &str,
         name: &str,
-    ) -> Result<Option<QueueLeftover>, End> {
+    ) -> Result<Vec<QueueLeftover>, End> {
         let link = self.link().await?;
         let storage = find_storage(&link.storages, &job.storage)?.id;
         let into = DevicePath::new(folder)?;
@@ -548,6 +573,11 @@ impl Worker<'_> {
             let path = into.child(name).ok();
             path.map(|path| QueueLeftover::OnDevice { path, kind })
         };
+        let file = Path::new(&copy.original.path).file_name();
+        let file = file.and_then(|file| file.to_str()).unwrap_or_default();
+        let old = job.answer.get(&copy.original.path);
+        let old = old.filter(|_| job.decision == Some(OnConflict::Replace));
+        let mut left = Vec::new();
         let there = match link.session.find_folder(storage, &into).await {
             Ok(there) => link.session.names(there).await?,
             // `remove_unfinished` finds out whether that is true.
@@ -559,25 +589,35 @@ impl Worker<'_> {
             && !names.contains_key(name)
         {
             // It has its final name, or it was never there.
-            let file = Path::new(&copy.original.path).file_name();
-            let file = file.and_then(|file| file.to_str()).unwrap_or_default();
             let is_complete = names.get(file).is_some_and(|seen| {
-                !seen.is_folder && !seen.is_duplicate && seen.size == copy.original.size
+                !seen.is_folder
+                    && !seen.is_duplicate
+                    && seen.size == copy.original.size
+                    && !old.is_some_and(|old| old.is(&Found::on_device(seen)))
             });
-            let is_undecided = matches!(job.decision, None | Some(OnConflict::Skip));
-            if is_complete && is_undecided && !job.is_over && has_original {
+            let keeps_both = job.decision == Some(OnConflict::KeepBoth);
+            if is_complete && !keeps_both && !job.is_over && has_original {
                 let path = into.child(file)?.to_string();
-                self.add_settled(job, copy, path);
+                let place = storage_key(self.device, &job.storage);
+                let ledger = Arc::clone(&self.shared.board().ledger);
+                ledger.add_on_device(place_on_device(&place, &path));
+                self.add_settled(job, copy, path, None);
             }
-            return Ok(None);
+        } else if has_original {
+            self.known = None;
+            let removed = link.session.remove_unfinished(storage, &into, name).await?;
+            left.extend(leftover(LeftoverKind::Incomplete).filter(|_| !removed));
+        } else {
+            // It could be complete. Without the original, it would be the only one.
+            left.extend(leftover(LeftoverKind::Unnamed));
         }
-        // It could be complete. Without the original, it would be the only one.
-        if !has_original {
-            return Ok(leftover(LeftoverKind::Unnamed));
+        if let Some(old) = old {
+            self.known = None;
+            let session = &link.session;
+            let others = session.restore_replaced(storage, &into, file, old).await?;
+            left.extend(others.into_iter().map(QueueLeftover::from));
         }
-        self.known = None;
-        let removed = link.session.remove_unfinished(storage, &into, name).await?;
-        Ok(leftover(LeftoverKind::Incomplete).filter(|_| !removed))
+        Ok(left)
     }
 
     /// Whether the Mac still has an original as it was.
@@ -595,6 +635,22 @@ impl Worker<'_> {
         let item = folder.as_ref().unwrap_or(&from.folder).item(&name);
         matches!(item, Ok(Some(MacItem::File { size, modified }))
             if size == version.size && Stamp::Mac(modified.0, modified.1) == version.stamp)
+    }
+}
+
+impl Job {
+    fn guard<'a>(
+        &'a self,
+        ledger: &'a Ledger,
+        device: &DeviceId,
+        locate: &'a Locate<'a>,
+    ) -> Guard<'a> {
+        let into = match &*self.route {
+            Route::ToMac { into, .. } => into,
+            Route::ToDevice { .. } => Path::new(""),
+        };
+        let storage = storage_key(device, &self.storage);
+        Guard::new(ledger, &self.answer, into.into(), storage, locate)
     }
 }
 
@@ -647,25 +703,21 @@ impl Follower<'_> {
     async fn note_copy(
         &mut self,
         original: Version,
-        copy: String,
+        (copy, numbers): (String, Option<Numbers>),
         delete: impl Future<Output = Result<(), KeptReason>>,
     ) {
         let id = self.job.id;
         let mut file = SavedFile {
             original,
             copy,
-            at: 0,
+            numbers,
             original_is: if self.job.moves {
                 OriginalIs::Leaving
             } else {
                 OriginalIs::Copied
             },
         };
-        let is_saved = {
-            let mut board = self.shared.board();
-            file.at = board.written.tick();
-            board.add_file(id, file.clone())
-        };
+        let is_saved = self.shared.board().add_file(id, file.clone());
         if !self.job.moves {
             return;
         }
@@ -801,8 +853,8 @@ impl Follow<PulledFile> for Follower<'_> {
                         let copies = copies.ok_or(KeptReason::Problem)?;
                         session.delete_original(copy, copies).await
                     };
-                    self.note_copy(copy.version(), place.join("/"), delete)
-                        .await;
+                    let place = (place.join("/"), Some(copy.copy().numbers));
+                    self.note_copy(copy.version(), place, delete).await;
                 }
                 FileResult::Skipped => {
                     self.forget_unfinished(&path, |_| true);
@@ -861,7 +913,7 @@ impl Follow<PushedFile> for Follower<'_> {
                             .await
                     };
                     let place = copy.path().to_string();
-                    self.note_copy(copy.version(&file.original), place, delete)
+                    self.note_copy(copy.version(&file.original), (place, None), delete)
                         .await;
                 }
                 PushResult::Skipped => self.note_skipped(path),
@@ -957,28 +1009,18 @@ fn open_below(folder: &MacFolder, names: &[String]) -> Result<Below, PullError> 
     Ok(Below::Folder(below))
 }
 
-/// Notes a copy from before a restart, if it is still there.
-fn remember_copy(
-    into: &MacFolder,
-    copy: &OldCopy,
-    written: &crate::follow::Written,
-) -> Result<(), PullError> {
-    let mut names: Vec<_> = copy.copy.split('/').map(String::from).collect();
-    let name = names.pop().unwrap_or_default();
-    let Below::Folder(folder) = open_below(into, &names)? else {
-        return Ok(());
+/// Looks for a copy that this queue has made.
+fn locate(shared: &Shared, copy: &MacCopy) -> Option<Located> {
+    let into = open_folder(shared, &copy.into).ok()?;
+    let Ok(Below::Folder(folder)) = open_below(&into.folder, &copy.folders) else {
+        return None;
     };
-    let folder = folder.as_ref().unwrap_or(into);
-    match folder.replaceable(&name) {
-        Ok(Some(file)) => {
-            let place = folder.identity()?;
-            written.made().add_file(place, &name, &file, copy.at);
-            Ok(())
-        }
-        // Gone, or something else has its name.
-        Ok(None) | Err(PullError::NameTaken) => Ok(()),
-        Err(error) => Err(error),
-    }
+    let folder = folder.as_ref().unwrap_or(&into.folder);
+    let file = folder.replaceable(&copy.name).ok().flatten();
+    Some(Located {
+        folder: folder.identity().ok()?,
+        file: file.map(|file| file.identity()),
+    })
 }
 
 #[cfg(test)]

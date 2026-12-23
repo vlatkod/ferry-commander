@@ -40,8 +40,8 @@ pub enum TransferError {
     /// The target can't store this name.
     #[error("name not allowed")]
     NameNotAllowed,
-    /// Something is in the way that isn't replaced: a folder, a link, or a file that was
-    /// copied after the user decided to replace the one before.
+    /// Something is in the way that isn't replaced: a folder, a link, or a copy that this
+    /// queue has made.
     #[error("name taken")]
     NameTaken,
     /// The target is read-only.
@@ -62,6 +62,10 @@ pub enum TransferError {
     /// The copy didn't have the size of the original.
     #[error("wrong size")]
     WrongSize,
+    /// The connection has ended, or the device was locked or busy, each time this was
+    /// tried.
+    #[error("the connection ends each time")]
+    ConnectionEnds,
     /// Any other problem with the device.
     #[error("device error: {detail}")]
     Device {

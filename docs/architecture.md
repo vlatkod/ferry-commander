@@ -296,14 +296,20 @@ says that it is stopping. If it finishes in that time, it is done.
   again.
 
 A transfer that has had no success five times in a row because the connection ended or the
-phone was locked fails, so that one bad file can't go on for ever.
+phone was locked or busy fails (`ConnectionEnds`), so that one bad file or folder can't go on
+for ever. Looking at the transfer before it begins counts too. After each failure the queue
+leaves the phone alone for a while: two seconds at first, then twice as long each time.
+
+**Clearing** only hides a transfer. The queue still knows which copies it has made until
+nothing in it can continue any more.
 
 ### Turns
 
 The queue first looks at every waiting transfer: which names are taken, and how much space
 is needed. An operation begins once nothing in it waits for a decision. Others go on
 meanwhile. A name that is only taken later is asked about too, and until then the file
-counts as skipped. Nothing is ever guessed.
+counts as skipped. Nothing is ever guessed. If the file in the way is another one by the time
+it would be replaced, the user is asked again.
 
 The space counts for everything that waits for the same disk or storage. Only a transfer
 that doesn't fit in addition to those before it fails, and the others go on. Paused and
@@ -325,9 +331,11 @@ another name, flushed, and renamed.
 | What is found | What happens |
 |---|---|
 | The last line is cut off or damaged | It was being written during a crash, and nobody was told that it was saved. It is left out |
-| Another line is damaged | The file is kept as `….damaged-1`. Whatever can be read is in the queue, but paused, and `damaged_file` says so |
+| Another line is damaged | The file is kept as `….damaged-1`. Whatever can be read is in the queue, but paused, and `damaged_file` says so. Every "Replace" is taken back and asked again, because the queue may not know all its copies any more |
 | An older version | It is read. There is none yet |
 | A newer version | It isn't touched, and the queue doesn't open (`Newer`) |
+
+If the file was deleted or replaced while the app runs, it is written anew.
 
 If the disk is full, `add` fails and adds nothing. Later changes are kept in memory and
 tried again each time, and the snapshot says that they aren't saved. No original is
@@ -347,9 +355,9 @@ original because of its file. It keeps it, and says so.
 | Before the first byte | The transfer in the file | Begins |
 | During a file, to the Mac | A temporary file with a note about its original | Continues it, if size and date are the same |
 | During a file, to the phone | A temporary file, whose name is in the queue's file | Removes it and sends the file again |
-| After the copy got its name, before that was noted | The complete copy | Its name was free before. So a file there with the same size, and on the Mac the same date, is that copy. If files are replaced, it is copied again. With "keep both", there can be two copies |
+| After the copy got its name, before that was noted | The complete copy | Its name was free before. So a file there with the same size, and on the Mac the same date, is that copy. The same goes for a file that was replaced, unless the old one is still there. With "keep both", there can be two copies |
 | While replacing on the Mac | The old file, or the new one, under its name. The other one may have a temporary name | Copies again. The old file is not deleted any more, but reported as left over |
-| While replacing on the phone | Both files, one of them perhaps under a name of its own | The same |
+| While replacing on the phone | Both files, one of them perhaps under a name of its own | The old file gets its name back, if that is free and the file is certainly the one that was to be replaced. Otherwise it is reported as left over. Then the copy is made again, unless the user has canceled |
 | After the copy was noted, before its original was deleted | Both | Keeps the original: `Interrupted` |
 | After the original was deleted, before that was noted | The copy | The same. The original is then reported although it is gone |
 | While folders are deleted | Folders with nothing in them | Deletes the rest |
@@ -377,6 +385,12 @@ are read again. A folder that wasn't read completely stays, and so do those arou
 the Mac, `.DS_Store` doesn't keep a folder, nor does a `._photo.jpg` that macOS made for a
 `photo.jpg` that is gone. Both are only deleted if nothing else is left.
 
+A phone deletes a folder with everything in it, and can't be asked to delete only an empty
+one. What protects the user there: the folder is read again right before, while no other
+request of the app can come in between. It has to be read completely, without one unreadable
+entry, and to be empty. So a file is only at risk if another app puts it there in that very
+moment, or if the phone doesn't list it.
+
 ### When a phone is back
 
 A transfer waits until the watch has opened the phone again (`connections`), or has found
@@ -392,9 +406,29 @@ storages can't be told apart.
 
 ### Equal names
 
-Two transfers never replace each other's copies, even if they come from two phones and
-even after a restart. The queue remembers each copy, and when it was made. "Replace" only
-applies to files that were there when the user decided.
+After a move, the copy is the only one there is. So there is one rule, and one file,
+`core/src/guard.rs`, that keeps it:
+
+> "Replace" may only replace a file that was there when the question it answers was looked
+> up, that is still the same file, and that no transfer of this queue put there. If the
+> guard doesn't know, it asks again. It never replaces.
+
+| Part of the rule | How it is kept |
+|---|---|
+| There when it was looked up | The queue saves with each question which files were in the way. An answer covers only those. If the user said "Replace" when adding, these are the files that were there at the first look |
+| Still the same file | On the Mac its number, size and date. On a phone its size and date, because its number changes. Without a date the number has to be the same too |
+| Not put there by this queue | The guard knows every copy by folder and name, and on the Mac also by the number of the file. So a copy that was edited still counts, although many apps give it a new number, and so does one that got another name on the Mac |
+| Not known | The folder of an earlier copy can't be opened, or there is another one in its place. Or the queue's file was damaged |
+
+The number of a drive on the Mac changes when it is connected again, and so does that of a
+storage of a phone. So the guard opens the folders of earlier copies again, and tells
+storages apart by phone, name, kind and size. It does that before it decides, and holds a
+lock from then on until the copy has its name. So no other copy can come in between.
+
+A file that the queue made is not replaced: the transfer says `NameTaken` for it. The guard
+can't recognise a copy that somebody renamed or moved on the phone. It counts like any other
+file there, so "Replace" can cover it. While the drive with an earlier copy is away, the user
+is asked again about the same name on another drive, however often the answer is "Replace".
 
 ## The two Mac app versions
 

@@ -22,10 +22,12 @@ use crate::watch::Alarm;
 use crate::{Abilities, Device, DeviceSnapshot, DeviceStatus, Error, WatchedDevice};
 
 mod crash;
+mod replace;
+mod trouble;
 
 const CAMERA: Option<u64> = Some(2);
 const GIB: u64 = 1 << 30;
-const LIMIT: Duration = Duration::from_secs(30);
+const LIMIT: Duration = Duration::from_mins(2);
 
 const DATE: DateTime = DateTime {
     year: 2026,
@@ -122,6 +124,10 @@ struct World {
     accesses: Arc<AtomicUsize>,
     /// Outlives a restart of the queue.
     files: Arc<tempfile::TempDir>,
+    /// See [`Settings::rest`].
+    rest: Duration,
+    /// Runs when the queue asks for the right to use a folder.
+    on_access: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 fn id(phone: usize) -> DeviceId {
@@ -193,6 +199,8 @@ impl World {
             app: QueueApp::Mac,
             accesses: Arc::default(),
             files: Arc::new(files),
+            rest: Duration::ZERO,
+            on_access: None,
         };
         for phone in 0..count {
             world.connect(phone);
@@ -239,12 +247,17 @@ impl World {
             source: Box::new(self.source.clone()),
             access: Box::new({
                 let accesses = Arc::clone(&self.accesses);
+                let on_access = self.on_access.clone();
                 move |_| {
+                    if let Some(on_access) = &on_access {
+                        on_access();
+                    }
                     accesses.fetch_add(1, Ordering::SeqCst);
                     Some(Box::new(Access(Arc::clone(&accesses))))
                 }
             }),
             interval: Duration::ZERO,
+            rest: self.rest,
             hooks: self.hooks.clone(),
         })
         .map(Queue)
@@ -954,6 +967,8 @@ fn a_move_keeps_every_original_that_is_in_doubt() {
             app: world.app,
             accesses: Arc::default(),
             files: Arc::clone(&world.files),
+            rest: Duration::ZERO,
+            on_access: None,
         };
         let helper = Mutex::new(helper);
         let is_named = AtomicUsize::new(0);
@@ -999,7 +1014,9 @@ fn a_mac_original_stays_if_it_changed_or_was_just_saved() {
         world.write("a.jpg", &contents(1));
         let (path, phone) = (world.mac("a.jpg"), world.phones[0].clone());
         if reason == KeptReason::JustChanged {
+            // As if the copy began at the moment of the change.
             world.hooks.clock_ahead = Duration::ZERO;
+            world.hooks.clock = Some(fs::metadata(&path).unwrap().modified().unwrap());
         } else {
             let renamed = AtomicUsize::new(0);
             world.hooks.on_step = Some(Arc::new(move |step| {

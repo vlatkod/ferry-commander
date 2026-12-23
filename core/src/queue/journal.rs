@@ -164,6 +164,12 @@ impl Journal {
         let Some(file) = self.file.take() else {
             return Err(Errno::BADF);
         };
+        // Someone may have deleted or replaced it. What is added then would be lost.
+        let named = rustix::fs::statat(&self.folder, &*self.name, AtFlags::SYMLINK_NOFOLLOW)?;
+        let open = rustix::fs::fstat(&file)?;
+        if (named.st_dev, named.st_ino) != (open.st_dev, open.st_ino) {
+            return Err(Errno::STALE);
+        }
         let mut lines = String::new();
         for record in records {
             add_line(&mut lines, record)?;
@@ -258,6 +264,7 @@ fn read_line(line: &str) -> Option<Record> {
         Record::Next { .. }
         | Record::Begin { .. }
         | Record::File { .. }
+        | Record::Question { .. }
         | Record::Remove { .. } => Some(record),
     }
 }

@@ -27,7 +27,8 @@ use std::sync::Arc;
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
-use crate::follow::{Alone, Follow, Guard, Stamp, Survey, Temporary, Version, Written};
+use crate::follow::{Alone, Follow, Stamp, Survey, Temporary, Version};
+use crate::guard::{Found, Guard, Ledger, Verdict};
 use crate::mac_folder::{Copied, MacItem, Original, is_same_date, numbered, with_suffix};
 use crate::name::{fold, is_same_name, is_taken};
 use crate::pull::{MAX_DEPTH, Meter};
@@ -446,22 +447,21 @@ impl Session {
     ) -> Result<PushReport, PushError> {
         let _busy = self.busy();
         let plan = PushPlan::new(request.from, request.name, stop)?;
-        let written = Written::default();
-        let guard = Guard {
-            written: &written,
-            decided: 0,
-        };
-        self.push_planned(request, plan, stop, progress, guard, &mut Alone, None)
+        let ledger = Ledger::default();
+        let guard = Guard::alone(&ledger);
+        self.push_planned(request, plan, stop, progress, &guard, &mut Alone, None)
             .await
     }
 
     /// Finds out what a copy will need on the device and what is in its way. Changes
-    /// nothing. Also returns whether replaced files can be deleted.
+    /// nothing. The guard has seen the files that the user has to be asked about. Also
+    /// returns whether replaced files can be deleted.
     pub(crate) async fn survey_push(
         self: &Arc<Self>,
         request: PushRequest<'_>,
         plan: &PushPlan,
         is_done: &(dyn Fn(&Version) -> bool + Sync),
+        guard: &Guard<'_>,
         cache: Option<&mut Option<Known>>,
     ) -> Result<(Survey, bool), PushError> {
         let abilities = self.abilities(request.storage).await;
@@ -481,7 +481,7 @@ impl Session {
             return Err(PushError::Unsupported);
         }
         let survey = self
-            .survey_device(request, &plan.0, abilities.delete, is_done, cache)
+            .survey_device(request, &plan.0, abilities.delete, (is_done, guard), cache)
             .await?;
         Ok((survey, abilities.delete))
     }
@@ -495,14 +495,14 @@ impl Session {
         plan: PushPlan,
         stop: &Stop,
         progress: &mut (dyn FnMut(Progress) + Send),
-        guard: Guard<'_>,
+        guard: &Guard<'_>,
         follow: &mut dyn Follow<PushedFile>,
         mut cache: Option<&mut Option<Known>>,
     ) -> Result<PushReport, PushError> {
         let _busy = self.busy();
         let is_done = |file: &Version| follow.is_done(file);
         let (survey, can_delete) = self
-            .survey_push(request, &plan, &is_done, cache.as_deref_mut())
+            .survey_push(request, &plan, &is_done, guard, cache.as_deref_mut())
             .await?;
         let needed = survey.space.needed();
         self.check_space(request.storage, needed).await?;
@@ -559,7 +559,7 @@ impl Session {
         request: PushRequest<'_>,
         plan: &[PlannedFolder],
         can_delete: bool,
-        is_done: &(dyn Fn(&Version) -> bool + Sync),
+        (is_done, guard): (&(dyn Fn(&Version) -> bool + Sync), &Guard<'_>),
         mut cache: Option<&mut Option<Known>>,
     ) -> Result<Survey, PushError> {
         let into = self.looked_up(
@@ -599,6 +599,10 @@ impl Session {
                 same.entry(fold(name)).or_default().push((name, *seen));
             }
             let mut used = HashSet::new();
+            let path = folder
+                .names
+                .iter()
+                .try_fold(request.into.clone(), |path, name| path.child(name));
             for file in &folder.files {
                 if is_done(&folder.version(file)) {
                     continue;
@@ -609,30 +613,36 @@ impl Session {
                 if request.on_conflict != OnConflict::KeepBoth && !used.insert(name) {
                     continue;
                 }
+                let original = folder.version(file).path;
                 let freed = match (request.on_conflict, same) {
                     (_, []) | (OnConflict::KeepBoth, _) => 0,
-                    (OnConflict::Skip, _) => {
-                        let original = folder.path().join(&file.name);
-                        survey.add_conflict(&original.to_string_lossy());
+                    (OnConflict::Skip, same) => {
+                        see(guard, same, &file.name, &original);
+                        survey.add_conflict(&original);
                         continue;
                     }
-                    (OnConflict::Replace, same) => match file_to_replace(same, &file.name) {
-                        Ok((_, seen)) if can_delete => seen.size,
-                        Ok(_) => 0,
-                        Err(_) => continue,
-                    },
+                    (OnConflict::Replace, same) => {
+                        let Ok((old, seen)) = file_to_replace(same, &file.name) else {
+                            continue;
+                        };
+                        let old = path.as_ref().ok().and_then(|path| path.child(old).ok());
+                        let Some(old) = old else {
+                            continue;
+                        };
+                        match guard.verdict_on_device(&old.to_string(), &original, &seen) {
+                            Verdict::Replace => {}
+                            // It fails later, and says why.
+                            Verdict::Keep => continue,
+                            Verdict::Ask => survey.add_conflict(&original),
+                        }
+                        if can_delete { seen.size } else { 0 }
+                    }
                 };
                 survey.space.add(file.size, freed);
             }
             there.push(names);
         }
         Ok(survey)
-    }
-
-    /// How [`Written`] calls a file on this device.
-    pub(crate) fn written_name(&self, storage: StorageId, path: &DevicePath) -> String {
-        let path = fold(&path.to_string());
-        format!("{} {} {path}", self.device().key(), storage.0)
     }
 
     /// Removes a file that an interrupted copy has left, and returns whether it is gone.
@@ -666,6 +676,48 @@ impl Session {
             return Ok(false);
         }
         Ok(self.remove(folder, Some(seen.object), name, |_| true).await)
+    }
+
+    /// Looks for a file that an interrupted copy has renamed in order to replace it, and
+    /// gives it its name back if that is free. `name` is that of the copy, and `old` what
+    /// the user has decided about. Returns what still has another name.
+    pub(crate) async fn restore_replaced(
+        self: &Arc<Self>,
+        storage: StorageId,
+        into: &DevicePath,
+        name: &str,
+        old: &Found,
+    ) -> Result<Vec<Leftover>, Error> {
+        let _changing = self.changing.lock().await;
+        let folder = match self.find_folder(storage, into).await {
+            Err(Error::NotFound) => return Ok(Vec::new()),
+            folder => folder?,
+        };
+        let Some(names) = self.names(folder).await? else {
+            return Ok(Vec::new());
+        };
+        let asides = names.iter().filter_map(|(aside, seen)| {
+            let before = name_before(aside)?;
+            let is_it = is_same_name(&before, name) && !seen.is_folder;
+            is_it.then_some((aside.as_str(), before, *seen))
+        });
+        let asides: Vec<_> = asides.collect();
+        // Anyone could have used such a name, so the file has to be the right one too.
+        if let [(aside, before, seen)] = &asides[..]
+            && !seen.is_duplicate
+            && old.is(&Found::on_device(seen))
+            && !is_taken(before, names.keys().map(String::as_str))
+        {
+            let renamed = self
+                .rename_file(folder, seen.object, seen.size, aside, before)
+                .await;
+            if matches!(renamed, Renamed::Yes(_)) {
+                return Ok(Vec::new());
+            }
+        }
+        let left = asides.iter();
+        let left = left.filter_map(|(aside, ..)| leftover(into, aside, LeftoverKind::Replaced));
+        Ok(left.collect())
     }
 
     /// Asks the device for its free space now.
@@ -1012,6 +1064,21 @@ fn old_name(name: &str, number: u32) -> String {
     with_suffix(name, &suffix, MAX_NAME)
 }
 
+/// The name that a file had before it got this [`old_name`]. `None` if that isn't certain.
+fn name_before(aside: &str) -> Option<String> {
+    let (start, rest) = aside.rsplit_once(".tether-old")?;
+    let digits = rest.strip_prefix('-').map_or("", |rest| {
+        let end = rest.find(|c: char| !c.is_ascii_digit());
+        &rest[..end.unwrap_or(rest.len())]
+    });
+    let (number, end) = match digits.parse() {
+        Ok(number) => (number, &rest[1 + digits.len()..]),
+        Err(_) => (1, rest),
+    };
+    let name = format!("{start}{end}");
+    (old_name(&name, number) == aside).then_some(name)
+}
+
 /// Recognises what an earlier copy has left.
 fn recognise(name: &str) -> Option<LeftoverKind> {
     // `mtp-rs` creates and deletes such a file to try out whether dates are kept.
@@ -1048,6 +1115,14 @@ fn file_to_replace<'a>(same: &[(&'a str, Seen)], name: &str) -> Result<(&'a str,
     }
 }
 
+/// Notes what the next question is about.
+fn see(guard: &Guard<'_>, same: &[(&str, Seen)], name: &str, original: &str) {
+    // Anything else is never replaced.
+    if let Ok((_, seen)) = file_to_replace(same, name) {
+        guard.see(original, Found::on_device(&seen));
+    }
+}
+
 /// The folder to use for `name`, under the name that the device has for it. Folders
 /// that are only similar aren't mixed.
 fn same_folder<'a>(names: &'a Names, name: &str) -> Result<Option<(&'a str, Seen)>, NameError> {
@@ -1068,6 +1143,7 @@ fn same_folder<'a>(names: &'a Names, name: &str) -> Result<Option<(&'a str, Seen
 
 /// How a file gets its final name.
 enum Target {
+    /// It isn't copied now.
     Skip,
     /// The name is free.
     Name(String),
@@ -1077,7 +1153,7 @@ enum Target {
 
 /// A file on the device that is to be replaced.
 struct Old {
-    object: ObjectId,
+    seen: Seen,
     name: String,
     /// What it is called until it is deleted.
     aside: String,
@@ -1088,7 +1164,7 @@ fn target(
     names: &Names,
     name: &str,
     on_conflict: OnConflict,
-    is_written: impl Fn(&str) -> bool,
+    verdict: impl Fn(&str, &Seen) -> Verdict,
 ) -> Result<Target, NameError> {
     let same = same_names(names, name);
     let free = |made: fn(&str, u32) -> String, first: u32, name: &str| {
@@ -1106,11 +1182,13 @@ fn target(
         }
         (OnConflict::Replace, same) => {
             let (old, seen) = file_to_replace(same, name)?;
-            if is_written(old) {
-                return Err(NameError::Taken);
+            match verdict(old, &seen) {
+                Verdict::Replace => {}
+                Verdict::Keep => return Err(NameError::Taken),
+                Verdict::Ask => return Ok(Target::Skip),
             }
             Ok(Target::Replace(Old {
-                object: seen.object,
+                seen,
                 name: old.into(),
                 aside: free(old_name, 1, old)?,
             }))
@@ -1124,8 +1202,7 @@ struct Job<'a> {
     request: PushRequest<'a>,
     stop: &'a Stop,
     can_delete: bool,
-    /// Knows the copies made so far. Replacing one of them would lose a file.
-    guard: Guard<'a>,
+    guard: &'a Guard<'a>,
 }
 
 /// A running copy.
@@ -1202,7 +1279,7 @@ impl Job<'_> {
     async fn find_for_send(
         &self,
         into: &DevicePath,
-        name: &str,
+        (name, original): (&str, &str),
         temporary: &str,
         known: Option<&Known>,
     ) -> Result<(Folder, Arc<Names>, bool), ChangeError> {
@@ -1215,7 +1292,7 @@ impl Job<'_> {
                 names.ok_or(ChangeError::IncompleteFolder)?
             }
         };
-        let target = self.target(&names, into, name)?;
+        let target = self.target(&names, into, name, original)?;
         if is_taken(temporary, names.keys().map(String::as_str)) {
             return Err(NameError::Taken.into());
         }
@@ -1223,12 +1300,21 @@ impl Job<'_> {
         Ok((folder, names, matches!(target, Target::Skip)))
     }
 
-    fn target(&self, names: &Names, into: &DevicePath, name: &str) -> Result<Target, NameError> {
-        target(names, name, self.request.on_conflict, |old| {
-            // In doubt, nothing is replaced.
-            into.child(old).map_or(true, |path| {
-                let path = self.session.written_name(self.request.storage, &path);
-                self.guard.keeps_path(&path)
+    /// `original` is the path of the original as in its [`Version`].
+    fn target(
+        &self,
+        names: &Names,
+        into: &DevicePath,
+        name: &str,
+        original: &str,
+    ) -> Result<Target, NameError> {
+        let guard = self.guard;
+        if self.request.on_conflict == OnConflict::Skip {
+            see(guard, &same_names(names, name), name, original);
+        }
+        target(names, name, self.request.on_conflict, |old, seen| {
+            into.child(old).map_or(Verdict::Keep, |path| {
+                guard.verdict_on_device(&path.to_string(), original, seen)
             })
         })
     }
@@ -1245,33 +1331,35 @@ impl Job<'_> {
         problem
     }
 
-    /// Finds out how a file gets its final name, and the size of the file that it
-    /// replaces. Makes sure of the ID of each file involved.
+    /// Finds out how a file gets its final name. Makes sure of the ID of each file
+    /// involved, and that the one to replace is still the same.
     async fn find_for_place(
         &self,
         new: &Unfinished<'_>,
         object: ObjectId,
-        name: &str,
-    ) -> Result<(Folder, Target, u64), ChangeError> {
+        (name, original): (&str, &str),
+    ) -> Result<(Folder, Target), ChangeError> {
         let session = self.session;
         let (folder, path) = session.trace(self.request.storage, &new.into).await?;
         let names = session.names(folder).await?;
         let names = names.ok_or(ChangeError::IncompleteFolder)?;
-        let target = self.target(&names, &new.into, name)?;
+        let target = self.target(&names, &new.into, name, original)?;
         session.confirm(&path).await?;
-        let mut old_size = 0;
         if let Target::Replace(old) = &target {
-            let found = session.file(folder, old.object, &old.name).await?;
-            old_size = found.ok_or(Error::Changed)?.0;
+            let found = session.file(folder, old.seen.object, &old.name).await?;
+            let (size, entry) = found.ok_or(Error::Changed)?;
+            if (size, entry.modified) != (old.seen.size, old.seen.modified) {
+                return Err(Error::Changed.into());
+            }
         }
         match session.file(folder, object, &new.name.1).await? {
-            Some((size, _)) if size == new.size => Ok((folder, target, old_size)),
+            Some((size, _)) if size == new.size => Ok((folder, target)),
             _ => Err(Error::Changed.into()),
         }
     }
 
     /// Gives a file that was to be replaced its name back. Returns whether it has it.
-    async fn put_back(&self, folder: Folder, old: &Old, size: u64) -> bool {
+    async fn put_back(&self, folder: Folder, old: &Old) -> bool {
         // Something else could have taken the name by now.
         let Ok(Some(names)) = self.session.names(folder).await else {
             return false;
@@ -1281,7 +1369,13 @@ impl Job<'_> {
         }
         let renamed = self
             .session
-            .rename_file(folder, old.object, size, &old.aside, &old.name)
+            .rename_file(
+                folder,
+                old.seen.object,
+                old.seen.size,
+                &old.aside,
+                &old.name,
+            )
             .await;
         matches!(renamed, Renamed::Yes(_))
     }
@@ -1356,9 +1450,7 @@ impl Run<'_> {
             };
             let result = match result {
                 Ok(Some(copy)) => {
-                    let guard = self.job.guard;
-                    let name = self.job.session.written_name(copy.storage, &copy.path);
-                    guard.written.made().add_path(name, guard.written.tick());
+                    self.job.guard.add_on_device(&copy.path.to_string());
                     PushResult::Complete(copy)
                 }
                 Ok(None) => PushResult::Skipped,
@@ -1462,6 +1554,7 @@ impl Run<'_> {
         let mut original = original.ok_or(PushError::OriginalMissing)?;
 
         let session = self.job.session;
+        let path = version.path.clone();
         let mut unfinished = None;
         let result = async {
             let is_sent = self
@@ -1476,7 +1569,8 @@ impl Run<'_> {
             if !is_sent {
                 return Ok(None);
             }
-            self.place(file, original.copied(), &mut unfinished).await
+            self.place((file, &path), original.copied(), &mut unfinished)
+                .await
         };
         let result = result.await;
         let result = match result {
@@ -1519,7 +1613,8 @@ impl Run<'_> {
         let name = &temporary.1.clone();
         let changing = session.changing.lock().await;
         let known = self.known.as_ref();
-        let lookup = || self.job.find_for_send(into, &file.name, name, known);
+        let names = (file.name.as_str(), version.path.as_str());
+        let lookup = || self.job.find_for_send(into, names, name, known);
         let (folder, names, is_skipped) = session
             .looked_up(lookup(), lookup())
             .await
@@ -1627,7 +1722,7 @@ impl Run<'_> {
     /// case as long as the old file is where it was.
     async fn place(
         &mut self,
-        file: &PlannedFile,
+        (file, path): (&PlannedFile, &str),
         original: Copied,
         unfinished: &mut Option<Unfinished<'_>>,
     ) -> Result<Option<VerifiedUpload>, (PushError, u64)> {
@@ -1641,8 +1736,9 @@ impl Run<'_> {
         };
         check_stop(self.job.stop).map_err(no_space_missing)?;
         let _changing = session.changing.lock().await;
-        let lookup = || self.job.find_for_place(new, object, &file.name);
-        let (folder, target, old_size) = session
+        let names = (file.name.as_str(), path);
+        let lookup = || self.job.find_for_place(new, object, names);
+        let (folder, target) = session
             .looked_up(lookup(), lookup())
             .await
             .map_err(|error| no_space_missing(error.into()))?;
@@ -1659,7 +1755,13 @@ impl Run<'_> {
 
         if let Some(old) = &old {
             let renamed = session
-                .rename_file(folder, old.object, old_size, &old.name, &old.aside)
+                .rename_file(
+                    folder,
+                    old.seen.object,
+                    old.seen.size,
+                    &old.name,
+                    &old.aside,
+                )
                 .await;
             match renamed {
                 Renamed::Yes(_) => {}
@@ -1679,7 +1781,7 @@ impl Run<'_> {
             Renamed::Yes(entry) => entry,
             Renamed::No(error) => {
                 if let Some(old) = &old
-                    && !self.job.put_back(folder, old, old_size).await
+                    && !self.job.put_back(folder, old).await
                 {
                     self.left.extend(old_left);
                     self.left.extend(new.leftover(LeftoverKind::Unnamed));
@@ -1694,18 +1796,17 @@ impl Run<'_> {
                 return Err(no_space_missing(error.into()));
             }
         };
-        let new_size = new.size;
         *unfinished = None;
 
         if let Some(old) = &old {
-            let object = self.job.can_delete.then_some(old.object);
-            let is_size = |size| size == old_size;
+            let object = self.job.can_delete.then_some(old.seen.object);
+            let is_size = |size| size == old.seen.size;
             let is_gone = session.remove(folder, object, &old.aside, is_size).await;
             if !is_gone {
                 self.left.extend(old_left);
             }
         }
-        self.note_copy(&name, object, new_size, old.as_ref());
+        self.note_copy(&name, object, &entry, old.as_ref());
         let is_kept = |sent: DateTime| entry.modified.is_some_and(|now| is_same_date(sent, now));
         let date = original.version.date();
         Ok(Some(VerifiedUpload {
@@ -1719,7 +1820,7 @@ impl Run<'_> {
 
     /// Adds a copy to the names that are known. A replaced file that couldn't be
     /// deleted needs no mention, because its name is only looked up when renaming.
-    fn note_copy(&mut self, name: &str, object: ObjectId, size: u64, old: Option<&Old>) {
+    fn note_copy(&mut self, name: &str, object: ObjectId, entry: &Entry, old: Option<&Old>) {
         if let Some(known) = &mut self.known {
             let names = Arc::make_mut(&mut known.names);
             if let Some(old) = old {
@@ -1728,7 +1829,11 @@ impl Run<'_> {
             let seen = Seen {
                 object,
                 is_folder: false,
-                size,
+                size: match entry.kind {
+                    EntryKind::File { size } => size,
+                    EntryKind::Folder => 0,
+                },
+                modified: entry.modified,
                 is_duplicate: false,
             };
             names.insert(name.into(), seen);

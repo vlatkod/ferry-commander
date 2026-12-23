@@ -24,6 +24,9 @@ pub(super) const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(200);
 /// How long to wait if a thread can't be started.
 const RETRY: Duration = Duration::from_secs(1);
 
+/// How long a device is left alone after its first problem.
+pub(super) const REST: Duration = Duration::from_secs(1);
+
 /// How long to wait if nothing happens. Whatever does happen rings the alarm.
 const IDLE: Duration = Duration::from_mins(1);
 
@@ -53,6 +56,8 @@ pub(super) struct Settings {
     pub(super) source: Box<dyn Source>,
     pub(super) access: FolderAccess,
     pub(super) interval: Duration,
+    /// How long a device is left alone after its first problem.
+    pub(super) rest: Duration,
     #[cfg(test)]
     pub(super) hooks: crate::steps::Hooks,
 }
@@ -118,7 +123,7 @@ pub(super) fn start(settings: Settings) -> Result<Arc<Shared>, QueueError> {
     let (journal, mut loaded) = Journal::open(&settings.folder, settings.app.file_name())?;
     let damaged = loaded.damaged.clone();
     loaded.records.shrink_to_fit();
-    let mut board = Board::new(journal, loaded, settings.app);
+    let mut board = Board::new(journal, loaded, settings.app, settings.rest);
     let first = board.snapshot(Duration::ZERO).unwrap_or_default();
     let shared = Arc::new(Shared {
         board: Mutex::new(board),
@@ -186,7 +191,8 @@ fn run(shared: &Arc<Shared>) {
             shared.alarm.ring();
         }
 
-        let mut wait = IDLE;
+        let rest = shared.board().wake(Instant::now());
+        let mut wait = rest.map_or(IDLE, |rest| rest.min(IDLE));
         for device in shared.board().take_wanted() {
             let worker = Arc::clone(shared);
             let started = thread::Builder::new().name("tether-copy".into()).spawn({
@@ -199,7 +205,7 @@ fn run(shared: &Arc<Shared>) {
             });
             if started.is_err() {
                 shared.board().release(&device);
-                wait = RETRY;
+                wait = wait.min(RETRY);
             }
         }
         if shared.board().has_quit() {

@@ -12,6 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{Route, TransferOutcome, TransferState};
 use crate::follow::{Temporary, Version};
+use crate::guard::{Answer, Numbers};
 use crate::{DeviceId, KeptReason, OnConflict, Storage};
 
 /// One line of the file.
@@ -25,6 +26,8 @@ pub(super) enum Record {
     Begin { id: u64, copy: Unfinished },
     /// A file was copied.
     File { id: u64, file: SavedFile },
+    /// The files that a question is about.
+    Question { id: u64, files: Arc<Answer> },
     /// The user cleared these transfers.
     Remove { ids: Vec<u64> },
 }
@@ -45,8 +48,6 @@ pub(super) struct Saved {
     pub(super) asks: bool,
     /// What to do about them, as far as it is known.
     pub(super) decision: Option<OnConflict>,
-    /// When that was decided, see [`Written::tick`](crate::follow::Written::tick).
-    pub(super) decided: u64,
     pub(super) state: SavedState,
     /// Unfinished copies that may still be there.
     pub(super) unfinished: Vec<Unfinished>,
@@ -55,8 +56,11 @@ pub(super) struct Saved {
     pub(super) total_bytes: u64,
     /// Everything in the folder was moved, and it is about to be deleted itself.
     pub(super) is_emptied: bool,
-    /// The user cleared it, but something has to be removed from the device first.
+    /// The user cleared it. It stays here because its files matter, or because something
+    /// has to be removed from the device first.
     pub(super) is_cleared: bool,
+    /// Its copies don't have to be protected any more.
+    pub(super) is_forgotten: bool,
 }
 
 /// A copy that was begun.
@@ -102,8 +106,8 @@ pub(super) struct SavedFile {
     /// Where the copy is: a path on the device, or the names that lead to it from the
     /// Mac folder.
     pub(super) copy: String,
-    /// When it was made, on the same clock as [`Saved::decided`].
-    pub(super) at: u64,
+    /// To recognise it on the Mac.
+    pub(super) numbers: Option<Numbers>,
     pub(super) original_is: OriginalIs,
 }
 
@@ -122,7 +126,7 @@ impl Saved {
     /// The file can be damaged or changed by someone else, so what it says has to make
     /// sense before anything is done with it.
     pub(super) fn is_valid(&self) -> bool {
-        self.id != 0 && self.id != u64::MAX && self.decided != u64::MAX && self.route.is_valid()
+        self.id != 0 && self.id != u64::MAX && self.route.is_valid()
     }
 }
 

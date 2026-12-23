@@ -15,8 +15,9 @@ use std::time::{Duration, Instant};
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
-use crate::follow::{Alone, Follow, Guard, Survey, Temporary, Version, Written};
-use crate::mac_folder::{Partial, Placed, Source};
+use crate::follow::{Alone, Follow, Survey, Temporary, Version};
+use crate::guard::{Found, Guard, Ledger, Verdict};
+use crate::mac_folder::{Guarded, Partial, Placed, Source};
 use crate::transport::{Contents, ObjectId};
 use crate::{DateTime, DevicePath, Entry, EntryKind, Error, MacFolder, Session, StorageId};
 
@@ -395,12 +396,9 @@ impl Session {
     ) -> Result<PullReport, PullError> {
         let _busy = self.busy();
         let plan = self.plan_pull(request.storage, request.path, stop).await?;
-        let written = Written::default();
-        let guard = Guard {
-            written: &written,
-            decided: 0,
-        };
-        self.pull_planned(request, plan, stop, progress, guard, &mut Alone)
+        let ledger = Ledger::default();
+        let guard = Guard::alone(&ledger);
+        self.pull_planned(request, plan, stop, progress, &guard, &mut Alone)
             .await
     }
 
@@ -411,12 +409,12 @@ impl Session {
         plan: PullPlan,
         stop: &Stop,
         progress: &mut (dyn FnMut(Progress) + Send),
-        guard: Guard<'_>,
+        guard: &Guard<'_>,
         follow: &mut dyn Follow<PulledFile>,
     ) -> Result<PullReport, PullError> {
         let _busy = self.busy();
         let is_done = |file: &Version| follow.is_done(file);
-        let survey = self.survey_pull(request, &plan, &is_done)?;
+        let survey = self.survey_pull(request, &plan, &is_done, guard)?;
         check_space(request.into, survey.space.needed())?;
 
         let mut run = Run {
@@ -443,17 +441,24 @@ impl Session {
     }
 
     /// Finds out what a copy will need on the Mac and what is in its way. Changes
-    /// nothing.
+    /// nothing. The guard has seen the files that the user has to be asked about.
     pub(crate) fn survey_pull(
         &self,
         request: PullRequest<'_>,
         plan: &PullPlan,
         is_done: &(dyn Fn(&Version) -> bool + Sync),
+        guard: &Guard<'_>,
     ) -> Result<Survey, PullError> {
         let mut survey = Survey::default();
         let mut replaced = HashSet::new();
         for folder in &plan.folders {
-            self.survey_folder(request, folder, is_done, &mut survey, &mut replaced)?;
+            self.survey_folder(
+                request,
+                folder,
+                (is_done, guard),
+                &mut survey,
+                &mut replaced,
+            )?;
         }
         Ok(survey)
     }
@@ -557,7 +562,7 @@ impl Session {
         &self,
         request: PullRequest<'_>,
         folder: &PlannedFolder,
-        is_done: &(dyn Fn(&Version) -> bool + Sync),
+        (is_done, guard): (&(dyn Fn(&Version) -> bool + Sync), &Guard<'_>),
         survey: &mut Survey,
         replaced: &mut HashSet<(u64, u64)>,
     ) -> Result<(), PullError> {
@@ -582,11 +587,13 @@ impl Session {
             let Ok(path) = folder.path.child(&file.name) else {
                 continue;
             };
+            let original = path.to_string();
             if request.on_conflict == OnConflict::Skip {
                 match here.has(&file.name) {
                     Ok(false) => {}
                     Ok(true) => {
-                        survey.add_conflict(&path.to_string());
+                        see(guard, here, &file.name, &original);
+                        survey.add_conflict(&original);
                         continue;
                     }
                     Err(_) => continue,
@@ -601,7 +608,15 @@ impl Session {
                     Ok(Some(old)) if !replaced.insert(old.identity()) && !old.has_links() => {
                         continue;
                     }
-                    Ok(Some(old)) => freed = old.space(),
+                    Ok(Some(old)) => {
+                        match guard.verdict_on_mac(here, &file.name, &original, &old) {
+                            Verdict::Replace => {}
+                            // It fails later, and says why.
+                            Verdict::Keep => continue,
+                            Verdict::Ask => survey.add_conflict(&original),
+                        }
+                        freed = old.space();
+                    }
                     Ok(None) => {}
                     Err(_) => continue,
                 }
@@ -656,6 +671,14 @@ impl Session {
             self.storages().await?;
         }
         Ok(found?)
+    }
+}
+
+/// Notes what the next question is about.
+fn see(guard: &Guard<'_>, into: &MacFolder, name: &str, original: &str) {
+    // Anything but a file is never replaced.
+    if let Ok(Some(file)) = into.replaceable(name) {
+        guard.see(original, Found::on_mac(&file));
     }
 }
 
@@ -758,8 +781,7 @@ struct Run<'a> {
     meter: Meter<'a>,
     /// Which folder on the device each folder on the Mac was used for.
     used: HashMap<(u64, u64), DevicePath>,
-    /// Knows the copies made so far. Replacing one of them would lose a file.
-    guard: Guard<'a>,
+    guard: &'a Guard<'a>,
     follow: &'a mut dyn Follow<PulledFile>,
     /// Why nothing else can be copied.
     ended: Option<PullError>,
@@ -804,7 +826,7 @@ impl Run<'_> {
                 (_, Some(error)) | (Err(error), None) => Err(error.clone()),
                 (Ok(into), None) => {
                     let into = into.as_ref().unwrap_or(self.request.into);
-                    self.pull_file(into, &path, &file).await
+                    self.pull_file((into, &on_mac), &path, &file).await
                 }
             };
             if self.ended.is_none()
@@ -854,7 +876,7 @@ impl Run<'_> {
     /// Copies one file. `None` means that it was skipped.
     async fn pull_file(
         &mut self,
-        into: &MacFolder,
+        (into, folders): (&MacFolder, &[String]),
         folder: &DevicePath,
         planned: &PlannedFile,
     ) -> Result<Option<VerifiedCopy>, PullError> {
@@ -866,17 +888,20 @@ impl Run<'_> {
         } = self.request;
         let name = &planned.name;
         let path = folder.child(name).map_err(|_| PullError::NameNotAllowed)?;
+        let original = path.to_string();
         let mut old = None;
         match on_conflict {
-            OnConflict::Skip if into.has(name)? => return Ok(None),
+            OnConflict::Skip if into.has(name)? => {
+                see(self.guard, into, name, &original);
+                return Ok(None);
+            }
             OnConflict::Replace => {
                 old = into.replaceable(name)?;
-                let is_kept = |old| {
-                    let made = self.guard.written.made();
-                    self.guard.keeps_file(&made, into, name, &old)
-                };
-                if old.is_some_and(is_kept) {
-                    return Err(PullError::NameTaken);
+                let guard = self.guard;
+                match old.map(|old| guard.verdict_on_mac(into, name, &original, &old)) {
+                    None | Some(Verdict::Replace) => {}
+                    Some(Verdict::Keep) => return Err(PullError::NameTaken),
+                    Some(Verdict::Ask) => return Ok(None),
                 }
             }
             _ => {}
@@ -889,7 +914,7 @@ impl Run<'_> {
         let modified = entry.modified;
         let source = Source::new(self.session.device(), storage, &path, size, modified);
         let version = Version {
-            path: path.to_string(),
+            path: original.clone(),
             size,
             stamp: modified.into(),
         };
@@ -898,7 +923,11 @@ impl Run<'_> {
             return Err(Error::Changed.into());
         }
         let mut partial = into.partial(source, old.as_ref())?;
-        partial.guard(self.guard);
+        partial.guard(Guarded {
+            guard: self.guard,
+            original: &original,
+            folders,
+        });
         check_space(into, size.saturating_sub(partial.len()))?;
 
         let received = self.receive(object, size, modified, &mut partial).await;

@@ -16,14 +16,14 @@ pub(crate) fn queue_disk() -> Result<(), rustix::io::Errno> {
 }
 
 #[cfg(test)]
-pub(crate) use hooks::{Hooks, queue_disk, step};
+pub(crate) use hooks::{Hooks, drive, queue_disk, step};
 
 #[cfg(test)]
 mod hooks {
     use std::cell::RefCell;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Duration;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::time::{Duration, SystemTime};
 
     use rustix::io::Errno;
 
@@ -36,6 +36,11 @@ mod hooks {
         pub(crate) is_full: Arc<AtomicBool>,
         /// See [`faults::CLOCK_AHEAD`].
         pub(crate) clock_ahead: Duration,
+        /// The clock stands still at this moment.
+        pub(crate) clock: Option<SystemTime>,
+        /// Added to the numbers of the drives on the Mac, as if they had been connected
+        /// again.
+        pub(crate) drives: Arc<AtomicU64>,
     }
 
     thread_local! {
@@ -45,6 +50,7 @@ mod hooks {
     impl Hooks {
         pub(crate) fn install(self) {
             faults::CLOCK_AHEAD.set(self.clock_ahead);
+            faults::CLOCK.set(self.clock);
             HOOKS.set(self);
         }
     }
@@ -54,6 +60,11 @@ mod hooks {
         if let Some(on_step) = on_step {
             on_step(name);
         }
+    }
+
+    /// The number that a drive has now.
+    pub(crate) fn drive(number: u64) -> u64 {
+        number + HOOKS.with_borrow(|hooks| hooks.drives.load(Ordering::Acquire))
     }
 
     pub(crate) fn queue_disk() -> Result<(), Errno> {

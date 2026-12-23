@@ -9,14 +9,20 @@
 
 use std::collections::HashMap;
 
+use std::os::unix::fs::MetadataExt;
+
 use rustix::fs::XattrFlags;
 
+use super::super::journal::Journal;
+use super::super::record::Record;
 use super::*;
 
 /// What a crash leaves behind.
 struct Remains {
     step: &'static str,
     files: tempfile::TempDir,
+    /// The number that each file and folder had.
+    numbers: HashMap<u64, PathBuf>,
     folders: HashMap<Option<u64>, Vec<Item>>,
     contents: HashMap<u64, Vec<u8>>,
 }
@@ -58,12 +64,63 @@ fn copy_attributes(from: &Path, to: &Path) {
     }
 }
 
+/// The numbers of everything below a folder, with the paths from there.
+fn numbers(folder: &Path) -> HashMap<u64, PathBuf> {
+    let mut found = HashMap::new();
+    let mut waiting = vec![PathBuf::new()];
+    while let Some(path) = waiting.pop() {
+        let metadata = fs::symlink_metadata(folder.join(&path)).unwrap();
+        if metadata.is_dir() {
+            for entry in fs::read_dir(folder.join(&path)).unwrap() {
+                waiting.push(path.join(entry.unwrap().file_name()));
+            }
+        }
+        found.insert(metadata.ino(), path);
+    }
+    found
+}
+
+/// A crash changes no number, but putting the files back does. So the queue's file gets
+/// the new ones.
+fn renumber(world: &World, remains: &Remains) {
+    let files = world.files.path();
+    let change = |number: u64| {
+        let path = remains.numbers.get(&number);
+        path.map_or(number, |path| {
+            fs::symlink_metadata(files.join(path)).unwrap().ino()
+        })
+    };
+    let name = world.app.file_name();
+    let (mut journal, loaded) = Journal::open(&files.join("queue"), name).unwrap();
+    assert_eq!(loaded.damaged, None, "{}", remains.step);
+    let records = loaded.records.into_iter().map(|record| match record {
+        Record::Question { id, files } => {
+            let mut files = Arc::unwrap_or_clone(files);
+            for found in files.values_mut() {
+                found.renumber(change);
+            }
+            let files = Arc::new(files);
+            Record::Question { id, files }
+        }
+        Record::File { id, mut file } => {
+            if let Some(numbers) = &mut file.numbers {
+                numbers.folder.1 = change(numbers.folder.1);
+                numbers.file.1 = change(numbers.file.1);
+            }
+            Record::File { id, file }
+        }
+        record => record,
+    });
+    journal.rewrite(records).unwrap();
+}
+
 fn restore(world: &World, remains: &Remains) {
     let files = world.files.path();
     for folder in ["mac", "queue"] {
         fs::remove_dir_all(files.join(folder)).unwrap();
     }
     copy_folder(remains.files.path(), files);
+    renumber(world, remains);
     {
         let mut state = world.state();
         state.folders.clone_from(&remains.folders);
@@ -169,6 +226,7 @@ impl Case {
             pictures.push(Remains {
                 step,
                 files: copy,
+                numbers: numbers(&files),
                 folders: state.folders.clone(),
                 contents: state.contents.clone(),
             });
@@ -210,11 +268,42 @@ impl Case {
         }
     }
 
+    /// The user cancels after the crash, before the phone is back.
+    fn check_cancel(&self, world: &World, remains: &Remains) {
+        let step = remains.step;
+        restore(world, remains);
+        world.source.remove(&id(0));
+        let queue = world.open();
+        queue.cancel(&queue.ids());
+        queue.wait_for(|s| s.transfers[0].state.is_finished());
+        world.report(0, true);
+        queue.0.board().update_devices(world.devices().as_ref());
+        queue.0.alarm.ring();
+        queue.wait_until_idle();
+        let transfer = one(queue.wait_for(|_| true).transfers.clone());
+        queue.end();
+        self.check(world, step);
+        let context = format!("'{step}': {:?}", transfer.outcome);
+        let [_, copies] = self.files(world);
+        let others = copies.keys().filter(|name| !NAMES.contains(&&***name));
+        assert_eq!(
+            others.count(),
+            transfer.outcome.leftovers.len(),
+            "{context}"
+        );
+        if self.on_conflict == Some(OnConflict::Replace) {
+            let first = copies.get("a.jpg");
+            let is_whole = first.is_some_and(|file| *file == OLD || *file == contents(1));
+            assert!(is_whole, "a.jpg is gone: {context}");
+        }
+    }
+
     fn check_all(&self) {
         let mut world = self.new_world();
         let all = self.record(&mut world);
         assert!(all.len() > 10, "only {} steps", all.len());
         for remains in all {
+            self.check_cancel(&world, &remains);
             let step = remains.step;
             restore(&world, &remains);
             self.check(&world, step);
@@ -255,7 +344,12 @@ impl Case {
                 assert!(kept.iter().all(|k| k.reason == KeptReason::Interrupted));
             }
             if has_old {
-                assert!(copies.iter().any(is_old), "the old file is gone: {context}");
+                // On the phone it can get its name back, and is then replaced in full.
+                let is_replaced = self.to_device && transfer.outcome.leftovers.is_empty();
+                assert!(
+                    copies.iter().any(is_old) || is_replaced,
+                    "the old file is gone: {context}"
+                );
             }
             // Nothing is left over that the user doesn't hear about.
             let others = copies.len() - NAMES.len();

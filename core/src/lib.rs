@@ -28,6 +28,7 @@ mod error;
 #[cfg(test)]
 mod fake;
 mod follow;
+mod guard;
 mod mac_folder;
 mod manager;
 mod moving;
@@ -60,9 +61,9 @@ pub use push::{
     PushResult, PushedFile, VerifiedUpload,
 };
 pub use queue::{
-    AddError, FailedFile, FolderAccess, KeptOriginal, NewOperation, OperationId, Queue, QueueApp,
-    QueueError, QueueLeftover, QueueOptions, QueueSnapshot, Route, Transfer, TransferError,
-    TransferId, TransferOutcome, TransferState,
+    AddError, CopiedFile, FailedFile, FolderAccess, KeptOriginal, NewOperation, OperationId,
+    OriginalDate, Queue, QueueApp, QueueError, QueueLeftover, QueueOptions, QueueSnapshot, Route,
+    Transfer, TransferError, TransferId, TransferOutcome, TransferState,
 };
 pub use session::{Listing, Session};
 pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};

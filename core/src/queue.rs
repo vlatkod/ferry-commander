@@ -9,6 +9,7 @@
 //! - `record` and `journal` save them.
 //! - `worker` does the work, on one thread for each device.
 //! - `coordinator` follows the devices and tells the apps what changed.
+//! - `crate::guard` decides whether a copy may replace a file.
 //!
 //! `docs/architecture.md` explains why no file and no transfer can be lost.
 
@@ -22,6 +23,7 @@ use std::time::Duration;
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
+use crate::follow::Stamp;
 use crate::{
     DateTime, DeviceId, DeviceManager, DevicePath, DeviceWatch, EntryKind, KeptReason,
     LeftoverKind, OnConflict, Storage,
@@ -40,6 +42,7 @@ pub use error::TransferError;
 pub use state::TransferState;
 
 use coordinator::Shared;
+use record::SavedFile;
 
 /// Starts the access to a folder on the Mac, if the app has it. It lasts until the
 /// result is dropped.
@@ -154,6 +157,9 @@ pub struct NewOperation {
     pub moves: bool,
     /// What to do about names that are taken. `None` asks the user, before anything of
     /// this operation is copied: see [`TransferState::Asking`].
+    ///
+    /// [`Replace`](OnConflict::Replace) covers the files that are there when the queue
+    /// first looks at the transfer. The user is still asked about later ones.
     pub on_conflict: Option<OnConflict>,
     /// What to copy. Each of these becomes one transfer.
     pub items: Vec<Route>,
@@ -265,6 +271,55 @@ pub struct TransferOutcome {
     pub leftovers: Vec<QueueLeftover>,
 }
 
+/// A file that was copied and checked. Its size and date are what was copied, whatever
+/// became of the original later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CopiedFile {
+    /// Like [`FailedFile::path`].
+    pub original: String,
+    /// The path on the device, or on the Mac seen from the folder that was chosen.
+    pub copy: String,
+    /// In bytes.
+    pub size: u64,
+    /// When the original was last changed.
+    pub modified: OriginalDate,
+}
+
+/// When an original was last changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OriginalDate {
+    /// The device doesn't tell.
+    Unknown,
+    /// As the device says it.
+    OnDevice(DateTime),
+    /// On the Mac.
+    OnMac {
+        /// Since 1970 in UTC, or before it if negative.
+        seconds: i64,
+        /// To be added to these.
+        nanoseconds: i64,
+    },
+}
+
+impl From<&SavedFile> for CopiedFile {
+    fn from(file: &SavedFile) -> Self {
+        Self {
+            original: file.original.path.clone(),
+            copy: file.copy.clone(),
+            size: file.original.size,
+            modified: match file.original.stamp {
+                Stamp::Unknown => OriginalDate::Unknown,
+                Stamp::Device(date) => OriginalDate::OnDevice(date),
+                Stamp::Mac(seconds, nanoseconds) => OriginalDate::OnMac {
+                    seconds,
+                    nanoseconds,
+                },
+            },
+        }
+    }
+}
+
 /// The lists of an outcome are no longer than this.
 const MAX_DETAILS: usize = 100;
 
@@ -335,6 +390,7 @@ impl Queue {
             source: Box::new(watch),
             access: options.access,
             interval: coordinator::SNAPSHOT_INTERVAL,
+            rest: coordinator::REST,
             #[cfg(test)]
             hooks: crate::steps::Hooks::default(),
         };
@@ -385,8 +441,21 @@ impl Queue {
 
     /// Answers transfers that are [`Asking`](TransferState::Asking). For a folder, the
     /// answer is for everything in it.
+    ///
+    /// [`Replace`](OnConflict::Replace) only covers the files that the question was about,
+    /// as they were then. The user is asked again about any others. A copy that this queue
+    /// has made is never replaced as long as anything in it is unfinished: that is
+    /// [`TransferError::NameTaken`].
     pub fn decide(&self, transfers: &[TransferId], on_conflict: OnConflict) {
         self.0.change(|board| board.decide(transfers, on_conflict));
+    }
+
+    /// The files that a transfer has copied and checked so far, without those that were
+    /// skipped. They are known until the transfer is [cleared](Self::clear), also after a
+    /// restart.
+    #[must_use]
+    pub fn copies(&self, transfer: TransferId) -> Vec<CopiedFile> {
+        self.0.board().copies(transfer)
     }
 
     /// Removes transfers from the list that are [finished](TransferState::is_finished).

@@ -22,11 +22,13 @@ use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, Stat, XattrF
 use rustix::io::Errno;
 
 use crate::device::stable_hash;
-use crate::follow::Guard;
+use crate::guard::{Guard, Numbers, Verdict};
 use crate::steps::step;
 use crate::{DateTime, DeviceId, DevicePath, OnConflict, PullError, StorageId};
 
 mod read;
+
+use read::modified;
 
 pub(crate) use read::{Copied, MacItem, Original, is_same_date};
 
@@ -129,6 +131,9 @@ impl MacFolder {
     /// Tells this folder apart from all others that exist at the same time.
     pub(crate) fn identity(&self) -> Result<(u64, u64), PullError> {
         let metadata = File::from(self.0.try_clone()?).metadata()?;
+        #[cfg(test)]
+        return Ok((crate::steps::drive(metadata.dev()), metadata.ino()));
+        #[cfg(not(test))]
         Ok((metadata.dev(), metadata.ino()))
     }
 
@@ -259,12 +264,12 @@ impl MacFolder {
         Ok(others)
     }
 
-    /// Whether an unfinished copy of this original could be here.
-    pub(crate) fn has_unfinished(&self, place: u64) -> bool {
-        (0..4).any(|number| {
-            let found = self.stat(&temporary_name(place, number));
-            !matches!(found, Ok(None))
-        })
+    /// The names of what could be unfinished copies of this original.
+    pub(crate) fn unfinished_names(&self, place: u64) -> Vec<String> {
+        let names = (0..4).map(|number| temporary_name(place, number));
+        names
+            .filter(|name| !matches!(self.stat(name), Ok(None)))
+            .collect()
     }
 
     /// Whether a finished copy is still where it was put.
@@ -274,7 +279,7 @@ impl MacFolder {
         };
         let is_file = FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile;
         // Some disks give an empty file a new number each time.
-        let is_same = size == 0 || identity(&stat) == copy.identity;
+        let is_same = size == 0 || identity(&stat) == copy.numbers.file;
         Ok(is_file && is_same && u64::try_from(stat.st_size) == Ok(size))
     }
 
@@ -440,6 +445,14 @@ impl Replaceable {
         self.0.st_size == 0
     }
 
+    /// The size, and the date in seconds and nanoseconds.
+    pub(crate) fn version(&self) -> (u64, (i64, i64)) {
+        (
+            u64::try_from(self.0.st_size).unwrap_or(0),
+            modified(&self.0),
+        )
+    }
+
     /// Whether the same file has other names too.
     pub(crate) fn has_links(&self) -> bool {
         self.0.st_nlink > 1
@@ -483,7 +496,10 @@ fn identity(stat: &Stat) -> (u64, u64) {
     if faults::RENUMBERS_EMPTY.get() && stat.st_size == 0 {
         return faults::new_identity();
     }
-    (stat.st_dev as u64, stat.st_ino as u64)
+    let drive = stat.st_dev as u64;
+    #[cfg(test)]
+    let drive = crate::steps::drive(drive);
+    (drive, stat.st_ino as u64)
 }
 
 /// What a temporary file is a copy of.
@@ -569,8 +585,18 @@ pub(crate) struct Partial<'a> {
     /// Bytes that are safe on the disk and noted in the record.
     saved: u64,
     fate: Fate,
-    /// Knows the files that must not be replaced.
-    guard: Option<Guard<'a>>,
+    /// Decides what may be replaced.
+    guard: Option<Guarded<'a>>,
+}
+
+/// What a [`Guard`] has to know about a copy.
+#[derive(Clone, Copy)]
+pub(crate) struct Guarded<'a> {
+    pub(crate) guard: &'a Guard<'a>,
+    /// The path of the original on the device.
+    pub(crate) original: &'a str,
+    /// The names that lead from the chosen folder to that of the copy.
+    pub(crate) folders: &'a [String],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -586,12 +612,13 @@ enum Fate {
 pub(crate) struct Placed {
     pub(crate) name: String,
     pub(crate) date_kept: bool,
-    pub(crate) identity: (u64, u64),
+    /// Those of the folder and of the file.
+    pub(crate) numbers: Numbers,
 }
 
 impl<'a> Partial<'a> {
     /// Protects the copies that are made at the same time or have been made before.
-    pub(crate) fn guard(&mut self, guard: Guard<'a>) {
+    pub(crate) fn guard(&mut self, guard: Guarded<'a>) {
         self.guard = Some(guard);
     }
 
@@ -643,7 +670,8 @@ impl<'a> Partial<'a> {
     }
 
     /// Checks the size, sets the date and gives the file its final name. Returns
-    /// `None` if the name is taken and `on_conflict` says to skip.
+    /// `None` if the name is taken and `on_conflict` says to skip, or if the user has to
+    /// be asked first.
     ///
     /// Everything is on the disk before the name changes, so the final name never
     /// shows an incomplete file, not even after a power failure. If anything fails,
@@ -679,8 +707,8 @@ impl<'a> Partial<'a> {
 
         // Held until this copy is known, so that another one that ends at the same time
         // can't take its name.
-        let guard = self.guard;
-        let mut made = guard.map(|guard| guard.written.made());
+        let guarded = self.guard;
+        let mut copies = guarded.map(|guarded| guarded.guard.lock(self.folder, name));
         let mut name = name.to_owned();
         let original = name.clone();
         let mut number = 2;
@@ -692,12 +720,15 @@ impl<'a> Partial<'a> {
                 Ok(()) => break,
                 Err(Errno::EXIST) if on_conflict == OnConflict::Skip => return Ok(None),
                 Err(Errno::EXIST) if on_conflict == OnConflict::Replace => {
-                    self.replace(&name, size, |old| {
-                        let made = guard.zip(made.as_deref());
-                        made.is_some_and(|(guard, made)| {
-                            guard.keeps_file(made, self.folder, &name, old)
-                        })
-                    })?;
+                    let verdict = |old: &Replaceable| match guarded.zip(copies.as_ref()) {
+                        Some((guarded, copies)) => {
+                            copies.verdict(self.folder, &name, guarded.original, old)
+                        }
+                        None => Verdict::Ask,
+                    };
+                    if !self.replace(&name, size, verdict)? {
+                        return Ok(None);
+                    }
                     break;
                 }
                 Err(Errno::EXIST) if number < 10_000 => {
@@ -722,14 +753,17 @@ impl<'a> Partial<'a> {
             });
         }
         let file = Replaceable(rustix::fs::fstat(&self.file)?);
-        let identity = file.identity();
-        if let Some((guard, made)) = guard.zip(made.as_deref_mut()) {
-            made.add_file(self.folder.identity()?, &name, &file, guard.written.tick());
+        let numbers = Numbers {
+            folder: self.folder.identity()?,
+            file: file.identity(),
+        };
+        if let Some((guarded, copies)) = guarded.zip(copies.as_mut()) {
+            copies.add(guarded.folders, &name, numbers, file.is_empty());
         }
         Ok(Some(Placed {
             name,
             date_kept,
-            identity,
+            numbers,
         }))
     }
 
@@ -737,17 +771,21 @@ impl<'a> Partial<'a> {
     ///
     /// The two files trade their names in one step, so at every moment one of them
     /// has the final name and is complete. The old one is deleted at the very end.
+    ///
+    /// Returns `false` if the user has to be asked about that file first.
     fn replace(
         &self,
         name: &str,
         size: u64,
-        is_kept: impl Fn(&Replaceable) -> bool,
-    ) -> Result<(), PullError> {
+        verdict: impl Fn(&Replaceable) -> Verdict,
+    ) -> Result<bool, PullError> {
         let folder = self.folder;
         // Nothing is there if only the name's companion was in the way.
         let old = folder.replaceable(name)?.ok_or(PullError::NameTaken)?;
-        if is_kept(&old) {
-            return Err(PullError::NameTaken);
+        match verdict(&old) {
+            Verdict::Replace => {}
+            Verdict::Keep => return Err(PullError::NameTaken),
+            Verdict::Ask => return Ok(false),
         }
         #[cfg(test)]
         faults::reach(faults::Moment::Replacing);
@@ -782,7 +820,7 @@ impl<'a> Partial<'a> {
             // under one name or the other.
             Err(error) if is_unsupported(error) => {
                 rustix::fs::renameat(&folder.0, &*self.name, &folder.0, name)?;
-                return Ok(());
+                return Ok(true);
             }
             result => result?,
         }
@@ -790,7 +828,7 @@ impl<'a> Partial<'a> {
         if matches!(displaced, Ok(None)) {
             // macOS claims to exchange files on FAT32, but only renames there. The
             // caller checks that the new file is in its place.
-            return Ok(());
+            return Ok(true);
         }
         // Someone else's file could have taken the name since it was looked at.
         let is_old = matches!(displaced, Ok(Some(now)) if now.is(&old));
@@ -816,7 +854,7 @@ impl<'a> Partial<'a> {
         // The new file is safe, so failing to delete the old one costs only space.
         let _ = rustix::fs::unlinkat(&folder.0, &*self.name, AtFlags::empty());
         step("the replaced file is deleted");
-        Ok(())
+        Ok(true)
     }
 
     /// Makes sure that while it arrives, its permissions let nobody read it who
@@ -1059,7 +1097,7 @@ fn system_time(date: DateTime, zone: &TimeZone) -> Option<SystemTime> {
 #[cfg(test)]
 pub(crate) mod faults {
     use std::cell::{Cell, RefCell};
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use rustix::io::Errno;
 
@@ -1126,6 +1164,8 @@ pub(crate) mod faults {
         static NEXT_NUMBER: Cell<u64> = const { Cell::new(0) };
         /// How far the clock is ahead when an original is opened.
         pub(crate) static CLOCK_AHEAD: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+        /// The clock stands still at this moment.
+        pub(crate) static CLOCK: Cell<Option<SystemTime>> = const { Cell::new(None) };
         /// The disk refuses to change permissions.
         pub(crate) static NO_MODES: Cell<bool> = const { Cell::new(false) };
         /// The disk says that it exchanges two files, but replaces one.

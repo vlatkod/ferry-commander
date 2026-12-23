@@ -145,7 +145,7 @@ impl MacFolder {
     clippy::cast_possible_wrap,
     reason = "the types depend on the system, and there are less than 10^9 nanoseconds"
 )]
-fn modified(stat: &Stat) -> (i64, i64) {
+pub(super) fn modified(stat: &Stat) -> (i64, i64) {
     (stat.st_mtime as i64, stat.st_mtime_nsec as i64)
 }
 
@@ -282,7 +282,7 @@ impl Copied {
 fn is_past(seconds: i64) -> bool {
     let now = SystemTime::now();
     #[cfg(test)]
-    let now = now + super::faults::CLOCK_AHEAD.get();
+    let now = super::faults::CLOCK.get().unwrap_or(now) + super::faults::CLOCK_AHEAD.get();
     let Ok(now) = now.duration_since(UNIX_EPOCH) else {
         return false;
     };
