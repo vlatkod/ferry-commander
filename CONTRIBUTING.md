@@ -36,7 +36,7 @@ cargo install --locked cargo-deny@0.22.3
 ```
 
 The first installs the Rust version named in `rust-toolchain.toml`. The second
-compiles cargo-deny, the version CI uses, which takes a few minutes.
+compiles cargo-deny, the version that the checks use, which takes a few minutes.
 
 The Mac app also needs Xcode 26.6 or later, but no Apple account. Xcode builds the
 Rust core before the app, so there is no extra step. The first time takes a few
@@ -44,33 +44,31 @@ minutes and downloads the crates.
 
 ## Check your change
 
-Run all of these before opening a pull request. CI runs them too.
+Commit your change and run this before opening a pull request. It takes several minutes:
 
 ```sh
-cargo fmt --check
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-cargo test --locked --workspace
-cargo check --locked --workspace
-cargo deny --config deny.toml --locked check
+scripts/check.sh
 ```
 
-`cargo fmt` without `--check` fixes the formatting. `cargo check` matters because
-the tests turn on the virtual phone, and this builds without it, as released.
+It stops at the first problem, and says "Everything passed" at the end. If you only changed
+files in `tui/`, `hardware-kit/`, `site/`, `docs/` or `design/`, `scripts/check.sh rust` is
+enough.
 
-If you changed something in `macos/`, `ffi/` or `core/`, also test one version of the Mac app and
-build the other:
+**GitHub doesn't run these checks while the repository is private.** The workflows in
+`.github/workflows/` are switched off until it is public. Until then, nothing is merged
+without a run of this script on top of the newest `main`. The dependencies are then also
+checked for new security advisories only when someone runs it, and not every night.
+
+To try a single thing faster:
 
 ```sh
-xcodebuild test -project macos/Tether.xcodeproj -scheme Tether-Homebrew \
-  -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
-xcodebuild build -project macos/Tether.xcodeproj -scheme Tether-AppStore \
-  -configuration Release-AppStore -destination 'generic/platform=macOS' \
-  -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+cargo fmt                            # fixes the formatting
+cargo test --locked -p tether-core   # tests one part
+scripts/check.sh mac                 # only the Mac app
 ```
 
-The results go to `build/`, which Git ignores and you can delete at any time. CI
-also treats Swift warnings as errors: add `SWIFT_TREAT_WARNINGS_AS_ERRORS=YES` to
-do the same.
+The results go to `target/` and `build/`, which Git ignores. You can delete them at any
+time.
 
 ## Testing without a phone
 
@@ -128,9 +126,8 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
   states such as "locked" that the virtual one doesn't have.
 - **Text:** write English text in the code with `bundle: #bundle` and a `comment`
   for translators, as in `Text("Unlock the device.", bundle: #bundle, comment: "…")`.
-  Xcode adds it to `macos/Tether/Localizable.xcstrings` when it builds. `xcodebuild`
-  does not, so after the test command above, run `macos/sync-text.sh`. CI fails if the
-  catalog is out of date.
+  Xcode adds it to `macos/Tether/Localizable.xcstrings` when it builds. If the catalog
+  is out of date, `scripts/check.sh` updates it and stops. Commit it and run it again.
 
   If the catalog has a merge conflict, keep the entries of both sides, then build
   and run the command. It does not bring back lost plural forms or translations.
@@ -166,7 +163,7 @@ without Xcode.
    `noreply` address under Settings, Emails.
 3. Open the pull request and fill in the template. Mention the requirement IDs it
    affects, such as `TRF-4`.
-4. CI must pass, and a maintainer reviews the change before merging it. If you
+4. All checks must pass, and a maintainer reviews the change before merging it. If you
    hear nothing, leave a comment.
 
 Never include serial numbers, private file names or other personal data in code,

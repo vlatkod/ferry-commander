@@ -21,7 +21,8 @@ tables below say which parts exist. The behaviour each part must have is in
 | `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders and changes. No copying or queue yet |
 | `hardware-kit/` | Rust: runs the [hardware tests](hardware-kit.md) on real phones. For development only, never released | Exists. No results from real phones yet |
 | `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones in one pane, and has folder access in Settings. No copying, changes to files or second pane yet |
-| `.github/` | Workflows, website link check, issue and pull request templates | Started. No release workflow yet |
+| `.github/` | Workflows, website link check, issue and pull request templates | Started. Switched off until the repository is public. No release workflow yet |
+| `scripts/` | `check.sh` runs the checks of the workflows on a Mac | Exists |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
 
 Releases to Homebrew go through a separate tap repository,
