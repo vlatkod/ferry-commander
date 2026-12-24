@@ -60,7 +60,7 @@ struct TransferWording {
         case .canceled:
             return String(localized: "Canceled", bundle: #bundle, comment: "State of a transfer.")
         case .done:
-            if transfer.copied == 0, transfer.skipped > 0 {
+            if transfer.isOnlySkipped {
                 return String(localized: "Skipped", bundle: #bundle, comment: "State of a transfer: nothing was copied, because the user chose so.")
             }
             return String(localized: "Done — \(total)", bundle: #bundle, comment: "State of a transfer. The variable is a size.")
@@ -152,12 +152,16 @@ struct TransferWording {
             notes.append(String(localized: "\(Int(clamping: transfer.leftOut)) links or special files left out", bundle: #bundle, comment: "Below a finished transfer. Links to other files are never copied."))
         }
         if transfer.kept > 0 {
-            notes.append(String(localized: "Copied. \(Int(clamping: transfer.kept)) originals stayed where they are.", bundle: #bundle, comment: "Below a finished move. It is no error."))
+            notes.append(Self.kept(Int(clamping: transfer.kept)))
         }
         if transfer.leftovers > 0 {
             notes.append(String(localized: "\(Int(clamping: transfer.leftovers)) extra files were left behind", bundle: #bundle, comment: "Below a transfer. Tether couldn’t tidy up its own temporary files."))
         }
         return notes
+    }
+
+    static func kept(_ count: Int) -> String {
+        String(localized: "Copied. \(count) originals stayed where they are.", bundle: #bundle, comment: "Below a finished move. It is no error.")
     }
 
     static func hasDetails(_ transfer: Transfer) -> Bool {
@@ -393,13 +397,13 @@ struct TransferWording {
                 : String(localized: "Copying \(count) items", bundle: #bundle, comment: "Spoken by VoiceOver when several transfers start.")
         case .asks(let conflict):
             title(conflict, all: false)
-        case .finished(let item, 1, failed: 0):
+        case .finished(let item, 1, failed: 0, _):
             String(localized: "“\(SafeText.quoted(item.name))” was copied", bundle: #bundle, comment: "Spoken by VoiceOver when a transfer is done. The variable is the name of a file or folder.")
-        case .finished(let item, 1, _):
+        case .finished(let item, 1, _, _):
             String(localized: "“\(SafeText.quoted(item.name))” couldn’t be copied completely", bundle: #bundle, comment: "Spoken by VoiceOver when a transfer has failed. The variable is the name of a file or folder.")
-        case .finished(_, let count, failed: 0):
+        case .finished(_, let count, failed: 0, _):
             String(localized: "\(count) items were copied", bundle: #bundle, comment: "Spoken by VoiceOver when several transfers are done.")
-        case .finished(_, let count, let failed):
+        case .finished(_, let count, let failed, _):
             String(localized: "\(failed) of \(count) items couldn’t be copied completely", bundle: #bundle, comment: "Spoken by VoiceOver when several transfers are over.")
         case .canceled, .interrupted, .continued:
             // The user did that, or hears it about the phone.

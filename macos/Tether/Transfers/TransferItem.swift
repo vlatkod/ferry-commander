@@ -80,6 +80,12 @@ extension Transfer {
         }
     }
 
+    /// The user chose to copy nothing of it.
+    var isOnlySkipped: Bool { state == .done && copied == 0 && skipped > 0 }
+
+    /// It was copied or has failed, and the user didn't end it.
+    var saysHowItWent: Bool { isFinished && state != .canceled && !isOnlySkipped }
+
     /// Something is being copied right now.
     var isWorking: Bool { state == .running || state == .verifying }
 

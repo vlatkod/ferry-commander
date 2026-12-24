@@ -22,13 +22,12 @@ enum NoticeWording {
                 title: String(localized: "Transfer interrupted", bundle: #bundle, comment: "Title of a notification: a phone was unplugged."),
                 text: "\(what)\n\(next)"
             )
-        case .finished(let item, let count, let failed):
-            let transfer = item.transfer
-            // The user has just chosen that.
-            if count == 1, failed == 0, transfer.copied == 0, transfer.skipped > 0 { return nil }
+        case .finished(let item, let count, let failed, let kept):
             var lines = [TransferWording.announcement(news) ?? ""]
             if count == 1 {
-                lines += failed > 0 ? [wording.status(item, device: device, status: nil)] : wording.notes(transfer)
+                lines += failed > 0 ? [wording.status(item, device: device, status: nil)] : wording.notes(item.transfer)
+            } else if kept > 0 {
+                lines.append(TransferWording.kept(kept))
             }
             return Notice(
                 id: item.group, kind: failed > 0 ? .incomplete : .finished,

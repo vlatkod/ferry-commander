@@ -13,7 +13,9 @@ final class DeviceList {
     /// macOS can't list USB devices right now, so `devices` may be out of date or empty.
     private(set) var hasProblem = false
     /// Set when a device could not be ejected.
-    var ejectProblem: EjectProblem?
+    var ejectProblem: EjectProblem? { didSet { if ejectProblem != nil { onProblem?() } } }
+    /// Told when there is something to show in the window.
+    @ObservationIgnored var onProblem: (@MainActor () -> Void)?
 
     struct EjectProblem: Equatable {
         let name: String

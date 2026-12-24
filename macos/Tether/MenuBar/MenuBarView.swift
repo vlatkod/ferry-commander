@@ -12,16 +12,22 @@ struct MenuBarLabel: View {
         let totals = transfers.totals
         let needsLook = totals.failed + totals.asking > 0 || TransferWording.banner(transfers) != nil
         HStack {
-            if needsLook {
-                Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
-            } else {
-                Image(.menuBarSymbol)
-            }
+            Image(nsImage: Self.symbol(totals, needsLook: needsLook))
             if let text = Self.progress(totals) { Text(verbatim: text).monospacedDigit() }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "Tether"))
-        .accessibilityValue(Text(verbatim: TransfersText.summary(totals, needsLook: needsLook)))
+    }
+
+    /// The menu bar takes only an image and a title, and no other accessibility than that of the
+    /// image. So VoiceOver gets all that it says from there.
+    static func symbol(_ totals: TransferTotals, needsLook: Bool) -> NSImage {
+        let summary = TransfersText.summary(totals, needsLook: needsLook)
+        let text = summary.isEmpty ? "Tether" : "Tether, \(summary)"
+        if needsLook, let symbol = NSImage(systemSymbolName: "exclamationmark.arrow.triangle.2.circlepath", accessibilityDescription: text) {
+            return symbol
+        }
+        let symbol = NSImage(resource: .menuBarSymbol).copy() as! NSImage
+        symbol.accessibilityDescription = text
+        return symbol
     }
 
     /// Never 100 %, because something is still to be done.

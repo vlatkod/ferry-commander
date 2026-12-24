@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import os
 import SwiftUI
 import Testing
 
@@ -36,10 +37,14 @@ final class MenuBarTests {
     var queue: StandInQueue { core.queue }
     var transfers: TransferList { browser.transfers }
     private var opened = 0
+    /// An interruption lasts long enough at once, unless a test says otherwise.
+    private let isPatient = OSAllocatedUnfairLock(initialState: false)
 
     init() throws {
         files = try TemporaryFolder()
-        browser = BrowserModel(core: core, defaults: files.defaults, notifications: system) { _ in }
+        browser = BrowserModel(core: core, defaults: files.defaults, notifications: system, patience: { [isPatient] in
+            while isPatient.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(1)) }
+        }) { _ in }
         browser.openWindow = { [weak self] in self?.opened += 1 }
     }
 
@@ -56,6 +61,9 @@ final class MenuBarTests {
         try await waitUntil { transfers.isUnsaved }
         queue.send([])
         try await waitUntil { !transfers.isUnsaved }
+        // An interruption that has lasted long enough is told by a task of its own.
+        for _ in 0..<20 { await Task.yield() }
+        try await Task.sleep(for: .milliseconds(5))
         await browser.notices.settle()
     }
 
@@ -90,6 +98,56 @@ final class MenuBarTests {
         try await open([transfer(1, .running), transfer(2, .running)])
         try await send([transfer(1, .canceled), transfer(2, .done, skipped: 1)])
         #expect(system.shown.isEmpty)
+        // Both of an operation, in either way.
+        try await send([transfer(3, .running, operation: 3), transfer(4, operation: 3)])
+        try await send([transfer(3, .done, operation: 3, skipped: 1), transfer(4, .done, operation: 3, skipped: 2)])
+        try await send([transfer(5, .running, operation: 5), transfer(6, operation: 5)])
+        try await send([transfer(5, .done, operation: 5, copied: 1)])
+        try await send([transfer(6, .canceled, operation: 5)])
+        #expect(system.shown.isEmpty)
+    }
+
+    @Test("What was canceled or skipped isn't counted, and never hides how the rest went")
+    func partly() async throws {
+        try await open()
+        try await send([
+            transfer(1, .running, operation: 1, name: "x"), transfer(2, operation: 1, name: "y"), transfer(3, operation: 1, name: "z"),
+        ])
+        try await send([transfer(2, .canceled, operation: 1, name: "y")])
+        try await send([transfer(1, .done, operation: 1, name: "x", copied: 1)])
+        try await send([transfer(3, .done, operation: 1, name: "z", skipped: 1)])
+        #expect(system.shown.map(\.text) == ["“\(SafeText.quoted("x"))” was copied"])
+        // The failure is told even if the user ends the rest.
+        try await send([transfer(4, .running, operation: 4), transfer(5, operation: 4)])
+        try await send([transfer(4, .failed, operation: 4, error: .full)])
+        try await send([transfer(5, .canceled, operation: 4)])
+        #expect(system.shown.count == 2 && system.shown[1].kind == .incomplete)
+        // Originals that stayed are told for several items too.
+        try await send([transfer(6, .running, operation: 6, moves: true), transfer(7, operation: 6, moves: true)])
+        try await send([
+            transfer(6, .done, operation: 6, moves: true, copied: 1, kept: 1), transfer(7, .done, operation: 6, moves: true, copied: 1, kept: 1),
+        ])
+        #expect(system.shown.last?.text == "2 items were copied\n" + TransferWording.kept(2))
+    }
+
+    @Test("A short problem with the connection is no news, and a longer one names what waits")
+    func shortInterruption() async throws {
+        try await open()
+        isPatient.withLock { $0 = true }
+        try await send([transfer(1, .running, operation: 1, name: "x"), transfer(2, operation: 1, name: "y")])
+        try await send([transfer(1, .interrupted, operation: 1, name: "x"), transfer(2, .interrupted, operation: 1, name: "y")])
+        try await send([transfer(1, .running, operation: 1, name: "x"), transfer(2, operation: 1, name: "y")])
+        isPatient.withLock { $0 = false }
+        try await send([])
+        #expect(system.shown.isEmpty && system.withdrawn.isEmpty)
+        // The first one is done in the same moment.
+        try await send([transfer(1, .done, operation: 1, name: "x", copied: 1), transfer(2, .interrupted, operation: 1, name: "y")])
+        #expect(system.shown.count == 1 && system.shown.first?.text.hasPrefix("“\(SafeText.quoted("y"))”") == true)
+        // Nobody could take it back after the queue has failed.
+        queue.fail()
+        try await waitUntil { transfers.stage == .failed }
+        await browser.notices.settle()
+        #expect(system.withdrawn == [1])
     }
 
     @Test("An unplugged phone leads to one notification for what had begun, which goes when it is back")
@@ -119,6 +177,13 @@ final class MenuBarTests {
         #expect(system.withdrawn == [1])
     }
 
+    @Test("A notification from last time also goes if the phone is there already")
+    func continuedBefore() async throws {
+        try await open([transfer(1), transfer(2, .done)])
+        await browser.notices.settle()
+        #expect(system.withdrawn == [1] && system.shown.isEmpty)
+    }
+
     @Test("Without permission, the window shows the newest ones, one for each operation")
     func banners() async throws {
         system.isAllowed = false
@@ -141,7 +206,44 @@ final class MenuBarTests {
         _ = try draw(NoticeBanners(notices: browser.notices, showTransfers: {}), "notices")
     }
 
+    @Test("Only good news goes by itself, once somebody could have seen it")
+    func closing() {
+        #expect(NoticeBanner.mayClose(.finished, isInFront: true, isUsed: false))
+        #expect(!NoticeBanner.mayClose(.finished, isInFront: false, isUsed: false))
+        #expect(!NoticeBanner.mayClose(.finished, isInFront: true, isUsed: true))
+        #expect(!NoticeBanner.mayClose(.incomplete, isInFront: true, isUsed: false))
+        #expect(!NoticeBanner.mayClose(.interrupted, isInFront: true, isUsed: false))
+    }
+
     // MARK: The menu bar item
+
+    @Test("The symbol carries what VoiceOver says, because the menu bar takes nothing else")
+    func spoken() async throws {
+        try await open()
+        let idle = MenuBarLabel.symbol(transfers.totals, needsLook: false)
+        #expect(idle.accessibilityDescription == "Tether" && idle.isTemplate && idle.size == CGSize(width: 21, height: 18))
+        try await send([transfer(1, .running)])
+        #expect(MenuBarLabel.symbol(transfers.totals, needsLook: false).accessibilityDescription == "Tether, 1 transfer in progress")
+        let look = MenuBarLabel.symbol(transfers.totals, needsLook: true).accessibilityDescription
+        #expect(look == "Tether, Needs attention, 1 transfer in progress")
+    }
+
+    @Test("Commands about files do nothing while the window can't be seen, and a problem opens it")
+    func closedWindow() async throws {
+        try await open()
+        var acts = 0
+        browser.ifWindowInFront { acts += 1 }
+        #expect(acts == 0)
+        let window = StandInWindow(browser)
+        browser.ifWindowInFront { acts += 1 }
+        #expect(acts == 1 && opened == 0)
+        #expect(!window.isVisible)
+        browser.copies.problem = CopyStarter.Problem(title: "", text: "")
+        browser.changes.problem = CopyStarter.Problem(title: "", text: "")
+        #expect(opened == 2)
+        browser.copies.problem = nil
+        #expect(opened == 2)
+    }
 
     @Test("The three transfers are those that matter most")
     func mostImportant() async throws {

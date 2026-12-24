@@ -60,13 +60,14 @@ final class BrowserModel {
     init(
         core: any PhoneCore, access: FolderAccess, chooser: any FolderChooser, defaults: UserDefaults,
         queueFolder: String, deliveries: Deliveries = Deliveries(), notifications: (any NotificationSystem)? = nil,
+        patience: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(5)) },
         confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() },
         announce: @escaping @MainActor (String) -> Void
     ) {
         devices = DeviceList(core: core)
         self.access = access
         self.confirm = confirm
-        transfers = TransferList { [gate = access.gate] in
+        transfers = TransferList(patience: patience) { [gate = access.gate] in
             let queue = try await core.openQueue(in: queueFolder, folders: gate)
             // Only now, because another copy of the app could be using them otherwise.
             await offMain { CopyStarter.removeAbandonedFiles() }
@@ -113,6 +114,13 @@ final class BrowserModel {
         devices.onChange { [weak self] in self?.smartImport?.devicesChanged() }
         devices.beforeEject = { [weak self] in await self?.endTransfers(on: $0) ?? true }
         devices.afterEject = { [transfers] in transfers.letBack($0) }
+        let showProblem: @MainActor () -> Void = { [weak self] in
+            // Nobody would see it otherwise.
+            if let self, self.window?.isVisible != true { self.showWindow() }
+        }
+        devices.onProblem = showProblem
+        copies.onProblem = showProblem
+        changes.onProblem = showProblem
         transfers.onNews = { [weak self] in self?.tell($0) }
         changes.changed = { [weak self] in self?.changed($0) }
         changes.isEjecting = { [devices] in devices.isEjecting($0) }
@@ -282,12 +290,15 @@ final class BrowserModel {
 
     /// For the command in the menu and its shortcut, which also work while the window is
     /// behind something.
-    func showImportIfInFront() {
+    func showImportIfInFront() { ifWindowInFront(showImport) }
+
+    /// For commands in the menus: without the window, nobody sees which files they are about.
+    func ifWindowInFront(_ act: () -> Void) {
         guard let window, isInFront(window) else {
             NSSound.beep()
             return
         }
-        showImport()
+        act()
     }
 
     func closeImport() {
@@ -312,13 +323,10 @@ final class BrowserModel {
 
     private var hasDialog: Bool { window?.attachedSheet != nil || transfers.questions.current != nil }
 
-    /// Ejecting can lead to a question or a message, which need the app in front.
+    /// Ejecting can lead to a question, which needs the app in front.
     func ejectFromMenuBar(_ id: DeviceId) {
         if !transfers.unfinished(on: id).isEmpty { NSApp?.activate() }
-        Task {
-            await devices.eject(id)
-            if devices.ejectProblem != nil { showWindow() }
-        }
+        eject(id)
     }
 
     // MARK: Transfers
@@ -343,7 +351,7 @@ final class BrowserModel {
         case .asks:
             // Copying waits for the user, who may be somewhere else by now.
             NSApp?.requestUserAttention(.informationalRequest)
-        case .finished(let item, _, _), .canceled(let item):
+        case .finished(let item, _, _, _), .canceled(let item):
             if case .canceled = news { notices.withdraw(item.group) }
             // Something has come or gone, but only these transfers can say where.
             let done = transfers.items.filter { $0.operation == item.operation }.map(\.transfer)

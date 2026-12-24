@@ -33,10 +33,12 @@ final class TransferList {
     enum News {
         case started(TransferItem, count: Int)
         case asks(Conflict)
-        case finished(TransferItem, count: Int, failed: Int)
-        /// The user has canceled at least a part, and knows.
+        /// Without those that the user has canceled or skipped. `kept` is the number of
+        /// originals that a move has left in place.
+        case finished(TransferItem, count: Int, failed: Int, kept: Int = 0)
+        /// It ended because the user canceled the rest or skipped everything, and knows.
         case canceled(TransferItem)
-        /// It had begun, and `count` transfers wait for the phone now.
+        /// It had begun, and `count` transfers have been waiting for the phone for a while.
         case interrupted(TransferItem, count: Int)
         /// The phone is back.
         case continued(TransferItem)
@@ -44,7 +46,7 @@ final class TransferList {
         /// One of those that it is about. `nil` for a question.
         var item: TransferItem? {
             switch self {
-            case .started(let item, _), .finished(let item, _, _), .canceled(let item), .interrupted(let item, _),
+            case .started(let item, _), .finished(let item, _, _, _), .canceled(let item), .interrupted(let item, _),
                  .continued(let item): item
             case .asks: nil
             }
@@ -55,6 +57,9 @@ final class TransferList {
     /// Called when copying starts and when nothing is copied any more.
     @ObservationIgnored var onWorking: (@MainActor (Bool) -> Void)?
 
+    /// Returns when an interruption has lasted long enough to be told. After a short problem
+    /// with the connection, the queue goes on by itself.
+    @ObservationIgnored private let patience: @Sendable () async throws -> Void
     @ObservationIgnored private let open: @Sendable () async throws -> any TransferQueue
     @ObservationIgnored private var queue: (any TransferQueue)?
     @ObservationIgnored private var following: Task<Void, Never>?
@@ -76,9 +81,17 @@ final class TransferList {
         var failed = 0
         var canceled = 0
         var interrupted = 0
+        /// Nothing was copied, because the user chose so.
+        var skipped = 0
+        var kept = 0
         var isStarted = false
-        /// The user knows that it was interrupted.
+        /// The user was told that it is interrupted.
         var isInterrupted = false
+        /// Tells the user soon, unless it goes on by then.
+        var interruption: Task<Void, Never>?
+
+        /// Those that say something about how it went.
+        var counted: Int { count - canceled - skipped }
 
         mutating func count(_ transfer: Transfer, _ sign: Int) {
             count += sign
@@ -86,6 +99,8 @@ final class TransferList {
             if transfer.state == .failed { failed += sign }
             if transfer.state == .canceled { canceled += sign }
             if transfer.state == .interrupted { interrupted += sign }
+            if transfer.isOnlySkipped { skipped += sign }
+            kept += sign * Int(clamping: transfer.kept)
         }
     }
 
@@ -94,13 +109,17 @@ final class TransferList {
         let item: TransferItem
         let hadUnfinished: Bool
         var isWorking = false
+        /// The user has just canceled something.
+        var isCanceled = false
     }
 
     init(
         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
+        patience: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(5)) },
         open: @escaping @Sendable () async throws -> any TransferQueue
     ) {
         questions = TransferQuestions(now: now)
+        self.patience = patience
         self.open = open
     }
 
@@ -138,6 +157,11 @@ final class TransferList {
         following = nil
         queue = nil
         self.stage = stage
+        for (id, operation) in operations {
+            operation.interruption?.cancel()
+            // Nobody would take the message back later.
+            if operation.isInterrupted, let item = items.first(where: { $0.group == id }) { onNews?(.continued(item)) }
+        }
         // A new queue has new numbers.
         items = []
         byID = [:]
@@ -166,6 +190,7 @@ final class TransferList {
             let id = known?.group ?? group(reported)
             var operation = operations[id] ?? Operation()
             let hadUnfinished = operation.unfinished > 0 || operation.count == 0
+            let wasCanceled = known?.transfer.state == .canceled
             let item: TransferItem
             if let known {
                 item = known
@@ -183,8 +208,10 @@ final class TransferList {
             let transfer = item.transfer
             operation.count(transfer, 1)
             operations[id] = operation
-            touched[id, default: Touched(item: item, hadUnfinished: hadUnfinished)].isWorking = transfer.isWorking
-                || touched[id]?.isWorking == true
+            var change = touched[id] ?? Touched(item: item, hadUnfinished: hadUnfinished)
+            if transfer.isWorking { change.isWorking = true }
+            if transfer.state == .canceled, !wasCanceled { change.isCanceled = true }
+            touched[id] = change
             questions.changed(item)
         }
         if !change.removed.isEmpty { remove(change.removed, &totals) }
@@ -200,28 +227,54 @@ final class TransferList {
             if operation.unfinished == 0 {
                 operations[id]?.isStarted = false
                 operations[id]?.isInterrupted = false
+                operations[id]?.interruption?.cancel()
                 guard touched.hadUnfinished, !isFirst else { continue }
-                news.append(operation.canceled > 0
-                    ? .canceled(touched.item)
-                    : .finished(touched.item, count: operation.count, failed: operation.failed))
+                news.append(result(operation, id, touched))
             } else if touched.isWorking, !operation.isStarted {
                 operations[id]?.isStarted = true
                 if !isFirst { news.append(.started(touched.item, count: operation.count)) }
             }
-            guard operation.unfinished > 0, (operation.interrupted > 0) != operation.isInterrupted else { continue }
+            guard operation.unfinished > 0 else { continue }
             if operation.interrupted == 0 {
+                operations[id]?.interruption?.cancel()
+                operations[id]?.interruption = nil
+                // A message from the last time may still be there.
+                if operation.isInterrupted || isFirst { news.append(.continued(touched.item)) }
                 operations[id]?.isInterrupted = false
-                news.append(.continued(touched.item))
-            } else if operation.isStarted || isFirst {
-                // Others hadn't begun, so nothing has changed for them.
+            } else if isFirst {
                 operations[id]?.isInterrupted = true
-                if !isFirst { news.append(.interrupted(touched.item, count: operation.interrupted)) }
+            } else if operation.isStarted, !operation.isInterrupted, operation.interruption == nil {
+                // Others hadn't begun, so nothing has changed for them.
+                operations[id]?.interruption = Task { [weak self, patience] in
+                    guard (try? await patience()) != nil, !Task.isCancelled else { return }
+                    self?.tellInterrupted(id)
+                }
             }
         }
         if let conflict = questions.choose() { news.append(.asks(conflict)) }
         news.forEach { onNews?($0) }
         if wasWorking != (totals.working > 0) { onWorking?(totals.working > 0) }
         wake()
+    }
+
+    private func result(_ operation: Operation, _ id: UInt64, _ touched: Touched) -> News {
+        // Whoever cancels the rest looks at it. But a failure is never kept back.
+        if operation.counted == 0 || touched.isCanceled && operation.failed == 0 { return .canceled(touched.item) }
+        // The name of a single one is told, so it has to be the right one.
+        var item = touched.item
+        if operation.counted == 1, !item.transfer.saysHowItWent {
+            item = items.first { $0.group == id && $0.transfer.saysHowItWent } ?? item
+        }
+        return .finished(item, count: operation.counted, failed: operation.failed, kept: operation.kept)
+    }
+
+    private func tellInterrupted(_ id: UInt64) {
+        guard let operation = operations[id], operation.interrupted > 0,
+              let item = items.last(where: { $0.group == id && $0.transfer.state == .interrupted })
+        else { return }
+        operations[id]?.interruption = nil
+        operations[id]?.isInterrupted = true
+        onNews?(.interrupted(item, count: operation.interrupted))
     }
 
     /// Each dragged file is an operation of its own, because the Finder asks for one after the
@@ -238,7 +291,10 @@ final class TransferList {
             guard let item = byID.removeValue(forKey: id) else { continue }
             totals.remove(item.transfer)
             operations[item.group]?.count(item.transfer, -1)
-            if operations[item.group]?.count == 0 { operations[item.group] = nil }
+            if operations[item.group]?.count == 0 {
+                operations[item.group]?.interruption?.cancel()
+                operations[item.group] = nil
+            }
             questions.removed(id)
             abandoned.remove(id)
         }

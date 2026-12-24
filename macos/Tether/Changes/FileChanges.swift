@@ -104,7 +104,9 @@ final class FileChanges {
 
     private(set) var dialog: Dialog?
     /// What went wrong, if no dialog is open to say it.
-    var problem: CopyStarter.Problem?
+    var problem: CopyStarter.Problem? { didSet { if problem != nil { onProblem?() } } }
+    /// Told when there is something to show in the window.
+    @ObservationIgnored var onProblem: (@MainActor () -> Void)?
 
     @ObservationIgnored private let core: any PhoneCore
     @ObservationIgnored private let access: FolderAccess

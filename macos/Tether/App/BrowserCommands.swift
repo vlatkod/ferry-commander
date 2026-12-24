@@ -111,15 +111,15 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(.f6, modifiers: [])
                 .disabled(!browser.canCopySelectionToOther)
             Divider()
-            Button { browser.copySelection(moves: false) } label: { Text(verbatim: CopyText.copyToMac) }
+            Button { browser.ifWindowInFront { browser.copySelection(moves: false) } } label: { Text(verbatim: CopyText.copyToMac) }
                 .disabled(pane.isOnMac || pane.itemsToCopy.isEmpty)
-            Button { browser.copySelection(moves: true) } label: { Text(verbatim: CopyText.moveToMac) }
+            Button { browser.ifWindowInFront { browser.copySelection(moves: true) } } label: { Text(verbatim: CopyText.moveToMac) }
                 .disabled(pane.isOnMac || pane.itemsToCopy.isEmpty)
-            Button(action: browser.copyFromMac) { Text(verbatim: CopyText.copyFromMac) }
+            Button { browser.ifWindowInFront(browser.copyFromMac) } label: { Text(verbatim: CopyText.copyFromMac) }
                 .disabled(pane.placeForCopies?.phone == nil)
             Divider()
             Button {
-                if let device = browser.ejectable { browser.eject(device) }
+                if let device = browser.ejectable { browser.ifWindowInFront { browser.eject(device) } }
             } label: {
                 if browser.ejectable != nil, let name = pane.deviceName {
                     EjectText.text(name)

@@ -23,13 +23,29 @@ struct NoticeBanners: View {
     }
 }
 
-private struct NoticeBanner: View {
+struct NoticeBanner: View {
     let notice: Notice
     let close: () -> Void
     let showTransfers: () -> Void
     @State private var isHovered = false
+    @FocusState private var hasFocus: Bool
+    @Environment(\.controlActiveState) private var window
+    @Environment(\.accessibilityVoiceOverEnabled) private var isSpoken
+
+    /// Starts the time again when one of these changes.
+    private struct Waiting: Equatable {
+        let notice: Notice
+        let mayClose: Bool
+    }
+
+    /// Only good news goes by itself, and only if somebody could have seen it and doesn't use it
+    /// right now.
+    static func mayClose(_ kind: Notice.Kind, isInFront: Bool, isUsed: Bool) -> Bool {
+        kind == .finished && isInFront && !isUsed
+    }
 
     var body: some View {
+        let mayClose = Self.mayClose(notice.kind, isInFront: window != .inactive, isUsed: isHovered || hasFocus || isSpoken)
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol)
                 .foregroundStyle(notice.kind == .finished ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
@@ -47,10 +63,12 @@ private struct NoticeBanner: View {
                     Text("Show Transfers", bundle: #bundle, comment: "Button that opens the list of transfers.")
                 }
                 .controlSize(.small)
+                .focused($hasFocus)
             }
             Spacer(minLength: 0)
             Button(action: close) { Image(systemName: "xmark") }
                 .buttonStyle(.borderless)
+                .focused($hasFocus)
                 .help(closeText)
                 .accessibilityLabel(closeText)
         }
@@ -58,9 +76,8 @@ private struct NoticeBanner: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
         .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
         .onHover { isHovered = $0 }
-        // Only good news goes by itself, and not while somebody reads it.
-        .task(id: isHovered) {
-            guard notice.kind == .finished, !isHovered, (try? await Task.sleep(for: .seconds(7))) != nil else { return }
+        .task(id: Waiting(notice: notice, mayClose: mayClose)) {
+            guard mayClose, (try? await Task.sleep(for: .seconds(7))) != nil else { return }
             close()
         }
     }
