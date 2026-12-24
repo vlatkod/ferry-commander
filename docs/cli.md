@@ -82,7 +82,10 @@ into. **They only copy.** Nothing is ever deleted, moved or changed where it com
 
 If there isn't enough space for all sources together, nothing is copied. If a file fails,
 the others are still copied, and the exit code is 1. A dry run ends with the same code as
-the copy would, but some problems only show while copying. For `pull`, it takes names in one
+the copy would, but some problems only show while copying. With `keep-both`, the numbers in new
+names are only chosen then, so a dry run with several sources can differ: a numbered copy can
+take the name of a later source, and a source folder with the same name as an earlier source
+file is not listed itself. For `pull`, it takes names in one
 folder for the same if a usual Mac disk does, such as `Straße` and `STRASSE`. A disk that
 tells them apart, such as a case-sensitive one, gets both.
 

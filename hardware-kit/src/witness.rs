@@ -12,11 +12,9 @@
 
 use std::time::Duration;
 
-use tether_core::DeviceManager;
-
 use crate::catalogue::{Q, TESTS};
 use crate::code::Code;
-use crate::phone::{Identity, NotOne, Which, find, try_to_use};
+use crate::phone::{Identity, NotOne, Which, find, manager, try_to_use};
 use crate::report::{Facts, Report};
 use crate::verdict::Verdict;
 
@@ -37,7 +35,7 @@ fn try_phone(which: &Which, wait: Duration) -> (Option<Identity>, Usable) {
     for _ in 0..TRIES {
         std::thread::sleep(wait);
         // A new one each time, as if the app were opened again.
-        let manager = DeviceManager::new();
+        let manager = manager(which);
         last = match find(&manager, which) {
             Ok(phone) => {
                 let result = try_to_use(&manager, &phone.id);

@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
 use mtp_rs::{ByteRange, DEFAULT_CANCEL_TIMEOUT, MtpDevice, MtpDeviceInfo, ObjectHandle, UsbSpeed};
-use tether_core::{DeviceId, Session};
+use tether_core::{DeviceId, DeviceManager, Session};
+#[cfg(any(test, feature = "virtual-phone"))]
+use tether_core::{list_virtual_devices as list_devices, open_virtual_device as open_device};
 
 use crate::code::Code;
 use crate::interrupt::Interrupt;
@@ -51,16 +53,15 @@ impl Identity {
 #[cfg(test)]
 impl Identity {
     pub fn for_tests(vendor: u16, serial: Option<&str>, name: &str) -> Self {
-        use mtp_rs::virtual_device::{
-            VirtualDeviceConfig, register_virtual_device, unregister_virtual_device,
-        };
+        use mtp_rs::virtual_device::VirtualDeviceConfig;
+        use tether_core::{register_virtual_device, unregister_virtual_device};
         // Only the core can make an ID.
         let info = register_virtual_device(&VirtualDeviceConfig {
             model: "For An Identity".into(),
             serial: format!("identity-{name}"),
             ..Default::default()
         });
-        let found = block_on(tether_core::DeviceManager::new().discover()).unwrap();
+        let found = block_on(DeviceManager::for_virtual_phones().discover()).unwrap();
         unregister_virtual_device(info.location_id);
         let found = found
             .into_iter()
@@ -85,8 +86,8 @@ fn serial(info: &MtpDeviceInfo) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Which {
     Real,
-    /// Only the virtual phone with this name, even if real ones are connected.
-    #[cfg_attr(not(any(test, feature = "virtual-phone")), expect(dead_code))]
+    /// Only the virtual phone with this name.
+    #[cfg(any(test, feature = "virtual-phone"))]
     Virtual(String),
 }
 
@@ -94,11 +95,36 @@ impl Which {
     fn allows(&self, info: &MtpDeviceInfo) -> bool {
         match self {
             Self::Real => info.vendor_id != VIRTUAL_VENDOR,
+            #[cfg(any(test, feature = "virtual-phone"))]
             Self::Virtual(name) => {
                 info.vendor_id == VIRTUAL_VENDOR && info.product.as_ref() == Some(name)
             }
         }
     }
+}
+
+/// Finds and opens phones in the core. For a real phone, this panics in a build with the
+/// virtual one: that never looks at USB.
+pub fn manager(which: &Which) -> DeviceManager {
+    match which {
+        Which::Real => DeviceManager::new(),
+        #[cfg(any(test, feature = "virtual-phone"))]
+        Which::Virtual(_) => DeviceManager::for_virtual_phones(),
+    }
+}
+
+/// With [`open_device`] all that looks at USB, apart from the core. A build with the virtual
+/// phone has two functions of the core instead that only know virtual phones.
+#[cfg(not(any(test, feature = "virtual-phone")))]
+#[expect(clippy::disallowed_methods, reason = "this may look at USB")]
+fn list_devices() -> Result<Vec<MtpDeviceInfo>, mtp_rs::Error> {
+    MtpDevice::list_devices()
+}
+
+#[cfg(not(any(test, feature = "virtual-phone")))]
+#[expect(clippy::disallowed_methods, reason = "this may look at USB")]
+async fn open_device(location: u64) -> Result<MtpDevice, mtp_rs::Error> {
+    MtpDevice::open_by_location(location).await
 }
 
 /// How many phones there are, if it isn't exactly one.
@@ -110,8 +136,8 @@ pub enum NotOne {
 }
 
 /// Finds the phone without connecting to it.
-pub fn find(manager: &tether_core::DeviceManager, which: &Which) -> Result<Identity, NotOne> {
-    let infos = MtpDevice::list_devices().map_err(|error| NotOne::Problem(error.into()))?;
+pub fn find(manager: &DeviceManager, which: &Which) -> Result<Identity, NotOne> {
+    let infos = list_devices().map_err(|error| NotOne::Problem(error.into()))?;
     let mut infos = infos.into_iter().filter(|info| which.allows(info));
     let info = infos.next().ok_or(NotOne::None)?;
     if infos.next().is_some() {
@@ -136,16 +162,13 @@ pub fn find(manager: &tether_core::DeviceManager, which: &Which) -> Result<Ident
 
 /// Tries once to open the phone and to read its storages. A locked phone can be opened, but
 /// shows none.
-pub fn try_to_use(
-    manager: &tether_core::DeviceManager,
-    id: &DeviceId,
-) -> Result<Arc<Session>, Code> {
+pub fn try_to_use(manager: &DeviceManager, id: &DeviceId) -> Result<Arc<Session>, Code> {
     try_to_use_with(manager, id, || {})
 }
 
 /// `opened` is called in between, for the tests.
 fn try_to_use_with(
-    manager: &tether_core::DeviceManager,
+    manager: &DeviceManager,
     id: &DeviceId,
     opened: impl FnOnce(),
 ) -> Result<Arc<Session>, Code> {
@@ -194,12 +217,12 @@ pub struct Copying {
 
 impl Reader {
     pub fn open(phone: &Identity) -> Result<Self, Code> {
-        let info = MtpDevice::list_devices()?
+        let info = list_devices()?
             .into_iter()
             .find(|info| phone.is(info))
             .ok_or(Code::Gone)?;
         block_on(async {
-            let device = MtpDevice::open_by_location(info.location_id).await?;
+            let device = open_device(info.location_id).await?;
             let storages = device.storages().await?;
             if storages.is_empty() {
                 return Err(Code::NotReady);
@@ -384,13 +407,19 @@ mod tests {
     use super::*;
     use crate::virtual_phone::VirtualWorld;
 
+    #[test]
+    #[should_panic(expected = "this build is for tests")]
+    fn a_test_cannot_use_a_real_phone() {
+        manager(&Which::Real);
+    }
+
     /// Like a locked phone, which can be opened but shares nothing. The core tests that
     /// this is "not ready". The virtual phone can't be locked, only broken.
     #[test]
     fn a_phone_that_only_opens_cannot_be_used() {
         let mut world = VirtualWorld::new().unwrap();
         world.plug_in();
-        let manager = tether_core::DeviceManager::new();
+        let manager = manager(&world.which());
         let phone = find(&manager, &world.which()).ok().unwrap();
         let breaks = || assert!(force_operation_wedge(&world.config.serial));
         assert!(try_to_use_with(&manager, &phone.id, breaks).is_err());

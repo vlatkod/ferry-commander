@@ -5,3 +5,19 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 doc-valid-idents = ["UniFFI", ".."]
+
+# Tests must never touch a connected phone, and these look at USB, or belong to a list of
+# virtual phones that the core doesn't use. "allow-invalid" is for builds without some of them.
+disallowed-methods = [
+  { path = "mtp_rs::MtpDevice::list_devices", reason = "it can use a real phone", allow-invalid = true },
+  { path = "mtp_rs::MtpDevice::list_devices_with_known", reason = "it can use a real phone", allow-invalid = true },
+  { path = "mtp_rs::MtpDevice::open_first", reason = "it can use a real phone", allow-invalid = true },
+  { path = "mtp_rs::MtpDevice::open_by_location", reason = "it can use a real phone", allow-invalid = true },
+  { path = "mtp_rs::MtpDevice::open_by_serial", reason = "it can use a real phone", allow-invalid = true },
+  { path = "mtp_rs::MtpDeviceBuilder::open_first", reason = "it can use a real phone", allow-invalid = true },
+  { path = "mtp_rs::MtpDeviceBuilder::open_by_location", reason = "it can use a real phone", allow-invalid = true },
+  { path = "mtp_rs::MtpDeviceBuilder::open_by_serial", reason = "it can use a real phone", allow-invalid = true },
+  { path = "mtp_rs::mtp::watch_devices", reason = "it follows real phones", allow-invalid = true },
+  { path = "mtp_rs::virtual_device::register_virtual_device", reason = "use the one of tether-core", allow-invalid = true },
+  { path = "mtp_rs::virtual_device::unregister_virtual_device", reason = "use the one of tether-core", allow-invalid = true },
+]

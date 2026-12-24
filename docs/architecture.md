@@ -169,7 +169,7 @@ makes is committed:
 |---|---|---|
 | In `build/core/` | `app/` | `tests/` |
 | Library | Optimised, for both processors, in an XCFramework | Not optimised, for this Mac only |
-| Virtual phone | No. The compiler refuses it, the script searches the library, and CI searches the released app | Yes |
+| Virtual phone | No. The compiler refuses it, the script searches the library, and CI searches the released app | Yes, and no code that looks at USB |
 
 The library is linked statically, because the hardened runtime could refuse a separate
 one. Xcode takes it from the folder inside the XCFramework: it can't plan a build with
@@ -638,6 +638,21 @@ Core tests use the virtual device in `mtp-rs`. It cannot stand in for real phone
 when it comes to connecting, locking or speed, so those are covered by the
 [hardware tests](requirements.md#hardware-tests).
 
+**Tests never touch a real phone.** Whoever runs them may have one connected.
+
+- **No code for USB:** the feature `stand-ins` of the core is the only way to the virtual
+  device. It replaces `usb/bus.rs`, the only file of the core that looks at USB, with
+  `usb/virtual_bus.rs`. This holds for everything that is built for tests, also examples and
+  programs that a test starts. `DeviceManager::new()` panics there and says what to use.
+- **Direct calls to `mtp-rs`** that find or open devices are refused by Clippy. The two places
+  that need them are marked: `usb/bus.rs`, and `phone.rs` in the hardware kit, which has them
+  only in builds without the virtual phone.
+- **The system as a second check:** on a Mac, `scripts/check.sh` runs the Rust tests with
+  `scripts/without-usb.sh`. There, macOS ends a program that lists or opens USB devices.
+- **Released apps always use real phones:** the compiler refuses `stand-ins` in a release
+  build. The searches for the virtual phone in the released apps find it too, because it
+  always brings the virtual device.
+
 `hardware-kit/` runs those. It makes every change through the core, and uses `mtp-rs`
 directly only to read what the core can't yet: previews, parts of a file and the phone's
 model. Its own tests run it from start to finish with a virtual phone.
@@ -647,7 +662,6 @@ version, signed for one Mac. Results go to [hardware-tests.md](hardware-tests.md
 The Mac app's unit tests run without starting the app: the test target compiles
 the app's source files itself, except `TetherApp.swift`. Code that keeps settings
 takes its store as a parameter, so that tests never use `UserDefaults.standard`. They
-link their own build of the core, which can connect virtual phones. That build, and the tests
-of `ffi/`, never look at USB, so they can't touch a phone that somebody is using. For states that a
+link their own build of the core, which can connect virtual phones and never looks at USB. For states that a
 virtual phone can't have, such as locked or in use, `StandInCore` takes the place of the
 core.

@@ -41,7 +41,6 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use futures_executor::block_on;
-use tether_core::DeviceManager;
 
 use code::Code;
 use interrupt::Interrupt;
@@ -235,7 +234,7 @@ fn second_app() -> String {
             std::thread::sleep(Duration::from_secs(2));
         }
         // A new one each time, as if the app were opened again.
-        let manager = DeviceManager::new();
+        let manager = phone::manager(&Which::Real);
         let Ok(phone) = phone::find(&manager, &Which::Real) else {
             out.push_str("3n");
             continue;

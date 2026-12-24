@@ -92,9 +92,10 @@ mod tests {
 
     use futures_executor::block_on;
     use mtp_rs::virtual_device::{
-        VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device,
-        unregister_virtual_device, virtual_device_wedged, virtual_open_edits,
+        VirtualDeviceConfig, VirtualStorageConfig, virtual_device_wedged, virtual_open_edits,
     };
+
+    use crate::usb::virtual_bus::{register_virtual_device, unregister_virtual_device};
 
     use super::super::Usb;
     use super::*;

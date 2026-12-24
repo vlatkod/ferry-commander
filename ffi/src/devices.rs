@@ -81,11 +81,13 @@ impl CoreDevices {
     #[expect(clippy::new_without_default, reason = "Swift can't use `Default`")]
     #[must_use]
     pub fn new() -> Self {
+        #[cfg(not(any(test, feature = "virtual-phone")))]
+        let manager = DeviceManager::new();
         // A test must never open a phone that somebody is using with this Mac.
         #[cfg(any(test, feature = "virtual-phone"))]
-        tether_core::use_only_virtual(|_| {});
+        let manager = DeviceManager::for_virtual_phones();
         Self {
-            manager: DropElsewhere::new(Arc::new(DeviceManager::new())),
+            manager: DropElsewhere::new(Arc::new(manager)),
             requests: Arc::default(),
             watch: Mutex::default(),
             queue: Arc::default(),

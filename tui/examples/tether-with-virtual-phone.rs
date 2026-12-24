@@ -14,12 +14,11 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use mtp_rs::virtual_device::{
-    VirtualDeviceConfig, VirtualStorageConfig, force_operation_wedge, register_virtual_device,
-    unregister_virtual_device,
-};
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, force_operation_wedge};
 use serde::Deserialize;
-use tether_core::{DeviceManager, Error, Progress};
+use tether_core::{
+    DeviceManager, Error, Progress, register_virtual_device, unregister_virtual_device,
+};
 
 #[derive(Deserialize)]
 struct Phone {
@@ -95,7 +94,7 @@ fn main() -> ExitCode {
     let manager = match std::env::var("TETHER_TEST_REFUSAL").as_deref() {
         Ok("not ready") => DeviceManager::stand_in("Pixel", Error::NotReady),
         Ok("in use") => DeviceManager::stand_in("Pixel", Error::InUse),
-        _ => DeviceManager::new(),
+        _ => DeviceManager::for_virtual_phones(),
     };
     tether_cli::main_with(manager, &mut on_progress)
 }

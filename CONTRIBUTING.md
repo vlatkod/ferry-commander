@@ -80,6 +80,17 @@ time.
 cargo test --locked -p tether-core --test devices
 ```
 
+**The tests never touch a connected phone.** You can leave yours plugged in. In a build for
+tests, `tether-core` has the feature `stand-ins`. It brings the virtual device and takes out
+the code that looks at USB. Your test gets its phones from `register_virtual_device` in
+`tether_core` and its manager from `DeviceManager::for_virtual_phones()`. With
+`DeviceManager::new()` it fails. Don't call functions of `mtp-rs` that find or open devices:
+Clippy refuses them, and `scripts/check.sh` runs the Rust tests with
+[scripts/without-usb.sh](scripts/without-usb.sh), which ends a program that uses them.
+
+`cargo test` therefore leaves a `target/debug/tether` that only says that it is for tests. To try
+the real one, use `cargo run -p tether-cli`.
+
 The virtual device cannot show how real phones connect, lock or how fast they
 are. If your change depends on that, mark the assumption in a comment and say in
 the pull request that it is not verified on hardware.
@@ -91,8 +102,7 @@ phone. This runs the same tool with a virtual one, also inside the App Sandbox:
 hardware-kit/start.sh check
 ```
 
-It lists the USB devices of your Mac, like the tests with the virtual device, but works only
-with the virtual phone. You can leave a real one connected.
+It never looks at USB either. Without `check`, the script uses a real phone.
 
 ## The Mac app
 
