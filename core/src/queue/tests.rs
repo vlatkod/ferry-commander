@@ -22,6 +22,7 @@ use crate::watch::Alarm;
 use crate::{Abilities, Device, DeviceSnapshot, DeviceStatus, Error, WatchedDevice};
 
 mod crash;
+mod import;
 mod random;
 mod replace;
 mod trouble;
@@ -259,6 +260,7 @@ impl World {
                 }
             }),
             passage: Some(self.mac("passage")),
+            history: ImportHistory::new(self.files.path()),
             interval: Duration::ZERO,
             rest: self.rest,
             hooks: self.hooks.clone(),

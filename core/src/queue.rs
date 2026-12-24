@@ -24,9 +24,10 @@ use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
 use crate::follow::Stamp;
+use crate::import::{ImportError, ImportHistory, ImportPlan};
 use crate::{
     DateTime, DeviceId, DeviceManager, DevicePath, DeviceWatch, EntryKind, KeptReason,
-    LeftoverKind, OnConflict, Storage,
+    LeftoverKind, OnConflict, Session, Stop, Storage,
 };
 
 mod board;
@@ -91,6 +92,8 @@ pub struct QueueOptions {
     /// Such a copy isn't protected from being replaced once it has left. So nothing can be
     /// moved into this folder, only copied, and the original stays.
     pub passage: Option<PathBuf>,
+    /// Remembers the photos that this queue imports. Only used for that.
+    pub history: ImportHistory,
 }
 
 /// Why the queue can't be opened. Nothing was changed, except after
@@ -192,6 +195,19 @@ pub struct NewOperation {
     pub on_conflict: Option<OnConflict>,
     /// What to copy. Each of these becomes one transfer.
     pub items: Vec<Route>,
+}
+
+/// How to import photos, see [`Queue::import`].
+#[derive(Debug, Clone)]
+pub struct NewImport {
+    /// The folder on the Mac that the user has chosen.
+    pub into: PathBuf,
+    /// Makes a folder in it for each day, called like
+    /// [`ImportItem::day`](crate::ImportItem::day).
+    pub by_day: bool,
+    /// Deletes each original from the phone once its copy is checked. It can't be recovered
+    /// there. Never remember this choice for the next import.
+    pub delete_originals: bool,
 }
 
 /// What to copy, and where to.
@@ -427,6 +443,7 @@ impl Queue {
             passage: options
                 .passage
                 .filter(|passage| passage.is_absolute() && passage.parent().is_some()),
+            history: options.history,
             interval: coordinator::SNAPSHOT_INTERVAL,
             rest: coordinator::REST,
             #[cfg(test)]
@@ -449,6 +466,51 @@ impl Queue {
     /// Returns an error if nothing was added.
     pub fn add(&self, operation: NewOperation) -> Result<OperationId, AddError> {
         self.0.change(|board| board.add(operation))
+    }
+
+    /// Finds the photos and videos in the camera folder of a phone that weren't imported yet,
+    /// like [`ImportHistory::find_new`]. Those that are waiting in this queue are left out
+    /// too, see [`ImportPlan::waiting`]. Failed and canceled ones are not.
+    ///
+    /// `model` is [`Device::name`](crate::Device::name), as in
+    /// [`NewOperation::device_name`].
+    ///
+    /// # Errors
+    ///
+    /// The same as those of [`ImportHistory::find_new`].
+    pub async fn find_new_photos(
+        &self,
+        session: &Arc<Session>,
+        model: Option<&str>,
+        stop: &Stop,
+    ) -> Result<ImportPlan, ImportError> {
+        // First, because what is finished meanwhile is in the history afterwards.
+        let waiting = self.0.board().waiting_imports(session.device());
+        let mut plan = self.0.history.find_new(session, model, stop).await?;
+        plan.leave_out(|storage, item| waiting.contains(storage, item));
+        Ok(plan)
+    }
+
+    /// Imports photos. Each file becomes a transfer, and those of each storage an operation.
+    /// They are saved when this returns.
+    ///
+    /// The queue remembers each file by itself as soon as its copy is checked, and also after
+    /// a restart. Clearing, pausing or canceling transfers doesn't change that. What wasn't
+    /// copied is offered again next time.
+    ///
+    /// No file on the Mac is ever replaced: if a name is taken, the copy gets a number. What
+    /// is waiting in the queue already isn't added twice. If a photo was imported in another
+    /// way before its turn, the transfer skips it, and its original stays.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if nothing was added.
+    pub fn import(
+        &self,
+        plan: &ImportPlan,
+        import: &NewImport,
+    ) -> Result<Vec<OperationId>, AddError> {
+        self.0.change(|board| board.import(plan, import))
     }
 
     /// Stops transfers until [`resume`](Self::resume). Those that are finished, asking or

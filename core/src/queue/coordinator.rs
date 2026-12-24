@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use super::board::Board;
 use super::journal::Journal;
 use super::{FolderAccess, QueueApp, QueueError, QueueSnapshot, worker};
+use crate::import::ImportHistory;
 use crate::watch::Alarm;
 use crate::{DeviceManager, DeviceSnapshot, DeviceWatch};
 
@@ -56,6 +57,7 @@ pub(super) struct Settings {
     pub(super) source: Box<dyn Source>,
     pub(super) access: FolderAccess,
     pub(super) passage: Option<PathBuf>,
+    pub(super) history: ImportHistory,
     pub(super) interval: Duration,
     /// How long a device is left alone after its first problem.
     pub(super) rest: Duration,
@@ -71,6 +73,7 @@ pub(super) struct Shared {
     pub(super) manager: Arc<DeviceManager>,
     pub(super) source: Box<dyn Source>,
     pub(super) access: FolderAccess,
+    pub(super) history: ImportHistory,
     interval: Duration,
     pub(super) damaged: Option<PathBuf>,
     #[cfg(test)]
@@ -101,6 +104,25 @@ impl Shared {
         let result = change(&mut self.board());
         self.alarm.ring();
         result
+    }
+
+    /// Adds the photos that were imported to the history. Returns `false` if that has to be
+    /// tried again.
+    pub(super) fn remember_photos(&self) -> bool {
+        let photos = self.board().unremembered();
+        let mut done = Vec::new();
+        let mut is_over = true;
+        // Not while the board is locked: another app can use the history.
+        for (id, place, photos) in photos {
+            let mut photos = photos.iter();
+            if !photos.all(|photo| self.history.add(&place, photo).is_ok()) {
+                is_over = false;
+                break;
+            }
+            done.push(id);
+        }
+        self.board().set_remembered(&done);
+        is_over
     }
 
     pub(super) fn stop(&self) {
@@ -144,6 +166,7 @@ pub(super) fn start(settings: Settings) -> Result<Arc<Shared>, QueueError> {
         manager: settings.manager,
         source: settings.source,
         access: settings.access,
+        history: settings.history,
         interval: settings.interval,
         damaged,
         #[cfg(test)]
@@ -187,6 +210,7 @@ fn run(shared: &Arc<Shared>) {
     let start = Instant::now();
     let mut devices = Some(0);
     let mut told_at: Option<Duration> = None;
+    let mut remember_at = start;
     loop {
         // The watch has all changes in its latest snapshot, so one look is enough.
         if let Some(after) = devices
@@ -196,6 +220,11 @@ fn run(shared: &Arc<Shared>) {
             shared.board().update_devices(snapshot.as_ref());
             // Asks again for the next one.
             shared.alarm.ring();
+        }
+
+        // Those from before a restart, and those for which it didn't work.
+        if remember_at <= Instant::now() && !shared.remember_photos() {
+            remember_at = Instant::now() + IDLE;
         }
 
         let rest = shared.board().wake(Instant::now());

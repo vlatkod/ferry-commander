@@ -34,7 +34,7 @@ use crate::device::stable_hash;
 use crate::mac_folder::flush;
 
 /// Has to go up with every change to a saved type. A newer version reads all older ones.
-pub(super) const VERSION: u32 = 1;
+pub(super) const VERSION: u32 = 2;
 
 const FORMAT: &str = "tether-queue";
 
@@ -276,7 +276,7 @@ fn read_records(bytes: &[u8]) -> Result<(Vec<Record>, bool), QueueError> {
     let header = serde_json::from_slice::<Header>(header).ok();
     let is_known = match header.filter(|header| header.format == FORMAT) {
         Some(header) if header.version > VERSION => return Err(QueueError::Newer),
-        Some(header) => header.version == VERSION,
+        Some(header) => (1..=VERSION).contains(&header.version),
         None => false,
     };
     let mut records = Vec::new();

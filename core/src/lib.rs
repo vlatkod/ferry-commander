@@ -17,6 +17,8 @@
 //! Copying and moving goes through the [`Queue`]. It works through the transfers of each
 //! device by itself, and survives quitting and crashes.
 //!
+//! New photos are found with an [`ImportHistory`], which remembers what was imported.
+//!
 //! `mtp-rs` types stay inside this crate, in the `usb` module, so the library
 //! can be upgraded or replaced without changing the apps. The rest of the crate
 //! talks to devices through the traits in the `transport` module.
@@ -34,6 +36,7 @@ mod error;
 mod fake;
 mod follow;
 mod guard;
+mod import;
 mod mac_folder;
 mod manager;
 mod moving;
@@ -55,6 +58,10 @@ pub use change::{Abilities, ChangeError};
 pub use device::{Device, DeviceId, DeviceStatus, FoundDevice, Storage, StorageId};
 pub use entry::{DateTime, Entry, EntryKind};
 pub use error::Error;
+pub use import::{
+    HistoryError, ImportError, ImportHistory, ImportItem, ImportKind, ImportPlan, ImportReport,
+    ImportResult, ImportTarget, ImportedFile,
+};
 pub use mac_folder::MacFolder;
 pub use manager::DeviceManager;
 pub use moving::KeptReason;
@@ -70,9 +77,10 @@ pub use push::{
     PushRequest, PushResult, PushedFile, VerifiedUpload,
 };
 pub use queue::{
-    AddError, CopiedFile, FailedFile, FolderAccess, KeptOriginal, NewOperation, OperationId,
-    OriginalDate, QuestionId, Queue, QueueApp, QueueError, QueueLeftover, QueueOptions,
-    QueueSnapshot, Route, Transfer, TransferError, TransferId, TransferOutcome, TransferState,
+    AddError, CopiedFile, FailedFile, FolderAccess, KeptOriginal, NewImport, NewOperation,
+    OperationId, OriginalDate, QuestionId, Queue, QueueApp, QueueError, QueueLeftover,
+    QueueOptions, QueueSnapshot, Route, Transfer, TransferError, TransferId, TransferOutcome,
+    TransferState,
 };
 pub use session::{Listing, Session};
 #[cfg(feature = "stand-ins")]

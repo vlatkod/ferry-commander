@@ -144,6 +144,11 @@ impl PullReport {
         &self.incomplete_folders
     }
 
+    /// The result of a copy of a single file.
+    pub(crate) fn into_only_result(mut self) -> Option<FileResult> {
+        self.files.pop().map(|file| file.result)
+    }
+
     /// Whether everything was copied and checked, with nothing skipped.
     ///
     /// Something can still have been added to a folder on the device since. So look

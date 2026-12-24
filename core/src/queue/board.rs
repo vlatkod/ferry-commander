@@ -13,18 +13,19 @@ use std::time::{Duration, Instant};
 use super::error::End;
 use super::journal::{Journal, Loaded};
 use super::pace::Pace;
-use super::record::{OriginalIs, Record, Saved, SavedFile, SavedState, Unfinished};
+use super::record::{OriginalIs, Record, Saved, SavedFile, SavedImport, SavedState, Unfinished};
 use super::state::{Event, after};
 use super::{
-    AddError, CopiedFile, FailedFile, KeptOriginal, MAX_DETAILS, NewOperation, OperationId,
-    QuestionId, QueueApp, QueueLeftover, QueueSnapshot, Route, Transfer, TransferError, TransferId,
-    TransferOutcome, TransferState,
+    AddError, CopiedFile, FailedFile, KeptOriginal, MAX_DETAILS, NewImport, NewOperation,
+    OperationId, QuestionId, QueueApp, QueueLeftover, QueueSnapshot, Route, Transfer,
+    TransferError, TransferId, TransferOutcome, TransferState,
 };
 use crate::follow::{Space, Survey, Temporary, Version};
 use crate::guard::{Answer, DeviceCopy, Findings, Ledger, MacCopy, StorageKey};
+use crate::import::{Photo, Place};
 use crate::{
-    DeviceId, DeviceSnapshot, DeviceStatus, EntryKind, KeptReason, OnConflict, Progress, Stop,
-    Storage, StorageId,
+    DateTime, DeviceId, DeviceSnapshot, DeviceStatus, EntryKind, ImportItem, ImportPlan,
+    KeptReason, OnConflict, Progress, Stop, Storage, StorageId,
 };
 
 /// So many transfers are prepared at once.
@@ -153,8 +154,11 @@ pub(super) enum Task {
 #[expect(clippy::struct_excessive_bools, reason = "independent facts")]
 pub(super) struct Job {
     pub(super) id: u64,
+    pub(super) device_name: Option<String>,
     pub(super) storage: Storage,
     pub(super) route: Arc<Route>,
+    /// The chosen folder, if this imports a photo.
+    pub(super) import: Option<PathBuf>,
     pub(super) moves: bool,
     pub(super) decision: Option<OnConflict>,
     /// The files that the decision is about.
@@ -276,7 +280,9 @@ impl Entry {
         let files = self.files.iter();
         Job {
             id: self.saved.id,
+            device_name: self.saved.device_name.clone(),
             storage: self.saved.storage.clone(),
+            import: self.saved.import.as_ref().map(|i| i.chosen.clone()),
             route: Arc::clone(&self.saved.route),
             moves: self.saved.moves,
             decision: self.saved.decision,
@@ -308,6 +314,34 @@ impl Entry {
     /// Whether it will never continue. Otherwise the files that it has copied matter.
     fn is_over(&self) -> bool {
         self.saved.is_cleared || matches!(self.state, TransferState::Canceled | TransferState::Done)
+    }
+
+    /// Whether it has copied a photo that isn't in the import history yet.
+    fn is_unremembered(&self) -> bool {
+        let import = self.saved.import.as_ref();
+        import.is_some_and(|import| !import.is_remembered) && !self.files.is_empty()
+    }
+
+    /// The photo that it is about to import, by its path, size and date.
+    fn waiting_import(&self) -> Option<(String, u64, Option<DateTime>)> {
+        self.saved.import.as_ref()?;
+        if self.is_unremembered() {
+            // Without a date, it would never be offered again.
+            let file = &self.files.values().next()?.original;
+            let date = file.stamp.device()?;
+            return Some((file.path.clone(), file.size, Some(date)));
+        }
+        match &*self.saved.route {
+            Route::ToMac {
+                original,
+                kind: EntryKind::File { size },
+                modified,
+                ..
+            } if !self.state.is_finished() && !self.saved.is_cleared => {
+                Some((original.to_string(), *size, *modified))
+            }
+            _ => None,
+        }
     }
 
     fn transfer(&self) -> Transfer {
@@ -687,11 +721,121 @@ impl Board {
     }
 
     pub(super) fn add(&mut self, operation: NewOperation) -> Result<OperationId, AddError> {
+        let first = OperationId(self.next_id);
+        self.add_all(vec![operation], None).map(|()| first)
+    }
+
+    /// The photos of a device that this queue will import, or has imported although the
+    /// history doesn't know it yet.
+    pub(super) fn waiting_imports(&self, device: &DeviceId) -> WaitingImports {
+        let entries = self.entries.values();
+        let entries = entries.filter(|entry| entry.saved.device == *device);
+        let photos = entries.filter_map(|entry| {
+            let photo = entry.waiting_import()?;
+            Some((photo, entry.saved.storage.clone()))
+        });
+        let mut waiting = WaitingImports::default();
+        for (photo, storage) in photos {
+            waiting.0.entry(photo).or_default().push(storage);
+        }
+        waiting
+    }
+
+    /// Adds a transfer for each photo.
+    pub(super) fn import(
+        &mut self,
+        plan: &ImportPlan,
+        import: &NewImport,
+    ) -> Result<Vec<OperationId>, AddError> {
+        // Somebody may have clicked twice.
+        let waiting = self.waiting_imports(plan.device());
+        let mut operations = Vec::new();
+        let mut ids = Vec::new();
+        let mut next = self.next_id;
+        for (storage, items) in plan.by_storage() {
+            let items = items
+                .into_iter()
+                .filter(|item| !waiting.contains(storage, item));
+            let items = items.map(|item| {
+                let day = item.day.as_ref().filter(|_| import.by_day);
+                Route::ToMac {
+                    original: item.path.clone(),
+                    kind: EntryKind::File { size: item.size },
+                    modified: item.modified,
+                    into: day.map_or_else(|| import.into.clone(), |day| import.into.join(day)),
+                }
+            });
+            let items: Vec<_> = items.collect();
+            if items.is_empty() {
+                continue;
+            }
+            ids.push(OperationId(next));
+            next += items.len() as u64;
+            operations.push(NewOperation {
+                device: plan.device().clone(),
+                device_name: plan.model().cloned(),
+                storage: storage.clone(),
+                moves: import.delete_originals,
+                // Nothing is replaced, and nothing counts as imported because of its name.
+                on_conflict: Some(OnConflict::KeepBoth),
+                items,
+            });
+        }
+        if operations.is_empty() {
+            return Ok(ids);
+        }
+        self.add_all(operations, Some(&import.into)).map(|()| ids)
+    }
+
+    /// The photos that have to be added to the import history.
+    pub(super) fn unremembered(&self) -> Vec<(u64, Place, Vec<Photo>)> {
+        let entries = self.entries.iter();
+        let entries = entries.filter(|(_, entry)| entry.is_unremembered());
+        let photos = entries.map(|(id, entry)| {
+            let Saved {
+                device,
+                device_name,
+                storage,
+                ..
+            } = &entry.saved;
+            // What was copied counts, not what was there when it was added.
+            let photos = entry.files.values().filter_map(|file| {
+                let file = &file.original;
+                Photo::new(file.path.clone(), file.size, file.stamp.device())
+            });
+            let place = Place::new(device, device_name.as_ref(), storage);
+            (*id, place, photos.collect())
+        });
+        photos.collect()
+    }
+
+    pub(super) fn set_remembered(&mut self, ids: &[u64]) {
+        for id in ids {
+            let entry = self.entries.get_mut(id);
+            if let Some(import) = entry.and_then(|entry| entry.saved.import.as_mut()) {
+                import.is_remembered = true;
+            }
+        }
+        if !ids.is_empty() {
+            self.save_entries(ids);
+            self.forget_if_over();
+        }
+    }
+
+    /// Adds all of these or none. `import` is the folder that the user has chosen, if they
+    /// import photos.
+    fn add_all(
+        &mut self,
+        operations: Vec<NewOperation>,
+        import: Option<&PathBuf>,
+    ) -> Result<(), AddError> {
         if self.is_quitting {
             return Err(AddError::Stopped);
         }
-        let items = operation.items;
-        if items.is_empty() || !items.iter().all(Route::is_valid) {
+        let is_valid = |operation: &NewOperation| {
+            !operation.items.is_empty() && operation.items.iter().all(Route::is_valid)
+        };
+        if !operations.iter().all(is_valid) {
             return Err(AddError::InvalidPath);
         }
         // The queue loses sight of such a copy, so the original has to stay.
@@ -699,11 +843,33 @@ impl Board {
             (Route::ToMac { into, .. }, Some(passage)) => into.starts_with(passage),
             _ => false,
         };
-        if operation.moves && items.iter().any(passes) {
+        let passes =
+            |operation: &NewOperation| operation.moves && operation.items.iter().any(passes);
+        if operations.iter().any(passes) {
             return Err(AddError::InvalidPath);
         }
         let first = self.next_id;
-        for route in items {
+        for operation in operations {
+            self.insert(operation, import);
+        }
+        let ids = first..self.next_id;
+        let entries = self.entries.range(ids.clone());
+        let records: Vec<_> = entries.map(|(_, entry)| entry.record()).collect();
+        if !self.save(&records, true) {
+            self.entries.retain(|id, _| !ids.contains(id));
+            return Err(AddError::NotSaved);
+        }
+        for id in ids {
+            // For its revision.
+            self.entry(id);
+            self.follow_link(id);
+        }
+        Ok(())
+    }
+
+    fn insert(&mut self, operation: NewOperation, import: Option<&PathBuf>) {
+        let first = self.next_id;
+        for route in operation.items {
             let (total_files, total_bytes) = match route {
                 Route::ToMac {
                     kind: EntryKind::File { size },
@@ -732,24 +898,15 @@ impl Board {
                 is_emptied: false,
                 is_cleared: false,
                 is_forgotten: false,
+                import: import.map(|chosen| SavedImport {
+                    chosen: chosen.clone(),
+                    is_remembered: false,
+                }),
             };
             self.entries
                 .insert(id, Entry::new(saved, TransferState::Queued));
         }
         self.devices.insert(operation.device);
-        let ids = first..self.next_id;
-        let entries = self.entries.range(ids.clone());
-        let records: Vec<_> = entries.map(|(_, entry)| entry.record()).collect();
-        if !self.save(&records, true) {
-            self.entries.retain(|id, _| !ids.contains(id));
-            return Err(AddError::NotSaved);
-        }
-        for id in ids {
-            // For its revision.
-            self.entry(id);
-            self.follow_link(id);
-        }
-        Ok(OperationId(first))
     }
 
     /// Changes each of the transfers that the user sees, then saves those for which
@@ -886,7 +1043,10 @@ impl Board {
         let mut removed = Vec::new();
         let mut forgotten = Vec::new();
         for (id, entry) in &mut self.entries {
-            if entry.saved.is_cleared && entry.saved.unfinished.is_empty() {
+            if entry.saved.is_cleared
+                && entry.saved.unfinished.is_empty()
+                && !entry.is_unremembered()
+            {
                 removed.push(*id);
             } else if !std::mem::replace(&mut entry.saved.is_forgotten, true) {
                 forgotten.push(*id);
@@ -1488,6 +1648,19 @@ fn is_complete(route: &Route, has_copied: impl Fn(&str) -> bool) -> bool {
     }
 }
 
+/// Photos by path, size and date, and the storages that they are on.
+#[derive(Default)]
+pub(super) struct WaitingImports(HashMap<(String, u64, Option<DateTime>), Vec<Storage>>);
+
+impl WaitingImports {
+    pub(super) fn contains(&self, storage: &Storage, item: &ImportItem) -> bool {
+        let photo = (item.path.to_string(), item.size, item.modified);
+        let storages = self.0.get(&photo).into_iter().flatten();
+        let key = |storage: &Storage| (storage.name.clone(), storage.removable, storage.capacity);
+        storages.map(key).any(|other| other == key(storage))
+    }
+}
+
 enum Next {
     Clean(u64),
     Prepare(Vec<u64>),
@@ -1495,6 +1668,19 @@ enum Next {
 }
 
 impl Job {
+    /// The photo that this imports, as it was when it was added.
+    pub(super) fn photo(&self) -> Option<Photo> {
+        match &*self.route {
+            Route::ToMac {
+                original,
+                kind: EntryKind::File { size },
+                modified,
+                ..
+            } => Photo::new(original.to_string(), *size, *modified),
+            _ => None,
+        }
+    }
+
     /// Whether there is nothing left to do, although nobody has noted that.
     pub(super) fn is_complete(&self) -> bool {
         is_complete(&self.route, |path| self.files.contains_key(path))

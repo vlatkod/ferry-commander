@@ -6,7 +6,7 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::sync::Arc;
 
-use super::super::record::{Saved, SavedState};
+use super::super::record::{Saved, SavedImport, SavedState};
 use super::super::{Route, TransferOutcome};
 use super::*;
 use crate::{DeviceId, DevicePath, Storage, StorageId};
@@ -42,6 +42,7 @@ fn transfer(id: u64, original: &str) -> Record {
         is_emptied: false,
         is_cleared: false,
         is_forgotten: false,
+        import: None,
     }))
 }
 
@@ -150,7 +151,7 @@ fn paths_that_lead_elsewhere_are_not_used() {
 fn a_newer_file_is_not_touched() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join(NAME);
-    let contents = b"{\"format\":\"tether-queue\",\"version\":2,\"new\":[]}\nsomething new\n";
+    let contents = b"{\"format\":\"tether-queue\",\"version\":3,\"new\":[]}\nsomething new\n";
     fs::write(&path, contents).unwrap();
     assert_eq!(open(folder.path()).err(), Some(QueueError::Newer));
     assert_eq!(fs::read(&path).unwrap(), contents);
@@ -193,7 +194,7 @@ fn the_format_stays_the_same() {
     let mut lines = all.lines();
     assert_eq!(
         lines.next(),
-        Some(r#"{"format":"tether-queue","version":1}"#)
+        Some(r#"{"format":"tether-queue","version":2}"#)
     );
     let expected = concat!(
         r#"{"Transfer":{"id":1,"operation":1,"device":"serial-number","device_name":null,"#,
@@ -203,10 +204,18 @@ fn the_format_stays_the_same() {
         r#"{"copied":0,"skipped":0,"failed":0,"left_out":0,"kept":0,"conflicts":0,"#,
         r#""first_conflict":null,"error":null,"failures":[],"kept_originals":[],"#,
         r#""leftovers":[]},"total_files":0,"total_bytes":0,"is_emptied":false,"#,
-        r#""is_cleared":false,"is_forgotten":false}}"#
+        r#""is_cleared":false,"is_forgotten":false,"import":null}}"#
     );
     let (_, json) = lines.next().unwrap().split_once(' ').unwrap();
     assert_eq!(json, expected);
+    let import = SavedImport {
+        chosen: "/a".into(),
+        is_remembered: false,
+    };
+    assert_eq!(
+        serde_json::to_string(&import).unwrap(),
+        r#"{"chosen":"/a","is_remembered":false}"#
+    );
 }
 
 #[test]
