@@ -13,6 +13,8 @@
 #
 #   /usr/bin/log show --last 5m --predicate 'sender == "Sandbox" AND eventMessage CONTAINS "iokit"'
 #
+# A test that starts such a program itself has to check how it ended. Otherwise it can pass.
+#
 # A program in an App Sandbox of its own can't be run like this. Apple's ioreg is also killed.
 
 set -euo pipefail

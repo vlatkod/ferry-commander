@@ -22,7 +22,9 @@
 //! talks to devices through the traits in the `transport` module.
 
 #[cfg(all(feature = "stand-ins", not(debug_assertions)))]
-compile_error!("a build with stand-ins is only for tests: it can't use real phones");
+compile_error!(
+    "a build with stand-ins is only for tests: it can't use real phones. Run tests without --release"
+);
 
 mod change;
 mod device;
