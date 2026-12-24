@@ -1744,7 +1744,9 @@ fn a_preview_says_what_the_copy_then_does() {
 
         let into = DevicePath::new("/DCIM").unwrap();
         let request = setup.request("All", &into);
-        let preview = block_on(setup.session.preview_push(request, &Stop::new())).unwrap();
+        let (mut batch, stop) = (PushBatch::default(), Stop::new());
+        let preview = setup.session.preview_push(&mut batch, request, &stop);
+        let preview = block_on(preview).unwrap();
         assert!(setup.phone.state().changes.is_empty());
         assert_eq!(setup.files_in(Some(10)).len(), 4);
         // The same as the copy itself works out.
@@ -1789,5 +1791,39 @@ fn a_preview_says_what_the_copy_then_does() {
             folders(&preview.incomplete_folders),
             folders(&report.incomplete_folders)
         );
+    }
+}
+
+#[test]
+fn a_batch_reads_the_folder_less_often_and_replaces_none_of_its_own_copies() {
+    let setup = setup_replace();
+    let into = DevicePath::new("/DCIM").unwrap();
+    for name in ["b.jpg", "c.jpg"] {
+        setup.write(name, &photo());
+    }
+    let mut batch = PushBatch::default();
+    let mut push = |setup: &Setup, name: &str| {
+        let request = setup.request(name, &into);
+        let stop = Stop::new();
+        let mut progress = |_: Progress| {};
+        let push = setup
+            .session
+            .push_next(&mut batch, request, &stop, &mut progress);
+        only(block_on(push).unwrap()).result
+    };
+    assert!(matches!(push(&setup, "a.jpg"), PushResult::Complete(_)));
+    let mut lists = Vec::new();
+    for name in ["b.jpg", "c.jpg"] {
+        let before = setup.phone.state().lists;
+        assert!(matches!(push(&setup, name), PushResult::Complete(_)));
+        lists.push(setup.phone.state().lists - before);
+    }
+    // Only right before the name changes.
+    assert_eq!(lists, [1, 1]);
+
+    let taken = PushError::Name(NameError::Taken);
+    match push(&setup, "a.jpg") {
+        PushResult::NotCopied(error) => assert_eq!(error, taken),
+        other => panic!("{other:?}"),
     }
 }

@@ -55,7 +55,21 @@ impl DeviceManager {
     ///
     /// Returns [`Error::Discovery`] if the system can't start a thread for it.
     pub fn watch(self: &Arc<Self>) -> Result<DeviceWatch, Error> {
-        DeviceWatch::start(Arc::clone(self))
+        DeviceWatch::start(Arc::clone(self), Box::new(|_| true))
+    }
+
+    /// Like [`watch`](Self::watch), but opens only the devices that `wants` accepts, so
+    /// that other apps can use the rest. Those are reported as
+    /// [`Closed`](DeviceStatus::Closed).
+    ///
+    /// # Errors
+    ///
+    /// See [`watch`](Self::watch).
+    pub fn watch_only(
+        self: &Arc<Self>,
+        wants: impl Fn(&FoundDevice) -> bool + Send + 'static,
+    ) -> Result<DeviceWatch, Error> {
+        DeviceWatch::start(Arc::clone(self), Box::new(wants))
     }
 
     /// Lists the connected devices without connecting to them, so their status isn't
@@ -221,6 +235,11 @@ impl DeviceManager {
 
     pub(crate) fn is_closed(&self, id: &DeviceId) -> bool {
         self.slot(id).is_closed.load(Ordering::Acquire)
+    }
+
+    /// Nobody wants to use this device, unless somebody [opens](Self::open) it.
+    pub(crate) fn leave_alone(&self, id: &DeviceId) {
+        self.slot(id).is_closed.store(true, Ordering::Release);
     }
 
     /// How often the device was opened to stay open.

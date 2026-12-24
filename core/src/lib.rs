@@ -59,8 +59,8 @@ pub use pull::{
     PulledFile, Stop, VerifiedCopy,
 };
 pub use push::{
-    IncompleteMacFolder, LeftOut, Leftover, LeftoverKind, PushError, PushReport, PushRequest,
-    PushResult, PushedFile, VerifiedUpload,
+    IncompleteMacFolder, LeftOut, Leftover, LeftoverKind, PushBatch, PushError, PushReport,
+    PushRequest, PushResult, PushedFile, VerifiedUpload,
 };
 pub use queue::{
     AddError, CopiedFile, FailedFile, FolderAccess, KeptOriginal, NewOperation, OperationId,

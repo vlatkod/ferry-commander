@@ -67,6 +67,17 @@ pub struct PushRequest<'a> {
     pub on_conflict: OnConflict,
 }
 
+/// What several copies to the same folder of a device tell each other. Use it with one
+/// [`Session`], and only for as long as they follow each other.
+///
+/// The folder isn't read from the start for each of them, which takes long if it is large.
+/// And none replaces a file that an earlier one has copied: that name counts as taken.
+#[derive(Default)]
+pub struct PushBatch {
+    ledger: Ledger,
+    known: Option<Known>,
+}
+
 /// What became of a copy to a device.
 ///
 /// Only a [`VerifiedUpload`] stands for a file that has arrived. To move something,
@@ -454,6 +465,26 @@ impl Session {
         let ledger = Ledger::default();
         let guard = Guard::alone(&ledger);
         self.push_planned(request, plan, stop, progress, &guard, &mut Alone, None)
+            .await
+    }
+
+    /// Like [`push`](Self::push), for one of several copies to the same folder.
+    ///
+    /// # Errors
+    ///
+    /// See [`push`](Self::push).
+    pub async fn push_next(
+        self: &Arc<Self>,
+        batch: &mut PushBatch,
+        request: PushRequest<'_>,
+        stop: &Stop,
+        progress: &mut (dyn FnMut(Progress) + Send),
+    ) -> Result<PushReport, PushError> {
+        let _busy = self.busy();
+        let plan = PushPlan::new(request.from, request.name, stop)?;
+        let guard = Guard::alone(&batch.ledger);
+        let known = Some(&mut batch.known);
+        self.push_planned(request, plan, stop, progress, &guard, &mut Alone, known)
             .await
     }
 

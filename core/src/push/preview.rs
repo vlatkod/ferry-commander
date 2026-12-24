@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use super::{PlannedFile, PlannedFolder, PushPlan, Target, same_folder, target};
+use super::{Known, PlannedFile, PlannedFolder, PushBatch, PushPlan, Target, same_folder, target};
 use crate::follow::Space;
 use crate::guard::Verdict;
 use crate::name::fold;
@@ -24,6 +24,8 @@ impl Session {
     /// the device.
     ///
     /// Something can change until the copy, and some problems only show while copying.
+    /// `batch` is only used to read a folder less often: copies that would come earlier in
+    /// it aren't taken into account.
     ///
     /// # Errors
     ///
@@ -32,6 +34,7 @@ impl Session {
     /// here, see [`PushPreview::space`].
     pub async fn preview_push(
         self: &Arc<Self>,
+        batch: &mut PushBatch,
         request: PushRequest<'_>,
         stop: &Stop,
     ) -> Result<PushPreview, PushError> {
@@ -60,10 +63,17 @@ impl Session {
                 _ => Ok(Some(into)),
             };
             let here = match found {
-                Ok(Some(found)) => match self.names(found).await? {
-                    Some(names) => Ok(Some(names)),
-                    None => Err(PushError::IncompleteFolder),
-                },
+                Ok(Some(found)) => {
+                    let known = batch.known.as_ref().filter(|known| known.folder == found);
+                    let names = match known {
+                        Some(known) => Some(Arc::clone(&known.names)),
+                        None => self.names(found).await?,
+                    };
+                    if let Some(names) = names.as_ref().filter(|_| found == into) {
+                        batch.known = Some(Known::new(found, Arc::clone(names)));
+                    }
+                    names.map(Some).ok_or(PushError::IncompleteFolder)
+                }
                 Ok(None) => Ok(None),
                 Err(error) => Err(error),
             };
