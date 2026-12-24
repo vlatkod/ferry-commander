@@ -21,6 +21,11 @@
 //! can be upgraded or replaced without changing the apps. The rest of the crate
 //! talks to devices through the traits in the `transport` module.
 
+#[cfg(all(feature = "stand-ins", not(debug_assertions)))]
+compile_error!(
+    "a build with stand-ins is only for tests: it can't use real phones. Run tests without --release"
+);
+
 mod change;
 mod device;
 mod entry;
@@ -71,5 +76,8 @@ pub use queue::{
 };
 pub use session::{Listing, Session};
 #[cfg(feature = "stand-ins")]
-pub use usb::use_only_virtual;
+pub use usb::virtual_bus::{
+    list_devices as list_virtual_devices, open_device as open_virtual_device,
+    register_virtual_device, unregister_virtual_device,
+};
 pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};

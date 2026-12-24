@@ -6,9 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use mtp_rs::virtual_device::{
-    VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device, unregister_virtual_device,
-};
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
+use tether_core::{register_virtual_device, unregister_virtual_device};
 
 use crate::error::{Detail, detail};
 use crate::queue::TransferQuestion;
@@ -72,14 +71,11 @@ impl VirtualPhone {
             long_operation_answer_delay: Duration::from_millis(answer_delay_ms),
             ..Default::default()
         });
-        let location = info.location_id;
-        tether_core::use_only_virtual(|phones| phones.push(info));
-        Self(location)
+        Self(info.location_id)
     }
 
     /// Unplugs the phone.
     pub fn unplug(&self) {
-        tether_core::use_only_virtual(|phones| phones.retain(|p| p.location_id != self.0));
         unregister_virtual_device(self.0);
     }
 }

@@ -88,14 +88,22 @@ struct PaneModelTests {
 
     @Test("Moving on cancels the reading")
     func movingOn() async throws {
+        // Without the search for shortcuts. It reads the same folder, and could take the only
+        // page that arrives.
+        let core = StandInCore()
         core.set(folder("/"), .init(pages: [[directory("DCIM")], [file("x")]], isHeld: true))
+        core.set(folder("/DCIM"), ["a"])
+        let devices = DeviceList(core: core)
+        let pane = PaneModel(devices: devices, preferences: BrowsePreferences(defaults: defaults.defaults))
+        devices.onChange { pane.devicesChanged() }
+        devices.start()
         core.send([phone()])
         try await waitUntil { pane.contents != nil }
         core.deliver(folder("/"))
         try await waitUntil { pane.contents?.shown.count == 1 }
-        pane.open(try item("DCIM"))
-        try await waitUntil { core.cancelled.contains(folder("/")) }
-        try await settled("/DCIM")
+        pane.open(try #require(pane.contents?.shown.first))
+        try await waitUntil { core.cancelled == [folder("/")] }
+        try await waitUntil { pane.contents?.folder == folder("/DCIM") && pane.contents?.isSettled == true }
         pane.goBack()
         #expect(pane.contents?.isSettled == false)
     }

@@ -17,7 +17,7 @@ publish.workspace = true
 bindgen = ["uniffi/cli"]
 # A phone made of a folder, and IDs of phones that don't exist, for the Swift tests.
 # Refused in release builds.
-virtual-phone = ["dep:mtp-rs", "mtp-rs/virtual-device", "tether-core/stand-ins"]
+virtual-phone = ["dep:mtp-rs", "tether-core/stand-ins"]
 
 [[bin]]
 name = "uniffi-bindgen-swift"
@@ -34,7 +34,7 @@ thiserror.workspace = true
 uniffi.workspace = true
 
 [dev-dependencies]
-mtp-rs = { workspace = true, features = ["virtual-device"] }
+mtp-rs.workspace = true
 tempfile.workspace = true
 tether-core = { workspace = true, features = ["stand-ins"] }
 

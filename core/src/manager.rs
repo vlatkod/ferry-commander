@@ -10,7 +10,6 @@ use futures_util::future::join_all;
 use futures_util::lock::Mutex;
 
 use crate::transport::{Changes, Discovered, Transport};
-use crate::usb::Usb;
 use crate::{Device, DeviceId, DeviceStatus, DeviceWatch, Error, FoundDevice, Session, Storage};
 
 #[derive(Default)]
@@ -36,9 +35,22 @@ pub struct DeviceManager {
 
 impl DeviceManager {
     /// Creates a manager for devices connected over USB.
+    ///
+    /// # Panics
+    ///
+    /// Always in a build for tests, with the feature `stand-ins`, because tests must never
+    /// touch a real phone. They use `for_virtual_phones` instead.
     #[must_use]
+    #[cfg_attr(feature = "stand-ins", track_caller)]
     pub fn new() -> Self {
-        Self::with_transport(Box::new(Usb::default()))
+        #[cfg(feature = "stand-ins")]
+        panic!(
+            "this build is for tests and never looks at USB. In a test, use \
+             DeviceManager::for_virtual_phones(). To use a real phone, build the program without \
+             the tests, for example with `cargo run -p tether-cli`"
+        );
+        #[cfg(not(feature = "stand-ins"))]
+        Self::with_transport(Box::new(crate::usb::Usb::default()))
     }
 
     pub(crate) fn with_transport(transport: Box<dyn Transport>) -> Self {

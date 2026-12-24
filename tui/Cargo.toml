@@ -31,7 +31,7 @@ tether-core.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
-mtp-rs = { workspace = true, features = ["virtual-device"] }
+mtp-rs.workspace = true
 rustix = { workspace = true, features = ["process", "pty", "termios"] }
 tempfile.workspace = true
 tether-core = { workspace = true, features = ["stand-ins"] }

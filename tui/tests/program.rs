@@ -38,6 +38,16 @@ fn program() -> PathBuf {
         .expect("run `cargo test -p tether-cli`, which also builds the examples")
 }
 
+#[test]
+fn a_program_built_for_tests_refuses_to_look_at_usb() {
+    // The real program, but asked for something that needs no phone, in case it doesn't refuse.
+    let mut tether = Command::new(env!("CARGO_BIN_EXE_tether"));
+    let output = tether.arg("--version").output().unwrap();
+    assert_eq!(output.status.code(), Some(101));
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(err.contains("this build is for tests"), "{err}");
+}
+
 /// A phone called "Pixel" and a folder on the Mac, both empty.
 struct Setup {
     phone: TempDir,

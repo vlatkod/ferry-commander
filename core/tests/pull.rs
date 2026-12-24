@@ -12,12 +12,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_executor::block_on;
-use mtp_rs::virtual_device::{
-    VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device, unregister_virtual_device,
-};
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 use tether_core::{
     DeviceManager, DevicePath, FileResult, MacFolder, OnConflict, Progress, PullError, PullReport,
-    PullRequest, Session, Stop, StorageId,
+    PullRequest, Session, Stop, StorageId, register_virtual_device, unregister_virtual_device,
 };
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -43,7 +41,7 @@ fn phone(serial: &str, folder: &Path) -> VirtualDeviceConfig {
 fn with_phone(config: &VirtualDeviceConfig, test: impl AsyncFnOnce(Arc<Session>, StorageId)) {
     let info = register_virtual_device(config);
     block_on(async {
-        let manager = DeviceManager::new();
+        let manager = DeviceManager::for_virtual_phones();
         let found = manager.discover().await.unwrap();
         let phone = found
             .into_iter()

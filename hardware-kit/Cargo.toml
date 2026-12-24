@@ -14,9 +14,9 @@ repository.workspace = true
 publish = false
 
 [features]
-# A phone made of a folder, and somebody who answers every question. Refused in
-# release builds, which are what people run with real phones.
-virtual-phone = ["mtp-rs/virtual-device", "dep:tempfile"]
+# A phone made of a folder, and somebody who answers every question. A build with this never
+# looks at USB. Refused in release builds, which are what people run with real phones.
+virtual-phone = ["tether-core/stand-ins", "dep:tempfile"]
 
 [dependencies]
 clap.workspace = true
@@ -32,9 +32,9 @@ tempfile = { workspace = true, optional = true }
 tether-core.workspace = true
 
 [dev-dependencies]
-mtp-rs = { workspace = true, features = ["virtual-device"] }
 rustix = { workspace = true, features = ["pty"] }
 tempfile.workspace = true
+tether-core = { workspace = true, features = ["stand-ins"] }
 
 [lints]
 workspace = true

@@ -10,12 +10,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures_executor::block_on;
-use mtp_rs::virtual_device::{
-    VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device, rekey_virtual_object,
-    unregister_virtual_device,
-};
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, rekey_virtual_object};
 use tether_core::{
     Abilities, ChangeError, DeviceManager, DevicePath, Error, NameError, Session, StorageId,
+    register_virtual_device, unregister_virtual_device,
 };
 
 /// Every file and folder below `root`, with the contents of the files.
@@ -96,7 +94,7 @@ fn with_phone(
     configure(&mut config);
     let info = register_virtual_device(&config);
     block_on(async {
-        let manager = DeviceManager::new();
+        let manager = DeviceManager::for_virtual_phones();
         let found = manager.discover().await.unwrap();
         let found = found
             .into_iter()

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::StreamExt;
-use mtp_rs::mtp::{HotplugEvent, watch_devices};
+use mtp_rs::mtp::HotplugEvent;
 use mtp_rs::{
     ByteRange, DEFAULT_CANCEL_TIMEOUT, FileDownload, ListingItem, MtpDevice, MtpDeviceInfo,
     ObjectHandle, ObjectListing, StorageType,
@@ -24,21 +24,14 @@ use crate::{DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, S
 mod change;
 mod upload;
 
-/// The virtual phones to use instead of USB, if a test has asked for that.
+// `bus` is all that finds and opens devices. A build for tests gets the one that has no
+// code for USB.
+#[cfg(not(feature = "stand-ins"))]
+mod bus;
 #[cfg(feature = "stand-ins")]
-static ONLY_VIRTUAL: Mutex<Option<Vec<MtpDeviceInfo>>> = Mutex::new(None);
-
+pub(crate) mod virtual_bus;
 #[cfg(feature = "stand-ins")]
-fn only_virtual() -> MutexGuard<'static, Option<Vec<MtpDeviceInfo>>> {
-    ONLY_VIRTUAL.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// From now on, no manager in this process looks at USB: not even one phone of whoever
-/// runs the tests is touched. Only the virtual ones in this list are found.
-#[cfg(feature = "stand-ins")]
-pub fn use_only_virtual(change: impl FnOnce(&mut Vec<MtpDeviceInfo>)) {
-    change(only_virtual().get_or_insert_default());
-}
+use virtual_bus as bus;
 
 /// Connects over USB.
 #[derive(Default)]
@@ -70,12 +63,7 @@ impl Transport for Usb {
             // This also opens every USB device that doesn't say what it is, such as
             // some keyboards and hubs, so it must not be done all the time. It can
             // take a while, so nothing is locked yet.
-            #[cfg(feature = "stand-ins")]
-            let only = only_virtual().clone();
-            #[cfg(not(feature = "stand-ins"))]
-            let only = None;
-            let found = only.map_or_else(MtpDevice::list_devices, Ok);
-            let found = found.map_err(|error| Error::Discovery {
+            let found = bus::list_devices().map_err(|error| Error::Discovery {
                 detail: error.to_string(),
             })?;
             let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
@@ -84,11 +72,7 @@ impl Transport for Usb {
     }
 
     fn changes(&self) -> Option<Changes> {
-        #[cfg(feature = "stand-ins")]
-        if only_virtual().is_some() {
-            return None;
-        }
-        let changes = watch_devices().ok()?.map(|event| match event {
+        let changes = bus::watch_devices()?.map(|event| match event {
             HotplugEvent::Arrived(_) => Change::Arrived,
             HotplugEvent::Left(info) => Change::Left(info.location_id),
         });
@@ -97,9 +81,7 @@ impl Transport for Usb {
 
     fn connect(&self, address: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
         Box::pin(async move {
-            let device = MtpDevice::open_by_location(address)
-                .await
-                .map_err(from_mtp)?;
+            let device = bus::open_device(address).await.map_err(from_mtp)?;
             Ok(Box::new(UsbConnection(Mutex::new(Some(Opened {
                 device,
                 storages: HashMap::new(),
@@ -468,9 +450,9 @@ mod tests {
     use futures_util::FutureExt;
     use mtp_rs::virtual_device::{
         VirtualDeviceConfig, VirtualStorageConfig, force_object_info_error,
-        register_virtual_device, unregister_virtual_device,
     };
 
+    use super::virtual_bus::{register_virtual_device, unregister_virtual_device};
     use super::*;
     use crate::{DevicePath, MacFolder, OnConflict, Progress, PullRequest, Session, Stop};
 
@@ -575,7 +557,7 @@ mod tests {
         // stopping it for ever.
         std::thread::spawn(move || {
             block_on(async {
-                let device = MtpDevice::open_by_location(info.location_id).await.unwrap();
+                let device = bus::open_device(info.location_id).await.unwrap();
                 let direct = device.storages().await.unwrap().remove(0);
                 let objects = direct.list_objects(None).await.unwrap();
                 let session = Arc::new(Session::new(
@@ -602,6 +584,20 @@ mod tests {
         let answer = answer.recv_timeout(Duration::from_secs(10));
         assert_eq!(answer, Ok((true, Err(Error::Changed))));
         unregister_virtual_device(info.location_id);
+    }
+
+    #[test]
+    fn a_build_for_tests_opens_nothing_but_virtual_phones() {
+        let folder = two_files();
+        let info = phone("usb-only-virtual", folder.path());
+        let connect = |address| block_on(Usb::default().connect(address)).map(drop);
+        assert_eq!(connect(info.location_id), Ok(()));
+        // Also not one that was unplugged since it was listed.
+        unregister_virtual_device(info.location_id);
+        for address in [info.location_id, 0x0100_0000] {
+            assert_eq!(connect(address), Err(Error::Disconnected));
+        }
+        assert!(Usb::default().changes().is_none());
     }
 
     #[test]
@@ -697,7 +693,7 @@ mod tests {
         let (done, answer) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             block_on(async {
-                let device = MtpDevice::open_by_location(info.location_id).await.unwrap();
+                let device = bus::open_device(info.location_id).await.unwrap();
                 let direct = device.storages().await.unwrap().remove(0);
                 let objects = direct.list_objects(None).await.unwrap();
                 let kept = objects

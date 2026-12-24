@@ -160,7 +160,11 @@ struct FixConnectionTests {
             mac.onUse = {}
             core.send([phone(.inUse, location: 8)])
             try? await waitUntil { list.devices.first?.location == 8 }
-            mac.onNextUse = { #expect(fix.uses[id] == nil) }
+            // Only the first look at the new place. The next one may know what is there.
+            mac.onNextUse = {
+                mac.onNextUse = {}
+                #expect(fix.uses[id] == nil)
+            }
         }
         core.send([phone(.inUse, location: 7)])
         try await waitUntil { mac.places.contains(8) && fix.uses[id] != nil }

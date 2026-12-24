@@ -75,8 +75,16 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace
-      # Tests turn on the virtual phone. This builds without it, as released.
-      - run: cargo check --locked --workspace
+      # The steps above turn on the virtual phone. Only builds without it, as released, have
+      # the code for real ones.
+      - run: cargo clippy --locked --workspace --release -- -D warnings
+      - name: Check that the virtual phone is refused in releases
+        run: |
+          if refusal=$(cargo check --locked --release --package tether-core --features stand-ins 2>&1); then
+            echo "::error::tether-core can be built as a release that ignores real phones."
+            exit 1
+          fi
+          grep "error.*: a build with stand-ins is only for tests" <<<"$refusal"
 
   dependencies:
     name: Dependency policy
@@ -134,7 +142,10 @@ jobs:
 
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       # The runner is Apple silicon and runs the Intel tests through Rosetta.
-      - run: cargo test --locked --workspace --target aarch64-apple-darwin --target x86_64-apple-darwin
+      # A test that looks at USB is ended.
+      - run: >
+          scripts/without-usb.sh cargo test --locked --workspace
+          --target aarch64-apple-darwin --target x86_64-apple-darwin
 
       # The tests above ran the hardware tests with a virtual phone. This also does so
       # inside the App Sandbox, with the script that people use.

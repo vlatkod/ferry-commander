@@ -19,7 +19,7 @@ use crate::catalogue::TESTS;
 use crate::code::Code;
 use crate::interrupt::Interrupt;
 use crate::pattern;
-use crate::phone::{Identity, NotOne, Reader, Which, find, try_to_use};
+use crate::phone::{Identity, NotOne, Reader, Which, find, manager, try_to_use};
 use crate::report::Report;
 use crate::store::{BIG, FOLDER, MOVED, OpenError, Run, Store, is_ours};
 use crate::tests;
@@ -241,7 +241,7 @@ pub fn run(
     for run in &earlier {
         clear_mac(world, &store, run);
     }
-    let manager = DeviceManager::new();
+    let manager = manager(which);
     let mut private = world.private();
     let mut facts = world.facts();
     facts.big_file = plan.big;

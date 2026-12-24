@@ -80,10 +80,23 @@ check_rust() {
   cargo clippy --locked --workspace --all-targets --all-features --target x86_64-unknown-linux-gnu -- -D warnings
 
   step "Rust tests, Apple silicon and Intel"
-  cargo test --locked --workspace --target aarch64-apple-darwin --target x86_64-apple-darwin
+  scripts/without-usb.sh \
+    cargo test --locked --workspace --target aarch64-apple-darwin --target x86_64-apple-darwin
 
-  step "Build without the virtual phone"
-  cargo check --locked --workspace
+  # Only builds without the virtual phone have the code for real ones. So this also finds
+  # mistakes that the steps above can't see.
+  step "Lint as released, without the virtual phone"
+  cargo clippy --locked --workspace --release -- -D warnings
+
+  # A release with it would ignore real phones.
+  step "The virtual phone is refused in releases"
+  local refusal
+  if refusal=$(cargo check --locked --release --package tether-core --features stand-ins 2>&1); then
+    fail "tether-core can be built as a release that ignores real phones."
+  fi
+  grep -q "^error: a build with stand-ins is only for tests" <<<"$refusal" ||
+    fail "tether-core could not be built for another reason: $refusal"
+  echo "The compiler refuses it."
 
   step "Hardware tests with a virtual phone"
   hardware-kit/start.sh check

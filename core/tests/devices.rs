@@ -4,13 +4,13 @@
 
 //! Lists virtual phones, which run the whole MTP exchange without hardware.
 //!
-//! The virtual phones are shared by the whole process, and a real phone may be
-//! plugged in, so everything is checked in one test that looks only at its own.
+//! The virtual phones are shared by the whole process, so everything is checked in one
+//! test that looks only at its own.
 
-use mtp_rs::virtual_device::{
-    VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device, unregister_virtual_device,
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
+use tether_core::{
+    Device, DeviceManager, DeviceStatus, register_virtual_device, unregister_virtual_device,
 };
-use tether_core::{Device, DeviceManager, DeviceStatus};
 
 fn phone(serial: &str, storages: &[(&str, &std::path::Path)]) -> VirtualDeviceConfig {
     VirtualDeviceConfig {
@@ -31,7 +31,8 @@ fn phone(serial: &str, storages: &[(&str, &std::path::Path)]) -> VirtualDeviceCo
 
 #[expect(clippy::unwrap_used, reason = "a failed listing should fail the test")]
 fn test_phones() -> Vec<Device> {
-    let mut found = futures_executor::block_on(DeviceManager::new().devices()).unwrap();
+    let mut found =
+        futures_executor::block_on(DeviceManager::for_virtual_phones().devices()).unwrap();
     found.retain(|device| device.name.as_deref() == Some("Tether Test Phone"));
     found
 }

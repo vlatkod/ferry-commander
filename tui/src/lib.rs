@@ -361,12 +361,8 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use tether_core::Error;
-
-    use mtp_rs::virtual_device::{
-        VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device,
-        unregister_virtual_device,
-    };
+    use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
+    use tether_core::{Error, register_virtual_device, unregister_virtual_device};
 
     use super::*;
 
@@ -463,7 +459,7 @@ mod tests {
     }
 
     fn tether(args: &[&str]) -> (u8, String, String) {
-        tether_with(DeviceManager::new(), args, &mut |_| {
+        tether_with(DeviceManager::for_virtual_phones(), args, &mut |_| {
             panic!("waited without --wait")
         })
     }
@@ -573,10 +569,14 @@ mod tests {
                 target.into_iter().collect(),
             ];
             let mut phone = None;
-            let (code, _, err) = tether_with(DeviceManager::new(), &args.concat(), &mut |_| {
-                let storages: &[(&str, &Path)] = &[("Internal", folder.path())];
-                phone = Some(Phone::connect("Late Phone", "late-1", storages));
-            });
+            let (code, _, err) = tether_with(
+                DeviceManager::for_virtual_phones(),
+                &args.concat(),
+                &mut |_| {
+                    let storages: &[(&str, &Path)] = &[("Internal", folder.path())];
+                    phone = Some(Phone::connect("Late Phone", "late-1", storages));
+                },
+            );
             assert_eq!(code, 0, "{err}");
             assert!(err.starts_with(&format!("{}\n", wait::WAITING)), "{err}");
         }
@@ -618,7 +618,7 @@ mod tests {
     #[test]
     fn control_c_ends_the_waiting() {
         let (code, out, err) = tether_with(
-            DeviceManager::new(),
+            DeviceManager::for_virtual_phones(),
             &["ls", "--wait", "Never:/"],
             &mut |interrupt| {
                 // Only once the program waits.

@@ -10,12 +10,11 @@ use std::process::Command;
 use std::sync::Arc;
 
 use futures_executor::block_on;
-use mtp_rs::virtual_device::{
-    VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device, unregister_virtual_device,
-};
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 use tether_core::{
     DeviceManager, DevicePath, DeviceStatus, DeviceWatch, EntryKind, NewOperation, OnConflict,
     Queue, QueueApp, QueueError, QueueOptions, QueueSnapshot, Route, TransferState, WatchedDevice,
+    register_virtual_device, unregister_virtual_device,
 };
 
 /// Tells the test binary that it is the process that gets killed.
@@ -52,7 +51,7 @@ struct App {
 #[expect(clippy::unwrap_used, reason = "a failed setup should fail the test")]
 fn open(folder: &Path) -> App {
     loop {
-        let devices = Arc::new(DeviceManager::new());
+        let devices = Arc::new(DeviceManager::for_virtual_phones());
         let watch = Arc::new(devices.watch().unwrap());
         let queue = Queue::open(QueueOptions {
             app: QueueApp::Mac,

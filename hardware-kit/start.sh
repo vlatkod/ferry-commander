@@ -9,7 +9,7 @@
 #   hardware-kit/start.sh              all tests, without the App Sandbox
 #   hardware-kit/start.sh sandboxed    tests 0, 1, 2 and 11 inside the App Sandbox
 #   hardware-kit/start.sh second-app   the second app of test 11, for a second window
-#   hardware-kit/start.sh check        everything with a virtual phone, for CI
+#   hardware-kit/start.sh check        everything with a virtual phone, for CI. Never looks at USB
 #
 # Anything after that goes to the tool, such as --only 3,4 or --small-files.
 
@@ -146,7 +146,7 @@ run_sandboxed() {
 # report, and options for the build without the sandbox.
 check_stand_in() {
   local answer=$1 first=$2 expected=$3 report
-  outside=(target/debug/tether-hardware-kit --virtual "${@:4}")
+  outside=(scripts/without-usb.sh target/debug/tether-hardware-kit --virtual "${@:4}")
   program="$HOME/stand-in"
   cat >"$program" <<SCRIPT
 #!/bin/bash
@@ -190,11 +190,9 @@ case $mode in
     ;;
   check)
     build --features virtual-phone
-    # Listing USB devices can't be avoided, because mtp-rs does it together with listing
-    # the virtual one. This makes sure that none is opened. The App Sandbox can't be
-    # combined with it.
-    report=$(sandbox-exec -p '(version 1)(allow default)(deny iokit-open*)' \
-      target/debug/tether-hardware-kit --virtual) || fail "the run failed: $report"
+    # This build has no code that looks at USB. To be sure, macOS ends it if it does. Only the
+    # runs inside the App Sandbox have to do without that, because the two can't be combined.
+    report=$(scripts/without-usb.sh target/debug/tether-hardware-kit --virtual) || fail "the run failed: $report"
     echo "$report"
     grep -q '^Passed: .* Failed: 0,' <<<"$report" || fail "a test failed."
     package target/debug/tether-hardware-kit "Tether Hardware Test Check" "$identifier-check"
