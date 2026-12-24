@@ -21,6 +21,8 @@ pub struct Place {
 pub struct Connected {
     /// To show, without control characters.
     pub name: String,
+    /// The same name as the phone gives it, for the import history.
+    pub model: Option<String>,
     pub session: Arc<Session>,
     /// One for each path.
     pub places: Vec<Place>,
@@ -83,8 +85,46 @@ impl Connector {
         }
         Ok(Connected {
             name,
+            model: phone.name.clone(),
             session,
             places,
+        })
+    }
+
+    /// Opens the phone with this name or ID. Without one, opens the phone that is connected
+    /// if it is the only one. There are no places.
+    pub async fn connect_only(&mut self, wanted: Option<&str>) -> Result<Connected, Failure> {
+        let phones = self.manager.discover().await;
+        let phones = phones.map_err(|error| Failure::from_core(&error, "the phone", None))?;
+        let phone = match (phones.as_slice(), wanted) {
+            ([], _) => return Err(Failure::no_phone()),
+            (all, Some(wanted)) => {
+                let names: Vec<_> = all.iter().map(Phone::from).collect();
+                let found = phone_path::phone(wanted, &names);
+                &all[found.map_err(|problem| explain(&problem))?]
+            }
+            ([phone], None) => phone,
+            // Guessing could fill the folder with the photos of another phone.
+            _ => {
+                return Err(Failure::new(
+                    WRONG_USE,
+                    "more than one phone is connected. Add --phone with the name or ID from `tether devices`.",
+                ));
+            }
+        };
+        let name = crate::name(phone.name.as_deref());
+        let failure = |error| Failure::from_core(&error, &name, None);
+        if self.opened.as_ref().is_some_and(|id| *id != phone.id) {
+            self.close().await;
+        }
+        let session = self.manager.open(&phone.id).await.map_err(failure)?;
+        self.opened = Some(phone.id.clone());
+        session.storages().await.map_err(failure)?;
+        Ok(Connected {
+            name,
+            model: phone.name.clone(),
+            session,
+            places: Vec::new(),
         })
     }
 

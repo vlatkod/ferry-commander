@@ -19,6 +19,7 @@ use crate::progress::{Amount, Meter};
 use crate::pull::plan;
 use crate::reason::{End, Reason};
 use crate::report::{Kind, Outcome, Record, Report};
+use crate::wait::Meant;
 use crate::{CopyOptions, OnTaken, Terminal, wait};
 
 /// One file or folder that the user has named.
@@ -85,6 +86,7 @@ impl Source {
             target: None,
             result,
             reason: Some(reason),
+            remembered: None,
         }
     }
 }
@@ -106,7 +108,7 @@ pub async fn run(
     let mut connector = Connector::new(manager);
     let result = async {
         let wait = options.common.wait;
-        let phone = wait::repeat(manager, Some(target), wait, terminal, async || {
+        let phone = wait::repeat(manager, Meant::Paths(target), wait, terminal, async || {
             connector.connect(target).await
         });
         let phone = phone.await?;
@@ -310,6 +312,7 @@ fn foretell(
             target: copy,
             result,
             reason,
+            remembered: None,
         });
     }
     for folder in &preview.incomplete_folders {
@@ -361,6 +364,7 @@ fn done(source: &Source, into: &DevicePath, result: Result<PushReport, PushError
             target: copy,
             result,
             reason,
+            remembered: None,
         });
         records.extend(file.leftovers.iter().map(leftover));
     }
@@ -385,6 +389,7 @@ fn incomplete(source: &Source, folder: &Path, reason: &PushError, result: Outcom
         target: None,
         result,
         reason: Some(reason.into()),
+        remembered: None,
     }
 }
 
@@ -413,5 +418,6 @@ fn leftover(left: &Leftover) -> Record {
         target: Some(left.path.to_string()),
         result: Outcome::LeftBehind,
         reason: Some(Reason::new(code, text)),
+        remembered: None,
     }
 }

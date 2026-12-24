@@ -12,7 +12,7 @@ use std::fmt::Write;
 use serde::Serialize;
 use tether_core::{DateTime, Device, DeviceStatus, Entry, EntryKind, SpaceNeeded, Storage};
 
-use crate::report::{Counts, Kind, Record};
+use crate::report::{Counts, ImportTotals, Kind, Record};
 use crate::text;
 
 #[derive(Serialize)]
@@ -50,6 +50,8 @@ struct RecordLine<'a> {
     result: &'static str,
     reason: Option<&'static str>,
     message: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remembered: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -64,6 +66,8 @@ struct SummaryLine {
     bytes: u64,
     needed: Option<u64>,
     free: Option<u64>,
+    #[serde(flatten)]
+    import: Option<ImportTotals>,
 }
 
 pub fn record(record: &Record) -> String {
@@ -81,10 +85,16 @@ pub fn record(record: &Record) -> String {
         result: record.result.words().0,
         reason: reason.map(|reason| reason.code),
         message: reason.map(|reason| reason.text.as_str()),
+        remembered: record.remembered,
     })
 }
 
-pub fn summary(counts: &Counts, dry_run: bool, space: Option<&SpaceNeeded>) -> String {
+pub fn summary(
+    counts: &Counts,
+    dry_run: bool,
+    space: Option<&SpaceNeeded>,
+    import: Option<ImportTotals>,
+) -> String {
     let Counts {
         copied,
         skipped,
@@ -102,6 +112,7 @@ pub fn summary(counts: &Counts, dry_run: bool, space: Option<&SpaceNeeded>) -> S
         bytes,
         needed: space.map(SpaceNeeded::needed),
         free: space.map(SpaceNeeded::available),
+        import,
     })
 }
 

@@ -70,11 +70,6 @@ pub fn resolve(text: &str, phones: &[Phone]) -> Result<Target, Problem> {
         return Err(Problem::Invalid);
     };
 
-    let is_id = |phone: &Phone, text: &str| phone.id == text;
-    let is_name = |phone: &Phone, text: &str| {
-        let name = phone.name.as_deref().map(str::trim);
-        name.is_some_and(|name| !name.is_empty() && name == text.trim())
-    };
     for (head, path) in &splits {
         if let Some(found) = find(head, phones, is_id, Problem::SharedId)? {
             return target(found, path);
@@ -86,6 +81,31 @@ pub fn resolve(text: &str, phones: &[Phone]) -> Result<Target, Problem> {
         }
     }
     Err(Problem::NoSuchPhone((*first).to_owned()))
+}
+
+/// Finds the one phone with this ID or name, by the same rules as in a phone path.
+pub fn phone(text: &str, phones: &[Phone]) -> Result<usize, Problem> {
+    type Rule = (fn(&Phone, &str) -> bool, fn(String) -> Problem);
+    let rules: [Rule; 2] = [(is_id, Problem::SharedId), (is_name, Problem::SharedName)];
+    for (matches, shared) in rules {
+        let mut found = phones.iter().enumerate();
+        let mut found = found.by_ref().filter(|(_, phone)| matches(phone, text));
+        match (found.next(), found.next()) {
+            (Some((index, _)), None) => return Ok(index),
+            (Some(_), Some(_)) => return Err(shared(text.to_owned())),
+            _ => {}
+        }
+    }
+    Err(Problem::NoSuchPhone(text.to_owned()))
+}
+
+fn is_id(phone: &Phone, text: &str) -> bool {
+    phone.id == text
+}
+
+fn is_name(phone: &Phone, text: &str) -> bool {
+    let name = phone.name.as_deref().map(str::trim);
+    name.is_some_and(|name| !name.is_empty() && name == text.trim())
 }
 
 type Found<'a> = (usize, Option<&'a str>);
@@ -208,6 +228,20 @@ mod tests {
             resolve("aaaa:/x", &same_id),
             Err(Problem::SharedId("aaaa".into()))
         );
+    }
+
+    #[test]
+    fn a_phone_alone_is_found_by_the_same_rules() {
+        let find = |text: &str| phone(text, &phones());
+        assert_eq!(find("Galaxy Tab "), Ok(1));
+        assert_eq!(find("0002"), Ok(3));
+        // An ID wins over a name, and a name is never split.
+        assert_eq!(find("4f2a"), Ok(0));
+        assert_eq!(find("Odd/name:/x"), Ok(4));
+        assert_eq!(find("Twin"), Err(Problem::SharedName("Twin".into())));
+        for text in ["", "Nokia", "b81c/SD card"] {
+            assert_eq!(find(text), Err(Problem::NoSuchPhone(text.into())));
+        }
     }
 
     #[test]

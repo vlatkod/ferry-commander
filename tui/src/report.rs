@@ -4,6 +4,7 @@
 
 //! What `tether pull` and `tether push` say about each file.
 
+use serde::Serialize;
 use tether_core::SpaceNeeded;
 
 use crate::failure::{self, FAILED, Failure};
@@ -23,6 +24,8 @@ pub struct Record {
     pub target: Option<String>,
     pub result: Outcome,
     pub reason: Option<Reason>,
+    /// Only for `import`: whether it won't be offered again.
+    pub remembered: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +82,16 @@ pub struct Counts {
     pub bytes: u64,
 }
 
+/// What `import` sums up in addition.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ImportTotals {
+    pub photos: usize,
+    pub videos: usize,
+    pub already_imported: usize,
+    pub other_files: usize,
+    pub history_damaged: bool,
+}
+
 pub struct Report {
     is_json: bool,
     is_dry_run: bool,
@@ -88,6 +101,7 @@ pub struct Report {
     end: Option<End>,
     /// The results can't be written any more. The copy goes on.
     lost: Option<Failure>,
+    import: Option<ImportTotals>,
 }
 
 impl Report {
@@ -99,7 +113,12 @@ impl Report {
             mac_only: 0,
             end: None,
             lost: None,
+            import: None,
         }
+    }
+
+    pub fn set_import(&mut self, totals: ImportTotals) {
+        self.import = Some(totals);
     }
 
     /// Why nothing else can be copied.
@@ -108,6 +127,15 @@ impl Report {
     }
 
     pub fn add(&mut self, record: &Record, terminal: &mut Terminal<'_>) {
+        self.count(record, true, terminal);
+    }
+
+    /// A file that had no turn. One sentence at the end says why for all of them.
+    pub fn add_untried(&mut self, record: &Record, terminal: &mut Terminal<'_>) {
+        self.count(record, false, terminal);
+    }
+
+    fn count(&mut self, record: &Record, says_why: bool, terminal: &mut Terminal<'_>) {
         let is_mac_only = record.reason.as_ref().is_some_and(|r| r.code == "mac_only");
         match record.result {
             Outcome::Copied
@@ -134,7 +162,7 @@ impl Report {
         let is_problem = matches!(record.result, Outcome::Failed | Outcome::LeftBehind);
         if is_problem {
             // One sentence at the end says it for all of them.
-            if end.is_none() {
+            if says_why && end.is_none() {
                 terminal.note(&problem(record));
             }
         } else if !self.is_json && !is_mac_only {
@@ -158,7 +186,7 @@ impl Report {
     ) -> Result<(), Failure> {
         let counts = self.counts;
         if self.is_json {
-            let summary = json::summary(&counts, self.is_dry_run, space.as_ref());
+            let summary = json::summary(&counts, self.is_dry_run, space.as_ref(), self.import);
             self.print(&summary, terminal);
         } else {
             terminal.note(&self.summary(space.as_ref()));

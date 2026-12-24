@@ -15,11 +15,21 @@ use crate::phone_path::{self, Phone, Problem};
 pub const WAITING: &str =
     "Waiting for a phone. Connect the cable, unlock the phone and choose File transfer.";
 
+/// The phones that a command is about.
+#[derive(Debug, Clone, Copy)]
+pub enum Meant<'a> {
+    Any,
+    /// Those in these phone paths.
+    Paths(&'a [String]),
+    /// The one with this name or ID.
+    Phone(&'a str),
+}
+
 /// Tries something. With `wait`, tries again each time the phones change, as long as
-/// waiting can help. `paths` are the phone paths it is about, or `None` for any phone.
+/// waiting can help.
 pub async fn repeat<T>(
     manager: &Arc<DeviceManager>,
-    paths: Option<&[String]>,
+    meant: Meant<'_>,
     wait: bool,
     terminal: &mut Terminal<'_>,
     mut attempt: impl AsyncFnMut() -> Result<T, Failure>,
@@ -35,7 +45,7 @@ pub async fn repeat<T>(
             terminal.note(WAITING);
             has_waited = true;
         }
-        until_usable(manager, paths, terminal).await?;
+        until_usable(manager, meant, terminal).await?;
     }
 }
 
@@ -44,18 +54,22 @@ pub async fn repeat<T>(
 /// Phones that aren't meant are never opened: another command may want to use them.
 async fn until_usable(
     manager: &Arc<DeviceManager>,
-    paths: Option<&[String]>,
+    meant: Meant<'_>,
     terminal: &Terminal<'_>,
 ) -> Result<(), Failure> {
-    let watch = match paths {
-        None => manager.watch(),
-        Some(paths) => {
+    let watch = match meant {
+        Meant::Any => manager.watch(),
+        Meant::Paths(paths) => {
             let paths = paths.to_vec();
             manager.watch_only(move |found| {
                 let phone = [Phone::from(found)];
                 let is_meant = |path: &String| phone_path::resolve(path, &phone).is_ok();
                 paths.iter().any(is_meant)
             })
+        }
+        Meant::Phone(text) => {
+            let text = text.to_owned();
+            manager.watch_only(move |found| phone_path::phone(&text, &[Phone::from(found)]).is_ok())
         }
     };
     let watch = watch.map_err(|error| Failure::from_core(&error, "the phone", None))?;
@@ -64,7 +78,7 @@ async fn until_usable(
         match terminal.interrupt.or(watch.next(revision)).await {
             None => break Err(Failure::stopped()),
             Some(None) => break Err(Failure::new(FAILED, "could not wait for phones.")),
-            Some(Some(snapshot)) if is_over(&snapshot, paths) => break Ok(()),
+            Some(Some(snapshot)) if is_over(&snapshot, meant) => break Ok(()),
             Some(Some(snapshot)) => revision = snapshot.revision,
         }
     };
@@ -74,22 +88,30 @@ async fn until_usable(
     result
 }
 
-fn is_over(snapshot: &DeviceSnapshot, paths: Option<&[String]>) -> bool {
+fn is_over(snapshot: &DeviceSnapshot, meant: Meant<'_>) -> bool {
     if snapshot.error.is_some() {
         return true;
     }
     let devices = &snapshot.devices;
-    let Some(paths) = paths else {
+    if matches!(meant, Meant::Any) {
         return !none_usable_yet(devices.iter().map(|found| &found.device.status));
-    };
+    }
     let phones: Vec<_> = devices
         .iter()
         .map(|found| Phone::from(&found.device))
         .collect();
+    let found: Vec<_> = match meant {
+        Meant::Any => Vec::new(),
+        Meant::Paths(paths) => {
+            let resolve = |path| phone_path::resolve(path, &phones).map(|target| target.phone);
+            paths.iter().map(|path| resolve(path)).collect()
+        }
+        Meant::Phone(text) => vec![phone_path::phone(text, &phones)],
+    };
     let mut can_help = false;
-    for path in paths {
-        match phone_path::resolve(path, &phones) {
-            Ok(target) => can_help |= can_become_ready(&devices[target.phone].device.status),
+    for phone in found {
+        match phone {
+            Ok(phone) => can_help |= can_become_ready(&devices[phone].device.status),
             Err(Problem::NoSuchPhone(_)) => can_help = true,
             Err(_) => return true,
         }
