@@ -274,7 +274,6 @@ struct CoreTests {
             }
             browser.start()
             try await TetherTests.waitUntil { browser.devices.isReady(phone.device.id) }
-            // Real phones may be connected too.
             browser.go(to: .device(phone.device.id))
             try await TetherTests.waitUntil { isShown(["DCIM", "Download"]) }
 
@@ -408,7 +407,7 @@ private struct Phone {
 }
 
 extension DeviceManager {
-    /// Real phones may be connected too, so only the one with this name is looked at.
+    /// Follows the phone with this name.
     fileprivate func waitUntil(_ name: String?, _ isReached: (Device?) -> Bool) async throws -> Device? {
         for try await snapshot in snapshots {
             let device = snapshot.devices.first { $0.name == name }
