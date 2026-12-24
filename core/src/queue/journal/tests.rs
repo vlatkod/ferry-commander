@@ -9,6 +9,7 @@ use std::sync::Arc;
 use super::super::record::{Saved, SavedImport, SavedState};
 use super::super::{Route, TransferOutcome};
 use super::*;
+use crate::follow::Mark;
 use crate::{DeviceId, DevicePath, Storage, StorageId};
 
 const NAME: &str = "queue.jsonl";
@@ -151,7 +152,7 @@ fn paths_that_lead_elsewhere_are_not_used() {
 fn a_newer_file_is_not_touched() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join(NAME);
-    let contents = b"{\"format\":\"tether-queue\",\"version\":3,\"new\":[]}\nsomething new\n";
+    let contents = b"{\"format\":\"tether-queue\",\"version\":4,\"new\":[]}\nsomething new\n";
     fs::write(&path, contents).unwrap();
     assert_eq!(open(folder.path()).err(), Some(QueueError::Newer));
     assert_eq!(fs::read(&path).unwrap(), contents);
@@ -186,6 +187,36 @@ fn only_one_can_use_the_file() {
     open(folder.path()).unwrap();
 }
 
+/// Before version 3, a copy that was begun had no mark. Nobody knows what became of it.
+#[test]
+fn copies_that_were_begun_by_an_older_version_have_no_mark() {
+    let old = concat!(
+        r#"{"Begin":{"id":1,"copy":{"original":{"path":"/a","size":1,"stamp":"Unknown"},"#,
+        r#""temporary":{"Mac":{"place":1}},"is_repeated":false}}}"#
+    );
+    let line = format!("{:016x} {old}", stable_hash(old));
+    let Some(record) = read_line(&line) else {
+        panic!("it can't be read");
+    };
+    let Record::Begin { copy, .. } = &record else {
+        panic!("it is something else");
+    };
+    assert_eq!(copy.mark, None);
+    let new = serde_json::to_string(&record).unwrap();
+    assert_eq!(new, old.replace("false}", r#"false,"mark":null}"#));
+    let marks = [
+        Mark::Mac { folder: 1, file: 2 },
+        Mark::Device {
+            path: "/a".into(),
+            modified: None,
+        },
+    ];
+    assert_eq!(
+        serde_json::to_string(&marks).unwrap(),
+        r#"[{"Mac":{"folder":1,"file":2}},{"Device":{"path":"/a","modified":null}}]"#
+    );
+}
+
 /// A change to a saved type changes this text, and then needs a new version.
 #[test]
 fn the_format_stays_the_same() {
@@ -194,7 +225,7 @@ fn the_format_stays_the_same() {
     let mut lines = all.lines();
     assert_eq!(
         lines.next(),
-        Some(r#"{"format":"tether-queue","version":2}"#)
+        Some(r#"{"format":"tether-queue","version":3}"#)
     );
     let expected = concat!(
         r#"{"Transfer":{"id":1,"operation":1,"device":"serial-number","device_name":null,"#,

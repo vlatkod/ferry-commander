@@ -138,6 +138,8 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
   for translators, as in `Text("Unlock the device.", bundle: #bundle, comment: "…")`.
   Xcode adds it to `macos/Tether/Localizable.xcstrings` when it builds. If the catalog
   is out of date, `scripts/check.sh` updates it and stops. Commit it and run it again.
+  Texts of "Fix Connection" have [their own catalog](docs/architecture.md#fix-connection),
+  which only `scripts/check.sh` keeps up to date.
 
   If the catalog has a merge conflict, keep the entries of both sides, then build
   and run the command. It does not bring back lost plural forms or translations.

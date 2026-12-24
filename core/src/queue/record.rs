@@ -11,7 +11,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{Route, TransferOutcome, TransferState};
-use crate::follow::{Temporary, Version};
+use crate::follow::{Mark, Temporary, Version};
 use crate::guard::{Answer, Numbers};
 use crate::{DateTime, DeviceId, EntryKind, KeptReason, OnConflict, Storage};
 
@@ -24,6 +24,9 @@ pub(super) enum Record {
     Transfer(Box<Saved>),
     /// A file is about to be copied.
     Begin { id: u64, copy: Unfinished },
+    /// The copy of the original with this path is complete and is about to get its final
+    /// name. Since version 3.
+    Mark { id: u64, path: String, mark: Mark },
     /// A file was copied.
     File { id: u64, file: SavedFile },
     /// The files that a question is about.
@@ -84,6 +87,10 @@ pub(super) struct Unfinished {
     pub(super) temporary: Temporary,
     /// An earlier attempt was cut off, so there may be more than one file.
     pub(super) is_repeated: bool,
+    /// Set once the copy was complete. Without it, nobody knows whether a file with the
+    /// final name is this copy. Since version 3.
+    #[serde(default)]
+    pub(super) mark: Option<Mark>,
 }
 
 /// What a state means after a restart. Everything that is unfinished waits again.
