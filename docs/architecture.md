@@ -578,8 +578,9 @@ a copy gets its name, when it is complete, the queue notes what recognises it.
 | On the Mac | The numbers of the folder and of the file | The file with that number has the name, with or without a number for "keep both", and still has the size and date of the original |
 | On the phone | The path it is about to get, which is free or belongs to the file that is replaced, and the date that the phone gave the file | The temporary file is gone, and the file with that path has the right size and that date. The numbers of a phone change, so they don't help |
 
-It doesn't count if another transfer has noted that file as its copy, or has the same mark. If
-the queue's file was damaged, no mark on a phone counts. Without a mark that counts, the file is
+It doesn't count if another transfer has noted that file as its copy. If two have the same
+mark, both lose it for good: exFAT and FAT32 use the number of a deleted file again. If the
+queue's file was damaged, no mark on a phone counts. Without a mark that counts, the file is
 like any other one that is in the way.
 
 A mark is not flushed, so it costs no time. It survives if the app crashes or is killed. A

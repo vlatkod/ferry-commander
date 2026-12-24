@@ -1125,6 +1125,9 @@ fn after_unnoted_copy(to_device: bool, meanwhile: impl Fn(&World)) -> (World, Qu
     (world, queue)
 }
 
+/// What happens before the app starts again.
+type Meanwhile<'a> = &'a dyn Fn(&World);
+
 /// Something about the file isn't as it was when the copy got its name.
 #[test]
 fn a_file_that_only_looks_like_the_copy_does_not_count() {
@@ -1158,7 +1161,7 @@ fn a_file_that_only_looks_like_the_copy_does_not_count() {
         fs::create_dir(&folder).unwrap();
         fs::rename(away.join("a.jpg"), folder.join("a.jpg")).unwrap();
     };
-    let cases: [(bool, &dyn Fn(&World)); 5] = [
+    let cases: [(bool, Meanwhile); 5] = [
         (true, &has_date_on_phone),
         (false, &has_number),
         (false, &has_size),
