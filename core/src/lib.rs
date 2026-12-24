@@ -34,10 +34,13 @@ mod manager;
 mod moving;
 mod name;
 mod path;
+mod preview;
 mod pull;
 mod push;
 mod queue;
 mod session;
+#[cfg(feature = "stand-ins")]
+mod stand_in;
 mod steps;
 mod transport;
 mod usb;
@@ -50,15 +53,16 @@ pub use error::Error;
 pub use mac_folder::MacFolder;
 pub use manager::DeviceManager;
 pub use moving::KeptReason;
-pub use name::{NameError, check_name};
+pub use name::{NameError, check_name, device_name_key, mac_name_key};
 pub use path::DevicePath;
+pub use preview::{Planned, PreviewedPull, PreviewedPush, PullPreview, PushPreview, SpaceNeeded};
 pub use pull::{
     FileResult, IncompleteFolder, OnConflict, Progress, PullError, PullReport, PullRequest,
     PulledFile, Stop, VerifiedCopy,
 };
 pub use push::{
-    IncompleteMacFolder, LeftOut, Leftover, LeftoverKind, PushError, PushReport, PushRequest,
-    PushResult, PushedFile, VerifiedUpload,
+    IncompleteMacFolder, LeftOut, Leftover, LeftoverKind, PushBatch, PushError, PushReport,
+    PushRequest, PushResult, PushedFile, VerifiedUpload,
 };
 pub use queue::{
     AddError, CopiedFile, FailedFile, FolderAccess, KeptOriginal, NewOperation, OperationId,

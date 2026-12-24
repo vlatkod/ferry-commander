@@ -22,6 +22,12 @@ pub fn printable(text: &str) -> String {
         .collect()
 }
 
+/// The same for text that has several lines on purpose.
+pub fn printable_lines(text: &str) -> String {
+    let lines: Vec<_> = text.split('\n').map(printable).collect();
+    lines.join("\n")
+}
+
 /// Whether a terminal could act on the character instead of showing it, or nobody would
 /// see that it is there. The joiners U+200C and U+200D are safe: Persian and some emoji
 /// are written with them.

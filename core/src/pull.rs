@@ -7,6 +7,8 @@
 //! A copy has a temporary name until it is complete and checked, so the final
 //! name never shows anything else. The device is only read.
 
+mod preview;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -19,6 +19,8 @@
 //! sent. In between, the unfinished file needs no protection: its temporary name is
 //! random, and whether the final name is free is only decided at the end.
 
+mod preview;
+
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Component, Path, PathBuf};
@@ -63,6 +65,21 @@ pub struct PushRequest<'a> {
     /// confuse two names in other ways, such as "ß" and "ss", nothing is replaced and
     /// the result is [`NameError::Taken`].
     pub on_conflict: OnConflict,
+}
+
+/// What several copies to the same folder of a device tell each other. Use it with one
+/// [`Session`], and only for as long as they follow each other.
+///
+/// The folder isn't read from the start for each of them, which takes long if it is large.
+/// And none replaces a file that an earlier one has copied: that name counts as taken.
+#[derive(Default)]
+pub struct PushBatch {
+    ledger: Ledger,
+    known: Option<Known>,
+    /// What a preview has worked out about the names in the target folder.
+    index: Option<(Arc<Names>, Arc<preview::Index>)>,
+    /// Leftovers that a report has mentioned. Once is enough.
+    reported: HashSet<DevicePath>,
 }
 
 /// What became of a copy to a device.
@@ -455,6 +472,33 @@ impl Session {
             .await
     }
 
+    /// Like [`push`](Self::push), for one of several copies to the same folder.
+    ///
+    /// # Errors
+    ///
+    /// See [`push`](Self::push).
+    pub async fn push_next(
+        self: &Arc<Self>,
+        batch: &mut PushBatch,
+        request: PushRequest<'_>,
+        stop: &Stop,
+        progress: &mut (dyn FnMut(Progress) + Send),
+    ) -> Result<PushReport, PushError> {
+        let _busy = self.busy();
+        let plan = PushPlan::new(request.from, request.name, stop)?;
+        let guard = Guard::alone(&batch.ledger);
+        batch.index = None;
+        let known = Some(&mut batch.known);
+        let mut report = self
+            .push_planned(request, plan, stop, progress, &guard, &mut Alone, known)
+            .await?;
+        let earlier = &mut report.earlier_leftovers;
+        earlier.retain(|left| batch.reported.insert(left.path.clone()));
+        let own = report.files.iter().flat_map(|file| &file.leftovers);
+        batch.reported.extend(own.map(|left| left.path.clone()));
+        Ok(report)
+    }
+
     /// Finds out what a copy will need on the device and what is in its way. Changes
     /// nothing. The guard has seen the files that the user has to be asked about. Also
     /// returns whether replaced files can be deleted.
@@ -466,7 +510,17 @@ impl Session {
         guard: &Guard<'_>,
         cache: Option<&mut Option<Known>>,
     ) -> Result<(Survey, bool), PushError> {
-        let abilities = self.abilities(request.storage).await;
+        let can_delete = self.check_target(request.storage).await?;
+        let survey = self
+            .survey_device(request, &plan.0, can_delete, (is_done, guard), cache)
+            .await?;
+        Ok((survey, can_delete))
+    }
+
+    /// Makes sure that a storage can receive files. Returns whether replaced files can be
+    /// deleted.
+    async fn check_target(self: &Arc<Self>, storage: StorageId) -> Result<bool, PushError> {
+        let abilities = self.abilities(storage).await;
         let abilities = match abilities {
             Err(Error::NotFound | Error::AccessDenied) => {
                 // A phone that was locked in the meantime may answer like this too.
@@ -482,10 +536,7 @@ impl Session {
         if !abilities.create_folder || !abilities.rename {
             return Err(PushError::Unsupported);
         }
-        let survey = self
-            .survey_device(request, &plan.0, abilities.delete, (is_done, guard), cache)
-            .await?;
-        Ok((survey, abilities.delete))
+        Ok(abilities.delete)
     }
 
     /// Copies what the plan holds. With a `cache`, the names in the target folder are
@@ -1099,14 +1150,21 @@ fn recognise(name: &str) -> Option<LeftoverKind> {
     is_old.then_some(LeftoverKind::Replaced)
 }
 
-/// The items that a device could take for `name`.
-fn same_names<'a>(names: &'a Names, name: &str) -> Vec<(&'a str, Seen)> {
-    let name = fold(name);
-    let same = names.iter().filter(|(other, _)| fold(other) == name);
-    same.map(|(other, seen)| (other.as_str(), *seen)).collect()
+/// The items in a folder on the device.
+trait SameNames {
+    /// Those that the device could take for `name`.
+    fn same(&self, name: &str) -> Vec<(&str, Seen)>;
 }
 
-/// The one file that `name` is to replace, out of the [`same_names`]. This is
+impl SameNames for Names {
+    fn same(&self, name: &str) -> Vec<(&str, Seen)> {
+        let name = fold(name);
+        let same = self.iter().filter(|(other, _)| fold(other) == name);
+        same.map(|(other, seen)| (other.as_str(), *seen)).collect()
+    }
+}
+
+/// The one file that `name` is to replace, out of the [same names](SameNames). This is
 /// stricter than whether a name is free: what is replaced is lost.
 fn file_to_replace<'a>(same: &[(&'a str, Seen)], name: &str) -> Result<(&'a str, Seen), NameError> {
     match same {
@@ -1127,8 +1185,11 @@ fn see(guard: &Guard<'_>, same: &[(&str, Seen)], name: &str, original: &str) {
 
 /// The folder to use for `name`, under the name that the device has for it. Folders
 /// that are only similar aren't mixed.
-fn same_folder<'a>(names: &'a Names, name: &str) -> Result<Option<(&'a str, Seen)>, NameError> {
-    let same = same_names(names, name);
+fn same_folder<'a>(
+    names: &'a impl SameNames,
+    name: &str,
+) -> Result<Option<(&'a str, Seen)>, NameError> {
+    let same = names.same(name);
     let exact = same.iter().find(|(other, _)| *other == name);
     match exact.or(same.first()).copied() {
         None => Ok(None),
@@ -1163,16 +1224,16 @@ struct Old {
 
 /// Decides about a name with the items that are in the folder now.
 fn target(
-    names: &Names,
+    names: &impl SameNames,
     name: &str,
     on_conflict: OnConflict,
     verdict: impl Fn(&str, &Seen) -> Verdict,
 ) -> Result<Target, NameError> {
-    let same = same_names(names, name);
+    let same = names.same(name);
     let free = |made: fn(&str, u32) -> String, first: u32, name: &str| {
         (first..10_000)
             .map(|number| made(name, number))
-            .find(|made| !is_taken(made, names.keys().map(String::as_str)))
+            .find(|made| names.same(made).is_empty())
             .ok_or(NameError::Taken)
     };
     match (on_conflict, same.as_slice()) {
@@ -1312,7 +1373,7 @@ impl Job<'_> {
     ) -> Result<Target, NameError> {
         let guard = self.guard;
         if self.request.on_conflict == OnConflict::Skip {
-            see(guard, &same_names(names, name), name, original);
+            see(guard, &names.same(name), name, original);
         }
         target(names, name, self.request.on_conflict, |old, seen| {
             into.child(old).map_or(Verdict::Keep, |path| {
@@ -1366,7 +1427,7 @@ impl Job<'_> {
         let Ok(Some(names)) = self.session.names(folder).await else {
             return false;
         };
-        if !same_names(&names, &old.name).is_empty() {
+        if !names.same(&old.name).is_empty() {
             return false;
         }
         let renamed = self
@@ -1497,7 +1558,7 @@ impl Run<'_> {
                 .await?;
             let names = self.job.session.names(folder).await?;
             let names = names.ok_or(PushError::IncompleteFolder)?;
-            if let Some((name, _)) = same_folder(&names, name)? {
+            if let Some((name, _)) = same_folder(&*names, name)? {
                 return Ok(parent.child(name)?);
             }
             // Looks again whether the name is free.

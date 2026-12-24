@@ -7,7 +7,7 @@
 //! Phone and storage names can contain `/` and `:`, and so can folders. The text
 //! alone is therefore not enough: it is compared with the connected phones.
 
-use tether_core::{DevicePath, Error, FoundDevice, Storage};
+use tether_core::{Device, DevicePath, Error, FoundDevice, Storage};
 
 /// Where a phone path leads.
 #[derive(Debug, PartialEq, Eq)]
@@ -40,6 +40,15 @@ pub struct Phone {
 
 impl From<&FoundDevice> for Phone {
     fn from(device: &FoundDevice) -> Self {
+        Self {
+            id: device.id.short(),
+            name: device.name.clone(),
+        }
+    }
+}
+
+impl From<&Device> for Phone {
+    fn from(device: &Device) -> Self {
         Self {
             id: device.id.short(),
             name: device.name.clone(),

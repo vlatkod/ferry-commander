@@ -1,0 +1,150 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Opens the phone that phone paths mean.
+
+use std::sync::Arc;
+
+use tether_core::{DeviceId, DeviceManager, DevicePath, Session, Storage};
+
+use crate::failure::{FAILED, Failure, NO_PHONE, WRONG_USE};
+use crate::phone_path::{self, Phone, Problem};
+use crate::text::printable;
+
+/// Where a phone path leads.
+pub struct Place {
+    pub storage: Storage,
+    pub path: DevicePath,
+}
+
+pub struct Connected {
+    /// To show, without control characters.
+    pub name: String,
+    pub session: Arc<Session>,
+    /// One for each path.
+    pub places: Vec<Place>,
+}
+
+pub struct Connector {
+    manager: Arc<DeviceManager>,
+    /// It stays open while waiting for it: opening it again and again can confuse it.
+    opened: Option<DeviceId>,
+}
+
+impl Connector {
+    pub fn new(manager: &Arc<DeviceManager>) -> Self {
+        Self {
+            manager: Arc::clone(manager),
+            opened: None,
+        }
+    }
+
+    /// Opens the one phone that all these paths mean.
+    pub async fn connect(&mut self, paths: &[String]) -> Result<Connected, Failure> {
+        let phones = self.manager.discover().await;
+        let phones = phones.map_err(|error| Failure::from_core(&error, "the phone", None))?;
+        let names: Vec<_> = phones.iter().map(Phone::from).collect();
+        let mut targets = Vec::with_capacity(paths.len());
+        for path in paths {
+            let target = phone_path::resolve(path, &names).map_err(|problem| match problem {
+                Problem::NoSuchPhone(_) if phones.is_empty() => Failure::no_phone(),
+                problem => explain(&problem),
+            })?;
+            targets.push(target);
+        }
+        let Some(first) = targets.first().map(|target| target.phone) else {
+            return Err(explain(&Problem::Invalid));
+        };
+        if targets.iter().any(|target| target.phone != first) {
+            return Err(Failure::new(
+                WRONG_USE,
+                "these paths are on different phones. Use one command for each phone.",
+            ));
+        }
+
+        let phone = &phones[first];
+        let name = crate::name(phone.name.as_deref());
+        let failure = |error| Failure::from_core(&error, &name, None);
+        if self.opened.as_ref().is_some_and(|id| *id != phone.id) {
+            self.close().await;
+        }
+        let session = self.manager.open(&phone.id).await.map_err(failure)?;
+        self.opened = Some(phone.id.clone());
+        let storages = session.storages().await.map_err(failure)?;
+        let mut places = Vec::with_capacity(targets.len());
+        for target in targets {
+            let storage = phone_path::storage(&storages, target.storage.as_deref())
+                .map_err(|matching| explain_storage(&name, &target, &storages, matching))?;
+            places.push(Place {
+                storage: storage.clone(),
+                path: target.path,
+            });
+        }
+        Ok(Connected {
+            name,
+            session,
+            places,
+        })
+    }
+
+    /// Lets other apps use the phone.
+    pub async fn close(&mut self) {
+        if let Some(id) = self.opened.take() {
+            self.manager.close(&id).await;
+        }
+    }
+}
+
+fn explain(problem: &Problem) -> Failure {
+    match problem {
+        Problem::Invalid => Failure::new(
+            WRONG_USE,
+            "that is not a phone path. Write it like \"Pixel 9 Pro:/Download\", with the full path.",
+        ),
+        Problem::NoSuchPhone(name) => Failure::new(
+            NO_PHONE,
+            format!(
+                "“{}” is not connected. Run `tether devices` to see the names and IDs.",
+                printable(name)
+            ),
+        ),
+        Problem::SharedName(name) => Failure::new(
+            WRONG_USE,
+            format!(
+                "more than one connected phone is called “{}”. Use the ID from `tether devices` instead.",
+                printable(name)
+            ),
+        ),
+        Problem::SharedId(id) => Failure::new(
+            WRONG_USE,
+            format!(
+                "more than one connected phone has the ID {}. Use the name instead, or unplug one.",
+                printable(id)
+            ),
+        ),
+    }
+}
+
+fn explain_storage(
+    phone: &str,
+    target: &phone_path::Target,
+    storages: &[Storage],
+    matching: usize,
+) -> Failure {
+    let wanted = printable(target.storage.as_deref().unwrap_or_default());
+    if matching > 1 {
+        return Failure::new(
+            FAILED,
+            format!("{phone} has {matching} storages called “{wanted}”."),
+        );
+    }
+    let names: Vec<_> = storages.iter().map(|s| printable(&s.name)).collect();
+    Failure::new(
+        FAILED,
+        format!(
+            "{phone} has no storage called “{wanted}”. It has: {}.",
+            names.join(", ")
+        ),
+    )
+}

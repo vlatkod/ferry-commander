@@ -13,8 +13,8 @@ tables below say which parts exist. The behaviour each part must have is in
 | Path | Contents | State |
 |---|---|---|
 | `Cargo.toml` | Rust workspace root | Exists |
-| `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions. Has the transfer queue. No history yet |
-| `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. No full-screen interface yet |
+| `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. No history yet |
+| `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. The commands `devices`, `ls`, `pull` and `push`. No import and no full-screen interface yet |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building or releasing guide yet |
@@ -200,6 +200,32 @@ Looking up a free name and using it is one step for the session: creating, renam
 moving and copying wait for each other. A copy lets the others go on as soon as the
 device has created its temporary file. Some phones lose a file's date unless it is
 sent in one piece, and then everything else waits for that file.
+
+## Copying with the commands
+
+`tether pull` and `tether push` call the session directly, not the [queue](#the-transfer-queue).
+A script expects that nothing goes on after a command has ended, and that nothing from an
+earlier run is continued. The queue is made for the opposite. Its file also belongs to one
+process at a time, so a second command for another phone could not run.
+
+| What the queue would add | What the commands do instead |
+|---|---|
+| It never replaces its own copies | Sources with equal names are refused. `PushBatch` and each `pull` know their own copies. The commands never delete an original, so a copy is never the only one |
+| It adds up the space of all transfers | `preview_pull` and `preview_push` do, before the first file |
+| It continues after a crash | The same command again. What is finished has its final name, and nothing else has |
+
+A dry run uses the same previews. They decide with the functions that the copy itself
+uses, and tests compare the two.
+
+`--wait` follows the phones with `DeviceManager::watch_only`, which reacts to changes on
+USB and never opens a phone that the command isn't about: another command may want it. The
+watch has ended before the copy begins.
+
+The first Control-C sets a `Stop` and wakes whatever waits. The second one ends the process.
+That is as safe as a crash: no incomplete file has its final name.
+
+`main.rs` only calls the library. So the example `tether-with-virtual-phone` is the same
+program with virtual phones, and `tests/program.rs` runs it with real signals and pipes.
 
 ## Browsing in the Mac app
 

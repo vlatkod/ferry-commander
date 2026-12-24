@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use futures_util::StreamExt;
 
 use crate::transport::{BoxFuture, Change, Changes, Discovered};
-use crate::{Device, DeviceId, DeviceManager, DeviceStatus, Error, Storage};
+use crate::{Device, DeviceId, DeviceManager, DeviceStatus, Error, FoundDevice, Storage};
 
 /// How often to look for devices although nothing was reported. Looking also opens
 /// USB devices that don't say what they are, so it is done rarely.
@@ -112,12 +112,12 @@ pub struct WatchedDevice {
 pub struct DeviceWatch(Arc<Shared>);
 
 impl DeviceWatch {
-    pub(crate) fn start(manager: Arc<DeviceManager>) -> Result<Self, Error> {
+    pub(crate) fn start(manager: Arc<DeviceManager>, wants: Wants) -> Result<Self, Error> {
         let shared = Arc::<Shared>::default();
         let watch = Self(Arc::clone(&shared));
         thread::Builder::new()
             .name("tether-watch".into())
-            .spawn(move || run(manager, &shared))
+            .spawn(move || run(manager, wants, &shared))
             .map_err(|error| Error::Discovery {
                 detail: error.to_string(),
             })?;
@@ -280,13 +280,13 @@ impl Drop for End<'_> {
     }
 }
 
-fn run(manager: Arc<DeviceManager>, shared: &Shared) {
+fn run(manager: Arc<DeviceManager>, wants: Wants, shared: &Shared) {
     let _end = End(shared);
     let _ = shared.alarm.thread.set(thread::current());
     let waker = Waker::from(Arc::clone(&shared.alarm));
     let mut context = Context::from_waker(&waker);
     let start = Instant::now();
-    let mut watcher = Watcher::new(manager);
+    let mut watcher = Watcher::new(manager, wants);
     loop {
         let (checks, stopped) = {
             let state = shared.state();
@@ -314,11 +314,15 @@ fn run(manager: Arc<DeviceManager>, shared: &Shared) {
 /// The answer of [`DeviceManager::check`].
 type Answer = Option<(u64, Result<Vec<Storage>, Error>)>;
 
+/// Whether a device is to be opened at all.
+pub(crate) type Wants = Box<dyn Fn(&FoundDevice) -> bool + Send>;
+
 /// Decides when to look for devices and when to ask each of them.
 ///
 /// Every request is driven to its end, even if its device is gone by then.
 struct Watcher {
     manager: Arc<DeviceManager>,
+    wants: Wants,
     devices: Vec<Watched>,
     /// `None` if the system can't report changes.
     changes: Option<Changes>,
@@ -384,8 +388,9 @@ impl Watched {
 }
 
 impl Watcher {
-    fn new(manager: Arc<DeviceManager>) -> Self {
+    fn new(manager: Arc<DeviceManager>, wants: Wants) -> Self {
         Self {
+            wants,
             changes: manager.changes(),
             manager,
             devices: Vec::new(),
@@ -545,6 +550,9 @@ impl Watcher {
                 }
                 continue;
             }
+            if !(self.wants)(&found.device) {
+                self.manager.leave_alone(id);
+            }
             self.devices.push(Watched {
                 key: self.next_key,
                 status: if self.manager.is_closed(id) {
@@ -702,7 +710,7 @@ mod tests {
             let phones: Vec<_> = phones.iter().copied().cloned().collect();
             let manager = Arc::new(DeviceManager::with_transport(Box::new(phones)));
             Self {
-                watcher: Watcher::new(Arc::clone(&manager)),
+                watcher: Watcher::new(Arc::clone(&manager), Box::new(|_| true)),
                 manager,
                 checks: 0,
             }
@@ -1134,12 +1142,31 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_that_nobody_wants_is_never_opened() {
+        let [wanted, other] = [FakePhone::default(), FakePhone::default()];
+        let mut test = Test::new(&[&wanted, &other]);
+        test.watcher.wants = Box::new(|found| found.id == FakePhone::id());
+        for second in [0, 1, 5, 40] {
+            let devices = test.at(second);
+            assert!(is_ready(&devices[0].device.status));
+            assert_eq!(devices[1].device.status, DeviceStatus::Closed);
+        }
+        // Not even after it was plugged in again.
+        other.unplug();
+        assert_eq!(test.at(41).len(), 1);
+        test.at(45);
+        other.plug_in();
+        assert_eq!(test.at(46)[1].device.status, DeviceStatus::Closed);
+        assert_eq!((wanted.state().connects, other.state().connects), (1, 0));
+    }
+
+    #[test]
     fn a_new_watch_leaves_a_closed_phone_alone() {
         let phone = FakePhone::default();
         let mut test = Test::new(&[&phone]);
         test.at(0);
         block_on(test.manager.close(&FakePhone::id()));
-        test.watcher = Watcher::new(Arc::clone(&test.manager));
+        test.watcher = Watcher::new(Arc::clone(&test.manager), Box::new(|_| true));
         assert_eq!(test.status_at(0), DeviceStatus::Closed);
         assert_eq!(phone.state().connects, 1);
     }
