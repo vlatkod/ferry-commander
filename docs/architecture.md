@@ -379,6 +379,25 @@ transfer runs, waits for its turn, asks something or goes to the Finder, the app
 all that. The app
 has one main window, and quits when it is closed, unless there is such a transfer.
 
+### Changing files in the Mac app
+
+`FileChanges` in `macos/Tether/Changes/` makes folders, renames and deletes, one dialog at a time.
+
+- **What a dialog is about** is kept as the user saw it (`SeenItems`). If the pane shows
+  another folder, the phone was gone in between, or one of the items isn't listed the same any
+  more, the dialog closes, says so, and nothing happens. This is checked while it is open and
+  once more when the user confirms.
+- **A refused name** keeps the dialog open with the reason. For a phone, `check_name` answers at
+  once, and the core checks again before it changes anything.
+- **On a phone**, the question before deleting names the items, the storage and the phone, and
+  Return doesn't confirm it. One item that can't be deleted doesn't stop the others, but a lost
+  connection does. If the phone didn't answer, the message says that nobody knows.
+- **On the Mac**, items only ever go to the Trash. Where a drive has none, Tether refuses.
+  Renaming uses `RENAME_EXCL`, which never replaces anything. Drives that don't have it get an
+  empty placeholder first, and only that is replaced.
+- **Keys:** F7 and F8 are in the menu. The files handle Return, ⌘⌫ and ⇧⌘N themselves
+  (`ListFocus`), so ⌘⌫ still deletes text in the search field.
+
 ### Transfers in the Mac app
 
 **The file** of the queue is in `Application Support/<bundle identifier>`, which is in the

@@ -392,6 +392,21 @@ struct CoreTests {
         }
     }
 
+    @Test("A folder is made, renamed and deleted on a phone, and a refused name changes nothing")
+    func changing() async throws {
+        try await withPhone(files: ["a.jpg", "Trip/b.jpg"]) { phone in
+            let top = PhoneFolder(device: phone.device.id, storage: phone.storage, path: try DevicePath(text: "/"))
+            let core: any PhoneCore = phone.devices
+            try await core.createFolder(named: "New", in: top)
+            try await core.rename("New", in: top, to: "Old")
+            #expect(phone.has("Old") && !phone.has("New"))
+            await #expect(throws: ChangeError.Name(reason: .Taken)) { try await core.rename("a.jpg", in: top, to: "OLD") }
+            await #expect(throws: ChangeError.Name(reason: .Taken)) { try await core.createFolder(named: "trip", in: top) }
+            try await core.delete("Trip", in: top)
+            #expect(phone.has("a.jpg") && !phone.has("Trip"))
+        }
+    }
+
     @Test("F6 moves a file from the phone to the other pane, and F5 copies it back")
     func otherPane() async throws {
         try await withPhone(files: ["a.jpg", "b.jpg"]) { @MainActor phone in

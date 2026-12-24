@@ -46,6 +46,13 @@ struct BrowserToolbar: ToolbarContent {
             .help(BrowserText.twoPanes)
         }
         ToolbarItem(placement: .primaryAction) {
+            Button(action: browser.makeFolder) {
+                Label { Text(verbatim: ChangeText.newFolder) } icon: { Image(systemName: "folder.badge.plus") }
+            }
+            .disabled(!browser.canMakeFolder)
+            .help(Text(verbatim: ChangeText.newFolder))
+        }
+        ToolbarItem(placement: .primaryAction) {
             Button(action: browser.showImport) {
                 Label {
                     Text("Import", bundle: #bundle, comment: "Button in the toolbar that opens the dialog for importing photos and videos.")
@@ -75,6 +82,16 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut("o")
             .disabled(!pane.canOpenSelection)
+            // The files also react to the keys of the Finder, see `ListFocus`.
+            Button(action: browser.makeFolder) { Text(verbatim: ChangeText.newFolder) }
+                .keyboardShortcut(.f7, modifiers: [])
+                .disabled(!browser.canMakeFolder)
+            Button(action: browser.renameSelection) { Text(verbatim: ChangeText.rename) }
+                .disabled(!browser.canRenameSelection)
+            Button(action: browser.deleteSelection) { Text(verbatim: ChangeText.delete(onMac: pane.isOnMac)) }
+                .keyboardShortcut(.f8, modifiers: [])
+                .disabled(!browser.canDeleteSelection)
+            Divider()
             Button(action: browser.showImportIfInFront) { BrowserText.importPhotos }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(browser.importSource == nil)
@@ -184,6 +201,8 @@ private struct ViewCommands: View {
 extension KeyEquivalent {
     static let f5 = KeyEquivalent("\u{F708}")
     static let f6 = KeyEquivalent("\u{F709}")
+    static let f7 = KeyEquivalent("\u{F70A}")
+    static let f8 = KeyEquivalent("\u{F70B}")
 }
 
 @MainActor

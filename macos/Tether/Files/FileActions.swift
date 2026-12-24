@@ -24,6 +24,13 @@ struct FileActions {
     /// Copies an item to a place that the Finder has chosen.
     var deliver: ((FileItem, URL) async throws -> Void)?
 
+    /// These open a dialog first.
+    var makeFolder: (() -> Void)?
+    var rename: ((FileItem) -> Void)?
+    var delete: (([FileItem]) -> Void)?
+    /// Deleted items go to the Trash.
+    var isOnMac = false
+
     /// The menu for a click with the right button. Empty if nothing can be done.
     func menuItems(for items: [FileItem]) -> [NSMenuItem] {
         var menu: [NSMenuItem] = []
@@ -41,6 +48,16 @@ struct FileActions {
             if !menu.isEmpty { menu.append(.separator()) }
             menu.append(ActionMenuItem(title: CopyText.copyToMac) { copyToMac(items, false) })
             menu.append(ActionMenuItem(title: CopyText.moveToMac) { copyToMac(items, true) })
+        }
+        if !menu.isEmpty, rename != nil || delete != nil { menu.append(.separator()) }
+        if let rename, items.count == 1 {
+            menu.append(ActionMenuItem(title: ChangeText.rename) { rename(items[0]) })
+        }
+        if let delete, !items.isEmpty {
+            menu.append(ActionMenuItem(title: ChangeText.delete(onMac: isOnMac)) { delete(items) })
+        }
+        if let makeFolder, items.isEmpty {
+            menu.append(ActionMenuItem(title: ChangeText.newFolder) { makeFolder() })
         }
         return menu
     }
@@ -69,6 +86,22 @@ enum CopyText {
     }
 }
 
+enum ChangeText {
+    static var newFolder: String {
+        String(localized: "New Folder", bundle: #bundle, comment: "Name of a new folder at first, title of the dialog for it, and command that opens it.")
+    }
+
+    static var rename: String {
+        String(localized: "Rename…", bundle: #bundle, comment: "Menu command. It asks for a new name for the selected file or folder.")
+    }
+
+    static func delete(onMac: Bool) -> String {
+        onMac
+            ? String(localized: "Move to Trash…", bundle: #bundle, comment: "Menu command. It asks first, and then moves the selected files to the Trash.")
+            : String(localized: "Delete…", bundle: #bundle, comment: "Menu command. It asks first, and then deletes the selected files from the phone.")
+    }
+}
+
 /// A menu item with a closure.
 final class ActionMenuItem: NSMenuItem {
     private let run: () -> Void
@@ -90,6 +123,12 @@ final class ActionMenuItem: NSMenuItem {
 }
 
 extension NSEvent {
+    /// Return renames an item, as in Finder. Not again and again while it is held.
+    var isRenameShortcut: Bool {
+        type == .keyDown && !isARepeat && (specialKey == .carriageReturn || specialKey == .enter)
+            && modifierFlags.isDisjoint(with: [.command, .shift, .option, .control])
+    }
+
     /// ⌘↓ opens an item, as in Finder. The menu can only show one shortcut, ⌘O.
     var isOpenShortcut: Bool {
         type == .keyDown && specialKey == .downArrow

@@ -19,6 +19,12 @@ protocol PhoneCore: Sendable {
     /// The folder is complete only if this returns and `receive` got the last page.
     func read(_ folder: PhoneFolder, _ receive: @Sendable (FolderPage) async -> Bool) async throws
 
+    /// These change something on the phone, and throw what `DeviceSession` does.
+    func createFolder(named name: String, in folder: PhoneFolder) async throws
+    func rename(_ item: String, in folder: PhoneFolder, to name: String) async throws
+    /// Deletes a file, or a folder with everything in it, for good.
+    func delete(_ item: String, in folder: PhoneFolder) async throws
+
     /// Opens the transfer queue, whose files are in `folder`. Whatever was unfinished when
     /// the app quit goes on. Throws `QueueOpenError`.
     func openQueue(in folder: String, folders: any MacFolders) async throws -> any TransferQueue
@@ -40,6 +46,18 @@ extension DeviceManager: PhoneCore {
         for try await page in session.pages(of: folder.path, on: folder.storage) {
             guard await receive(page) else { return }
         }
+    }
+
+    func createFolder(named name: String, in folder: PhoneFolder) async throws {
+        try await open(folder.device).createFolder(named: name, in: folder.path, on: folder.storage)
+    }
+
+    func rename(_ item: String, in folder: PhoneFolder, to name: String) async throws {
+        try await open(folder.device).rename(folder.path.child(name: item), to: name, on: folder.storage)
+    }
+
+    func delete(_ item: String, in folder: PhoneFolder) async throws {
+        try await open(folder.device).delete(folder.path.child(name: item), on: folder.storage)
     }
 
     func openQueue(in folder: String, folders: any MacFolders) async throws -> any TransferQueue {

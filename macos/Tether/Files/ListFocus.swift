@@ -17,6 +17,11 @@ final class ListFocus {
     /// Goes to the other pane. Returns `false` if there is none.
     var switchPane: () -> Bool = { false }
 
+    /// These act on what is selected in this pane.
+    var makeFolder: () -> Void = {}
+    var rename: () -> Void = {}
+    var delete: () -> Void = {}
+
     /// Call this before a view moves to another window, or to none.
     func leaving(_ old: NSView, for new: NSWindow?) {
         guard let window = old.window, window !== new, window.firstResponder === old,
@@ -39,7 +44,19 @@ final class ListFocus {
     }
 
     /// Tab goes to the other pane. Shift-Tab always leaves the files, so nobody is trapped.
+    ///
+    /// ⌘⌫ and ⇧⌘N are as in the Finder. The menu shows F8 and F7, and can only have one shortcut
+    /// for each. Here, they also can't be taken away from text that is edited.
     func handles(_ event: NSEvent, in view: NSView) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if modifiers == .command, event.specialKey == .delete {
+            if !event.isARepeat { delete() }
+            return true
+        }
+        if modifiers == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "n" {
+            if !event.isARepeat { makeFolder() }
+            return true
+        }
         guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return false }
         switch event.specialKey {
         case .tab where !event.modifierFlags.contains(.shift):

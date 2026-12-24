@@ -244,6 +244,17 @@
         }
       }
     },
+    "%lld of %lld" : {
+      "comment" : "Progress while files are deleted. The variables are numbers of files and folders.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
     "%lld of %lld items couldn’t be copied completely" : {
       "comment" : "Spoken by VoiceOver when several transfers are over.",
       "localizations" : {
@@ -407,11 +418,17 @@
     "A different folder is now in this place. Choose it again if you want to use it." : {
       "comment" : "Why a folder can’t be used: it was deleted or moved, and another folder has its name."
     },
+    "A folder can’t be moved into itself." : {
+      "comment" : "Why something on a phone couldn’t be changed."
+    },
     "A newer version of Tether has saved the list of imported files. Update Tether to import." : {
       "comment" : "In the import dialog. “Tether” is the app’s name."
     },
     "A newer version of Tether has saved the list of transfers. Update Tether to use it. Nothing was changed." : {
       "comment" : "Above the list of transfers, which is empty then. “Tether” is the app’s name."
+    },
+    "An item named “%@” already exists here. Choose a different name." : {
+      "comment" : "Why a name for a file or folder is refused. The variable is the name."
     },
     "An unfinished copy. You can delete it." : {
       "comment" : "About a file that a transfer has left behind."
@@ -430,6 +447,9 @@
     },
     "Another app is using the list of imported files. Try again in a moment." : {
       "comment" : "In the import dialog."
+    },
+    "Another app is using the phone. Quit it and try again." : {
+      "comment" : "Why something on a phone couldn’t be changed."
     },
     "Another copy of Tether is open and uses the list of transfers. Quit it, then try again." : {
       "comment" : "Above the list of transfers, which is empty then. “Tether” is the app’s name."
@@ -584,11 +604,83 @@
     "Copying “%@”" : {
       "comment" : "Spoken by VoiceOver when a transfer starts. The variable is the name of a file or folder."
     },
+    "Create" : {
+      "comment" : "Button that makes a new folder."
+    },
+    "Created “%@”" : {
+      "comment" : "Spoken by VoiceOver after a folder was made. The variable is its name."
+    },
     "Date Modified" : {
       "comment" : "Column of the file list."
     },
+    "Delete" : {
+      "comment" : "Button that deletes files on a phone. They can’t be recovered."
+    },
+    "Delete %lld items?" : {
+      "comment" : "Title of a question. The variable is the number of files and folders on a phone.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld item?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld items?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Delete from device after import" : {
       "comment" : "Checkbox in the import dialog."
+    },
+    "Delete “%@”?" : {
+      "comment" : "Title of a question. The variable is the name of a file or folder on a phone."
+    },
+    "Deleted %lld items" : {
+      "comment" : "Spoken by VoiceOver after files or folders were deleted from a phone.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Deleted %lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Deleted %lld items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Deleted: %lld of %lld." : {
+      "comment" : "In a message, after an item couldn’t be deleted. The variables are numbers of files and folders.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Deleted: %1$lld of %2$lld."
+          }
+        }
+      }
+    },
+    "Delete…" : {
+      "comment" : "Menu command. It asks first, and then deletes the selected files from the phone."
     },
     "Details" : {
       "comment" : "Opens a list of the files that weren’t copied or moved completely."
@@ -635,6 +727,9 @@
     "Enclosing Folder" : {
       "comment" : "Menu command that opens the folder that the current one is in."
     },
+    "Enter a name." : {
+      "comment" : "Why a name for a file or folder is refused."
+    },
     "Everything on this device is already imported." : {
       "comment" : "In the import dialog, when there is nothing new."
     },
@@ -653,6 +748,17 @@
     "Files can’t be saved there, only read." : {
       "comment" : "Why something wasn’t copied."
     },
+    "Files deleted from “%@” on %@ can’t be recovered." : {
+      "comment" : "Warning before files on a phone are deleted. The first variable is the name of its storage, such as “Internal storage” or “SD card”, the second the name of the phone.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Files deleted from “%1$@” on %2$@ can’t be recovered."
+          }
+        }
+      }
+    },
     "Finishing work on your device…" : {
       "comment" : "Title of a message while the app waits for a phone before it quits."
     },
@@ -667,6 +773,9 @@
     },
     "Folder access" : {
       "comment" : "Heading in Settings above the folders that Tether may use."
+    },
+    "Folders go with everything in them." : {
+      "comment" : "Warning before folders are deleted."
     },
     "Forward" : {
       "comment" : "Button and menu command that undoes “Back”."
@@ -735,6 +844,9 @@
     "It has hidden files. To see them, choose “Show Hidden Files” in the View menu." : {
       "comment" : "Below “This folder is empty”. Use the same words as the menu command."
     },
+    "It isn’t there any more." : {
+      "comment" : "Why a file or folder couldn’t be changed."
+    },
     "Items you dragged to the Finder will be canceled (%lld). The originals stay on the phone." : {
       "comment" : "Text of a message before the app quits. The variable is the number of files and folders."
     },
@@ -800,6 +912,29 @@
     "Move" : {
       "comment" : "Short button below two panes. It moves the selected files to the other pane."
     },
+    "Move %lld items to the Trash?" : {
+      "comment" : "Title of a question. The variable is the number of files and folders.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Move %lld item to the Trash?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Move %lld items to the Trash?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Move to %@" : {
       "comment" : "Where a transfer goes to. The original is deleted afterwards. The variable is the name of a folder or phone."
     },
@@ -808,6 +943,49 @@
     },
     "Move to Other Pane" : {
       "comment" : "Menu command. It copies the selected files to the folder in the other half of the window, and then deletes the originals."
+    },
+    "Move to Trash" : {
+      "comment" : "Button that moves files on the Mac to the Trash."
+    },
+    "Move to Trash…" : {
+      "comment" : "Menu command. It asks first, and then moves the selected files to the Trash."
+    },
+    "Move “%@” to the Trash?" : {
+      "comment" : "Title of a question. The variable is the name of a file or folder."
+    },
+    "Moved %lld items to the Trash" : {
+      "comment" : "Spoken by VoiceOver after files or folders on the Mac were deleted.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Moved %lld item to the Trash"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Moved %lld items to the Trash"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Moved to the Trash: %lld of %lld." : {
+      "comment" : "In a message, after an item couldn’t be deleted. The variables are numbers of files and folders.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Moved to the Trash: %1$lld of %2$lld."
+          }
+        }
+      }
     },
     "Movies" : {
       "comment" : "Folder in the sidebar."
@@ -818,8 +996,17 @@
     "Name" : {
       "comment" : "Column of the file list."
     },
+    "Names can’t contain “%@”. Remove it and try again." : {
+      "comment" : "Why a name for a file or folder is refused. The variable is a character, such as a slash."
+    },
+    "Names can’t end with a dot or a space. Remove it and try again." : {
+      "comment" : "Why a name for a file or folder is refused."
+    },
     "Needs attention" : {
       "comment" : "Spoken by VoiceOver for the button “Transfers”, if something has failed or has to be answered."
+    },
+    "New Folder" : {
+      "comment" : "Name of a new folder at first, title of the dialog for it, and command that opens it."
     },
     "No folder chosen" : {
       "comment" : "In the import dialog, in place of the folder to import to."
@@ -861,6 +1048,15 @@
     },
     "Nothing was copied yet, because you chose a different folder. To save there, import again." : {
       "comment" : "In the import dialog, after the folder to save to couldn’t be used."
+    },
+    "Nothing was deleted" : {
+      "comment" : "Title of a message."
+    },
+    "Nothing was moved to the Trash" : {
+      "comment" : "Title of a message."
+    },
+    "Nothing was renamed" : {
+      "comment" : "Title of a message."
     },
     "Only one app can use the device at a time. Tether connects by itself once it’s free." : {
       "comment" : "Below “… is in use by another app”. “Tether” is the app’s name."
@@ -927,6 +1123,15 @@
     "Remove from List" : {
       "comment" : "Button of a finished transfer. The files stay."
     },
+    "Rename" : {
+      "comment" : "Title of the dialog for a new name, and its button."
+    },
+    "Renamed to “%@”" : {
+      "comment" : "Spoken by VoiceOver after an item got another name. The variable is the new name."
+    },
+    "Rename…" : {
+      "comment" : "Menu command. It asks for a new name for the selected file or folder."
+    },
     "Replace" : {
       "comment" : "Button in the conflict dialog. The file that is there is gone afterwards."
     },
@@ -963,6 +1168,9 @@
     "Several items have the same name, so it isn’t clear which one is meant. Rename one of them on the device." : {
       "comment" : "Below “Tether can’t open this folder”. The device is a phone."
     },
+    "Several items here have the same name, so Tether can’t tell which one you mean. Rename one of them on the phone first." : {
+      "comment" : "Why something on a phone couldn’t be changed. “Tether” is the app’s name."
+    },
     "Show Hidden Files" : {
       "comment" : "Command in the View menu, for files whose names start with a dot."
     },
@@ -984,6 +1192,9 @@
     "Something else with this name is in the way, and Tether never replaces it." : {
       "comment" : "Why something wasn’t copied. “Tether” is the app’s name."
     },
+    "Something in this folder changed at the same moment. Try again." : {
+      "comment" : "Why something on a phone couldn’t be changed."
+    },
     "Something is still in this folder, so it stayed." : {
       "comment" : "Why a moved folder is still in its old place."
     },
@@ -998,6 +1209,9 @@
     },
     "Sort into folders by date" : {
       "comment" : "Checkbox in the import dialog. It makes a folder for each day."
+    },
+    "Stop" : {
+      "comment" : "Button that ends deleting. Whatever is deleted already stays deleted."
     },
     "Stopping…" : {
       "comment" : "State of a transfer that was just paused or canceled."
@@ -1094,6 +1308,12 @@
     "The folder for the copy isn’t there any more." : {
       "comment" : "Why something wasn’t copied."
     },
+    "The folder wasn’t created" : {
+      "comment" : "Title of a message."
+    },
+    "The list of files changed while Tether was asking. Look at it again, then repeat this." : {
+      "comment" : "Text of a message such as “Nothing was deleted”. “Tether” is the app’s name."
+    },
     "The list of transfers can’t be opened: %@" : {
       "comment" : "Above the list of transfers, which is empty then. The variable is a technical text."
     },
@@ -1124,11 +1344,29 @@
     "The phone can’t be used right now. Connect or unlock it, and try again." : {
       "comment" : "Text of the message “Nothing was copied”."
     },
+    "The phone couldn’t describe everything in this folder, so this name may be taken. Refresh the folder and try again." : {
+      "comment" : "Why something on a phone couldn’t be changed. “Refresh” is a command in the View menu."
+    },
+    "The phone didn’t answer, so Tether doesn’t know whether this worked. Look at the folder before you try again." : {
+      "comment" : "Why something on a phone may not have been changed. “Tether” is the app’s name."
+    },
     "The phone doesn’t allow this." : {
       "comment" : "Why something wasn’t copied."
     },
+    "The phone is locked, or it doesn’t share its files. Unlock it and try again." : {
+      "comment" : "Why something on a phone couldn’t be changed."
+    },
     "The phone reported a problem: %@" : {
       "comment" : "Why something wasn’t copied. The variable is a technical text in English."
+    },
+    "The phone stopped with an error. Some of what was in the folder may be gone." : {
+      "comment" : "Why a folder on a phone wasn’t deleted completely."
+    },
+    "The phone uses a name here that Tether can’t work with." : {
+      "comment" : "Why something on a phone couldn’t be changed. “Tether” is the app’s name."
+    },
+    "The phone was disconnected. Connect it and try again." : {
+      "comment" : "Why something on a phone couldn’t be changed."
     },
     "The photos on the phone couldn’t be read. Try again." : {
       "comment" : "In the import dialog."
@@ -1145,6 +1383,9 @@
     "There are too many folders inside each other." : {
       "comment" : "Why a folder wasn’t copied completely."
     },
+    "There is a file in place of the folder now." : {
+      "comment" : "Why something on a phone couldn’t be changed."
+    },
     "There is no space left. Free up some space and try again." : {
       "comment" : "Why something wasn’t copied."
     },
@@ -1153,6 +1394,9 @@
     },
     "This Mac" : {
       "comment" : "Heading in the sidebar above the folders that the user chose. Also below the name of such a folder in the title of the window."
+    },
+    "This drive has no Trash, and Tether never deletes files on your Mac for good. Use the Finder instead." : {
+      "comment" : "Why a file on an external or network drive wasn’t deleted. “Tether” is the app’s name."
     },
     "This folder can’t be read right now. Try again later, or choose another one." : {
       "comment" : "Why a folder can’t be used: its drive reported an error or did not answer."
@@ -1172,11 +1416,26 @@
     "This folder was moved or renamed. Choose it again to keep using it." : {
       "comment" : "Why a folder can’t be used."
     },
+    "This is a storage and not a folder, so it can’t be changed." : {
+      "comment" : "Why something on a phone couldn’t be changed."
+    },
     "This may be the file that was replaced. Look at it before you delete it." : {
       "comment" : "About a file that a transfer has left behind on the Mac."
     },
+    "This name has a special meaning. Choose a different one." : {
+      "comment" : "Why a name for a file or folder is refused: it is “.” or “..”."
+    },
+    "This name is too long. Choose a shorter one." : {
+      "comment" : "Why a name for a file or folder is refused."
+    },
     "This phone can’t receive files." : {
       "comment" : "Why something wasn’t copied."
+    },
+    "This phone doesn’t let other devices do this." : {
+      "comment" : "Why something on a phone couldn’t be changed."
+    },
+    "This storage can only be read, so nothing on it can be changed." : {
+      "comment" : "Why something on a phone couldn’t be changed."
     },
     "This storage was removed" : {
       "comment" : "Title in place of the file list, when an SD card was taken out of the phone."
@@ -1250,6 +1509,9 @@
     "You can copy files from this folder, but not save files in it." : {
       "comment" : "Shown for a folder that can only be read."
     },
+    "You can put items back from the Trash." : {
+      "comment" : "Text of a question before files on the Mac are moved to the Trash."
+    },
     "You can unplug it now. To use it again, plug it back in." : {
       "comment" : "Below “… was ejected”. “It” is the phone."
     },
@@ -1267,6 +1529,9 @@
     },
     "macOS can’t list USB devices right now." : {
       "comment" : "Shown near the connected phones, or in place of them."
+    },
+    "macOS doesn’t allow this. Check in the Finder whether it is locked, or belongs to someone else." : {
+      "comment" : "Why a file or folder on the Mac couldn’t be changed."
     },
     "macOS doesn’t let Tether open this folder. Choose it again, or choose another one." : {
       "comment" : "Why a folder can’t be used. “Tether” is the app’s name."
@@ -1288,11 +1553,20 @@
     "“%@” couldn’t be copied completely" : {
       "comment" : "Spoken by VoiceOver when a transfer has failed. The variable is the name of a file or folder."
     },
+    "“%@” couldn’t be deleted" : {
+      "comment" : "Title of a message. The variable is the name of a file or folder."
+    },
+    "“%@” couldn’t be moved to the Trash" : {
+      "comment" : "Title of a message. The variable is the name of a file or folder."
+    },
     "“%@” is not connected. Connect it, or choose another folder." : {
       "comment" : "Why a folder can’t be used. The variable is the name of an external drive or a network drive."
     },
     "“%@” may have been copied before" : {
       "comment" : "Title of a dialog. The variable is the name of a file or folder."
+    },
+    "“%@” may not be deleted completely" : {
+      "comment" : "Title of a message. The variable is the name of a file or folder."
     },
     "“%@” was copied" : {
       "comment" : "Spoken by VoiceOver when a transfer is done. The variable is the name of a file or folder."

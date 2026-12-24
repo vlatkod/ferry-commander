@@ -107,6 +107,31 @@ final class StandInCore: PhoneCore {
         throw CancellationError()
     }
 
+    /// Everything that was asked for, such as “delete /DCIM a.jpg”.
+    private(set) var changes: [String] = []
+    /// Thrown for the change of the item or new name.
+    var changeErrors: [String: any Error] = [:]
+    /// Runs while the phone makes a change.
+    var whileChanging: @MainActor (String) -> Void = { _ in }
+
+    private func change(_ change: String, _ name: String) throws {
+        changes.append(change)
+        whileChanging(name)
+        if let error = changeErrors[name] { throw error }
+    }
+
+    nonisolated func createFolder(named name: String, in folder: PhoneFolder) async throws {
+        try await change("create \(folder.path.text()) \(name)", name)
+    }
+
+    nonisolated func rename(_ item: String, in folder: PhoneFolder, to name: String) async throws {
+        try await change("rename \(folder.path.text()) \(item) \(name)", name)
+    }
+
+    nonisolated func delete(_ item: String, in folder: PhoneFolder) async throws {
+        try await change("delete \(folder.path.text()) \(item)", item)
+    }
+
     nonisolated func close(_ id: DeviceId) async throws {
         try await noteClosed(id)
     }
