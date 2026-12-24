@@ -116,6 +116,8 @@ fn quitting_waits_for_a_change_and_refuses_new_ones() {
         assert_eq!((&mut delete).now_or_never(), None);
 
         phone.devices.shut_down().await;
+        // Both the change and its result, without waiting any longer.
+        assert!(!phone.folder.join("a").exists());
         assert_eq!(delete.now_or_never(), Some(Ok(())));
         assert_eq!(
             session.storages(wanted()).await,

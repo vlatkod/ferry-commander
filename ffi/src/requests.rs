@@ -57,10 +57,11 @@ impl Requests {
             .name("tether-request".into())
             .spawn(move || {
                 let result = block_on(request);
-                // It has ended before anyone hears of it. Also dropped by a panic.
-                drop(running);
                 // An error means that nobody waits any more.
                 let _ = sender.send(result);
+                // Only now, so that the result is there when `finish` returns. Also
+                // dropped by a panic.
+                drop(running);
             })
             .map_err(|_| Lost::NoThread)?;
         // The sender is only dropped without a result if the thread panicked.
