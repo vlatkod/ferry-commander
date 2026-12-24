@@ -13,6 +13,7 @@ use crate::failure::{FAILED, Failure};
 use crate::interrupt::Interrupt;
 use crate::phone::Connector;
 use crate::text::{self, printable};
+use crate::wait::Meant;
 use crate::{Options, Terminal, json, wait};
 
 pub async fn run(
@@ -24,9 +25,13 @@ pub async fn run(
     let paths = std::slice::from_ref(path);
     let mut connector = Connector::new(manager);
     let interrupt = terminal.interrupt.clone();
-    let result = wait::repeat(manager, Some(paths), options.wait, terminal, async || {
-        read(&mut connector, paths, &interrupt).await
-    })
+    let result = wait::repeat(
+        manager,
+        Meant::Paths(paths),
+        options.wait,
+        terminal,
+        async || read(&mut connector, paths, &interrupt).await,
+    )
     .await;
     connector.close().await;
 

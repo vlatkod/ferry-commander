@@ -10,6 +10,11 @@
 //!
 //! - `unplug` takes away all phones.
 //! - `go` lets the copy continue.
+//!
+//! A phone that is `late` is only connected after a line on the standard input.
+//!
+//! The import history is kept in `TETHER_TEST_SUPPORT`. Without it, `import` fails: these
+//! tests must never write to the history of whoever runs them.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -27,6 +32,11 @@ struct Phone {
     storages: Vec<Storage>,
     /// Without this ability, copies to the phone are refused.
     can_rename: bool,
+    /// Files that the phone can't describe, as paths on the storage.
+    #[serde(default)]
+    undescribable: Vec<String>,
+    #[serde(default)]
+    late: bool,
 }
 
 #[derive(Deserialize)]
@@ -52,6 +62,7 @@ impl Phone {
             serial: self.serial,
             storages: storages.collect(),
             supports_rename: self.can_rename,
+            undescribable_objects: self.undescribable,
             watch_backing_dirs: false,
             ..Default::default()
         };
@@ -69,7 +80,15 @@ fn main() -> ExitCode {
         }
     };
     let serials: Vec<_> = phones.iter().map(|phone| phone.serial.clone()).collect();
+    let (late, phones): (Vec<_>, Vec<_>) = phones.into_iter().partition(|phone| phone.late);
     let phones: Vec<_> = phones.into_iter().map(Phone::connect).collect();
+    if !late.is_empty() {
+        std::thread::spawn(move || {
+            if std::io::stdin().read_line(&mut String::new()).is_ok() {
+                late.into_iter().map(Phone::connect).for_each(drop);
+            }
+        });
+    }
 
     let mut holds = std::env::var_os("TETHER_TEST_HOLD").is_some();
     let mut on_progress = |progress: Progress| {
@@ -96,5 +115,6 @@ fn main() -> ExitCode {
         Ok("in use") => DeviceManager::stand_in("Pixel", Error::InUse),
         _ => DeviceManager::for_virtual_phones(),
     };
-    tether_cli::main_with(manager, &mut on_progress)
+    let support = std::env::var_os("TETHER_TEST_SUPPORT").map(PathBuf::from);
+    tether_cli::main_with(manager, support.as_deref(), &mut on_progress)
 }

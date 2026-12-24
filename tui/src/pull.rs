@@ -19,6 +19,7 @@ use crate::progress::Meter;
 use crate::reason::Reason;
 use crate::report::{Kind, Outcome, Record, Report};
 use crate::text::printable;
+use crate::wait::Meant;
 use crate::{CopyOptions, OnTaken, Terminal, wait};
 
 pub async fn run(
@@ -32,7 +33,7 @@ pub async fn run(
     let mut connector = Connector::new(manager);
     let result = async {
         let wait = options.common.wait;
-        let phone = wait::repeat(manager, Some(sources), wait, terminal, async || {
+        let phone = wait::repeat(manager, Meant::Paths(sources), wait, terminal, async || {
             connector.connect(sources).await
         });
         let phone = phone.await?;
@@ -43,7 +44,7 @@ pub async fn run(
     result
 }
 
-fn open_target(path: &Path) -> Result<MacFolder, Failure> {
+pub fn open_target(path: &Path) -> Result<MacFolder, Failure> {
     MacFolder::open(path).map_err(|error| {
         let reason = copy::folder_reason(path, Reason::from(&error));
         let hint = if reason.code == "not_found" {
@@ -173,6 +174,7 @@ fn unknown(place: &Place, reason: Reason, result: Outcome) -> Record {
         target: None,
         result,
         reason: Some(reason),
+        remembered: None,
     }
 }
 
@@ -217,6 +219,7 @@ fn foretell(place: &Place, target: &Path, preview: Result<PullPreview, Reason>) 
             name: file.name,
             result,
             reason,
+            remembered: None,
         });
     }
     let folders = preview.incomplete_folders;
@@ -277,6 +280,7 @@ fn done(place: &Place, target: &Path, result: Result<PullReport, PullError>) -> 
             target: copy,
             result,
             reason,
+            remembered: None,
         });
     }
     let folders = report.incomplete_folders().iter();
@@ -285,7 +289,7 @@ fn done(place: &Place, target: &Path, result: Result<PullReport, PullError>) -> 
     records
 }
 
-fn incomplete<'a>(
+pub fn incomplete<'a>(
     folders: impl Iterator<Item = (&'a DevicePath, &'a PullError)>,
     result: Outcome,
 ) -> impl Iterator<Item = Record> {
@@ -297,5 +301,6 @@ fn incomplete<'a>(
         target: None,
         result,
         reason: Some(reason.into()),
+        remembered: None,
     })
 }
