@@ -264,6 +264,89 @@ struct FileListTests {
         #expect(actions.menuItems(for: contents.shown).count == 1)
         #expect(actions.menuItems(for: items([file("a")])).isEmpty)
     }
+
+    /// What the system tells a view while something is dragged over it.
+    @MainActor
+    private final class Drag: NSObject, NSDraggingInfo {
+        let draggingPasteboard = NSPasteboard.withUniqueName()
+        var draggingLocation = NSPoint.zero
+        var draggingSource: Any?
+        var draggingSourceOperationMask: NSDragOperation = .every
+        let draggingDestinationWindow: NSWindow? = nil
+        let draggedImageLocation = NSPoint.zero
+        let draggedImage: NSImage? = nil
+        let draggingSequenceNumber = 1
+        var draggingFormation = NSDraggingFormation.default
+        var animatesToDestination = false
+        var numberOfValidItemsForDrop = 1
+        let springLoadingHighlight = NSSpringLoadingHighlight.none
+        func slideDraggedImage(to _: NSPoint) {}
+        func enumerateDraggingItems(
+            options _: NSDraggingItemEnumerationOptions, for _: NSView?, classes _: [AnyClass],
+            searchOptions _: [NSPasteboard.ReadingOptionKey: Any],
+            using _: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+        ) {}
+        func resetSpringLoading() {}
+
+        init(_ object: any NSPasteboardWriting) {
+            super.init()
+            draggingPasteboard.writeObjects([object])
+        }
+    }
+
+    @Test("Files from the Finder go to the folder under the pointer, or else to the one that is shown")
+    func dropping() async throws {
+        var dropped: [([URL], String?)] = []
+        var actions = actions
+        let contents = try await read([directory("folder"), file("a")])
+        let table = FileTable()
+        let drag = Drag(NSURL(fileURLWithPath: "/tmp/x"))
+        func validate(_ row: Int) -> NSDragOperation {
+            table.tableView(table.table, validateDrop: drag, proposedRow: row, proposedDropOperation: .on)
+        }
+        show(table, contents, actions)
+        #expect(validate(0) == [])
+        actions.copyHere = { files, item in dropped.append((files, item?.entry.name)) }
+        show(table, contents, actions)
+        // Never a move, whatever the other app offers.
+        #expect(validate(0) == .copy && validate(1) == .copy)
+        for row in [0, 1, -1] {
+            #expect(table.tableView(table.table, acceptDrop: drag, row: row, dropOperation: .on))
+        }
+        #expect(dropped.map(\.1) == ["folder", nil, nil] && dropped[0].0.map(\.lastPathComponent) == ["x"])
+
+        let grid = FileGrid()
+        show(grid, contents, actions)
+        let frame = try #require(grid.frame(ofRow: 0))
+        drag.draggingLocation = grid.grid.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
+        #expect(grid.collectionView(grid.grid, acceptDrop: drag, indexPath: IndexPath(item: 1, section: 0), dropOperation: .before))
+        #expect(dropped.last?.1 == "folder")
+
+        // Files of this window are on the phone already, and a web address is no file.
+        drag.draggingSource = table.table
+        #expect(validate(0) == [])
+        let link = Drag(try #require(NSURL(string: "https://example.com")))
+        defer { [drag, link].forEach { $0.draggingPasteboard.releaseGlobally() } }
+        #expect(table.tableView(table.table, validateDrop: link, proposedRow: 0, proposedDropOperation: .on) == [])
+    }
+
+    @Test("A dragged file has its name from the phone, and none that leads somewhere else")
+    func dragging() async throws {
+        var actions = actions
+        actions.deliver = { _, _ in throw CocoaError(.userCancelled) }
+        let table = FileTable()
+        show(table, try await read([file("a.jpg"), file("..")]), actions)
+        func promise(_ row: Int) -> FilePromise? {
+            table.tableView(table.table, pasteboardWriterForRow: row) as? FilePromise
+        }
+        let names = (0..<2).map { promise($0).map { $0.filePromiseProvider($0, fileNameForType: "") } }
+        #expect(Set(names) == ["a.jpg", nil])
+        let file = try #require(promise(0) ?? promise(1))
+        let error = await withCheckedContinuation { continuation in
+            file.filePromiseProvider(file, writePromiseTo: URL(filePath: "/nowhere")) { continuation.resume(returning: $0) }
+        }
+        #expect((error as? CocoaError)?.code == .userCancelled)
+    }
 }
 
 @MainActor
