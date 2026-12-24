@@ -10,12 +10,15 @@
 use std::collections::HashMap;
 
 use std::os::unix::fs::MetadataExt;
+use std::sync::atomic::AtomicBool;
 
 use rustix::fs::XattrFlags;
 
 use super::super::journal::Journal;
-use super::super::record::Record;
+use super::super::record::{Record, Unfinished};
 use super::*;
+use crate::follow::Mark;
+use crate::transport::SendFailure;
 
 /// What a crash leaves behind.
 struct Remains {
@@ -93,7 +96,23 @@ fn renumber(world: &World, remains: &Remains) {
     let name = world.app.file_name();
     let (mut journal, loaded) = Journal::open(&files.join("queue"), name).unwrap();
     assert_eq!(loaded.damaged, None, "{}", remains.step);
+    let change_mark = |mark: &mut Mark| {
+        if let Mark::Mac { folder, file } = mark {
+            (*folder, *file) = (change(*folder), change(*file));
+        }
+    };
+    let change_copy = |copy: &mut Unfinished| {
+        copy.mark.as_mut().map(change_mark);
+    };
     let records = loaded.records.into_iter().map(|record| match record {
+        Record::Transfer(mut saved) => {
+            saved.unfinished.iter_mut().for_each(change_copy);
+            Record::Transfer(saved)
+        }
+        Record::Mark { id, path, mut mark } => {
+            change_mark(&mut mark);
+            Record::Mark { id, path, mark }
+        }
         Record::Question { id, files } => {
             let mut files = Arc::unwrap_or_clone(files);
             for found in files.values_mut() {
@@ -133,6 +152,27 @@ fn restore(world: &World, remains: &Remains) {
         session.unwrap().storages().await
     });
     world.connect(0);
+}
+
+/// Takes a picture at each step.
+fn take_pictures(
+    world: &World,
+    pictures: Arc<Mutex<Vec<Remains>>>,
+) -> Arc<dyn Fn(&'static str) + Send + Sync> {
+    let (files, phone) = (world.files.path().to_owned(), world.phones[0].clone());
+    Arc::new(move |step| {
+        let mut pictures = pictures.lock().unwrap();
+        let copy = tempfile::tempdir().unwrap();
+        copy_folder(&files, copy.path());
+        let state = phone.state();
+        pictures.push(Remains {
+            step,
+            files: copy,
+            numbers: numbers(&files),
+            folders: state.folders.clone(),
+            contents: state.contents.clone(),
+        });
+    })
 }
 
 struct Case {
@@ -216,21 +256,7 @@ impl Case {
         queue.add(self.operation(world)).unwrap();
         queue.end();
 
-        let (files, phone) = (world.files.path().to_owned(), world.phones[0].clone());
-        let pictures = Arc::clone(&remains);
-        world.hooks.on_step = Some(Arc::new(move |step| {
-            let mut pictures = pictures.lock().unwrap();
-            let copy = tempfile::tempdir().unwrap();
-            copy_folder(&files, copy.path());
-            let state = phone.state();
-            pictures.push(Remains {
-                step,
-                files: copy,
-                numbers: numbers(&files),
-                folders: state.folders.clone(),
-                contents: state.contents.clone(),
-            });
-        }));
+        world.hooks.on_step = Some(take_pictures(world, Arc::clone(&remains)));
         world.report(0, true);
         let queue = world.open();
         let transfer = one(queue.wait_for_all(TransferState::Done));
@@ -408,5 +434,220 @@ fn a_crash_during_a_move_to_the_phone_loses_nothing() {
             on_conflict,
         }
         .check_all();
+    }
+}
+
+/// Two transfers copy files with the same name, size and date into one folder. The app is
+/// killed during the second one, when the first one had begun but copied nothing.
+struct Twins {
+    to_device: bool,
+    moves: bool,
+    on_conflict: Option<OnConflict>,
+}
+
+impl Twins {
+    /// Those of the first and of the second one.
+    fn contents() -> [Vec<u8>; 2] {
+        [vec![7; 9], vec![8; 9]]
+    }
+
+    fn new_world(&self) -> World {
+        let world = World::new();
+        let [first, second] = Self::contents();
+        if self.to_device {
+            for (path, contents) in [("1/a.jpg", first), ("2/a.jpg", second)] {
+                world.write(path, &contents);
+                let file = fs::File::options().write(true).open(world.mac(path));
+                let date = std::time::UNIX_EPOCH + Duration::from_hours(400_000);
+                file.unwrap().set_modified(date).unwrap();
+            }
+        } else {
+            let mut state = world.state();
+            state
+                .folders
+                .get_mut(&Some(1))
+                .unwrap()
+                .extend([fake_folder(3, "1"), fake_folder(4, "2")]);
+            state.put(Some(3), 31, "a.jpg", Some(DATE), &first);
+            state.put(Some(4), 41, "a.jpg", Some(DATE), &second);
+        }
+        world
+    }
+
+    fn operation(&self, world: &World, folder: &str) -> NewOperation {
+        let item = if self.to_device {
+            world.to_device(&format!("{folder}/a.jpg"))
+        } else {
+            Route::ToMac {
+                original: device_path(&format!("/DCIM/{folder}/a.jpg")),
+                kind: EntryKind::File {
+                    size: Self::contents()[0].len() as u64,
+                },
+                modified: Some(DATE),
+                into: world.mac("T"),
+            }
+        };
+        NewOperation {
+            moves: self.moves,
+            on_conflict: self.on_conflict,
+            ..copy_all(vec![item])
+        }
+    }
+
+    /// The files in the target.
+    fn copies(&self, world: &World) -> BTreeMap<String, Vec<u8>> {
+        let (files, target) = if self.to_device {
+            (world.phone_files(), "/DCIM/Camera/")
+        } else {
+            (world.mac_files(), "T/")
+        };
+        let files = files.into_iter();
+        let files = files.filter(|(path, _)| path.starts_with(target));
+        files
+            .map(|(path, contents)| (path.replace(target, ""), contents))
+            .collect()
+    }
+
+    /// The first one fails after its first note, and what it has sent can't be removed.
+    fn begin_first(&self, world: &World, queue: &Queue) {
+        let error = Error::Device {
+            detail: "expected by the test".into(),
+        };
+        {
+            let mut state = world.state();
+            state.read_error = Some(error.clone());
+            state.sending.error = Some(SendFailure::Device(error.clone()));
+            state.abilities = Some(Abilities {
+                read_only: false,
+                create_folder: true,
+                rename: true,
+                move_items: true,
+                delete: false,
+            });
+            state.sending.on_send = Some(Box::new(move |state, _| {
+                state.list_error = Some(error.clone());
+            }));
+        }
+        queue.add(self.operation(world, "1")).unwrap();
+        queue.wait_for_all(TransferState::Failed);
+        queue.wait_until_idle();
+        let mut state = world.state();
+        state.read_error = None;
+        state.sending.error = None;
+        state.sending.on_send = None;
+        state.list_error = None;
+        state.abilities = None;
+        // Some phones do that themselves when they are connected again.
+        state.folders.insert(CAMERA, Vec::new());
+    }
+
+    fn record(&self, world: &mut World) -> Vec<Remains> {
+        fs::create_dir(world.mac("T")).unwrap();
+        let remains = Arc::new(Mutex::new(Vec::new()));
+        let take = take_pictures(world, Arc::clone(&remains));
+        let is_second = Arc::new(AtomicBool::new(false));
+        let starts = Arc::clone(&is_second);
+        world.hooks.on_step = Some(Arc::new(move |step| {
+            if starts.load(Ordering::SeqCst) {
+                take(step);
+            }
+        }));
+        let queue = world.open();
+        self.begin_first(world, &queue);
+        is_second.store(true, Ordering::SeqCst);
+        queue.add(self.operation(world, "2")).unwrap();
+        queue.wait_for(|s| s.transfers[1].state == TransferState::Done);
+        is_second.store(false, Ordering::SeqCst);
+        queue.end();
+        world.hooks.on_step = None;
+        std::mem::take(&mut *remains.lock().unwrap())
+    }
+
+    fn check_all(&self) {
+        let mut world = self.new_world();
+        let mut finished = 0;
+        for remains in self.record(&mut world) {
+            for turns in [[0, 1], [1, 0]] {
+                finished += usize::from(self.check(&world, &remains, turns));
+            }
+        }
+        assert!(finished >= 2, "no crash when the copy had its name");
+    }
+
+    /// Returns whether the second one had copied its file, but hadn't noted that.
+    fn check(&self, world: &World, remains: &Remains, turns: [usize; 2]) -> bool {
+        restore(world, remains);
+        let saved = fs::read_to_string(world.queue_file()).unwrap();
+        let is_noted = saved.contains(r#"{"File":{"id""#);
+        let is_there = self.copies(world).contains_key("a.jpg");
+        let requests = |state: &State| state.reads.len() + state.sending.started;
+        let before = requests(&world.state());
+        world.source.remove(&id(0));
+        let queue = world.open();
+        let ids = queue.ids();
+        if ids.len() < 2 {
+            queue.end();
+            return false;
+        }
+        queue.pause(&ids);
+        world.report(0, true);
+        queue.0.board().update_devices(world.devices().as_ref());
+        queue.0.alarm.ring();
+        queue.wait_until_idle();
+        for turn in turns {
+            queue.resume(&ids[turn..=turn]);
+            queue.retry(&ids[turn..=turn]);
+            queue.wait_for_answer(ids[turn]);
+        }
+        queue.wait_until_idle();
+        let transfers = queue.wait_for(|_| true).transfers.clone();
+        let context = format!("'{}', {turns:?}: {transfers:?}", remains.step);
+        let copies = self.copies(world);
+        let mut done = 0;
+        for (number, transfer) in transfers.iter().enumerate() {
+            if transfer.state != TransferState::Done {
+                assert_eq!(transfer.state, TransferState::Asking, "{context}");
+                assert_eq!(transfer.outcome.copied, 0, "{context}");
+                continue;
+            }
+            done += 1;
+            let copy = one(queue.copies(transfer.id)).copy;
+            let name = copy.rsplit('/').next().unwrap();
+            let expected = &Self::contents()[number];
+            assert_eq!(copies.get(name), Some(expected), "{number}: {context}");
+        }
+        let both = self.on_conflict == Some(OnConflict::KeepBoth);
+        assert_eq!(done, if both { 2 } else { 1 }, "{context}");
+        // A transfer that waits for an answer continues what has arrived on the Mac.
+        let is_kept = |name: &&String| done == 2 || !name.starts_with(".tether-");
+        let names = copies.keys().filter(is_kept);
+        assert_eq!(names.count(), done, "{:?} {context}", copies.keys());
+        if is_there {
+            // It isn't copied again, and nobody is asked about it.
+            assert_eq!(transfers[1].state, TransferState::Done, "{context}");
+            assert_eq!(requests(&world.state()) - before, done - 1, "{context}");
+        }
+        queue.end();
+        for contents in Self::contents() {
+            let all = [world.mac_files(), world.phone_files()];
+            let mut all = all.iter().flat_map(BTreeMap::values);
+            assert!(all.any(|file| *file == contents), "{context}");
+        }
+        is_there && !is_noted
+    }
+}
+
+/// Each file is `Done` only if it was copied, and nothing is copied twice.
+#[test]
+fn after_a_crash_a_copy_counts_only_for_the_transfer_that_made_it() {
+    for to_device in [false, true] {
+        for (moves, on_conflict) in [(true, None), (false, Some(OnConflict::KeepBoth))] {
+            Twins {
+                to_device,
+                moves,
+                on_conflict,
+            }
+            .check_all();
+        }
     }
 }

@@ -17,12 +17,12 @@ use super::coordinator::Shared;
 use super::error::End;
 use super::record::{OriginalIs, SavedFile, Unfinished};
 use super::{QueueLeftover, Route, TransferError};
-use crate::follow::{Follow, Stamp, Survey, Temporary, Version};
+use crate::follow::{Follow, Mark, Stamp, Survey, Temporary, Version};
 use crate::guard::{
     DeviceCopy, Findings, Found, Guard, Ledger, Locate, Located, MacCopy, Numbers, StorageKey, Twin,
 };
 use crate::import::Place;
-use crate::mac_folder::{MacItem, Replaceable};
+use crate::mac_folder::MacItem;
 use crate::moving::delete_empty_mac_folder;
 use crate::pull::PullPlan;
 use crate::push::{Known, PushPlan};
@@ -465,8 +465,8 @@ impl Worker<'_> {
     }
 
     /// Recognises files that were complete when the app or the Mac crashed, before the
-    /// queue heard of it. When they were begun, their names were free or belonged to the
-    /// file that was to be replaced. Otherwise they wouldn't have been.
+    /// queue heard of it. Only the mark shows that this transfer has made them: another one
+    /// could have put a file with the same name, size and date there.
     fn settle(
         &self,
         job: &Job,
@@ -475,11 +475,10 @@ impl Worker<'_> {
         guard: &Guard<'_>,
     ) -> Vec<Version> {
         let mut settled = Vec::new();
-        if job.decision == Some(OnConflict::KeepBoth) {
-            return settled;
-        }
         for copy in &job.unfinished {
-            let Temporary::Mac { place } = copy.temporary else {
+            let (Temporary::Mac { place }, Some(Mark::Mac { folder: home, file })) =
+                (&copy.temporary, &copy.mark)
+            else {
                 continue;
             };
             let Some((folders, name)) = place_on_mac(original, &copy.original.path) else {
@@ -489,36 +488,31 @@ impl Worker<'_> {
                 continue;
             };
             let folder = folder.as_ref().unwrap_or(into);
-            let date = copy.original.stamp.device();
-            let old = job.answer.get(&copy.original.path);
-            let old = old.filter(|_| job.decision == Some(OnConflict::Replace));
-            let is_old = |file: &Replaceable| old.is_some_and(|old| old.is(&Found::on_mac(file)));
-            let left = folder.unfinished_names(place);
-            // The two may have traded names.
-            let has_old = left.iter().any(|name| {
-                let file = folder.replaceable(name).ok().flatten();
-                file.is_some_and(|file| is_old(&file))
-            });
-            let is_there = folder.looks_like(&name, copy.original.size, date);
-            let file = folder.replaceable(&name).ok().flatten();
-            let Some(file) = file.filter(|file| is_there && !is_old(file)) else {
+            // At the same path there can be another drive by now.
+            let Some(here) = folder.identity().ok().filter(|here| here.1 == *home) else {
                 continue;
             };
-            let Ok(place) = folder.identity() else {
+            let Some((name, file)) = folder.find_numbered(&name, *file) else {
                 continue;
             };
-            if left.len() != usize::from(has_old) {
+            // Somebody could have changed it since.
+            let is_unchanged = match copy.original.stamp.device() {
+                Some(date) => folder.looks_like(&name, copy.original.size, Some(date)),
+                None => file.version().0 == copy.original.size,
+            };
+            if !is_unchanged
+                || guard.is_known(folder, &name, &file)
+                || !self.shared.board().is_only_mark(job.id, copy)
+            {
                 continue;
             }
-            // Another transfer has put it there.
-            if guard.is_known(folder, &name, &file) {
-                continue;
-            }
-            if has_old {
+            // The two have traded names, and the replaced file is still there. Or it is
+            // another unfinished copy of the same original.
+            if !folder.unfinished_names(*place).is_empty() {
                 let path = &copy.original.path;
                 self.shared.board().keep_unfinished(job.id, path);
             }
-            let numbers = Numbers::new(place, &file);
+            let numbers = Numbers::new(here, &file);
             let copied = MacCopy {
                 into: into_path.into(),
                 folders: folders.clone(),
@@ -650,23 +644,33 @@ impl Worker<'_> {
         if let Some(names) = there
             && !names.contains_key(name)
         {
-            // It has its final name, or it was never there.
-            let seen = names.get(file).filter(|seen| {
-                !seen.is_folder
-                    && !seen.is_duplicate
-                    && seen.size == copy.original.size
-                    && !old.is_some_and(|old| old.is(&Found::on_device(seen)))
+            // It has its final name, or it was never there. Without a mark it was never
+            // complete, so a file with that name is another one.
+            let marked = match &copy.mark {
+                Some(Mark::Device { path, modified }) => {
+                    DevicePath::new(path).ok().zip(Some(*modified))
+                }
+                _ => None,
+            };
+            let seen = marked.and_then(|(path, modified)| {
+                let (parent, name) = path.split()?;
+                let seen = names.get(name).filter(|seen| {
+                    parent == into
+                        && !seen.is_folder
+                        && !seen.is_duplicate
+                        && (seen.size, seen.modified) == (copy.original.size, modified)
+                        && !old.is_some_and(|old| old.is(&Found::on_device(seen)))
+                })?;
+                Some((path.to_string(), *seen))
             });
-            let keeps_both = job.decision == Some(OnConflict::KeepBoth);
-            let path = into.child(file)?.to_string();
             let place = StorageKey::new(self.device, &job.storage);
             let ledger = Arc::clone(&self.shared.board().ledger);
-            if let Some(seen) = seen
-                && !keeps_both
+            if let Some((path, seen)) = seen
                 && !job.is_over
                 && has_original
                 // Another transfer has put it there.
                 && !ledger.has_on_device(&place, &path)
+                && self.shared.board().is_only_mark(job.id, copy)
             {
                 let copied = DeviceCopy {
                     path: path.clone(),
@@ -768,6 +772,7 @@ impl Follower<'_> {
             original,
             temporary,
             is_repeated: false,
+            mark: None,
         };
         self.shared.board().begin(self.job.id, copy);
     }
@@ -905,6 +910,10 @@ impl Follow<PulledFile> for Follower<'_> {
         true
     }
 
+    fn mark(&mut self, path: &str, mark: Mark) {
+        self.shared.board().mark(self.job.id, path.into(), mark);
+    }
+
     fn end<'a>(
         &'a mut self,
         file: &'a PulledFile,
@@ -948,6 +957,10 @@ impl Follow<PushedFile> for Follower<'_> {
     fn begin(&mut self, original: Version, temporary: Temporary) -> bool {
         self.note_begin(original, temporary);
         true
+    }
+
+    fn mark(&mut self, path: &str, mark: Mark) {
+        self.shared.board().mark(self.job.id, path.into(), mark);
     }
 
     fn end<'a>(&'a mut self, file: &'a PushedFile, _: Option<&'a MacFolder>) -> BoxFuture<'a, ()> {

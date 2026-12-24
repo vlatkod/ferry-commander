@@ -29,7 +29,7 @@ use std::sync::Arc;
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
-use crate::follow::{Alone, Follow, Stamp, Survey, Temporary, Version};
+use crate::follow::{Alone, Follow, Mark, Stamp, Survey, Temporary, Version};
 use crate::guard::{DeviceCopy, Found, Guard, Ledger, Verdict};
 use crate::mac_folder::{Copied, MacItem, Original, is_same_date, numbered, with_suffix};
 use crate::name::{fold, is_same_name, is_taken};
@@ -1395,13 +1395,14 @@ impl Job<'_> {
     }
 
     /// Finds out how a file gets its final name. Makes sure of the ID of each file
-    /// involved, and that the one to replace is still the same.
+    /// involved, and that the one to replace is still the same. Also returns the date that
+    /// the new one has on the device.
     async fn find_for_place(
         &self,
         new: &Unfinished<'_>,
         object: ObjectId,
         (name, original): (&str, &str),
-    ) -> Result<(Folder, Target), ChangeError> {
+    ) -> Result<(Folder, Target, Option<DateTime>), ChangeError> {
         let session = self.session;
         let (folder, path) = session.trace(self.request.storage, &new.into).await?;
         let names = session.names(folder).await?;
@@ -1416,7 +1417,7 @@ impl Job<'_> {
             }
         }
         match session.file(folder, object, &new.name.1).await? {
-            Some((size, _)) if size == new.size => Ok((folder, target)),
+            Some((size, entry)) if size == new.size => Ok((folder, target, entry.modified)),
             _ => Err(Error::Changed.into()),
         }
     }
@@ -1807,7 +1808,7 @@ impl Run<'_> {
         let _changing = session.changing.lock().await;
         let names = (file.name.as_str(), path);
         let lookup = || self.job.find_for_place(new, object, names);
-        let (folder, target) = session
+        let (folder, target, modified) = session
             .looked_up(lookup(), lookup())
             .await
             .map_err(|error| no_space_missing(error.into()))?;
@@ -1816,8 +1817,13 @@ impl Run<'_> {
             Target::Name(name) => (name, None),
             Target::Replace(old) => (file.name.clone(), Some(old)),
         };
-        let path = new.into.child(&name);
-        let path = path.map_err(|error| no_space_missing(error.into()))?;
+        let copy = new.into.child(&name);
+        let copy = copy.map_err(|error| no_space_missing(error.into()))?;
+        let mark = Mark::Device {
+            path: copy.to_string(),
+            modified,
+        };
+        self.follow.mark(path, mark);
         let old_left = old
             .as_ref()
             .and_then(|old| leftover(&new.into, &old.aside, LeftoverKind::Replaced));
@@ -1884,7 +1890,7 @@ impl Run<'_> {
             original,
             storage: folder.0,
             object,
-            path,
+            path: copy,
         }))
     }
 

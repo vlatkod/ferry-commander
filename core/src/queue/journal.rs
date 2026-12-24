@@ -34,11 +34,11 @@ use crate::device::stable_hash;
 use crate::mac_folder::flush;
 
 /// Has to go up with every change to a saved type. A newer version reads all older ones.
-pub(super) const VERSION: u32 = 2;
+pub(super) const VERSION: u32 = 3;
 
 const FORMAT: &str = "tether-queue";
 
-/// Far more than any real queue needs, in bytes. An import takes about 2.4 KB for each
+/// Far more than any real queue needs, in bytes. An import takes about 2.5 KB for each
 /// photo. Never written, because a larger file counts as damaged.
 const MAX_SIZE: u64 = 1024 * 1024 * 1024;
 
@@ -278,6 +278,7 @@ fn read_line(line: &str) -> Option<Record> {
         Record::Transfer(saved) => saved.is_valid().then_some(record),
         Record::Next { .. }
         | Record::Begin { .. }
+        | Record::Mark { .. }
         | Record::File { .. }
         | Record::Question { .. }
         | Record::Remove { .. } => Some(record),

@@ -20,9 +20,10 @@ use super::{
     OperationId, QuestionId, QueueApp, QueueLeftover, QueueSnapshot, Route, Transfer,
     TransferError, TransferId, TransferOutcome, TransferState,
 };
-use crate::follow::{Space, Survey, Temporary, Version};
+use crate::follow::{Mark, Space, Survey, Temporary, Version};
 use crate::guard::{Answer, DeviceCopy, Findings, Ledger, MacCopy, StorageKey};
 use crate::import::{Photo, Place};
+use crate::name::fold;
 use crate::{
     DateTime, DeviceId, DeviceSnapshot, DeviceStatus, EntryKind, ImportItem, ImportPlan,
     KeptReason, OnConflict, Progress, Stop, Storage, StorageId,
@@ -513,6 +514,11 @@ impl Board {
                 Record::Begin { id, copy } => {
                     if let Some(entry) = self.entries.get_mut(&id) {
                         entry.begin(copy);
+                    }
+                }
+                Record::Mark { id, path, mark } => {
+                    if let Some(entry) = self.entries.get_mut(&id) {
+                        entry.mark(&path, mark);
                     }
                 }
                 Record::File { id, file } => {
@@ -1116,9 +1122,14 @@ impl Board {
     }
 
     /// The file was damaged, so nobody knows any more which copies there are. No answer
-    /// from before counts, and whoever gives the next one sees what it is about.
+    /// from before counts, and whoever gives the next one sees what it is about. A path on a
+    /// device could have been used again since it was noted.
     fn ask_again(&mut self) {
         for entry in self.entries.values_mut() {
+            for copy in &mut entry.saved.unfinished {
+                copy.mark
+                    .take_if(|mark| matches!(mark, Mark::Device { .. }));
+            }
             entry.question = None;
             if entry.saved.decision == Some(OnConflict::Replace) {
                 entry.saved.decision = None;
@@ -1434,6 +1445,50 @@ impl Board {
             entry.begin(copy.clone());
             self.save(&[Record::Begin { id, copy }], false);
         }
+    }
+
+    /// Notes what recognises a complete copy that is about to get its final name. That isn't
+    /// flushed: if a power failure takes it, the user is asked about the file.
+    pub(super) fn mark(&mut self, id: u64, path: String, mark: Mark) {
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.mark(&path, mark.clone());
+            self.save(&[Record::Mark { id, path, mark }], false);
+        }
+    }
+
+    /// Whether a file that has the mark of this copy can only be this copy. If another one
+    /// has the same mark, nobody can tell, and neither of them counts from now on.
+    ///
+    /// That is rare. A device lets a transfer use a name only if it is free, so the earlier
+    /// one of two marks is out of date. On the Mac, some disks use a number again.
+    pub(super) fn is_only_mark(&mut self, id: u64, copy: &Unfinished) -> bool {
+        let place = |saved: &Saved| StorageKey::new(&saved.device, &saved.storage);
+        let Some(storage) = self.entries.get(&id).map(|entry| place(&entry.saved)) else {
+            return false;
+        };
+        let is_same = |other: &Unfinished, saved_at: &StorageKey| match (&other.mark, &copy.mark) {
+            (Some(Mark::Device { path: other, .. }), Some(Mark::Device { path, .. })) => {
+                fold(other) == fold(path) && *saved_at == storage
+            }
+            (Some(other), Some(mark)) => other == mark,
+            _ => false,
+        };
+        let mut others = Vec::new();
+        for (other, entry) in &mut self.entries {
+            if entry.saved.unfinished.is_empty() {
+                continue;
+            }
+            let saved_at = place(&entry.saved);
+            for unfinished in &mut entry.saved.unfinished {
+                let is_it = *other == id && unfinished.original.path == copy.original.path;
+                if !is_it && is_same(unfinished, &saved_at) {
+                    unfinished.mark = None;
+                    others.push(*other);
+                }
+            }
+        }
+        self.save_entries(&others);
+        others.is_empty()
     }
 
     /// Notes a copied file. Returns whether that is saved.
@@ -1758,6 +1813,13 @@ impl Entry {
             copy.is_repeated |= unfinished.len() < known;
         }
         self.saved.unfinished.push(copy);
+    }
+
+    fn mark(&mut self, path: &str, mark: Mark) {
+        let mut copies = self.saved.unfinished.iter_mut().rev();
+        if let Some(copy) = copies.find(|copy| copy.original.path == path) {
+            copy.mark = Some(mark);
+        }
     }
 }
 
