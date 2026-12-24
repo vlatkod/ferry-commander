@@ -266,6 +266,29 @@
         }
       }
     },
+    "%lld other files in the camera folder aren’t recognized as photos or videos, and stay on the device." : {
+      "comment" : "In the import dialog, about files that are not imported.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld other file in the camera folder isn’t recognized as a photo or video, and stays on the device."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld other files in the camera folder aren’t recognized as photos or videos, and stay on the device."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld photos" : {
       "comment" : "In the import dialog, how many new photos there are.",
       "localizations" : {
@@ -807,6 +830,9 @@
     "No new photos or videos in the folders that could be read." : {
       "comment" : "In the import dialog, when some folders on the phone couldn’t be read."
     },
+    "No photos or videos found on %@." : {
+      "comment" : "In the import dialog. The variable is the name of a phone."
+    },
     "No results for “%@”" : {
       "comment" : "Title in place of the file list. The variable is what the user searched for."
     },
@@ -826,6 +852,9 @@
     },
     "Nothing else to import." : {
       "comment" : "In the import dialog, when all new files are in the list of transfers already."
+    },
+    "Nothing new since the last import." : {
+      "comment" : "In the import dialog, when there is nothing new, but some files were never imported."
     },
     "Nothing was copied" : {
       "comment" : "Title of a message."
