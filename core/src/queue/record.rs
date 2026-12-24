@@ -1,0 +1,164 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What the queue saves. Every change to these types, or to a type inside them, needs a
+//! new [`VERSION`](super::journal::VERSION).
+
+use std::path::{Component, Path};
+use std::sync::Arc;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use super::{Route, TransferOutcome, TransferState};
+use crate::follow::{Temporary, Version};
+use crate::guard::{Answer, Numbers};
+use crate::{DateTime, DeviceId, KeptReason, OnConflict, Storage};
+
+/// One line of the file.
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) enum Record {
+    /// All numbers below this one may have been used.
+    Next { id: u64 },
+    /// Everything about a transfer except its finished files. Replaces what was known.
+    Transfer(Box<Saved>),
+    /// A file is about to be copied.
+    Begin { id: u64, copy: Unfinished },
+    /// A file was copied.
+    File { id: u64, file: SavedFile },
+    /// The files that a question is about.
+    Question { id: u64, files: Arc<Answer> },
+    /// The user cleared these transfers.
+    Remove { ids: Vec<u64> },
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts")]
+pub(super) struct Saved {
+    pub(super) id: u64,
+    pub(super) operation: u64,
+    #[serde(serialize_with = "save_device", deserialize_with = "load_device")]
+    pub(super) device: DeviceId,
+    /// The device's model name.
+    pub(super) device_name: Option<String>,
+    pub(super) storage: Storage,
+    pub(super) route: Arc<Route>,
+    pub(super) moves: bool,
+    /// The user is asked about conflicts.
+    pub(super) asks: bool,
+    /// What to do about them, as far as it is known.
+    pub(super) decision: Option<OnConflict>,
+    /// The number of the latest question, or 0.
+    pub(super) asked: u64,
+    pub(super) state: SavedState,
+    /// Unfinished copies that may still be there.
+    pub(super) unfinished: Vec<Unfinished>,
+    pub(super) outcome: Arc<TransferOutcome>,
+    pub(super) total_files: usize,
+    pub(super) total_bytes: u64,
+    /// Everything in the folder was moved, and it is about to be deleted itself.
+    pub(super) is_emptied: bool,
+    /// The user cleared it. It stays here because its files matter, or because something
+    /// has to be removed from the device first.
+    pub(super) is_cleared: bool,
+    /// Its copies don't have to be protected any more.
+    pub(super) is_forgotten: bool,
+}
+
+/// A copy that was begun.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Unfinished {
+    pub(super) original: Version,
+    pub(super) temporary: Temporary,
+    /// An earlier attempt was cut off, so there may be more than one file.
+    pub(super) is_repeated: bool,
+}
+
+/// What a state means after a restart. Everything that is unfinished waits again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum SavedState {
+    Waiting,
+    Paused,
+    Failed,
+    Canceled,
+    Done,
+}
+
+impl From<TransferState> for SavedState {
+    fn from(state: TransferState) -> Self {
+        match state {
+            TransferState::Queued
+            | TransferState::Asking
+            | TransferState::EarlierCopyMissing
+            | TransferState::Running
+            | TransferState::Verifying
+            | TransferState::Interrupted
+            | TransferState::Locked => Self::Waiting,
+            TransferState::Paused => Self::Paused,
+            TransferState::Failed => Self::Failed,
+            TransferState::Canceled => Self::Canceled,
+            TransferState::Done => Self::Done,
+        }
+    }
+}
+
+/// A file that has its final name at the target.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct SavedFile {
+    pub(super) original: Version,
+    /// Where the copy is: a path on the device, or the names that lead to it from the
+    /// Mac folder.
+    pub(super) copy: String,
+    /// To recognise it on the Mac.
+    pub(super) numbers: Option<Numbers>,
+    /// The date that the device gave it.
+    pub(super) modified: Option<DateTime>,
+    pub(super) original_is: OriginalIs,
+}
+
+/// What became of the original of a copied file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum OriginalIs {
+    /// Not touched, because it was only to be copied.
+    Copied,
+    /// About to be deleted. After a restart, nobody knows whether that happened.
+    Leaving,
+    Deleted,
+    Kept(KeptReason),
+}
+
+impl Saved {
+    /// The file can be damaged or changed by someone else, so what it says has to make
+    /// sense before anything is done with it.
+    pub(super) fn is_valid(&self) -> bool {
+        let numbers = [self.id, self.operation, self.asked];
+        self.id != 0 && !numbers.contains(&u64::MAX) && self.route.is_valid()
+    }
+}
+
+impl Route {
+    /// Whether every path is complete and means what it says.
+    pub(super) fn is_valid(&self) -> bool {
+        match self {
+            Self::ToMac { into, .. } => is_plain(into),
+            Self::ToDevice { original, .. } => is_plain(original) && original.file_name().is_some(),
+        }
+    }
+}
+
+/// An absolute path without `..`, which macOS and the core read in the same way.
+fn is_plain(path: &Path) -> bool {
+    path.is_absolute()
+        && path.to_str().is_some_and(|path| !path.contains('\0'))
+        && path
+            .components()
+            .all(|part| matches!(part, Component::RootDir | Component::Normal(_)))
+}
+
+fn save_device<S: Serializer>(device: &DeviceId, serializer: S) -> Result<S::Ok, S::Error> {
+    device.key().serialize(serializer)
+}
+
+fn load_device<'de, D: Deserializer<'de>>(deserializer: D) -> Result<DeviceId, D::Error> {
+    String::deserialize(deserializer).map(DeviceId::new)
+}

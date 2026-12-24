@@ -209,6 +209,16 @@ impl DeviceManager {
         }
     }
 
+    /// The device's session if it is open, and how often the device had been opened by
+    /// then. Unlike [`open`](Self::open), this never opens a device, so it can't take
+    /// back one that the user has just ejected.
+    pub(crate) async fn opened(&self, id: &DeviceId) -> (Option<Arc<Session>>, u64) {
+        let slot = self.slot(id);
+        let session = slot.session.lock().await;
+        let open = session.as_ref().filter(|session| session.is_open());
+        (open.cloned(), slot.opens.load(Ordering::Acquire))
+    }
+
     pub(crate) fn is_closed(&self, id: &DeviceId) -> bool {
         self.slot(id).is_closed.load(Ordering::Acquire)
     }

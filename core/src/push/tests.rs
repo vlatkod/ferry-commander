@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::fs::{self, File};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{MetadataExt, symlink};
 use std::pin::pin;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1659,19 +1659,30 @@ fn an_original_that_was_just_changed_is_never_deleted() {
             on_conflict: OnConflict::KeepBoth,
             ..setup()
         };
-        let now = SystemTime::now();
-        let distance = Duration::from_secs(i64::unsigned_abs(date_ahead));
-        let date = if date_ahead < 0 {
-            now - distance
-        } else {
-            now + distance
-        };
         let path = setup.mac.path().join("a.jpg");
         let file = File::options().write(true).open(path).unwrap();
-        file.set_modified(date).unwrap();
+        // The clock stands still at the moment of the change, however long all this takes.
+        let mut now = SystemTime::now();
+        loop {
+            let distance = Duration::from_secs(i64::unsigned_abs(date_ahead));
+            let date = if date_ahead < 0 {
+                now - distance
+            } else {
+                now + distance
+            };
+            file.set_modified(date).unwrap();
+            let changed = file.metadata().unwrap().ctime();
+            let changed = SystemTime::UNIX_EPOCH + Duration::from_secs(changed.unsigned_abs());
+            if changed <= now + Duration::from_secs(1) {
+                break;
+            }
+            now = changed;
+        }
+        faults::CLOCK.set(Some(now));
         faults::CLOCK_AHEAD.set(Duration::from_secs(clock_ahead));
         let copy = copy(setup.push_photo());
         faults::CLOCK_AHEAD.set(Duration::ZERO);
+        faults::CLOCK.set(None);
         let is_there = copy.has_original(&setup.from, "a.jpg".as_ref());
         assert_eq!(is_there, Ok(is_settled), "{clock_ahead} {date_ahead}");
     }

@@ -239,15 +239,15 @@ impl Shared {
 
 /// Wakes the thread.
 #[derive(Default)]
-struct Alarm {
+pub(crate) struct Alarm {
     /// Needed besides the thread's own token, which other code on the thread can
     /// use up while it waits for something else.
     rung: AtomicBool,
-    thread: OnceLock<Thread>,
+    pub(crate) thread: OnceLock<Thread>,
 }
 
 impl Alarm {
-    fn ring(&self) {
+    pub(crate) fn ring(&self) {
         self.rung.store(true, Ordering::Release);
         if let Some(thread) = self.thread.get() {
             thread.unpark();
@@ -255,7 +255,7 @@ impl Alarm {
     }
 
     /// Waits until the alarm rings or the time is over. It can return early.
-    fn wait(&self, time: Duration) {
+    pub(crate) fn wait(&self, time: Duration) {
         if !self.rung.swap(false, Ordering::AcqRel) {
             thread::park_timeout(time);
         }

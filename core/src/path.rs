@@ -4,13 +4,30 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::Error;
 
 /// An absolute path on one storage of a device, such as `/DCIM/Camera`.
 ///
 /// Names are compared exactly, including upper and lower case.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct DevicePath(String);
+
+impl TryFrom<String> for DevicePath {
+    type Error = Error;
+
+    fn try_from(path: String) -> Result<Self, Error> {
+        Self::new(&path)
+    }
+}
+
+impl From<DevicePath> for String {
+    fn from(path: DevicePath) -> Self {
+        path.to_string()
+    }
+}
 
 impl DevicePath {
     /// Reads a path. It starts with `/`, and `/` alone is the top folder. Extra

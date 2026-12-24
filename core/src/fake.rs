@@ -108,6 +108,10 @@ pub(crate) struct State {
     pub(crate) answer: Option<Result<Result<(), Error>, Error>>,
     /// What goes wrong with a change, by the number of changes before it.
     pub(crate) faults: HashMap<usize, Fault>,
+    /// The number of the storage now, instead of the usual one.
+    pub(crate) storage: Option<StorageId>,
+    /// Reading a folder fails like this. A lost connection stays lost.
+    pub(crate) list_error: Option<Error>,
     /// Free space, or 1.
     pub(crate) free: Option<u64>,
     /// How files are received.
@@ -314,11 +318,12 @@ impl Connection for FakeConnection {
             if self.state()?.refuses {
                 return Err(Error::AccessDenied);
             }
+            let id = self.state()?.storage.unwrap_or(STORAGE);
             Ok(if self.state()?.locked {
                 Vec::new()
             } else {
                 vec![Storage {
-                    id: STORAGE,
+                    id,
                     name: "Internal storage".into(),
                     removable: false,
                     capacity: 2,
@@ -338,6 +343,10 @@ impl Connection for FakeConnection {
             state.lists += 1;
             if state.locked {
                 return Err(Error::NotFound);
+            }
+            if let Some(error) = state.list_error.clone() {
+                state.broken |= error == Error::Disconnected;
+                return Err(error);
             }
             let due = state.reads_before_later == 0;
             state.reads_before_later = state.reads_before_later.saturating_sub(1);

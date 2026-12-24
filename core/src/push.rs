@@ -25,10 +25,13 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use rustix::io::Errno;
+use serde::{Deserialize, Serialize};
 
+use crate::follow::{Alone, Follow, Stamp, Survey, Temporary, Version};
+use crate::guard::{DeviceCopy, Found, Guard, Ledger, Verdict};
 use crate::mac_folder::{Copied, MacItem, Original, is_same_date, numbered, with_suffix};
 use crate::name::{fold, is_same_name, is_taken};
-use crate::pull::{MAX_DEPTH, Meter, Space};
+use crate::pull::{MAX_DEPTH, Meter};
 use crate::session::{Folder, Names, Seen, lock};
 use crate::transport::{ObjectId, SendError, SendFailure, Upload};
 use crate::{
@@ -72,6 +75,8 @@ pub struct PushReport {
     files: Vec<PushedFile>,
     incomplete_folders: Vec<IncompleteMacFolder>,
     earlier_leftovers: Vec<Leftover>,
+    /// Why it ended before every file had its turn.
+    pub(crate) ended: Option<PushError>,
 }
 
 impl PushReport {
@@ -170,6 +175,8 @@ pub struct VerifiedUpload {
     object: ObjectId,
     path: DevicePath,
     date_kept: bool,
+    /// The date that the device gives the copy.
+    pub(crate) modified: Option<DateTime>,
 }
 
 impl VerifiedUpload {
@@ -192,14 +199,52 @@ impl VerifiedUpload {
         self.original.version.size()
     }
 
-    /// Whether the original is still exactly what was copied. Ask right before
-    /// deleting it. `from` and `original` are those of the [`PushRequest`] and the
-    /// [`PushedFile`].
-    #[cfg_attr(not(test), expect(dead_code, reason = "moving files needs it"))]
+    pub(crate) fn object(&self) -> ObjectId {
+        self.object
+    }
+
+    /// Whether the original had been left alone for a while when it was copied. If not,
+    /// a change right after that could go unnoticed.
+    pub(crate) fn is_settled(&self) -> bool {
+        self.original.is_settled()
+    }
+
+    /// What was copied, with the path that the [`PushedFile`] has.
+    pub(crate) fn version(&self, original: &Path) -> Version {
+        let (seconds, nanoseconds) = self.original.version.modified();
+        Version {
+            path: original.to_string_lossy().into_owned(),
+            size: self.size(),
+            stamp: Stamp::Mac(seconds, nanoseconds),
+        }
+    }
+
+    /// Whether the original is still exactly what was copied. `from` and `original` are
+    /// those of the [`PushRequest`] and the [`PushedFile`].
+    #[cfg(test)]
     pub(crate) fn has_original(
         &self,
         from: &MacFolder,
         original: &Path,
+    ) -> Result<bool, PushError> {
+        self.with_original(from, original, |_, _| Ok(()))
+    }
+
+    /// Deletes the original if it is still exactly what was copied. Returns whether it
+    /// was.
+    pub(crate) fn delete_original(
+        &self,
+        from: &MacFolder,
+        original: &Path,
+    ) -> Result<bool, PushError> {
+        self.with_original(from, original, MacFolder::delete_file)
+    }
+
+    fn with_original(
+        &self,
+        from: &MacFolder,
+        original: &Path,
+        action: impl FnOnce(&MacFolder, &str) -> Result<(), Errno>,
     ) -> Result<bool, PushError> {
         let mut names = Vec::new();
         for part in original.components() {
@@ -219,7 +264,12 @@ impl VerifiedUpload {
                 Ok(None) | Err(_) => return Ok(false),
             };
         }
-        Ok(self.original.is_at(here.as_ref().unwrap_or(from), name)?)
+        let folder = here.as_ref().unwrap_or(from);
+        if !self.original.is_at(folder, name)? {
+            return Ok(false);
+        }
+        action(folder, name)?;
+        Ok(true)
     }
 
     /// Whether the copy has the original's modification date. Many devices give it
@@ -253,7 +303,7 @@ pub struct Leftover {
 }
 
 /// What a [`Leftover`] is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum LeftoverKind {
     /// A copy under a temporary name, usually cut off, or a tiny file that was only
@@ -398,8 +448,24 @@ impl Session {
         progress: &mut (dyn FnMut(Progress) + Send),
     ) -> Result<PushReport, PushError> {
         let _busy = self.busy();
-        let plan = plan(request, stop)?;
+        let plan = PushPlan::new(request.from, request.name, stop)?;
+        let ledger = Ledger::default();
+        let guard = Guard::alone(&ledger);
+        self.push_planned(request, plan, stop, progress, &guard, &mut Alone, None)
+            .await
+    }
 
+    /// Finds out what a copy will need on the device and what is in its way. Changes
+    /// nothing. The guard has seen the files that the user has to be asked about. Also
+    /// returns whether replaced files can be deleted.
+    pub(crate) async fn survey_push(
+        self: &Arc<Self>,
+        request: PushRequest<'_>,
+        plan: &PushPlan,
+        is_done: &(dyn Fn(&Version) -> bool + Sync),
+        guard: &Guard<'_>,
+        cache: Option<&mut Option<Known>>,
+    ) -> Result<(Survey, bool), PushError> {
         let abilities = self.abilities(request.storage).await;
         let abilities = match abilities {
             Err(Error::NotFound | Error::AccessDenied) => {
@@ -416,27 +482,52 @@ impl Session {
         if !abilities.create_folder || !abilities.rename {
             return Err(PushError::Unsupported);
         }
-        let needed = self
-            .space_on_device(request, &plan, abilities.delete)
+        let survey = self
+            .survey_device(request, &plan.0, abilities.delete, (is_done, guard), cache)
             .await?;
+        Ok((survey, abilities.delete))
+    }
+
+    /// Copies what the plan holds. With a `cache`, the names in the target folder are
+    /// taken from there, and left there for the next copy to the same folder.
+    #[expect(clippy::too_many_arguments, reason = "the queue adds three")]
+    pub(crate) async fn push_planned(
+        self: &Arc<Self>,
+        request: PushRequest<'_>,
+        plan: PushPlan,
+        stop: &Stop,
+        progress: &mut (dyn FnMut(Progress) + Send),
+        guard: &Guard<'_>,
+        follow: &mut dyn Follow<PushedFile>,
+        mut cache: Option<&mut Option<Known>>,
+    ) -> Result<PushReport, PushError> {
+        let _busy = self.busy();
+        let is_done = |file: &Version| follow.is_done(file);
+        let (survey, can_delete) = self
+            .survey_push(request, &plan, &is_done, guard, cache.as_deref_mut())
+            .await?;
+        let needed = survey.space.needed();
         self.check_space(request.storage, needed).await?;
         check_stop(stop)?;
 
+        let plan = plan.0;
         let files = || plan.iter().flat_map(|folder| &folder.files);
         let mut run = Run {
             job: Job {
                 session: self,
                 request,
                 stop,
-                can_delete: abilities.delete,
-                written: HashSet::new(),
+                can_delete,
+                guard,
             },
+            follow,
             meter: Meter::new(progress, files().map(|file| file.size)),
             used: HashSet::new(),
             left: Vec::new(),
             found: Vec::new(),
             is_first: true,
-            known: None,
+            known: cache.as_deref_mut().and_then(Option::take),
+            keeps_known: cache.is_some(),
             is_examined: false,
             ended: None,
         };
@@ -455,23 +546,30 @@ impl Session {
             copies.push(copy);
         }
         run.meter.finish();
+        report.ended = run.ended;
+        if let Some(cache) = cache {
+            *cache = run.known;
+        }
         Ok(report)
     }
 
-    /// The most free space that is needed at any time. A file that is replaced stays
-    /// until the new one is complete, and then makes room for the next.
-    async fn space_on_device(
+    /// The part of [`survey_push`](Self::survey_push) that looks at the folders. A file
+    /// that is replaced stays until the new one is complete, and then makes room for the
+    /// next.
+    async fn survey_device(
         self: &Arc<Self>,
         request: PushRequest<'_>,
         plan: &[PlannedFolder],
         can_delete: bool,
-    ) -> Result<u64, PushError> {
+        (is_done, guard): (&(dyn Fn(&Version) -> bool + Sync), &Guard<'_>),
+        mut cache: Option<&mut Option<Known>>,
+    ) -> Result<Survey, PushError> {
         let into = self.looked_up(
             async { Ok(self.trace(request.storage, request.into).await?.0) },
             async { Ok(self.trace(request.storage, request.into).await?.0) },
         );
         let into = into.await?;
-        let mut space = Space::default();
+        let mut survey = Survey::default();
         let mut there: Vec<Option<Arc<Names>>> = Vec::with_capacity(plan.len());
         for folder in plan {
             let here = match (folder.names.last(), folder.parent) {
@@ -484,7 +582,17 @@ impl Session {
             let names = match here {
                 // Both files are kept, so it doesn't matter what is there.
                 Some(here) if request.on_conflict != OnConflict::KeepBoth => {
-                    self.names(here).await?
+                    let known = cache.as_deref().and_then(Option::as_ref);
+                    let known = known.filter(|known| known.folder == here);
+                    if let Some(known) = known {
+                        Some(Arc::clone(&known.names))
+                    } else {
+                        let names = self.names(here).await?;
+                        if let (Some(cache), Some(names)) = (cache.as_deref_mut(), &names) {
+                            *cache = Some(Known::new(here, Arc::clone(names)));
+                        }
+                        names
+                    }
                 }
                 _ => None,
             };
@@ -493,31 +601,133 @@ impl Session {
                 same.entry(fold(name)).or_default().push((name, *seen));
             }
             let mut used = HashSet::new();
+            let path = folder
+                .names
+                .iter()
+                .try_fold(request.into.clone(), |path, name| path.child(name));
             for file in &folder.files {
+                if is_done(&folder.version(file)) {
+                    continue;
+                }
                 let name = fold(&file.name);
                 let same = same.get(&name).map_or(&[][..], Vec::as_slice);
                 // The second of two files with the same name isn't copied.
                 if request.on_conflict != OnConflict::KeepBoth && !used.insert(name) {
                     continue;
                 }
+                let original = folder.version(file).path;
                 let freed = match (request.on_conflict, same) {
                     (_, []) | (OnConflict::KeepBoth, _) => 0,
-                    (OnConflict::Skip, _) => continue,
-                    (OnConflict::Replace, same) => match file_to_replace(same, &file.name) {
-                        Ok((_, seen)) if can_delete => seen.size,
-                        Ok(_) => 0,
-                        Err(_) => continue,
-                    },
+                    (OnConflict::Skip, same) => {
+                        see(guard, same, &file.name, &original);
+                        survey.add_conflict(&original);
+                        continue;
+                    }
+                    (OnConflict::Replace, same) => {
+                        let Ok((old, seen)) = file_to_replace(same, &file.name) else {
+                            continue;
+                        };
+                        let old = path.as_ref().ok().and_then(|path| path.child(old).ok());
+                        let Some(old) = old else {
+                            continue;
+                        };
+                        match guard.verdict_on_device(&old.to_string(), &original, &seen) {
+                            Verdict::Replace => {}
+                            // It fails later, and says why.
+                            Verdict::Keep => continue,
+                            Verdict::Ask | Verdict::Missing => survey.add_conflict(&original),
+                        }
+                        if can_delete { seen.size } else { 0 }
+                    }
                 };
-                space.add(file.size, freed);
+                survey.space.add(file.size, freed);
             }
             there.push(names);
         }
-        Ok(space.needed())
+        Ok(survey)
+    }
+
+    /// Removes a file that an interrupted copy has left, and returns whether it is gone.
+    /// `name` has to be one that this Mac made up for a copy: nobody else can.
+    pub(crate) async fn remove_unfinished(
+        self: &Arc<Self>,
+        storage: StorageId,
+        into: &DevicePath,
+        name: &str,
+    ) -> Result<bool, Error> {
+        if !is_temporary(name) {
+            return Ok(false);
+        }
+        let _changing = self.changing.lock().await;
+        let folder = match self.find_folder(storage, into).await {
+            // The file is gone with its folder. But a phone that was just locked may
+            // answer like this too.
+            Err(Error::NotFound) => {
+                self.storages().await?;
+                return Ok(true);
+            }
+            folder => folder?,
+        };
+        let Some(names) = self.names(folder).await? else {
+            return Ok(false);
+        };
+        let Some(seen) = names.get(name) else {
+            return Ok(true);
+        };
+        if seen.is_folder || seen.is_duplicate {
+            return Ok(false);
+        }
+        Ok(self.remove(folder, Some(seen.object), name, |_| true).await)
+    }
+
+    /// Looks for a file that an interrupted copy has renamed in order to replace it, and
+    /// gives it its name back if that is free. `name` is that of the copy, and `old` what
+    /// the user has decided about. Returns what still has another name.
+    pub(crate) async fn restore_replaced(
+        self: &Arc<Self>,
+        storage: StorageId,
+        into: &DevicePath,
+        name: &str,
+        old: &Found,
+    ) -> Result<Vec<Leftover>, Error> {
+        let _changing = self.changing.lock().await;
+        let folder = match self.find_folder(storage, into).await {
+            Err(Error::NotFound) => return Ok(Vec::new()),
+            folder => folder?,
+        };
+        let Some(names) = self.names(folder).await? else {
+            return Ok(Vec::new());
+        };
+        let asides = names.iter().filter_map(|(aside, seen)| {
+            let before = name_before(aside)?;
+            let is_it = is_same_name(&before, name) && !seen.is_folder;
+            is_it.then_some((aside.as_str(), before, *seen))
+        });
+        let asides: Vec<_> = asides.collect();
+        // Anyone could have used such a name, so the file has to be the right one too.
+        if let [(aside, before, seen)] = &asides[..]
+            && !seen.is_duplicate
+            && old.is(&Found::on_device(seen))
+            && !is_taken(before, names.keys().map(String::as_str))
+        {
+            let renamed = self
+                .rename_file(folder, seen.object, seen.size, aside, before)
+                .await;
+            if matches!(renamed, Renamed::Yes(_)) {
+                return Ok(Vec::new());
+            }
+        }
+        let left = asides.iter();
+        let left = left.filter_map(|(aside, ..)| leftover(into, aside, LeftoverKind::Replaced));
+        Ok(left.collect())
     }
 
     /// Asks the device for its free space now.
-    async fn check_space(&self, storage: StorageId, needed: u64) -> Result<(), PushError> {
+    pub(crate) async fn check_space(
+        &self,
+        storage: StorageId,
+        needed: u64,
+    ) -> Result<(), PushError> {
         let storages = self.storages().await?;
         let storage = storages.iter().find(|found| found.id == storage);
         let available = storage.ok_or(Error::NotFound)?.free;
@@ -546,7 +756,7 @@ impl Session {
 
     /// Asks the device about an object by its ID. Returns `None` unless it is a file
     /// with this name in this folder.
-    async fn file(
+    pub(crate) async fn file(
         &self,
         folder: Folder,
         object: ObjectId,
@@ -655,9 +865,61 @@ struct PlannedFolder {
 struct PlannedFile {
     name: String,
     size: u64,
+    /// Seconds and nanoseconds.
+    modified: (i64, i64),
+}
+
+/// What a copy to the device consists of. Each folder comes after the one it is in.
+pub(crate) struct PushPlan(Vec<PlannedFolder>);
+
+impl PushPlan {
+    /// Finds everything on the Mac that is to be copied.
+    pub(crate) fn new(from: &MacFolder, name: &str, stop: &Stop) -> Result<Self, PushError> {
+        plan(from, name, stop).map(Self)
+    }
+
+    /// The number of files, and their bytes.
+    pub(crate) fn total(&self) -> (usize, u64) {
+        let files = self.0.iter().flat_map(|folder| &folder.files);
+        files.fold((0, 0), |(files, bytes), file| {
+            (files + 1, bytes.saturating_add(file.size))
+        })
+    }
+
+    /// The copied folders, seen from [`PushRequest::from`].
+    pub(crate) fn paths(&self) -> Vec<PathBuf> {
+        let copied = self.0.iter().filter(|folder| !folder.names.is_empty());
+        copied.map(PlannedFolder::path).collect()
+    }
+}
+
+/// The names in a folder on the device, as last read.
+pub(crate) struct Known {
+    folder: Folder,
+    names: Arc<Names>,
+    /// What earlier copies left there has been reported.
+    is_reported: bool,
+}
+
+impl Known {
+    fn new(folder: Folder, names: Arc<Names>) -> Self {
+        Self {
+            folder,
+            names,
+            is_reported: false,
+        }
+    }
 }
 
 impl PlannedFolder {
+    fn version(&self, file: &PlannedFile) -> Version {
+        Version {
+            path: self.path().join(&file.name).to_string_lossy().into_owned(),
+            size: file.size,
+            stamp: Stamp::Mac(file.modified.0, file.modified.1),
+        }
+    }
+
     fn path(&self) -> PathBuf {
         self.names.iter().collect()
     }
@@ -686,8 +948,7 @@ fn open_mac_folder(from: &MacFolder, names: &[String]) -> Result<Option<MacFolde
 }
 
 /// Finds everything on the Mac that is to be copied.
-fn plan(request: PushRequest<'_>, stop: &Stop) -> Result<Vec<PlannedFolder>, PushError> {
-    let PushRequest { from, name, .. } = request;
+fn plan(from: &MacFolder, name: &str, stop: &Stop) -> Result<Vec<PlannedFolder>, PushError> {
     // Anything else would lead somewhere else.
     if matches!(name, "" | "." | "..") || name.contains(['/', '\0']) {
         return Err(PushError::OriginalMissing);
@@ -751,10 +1012,11 @@ fn plan_item(
         MacItem::Special => LeftOut::Special,
         MacItem::File { .. } if name == ".DS_Store" || name.starts_with("._") => LeftOut::MacOnly,
         MacItem::File { .. } if is_temporary(name) => LeftOut::Unfinished,
-        MacItem::File { size } => {
+        MacItem::File { size, modified } => {
             folder.files.push(PlannedFile {
                 name: name.into(),
                 size,
+                modified,
             });
             return Ok(());
         }
@@ -804,6 +1066,21 @@ fn old_name(name: &str, number: u32) -> String {
     with_suffix(name, &suffix, MAX_NAME)
 }
 
+/// The name that a file had before it got this [`old_name`]. `None` if that isn't certain.
+fn name_before(aside: &str) -> Option<String> {
+    let (start, rest) = aside.rsplit_once(".tether-old")?;
+    let digits = rest.strip_prefix('-').map_or("", |rest| {
+        let end = rest.find(|c: char| !c.is_ascii_digit());
+        &rest[..end.unwrap_or(rest.len())]
+    });
+    let (number, end) = match digits.parse() {
+        Ok(number) => (number, &rest[1 + digits.len()..]),
+        Err(_) => (1, rest),
+    };
+    let name = format!("{start}{end}");
+    (old_name(&name, number) == aside).then_some(name)
+}
+
 /// Recognises what an earlier copy has left.
 fn recognise(name: &str) -> Option<LeftoverKind> {
     // `mtp-rs` creates and deletes such a file to try out whether dates are kept.
@@ -840,6 +1117,14 @@ fn file_to_replace<'a>(same: &[(&'a str, Seen)], name: &str) -> Result<(&'a str,
     }
 }
 
+/// Notes what the next question is about.
+fn see(guard: &Guard<'_>, same: &[(&str, Seen)], name: &str, original: &str) {
+    // Anything else is never replaced.
+    if let Ok((_, seen)) = file_to_replace(same, name) {
+        guard.see(original, Found::on_device(&seen));
+    }
+}
+
 /// The folder to use for `name`, under the name that the device has for it. Folders
 /// that are only similar aren't mixed.
 fn same_folder<'a>(names: &'a Names, name: &str) -> Result<Option<(&'a str, Seen)>, NameError> {
@@ -860,6 +1145,7 @@ fn same_folder<'a>(names: &'a Names, name: &str) -> Result<Option<(&'a str, Seen
 
 /// How a file gets its final name.
 enum Target {
+    /// It isn't copied now.
     Skip,
     /// The name is free.
     Name(String),
@@ -869,7 +1155,7 @@ enum Target {
 
 /// A file on the device that is to be replaced.
 struct Old {
-    object: ObjectId,
+    seen: Seen,
     name: String,
     /// What it is called until it is deleted.
     aside: String,
@@ -880,7 +1166,7 @@ fn target(
     names: &Names,
     name: &str,
     on_conflict: OnConflict,
-    is_written: impl Fn(&str) -> bool,
+    verdict: impl Fn(&str, &Seen) -> Verdict,
 ) -> Result<Target, NameError> {
     let same = same_names(names, name);
     let free = |made: fn(&str, u32) -> String, first: u32, name: &str| {
@@ -898,11 +1184,13 @@ fn target(
         }
         (OnConflict::Replace, same) => {
             let (old, seen) = file_to_replace(same, name)?;
-            if is_written(old) {
-                return Err(NameError::Taken);
+            match verdict(old, &seen) {
+                Verdict::Replace => {}
+                Verdict::Keep => return Err(NameError::Taken),
+                Verdict::Ask | Verdict::Missing => return Ok(Target::Skip),
             }
             Ok(Target::Replace(Old {
-                object: seen.object,
+                seen,
                 name: old.into(),
                 aside: free(old_name, 1, old)?,
             }))
@@ -916,14 +1204,13 @@ struct Job<'a> {
     request: PushRequest<'a>,
     stop: &'a Stop,
     can_delete: bool,
-    /// The copies made so far, in the form that [`fold`] gives. Replacing one of them
-    /// would lose a file.
-    written: HashSet<String>,
+    guard: &'a Guard<'a>,
 }
 
 /// A running copy.
 struct Run<'a> {
     job: Job<'a>,
+    follow: &'a mut dyn Follow<PushedFile>,
     meter: Meter<'a>,
     /// The folders on the device that a Mac folder was copied to, in the form that
     /// [`fold`] gives. Two Mac folders must not be mixed into one.
@@ -937,7 +1224,9 @@ struct Run<'a> {
     /// The names in the current folder as last read, with the copies made since.
     /// They only show early what is in the way. Reading a large folder can take
     /// minutes, so it is done once more per file, and only right before renaming.
-    known: Option<(Folder, Arc<Names>)>,
+    known: Option<Known>,
+    /// They stay known for the next copy.
+    keeps_known: bool,
     /// The device has been asked whether it still answers after the last error.
     is_examined: bool,
     /// Why nothing else can be copied.
@@ -992,20 +1281,20 @@ impl Job<'_> {
     async fn find_for_send(
         &self,
         into: &DevicePath,
-        name: &str,
+        (name, original): (&str, &str),
         temporary: &str,
-        known: Option<&(Folder, Arc<Names>)>,
+        known: Option<&Known>,
     ) -> Result<(Folder, Arc<Names>, bool), ChangeError> {
         let session = self.session;
         let (folder, path) = session.trace(self.request.storage, into).await?;
         let names = match known {
-            Some((known, names)) if *known == folder => Arc::clone(names),
+            Some(known) if known.folder == folder => Arc::clone(&known.names),
             _ => {
                 let names = session.names(folder).await?;
                 names.ok_or(ChangeError::IncompleteFolder)?
             }
         };
-        let target = self.target(&names, into, name)?;
+        let target = self.target(&names, into, name, original)?;
         if is_taken(temporary, names.keys().map(String::as_str)) {
             return Err(NameError::Taken.into());
         }
@@ -1013,10 +1302,22 @@ impl Job<'_> {
         Ok((folder, names, matches!(target, Target::Skip)))
     }
 
-    fn target(&self, names: &Names, into: &DevicePath, name: &str) -> Result<Target, NameError> {
-        target(names, name, self.request.on_conflict, |old| {
-            let path = into.child(old).map(|path| fold(&path.to_string()));
-            path.is_ok_and(|path| self.written.contains(&path))
+    /// `original` is the path of the original as in its [`Version`].
+    fn target(
+        &self,
+        names: &Names,
+        into: &DevicePath,
+        name: &str,
+        original: &str,
+    ) -> Result<Target, NameError> {
+        let guard = self.guard;
+        if self.request.on_conflict == OnConflict::Skip {
+            see(guard, &same_names(names, name), name, original);
+        }
+        target(names, name, self.request.on_conflict, |old, seen| {
+            into.child(old).map_or(Verdict::Keep, |path| {
+                guard.verdict_on_device(&path.to_string(), original, seen)
+            })
         })
     }
 
@@ -1032,33 +1333,35 @@ impl Job<'_> {
         problem
     }
 
-    /// Finds out how a file gets its final name, and the size of the file that it
-    /// replaces. Makes sure of the ID of each file involved.
+    /// Finds out how a file gets its final name. Makes sure of the ID of each file
+    /// involved, and that the one to replace is still the same.
     async fn find_for_place(
         &self,
         new: &Unfinished<'_>,
         object: ObjectId,
-        name: &str,
-    ) -> Result<(Folder, Target, u64), ChangeError> {
+        (name, original): (&str, &str),
+    ) -> Result<(Folder, Target), ChangeError> {
         let session = self.session;
         let (folder, path) = session.trace(self.request.storage, &new.into).await?;
         let names = session.names(folder).await?;
         let names = names.ok_or(ChangeError::IncompleteFolder)?;
-        let target = self.target(&names, &new.into, name)?;
+        let target = self.target(&names, &new.into, name, original)?;
         session.confirm(&path).await?;
-        let mut old_size = 0;
         if let Target::Replace(old) = &target {
-            let found = session.file(folder, old.object, &old.name).await?;
-            old_size = found.ok_or(Error::Changed)?.0;
+            let found = session.file(folder, old.seen.object, &old.name).await?;
+            let (size, entry) = found.ok_or(Error::Changed)?;
+            if (size, entry.modified) != (old.seen.size, old.seen.modified) {
+                return Err(Error::Changed.into());
+            }
         }
         match session.file(folder, object, &new.name.1).await? {
-            Some((size, _)) if size == new.size => Ok((folder, target, old_size)),
+            Some((size, _)) if size == new.size => Ok((folder, target)),
             _ => Err(Error::Changed.into()),
         }
     }
 
     /// Gives a file that was to be replaced its name back. Returns whether it has it.
-    async fn put_back(&self, folder: Folder, old: &Old, size: u64) -> bool {
+    async fn put_back(&self, folder: Folder, old: &Old) -> bool {
         // Something else could have taken the name by now.
         let Ok(Some(names)) = self.session.names(folder).await else {
             return false;
@@ -1068,7 +1371,13 @@ impl Job<'_> {
         }
         let renamed = self
             .session
-            .rename_file(folder, old.object, size, &old.aside, &old.name)
+            .rename_file(
+                folder,
+                old.seen.object,
+                old.seen.size,
+                &old.aside,
+                &old.name,
+            )
             .await;
         matches!(renamed, Renamed::Yes(_))
     }
@@ -1100,6 +1409,7 @@ impl Run<'_> {
         if !folder.names.is_empty() && !into.as_ref().map_or(true, is_new) {
             into = Err(NameError::Taken.into());
         }
+        let versions: Vec<_> = folder.files.iter().map(|f| folder.version(f)).collect();
         // Reported for the folder too, because it may have no files.
         let mut problems = folder.problems;
         problems.extend(from.as_ref().err().cloned());
@@ -1111,17 +1421,25 @@ impl Run<'_> {
             });
         }
         for (original, result) in folder.decided {
-            report.files.push(PushedFile {
+            let file = PushedFile {
                 original,
                 result,
                 leftovers: Vec::new(),
-            });
+            };
+            self.follow.end(&file, None).await;
+            report.files.push(file);
         }
 
         self.is_first = true;
-        self.known = None;
-        for file in folder.files {
+        if !self.keeps_known {
+            self.known = None;
+        }
+        for (file, version) in folder.files.into_iter().zip(versions) {
             self.meter.start_file(file.size);
+            if self.follow.is_done(&version) {
+                self.meter.end_file();
+                continue;
+            }
             self.is_examined = false;
             let result = match (&from, &into, &self.ended) {
                 (_, _, Some(error)) | (Err(error), _, None) | (_, Err(error), None) => {
@@ -1129,12 +1447,16 @@ impl Run<'_> {
                 }
                 (Ok(from), Ok(into), None) => {
                     let from = from.as_ref().unwrap_or(self.job.request.from);
-                    self.push_file(from, &file, into).await
+                    self.push_file(from, &file, version, into).await
                 }
             };
             let result = match result {
                 Ok(Some(copy)) => {
-                    self.job.written.insert(fold(&copy.path.to_string()));
+                    self.job.guard.add_on_device(DeviceCopy {
+                        path: copy.path.to_string(),
+                        size: copy.size(),
+                        modified: copy.modified,
+                    });
                     PushResult::Complete(copy)
                 }
                 Ok(None) => PushResult::Skipped,
@@ -1143,12 +1465,14 @@ impl Run<'_> {
                     PushResult::NotCopied(self.examine(error, 0).await)
                 }
             };
-            self.meter.end_file();
-            report.files.push(PushedFile {
+            let file = PushedFile {
                 original: path.join(file.name),
                 result,
                 leftovers: std::mem::take(&mut self.left),
-            });
+            };
+            self.follow.end(&file, None).await;
+            self.meter.end_file();
+            report.files.push(file);
         }
         report.earlier_leftovers.append(&mut self.found);
     }
@@ -1227,6 +1551,7 @@ impl Run<'_> {
         &mut self,
         from: &MacFolder,
         file: &PlannedFile,
+        version: Version,
         into: &DevicePath,
     ) -> Result<Option<VerifiedUpload>, PushError> {
         check_stop(self.job.stop)?;
@@ -1235,15 +1560,23 @@ impl Run<'_> {
         let mut original = original.ok_or(PushError::OriginalMissing)?;
 
         let session = self.job.session;
+        let path = version.path.clone();
         let mut unfinished = None;
         let result = async {
             let is_sent = self
-                .send(from, file, &mut original, into, session, &mut unfinished)
+                .send(
+                    (from, file, version),
+                    &mut original,
+                    into,
+                    session,
+                    &mut unfinished,
+                )
                 .await?;
             if !is_sent {
                 return Ok(None);
             }
-            self.place(file, original.copied(), &mut unfinished).await
+            self.place((file, &path), original.copied(), &mut unfinished)
+                .await
         };
         let result = result.await;
         let result = match result {
@@ -1261,10 +1594,10 @@ impl Run<'_> {
     ///
     /// `unfinished` is set as soon as the device may have something. An error comes
     /// with the number of bytes that weren't sent.
+    #[expect(clippy::too_many_lines, reason = "its steps share the lock")]
     async fn send<'a>(
         &mut self,
-        from: &MacFolder,
-        file: &PlannedFile,
+        (from, file, version): (&MacFolder, &PlannedFile, Version),
         original: &mut Original,
         into: &DevicePath,
         session: &'a Arc<Session>,
@@ -1286,23 +1619,38 @@ impl Run<'_> {
         let name = &temporary.1.clone();
         let changing = session.changing.lock().await;
         let known = self.known.as_ref();
-        let lookup = || self.job.find_for_send(into, &file.name, name, known);
+        let names = (file.name.as_str(), version.path.as_str());
+        let lookup = || self.job.find_for_send(into, names, name, known);
         let (folder, names, is_skipped) = session
             .looked_up(lookup(), lookup())
             .await
             .map_err(|error| nothing_sent(error.into()))?;
-        if std::mem::take(&mut self.is_first) {
+        let is_reported = match &self.known {
+            Some(known) if known.folder == folder => known.is_reported,
+            _ => false,
+        };
+        if std::mem::take(&mut self.is_first) && !is_reported {
             let sending = lock(&session.sending);
             let others = names.keys().filter(|name| !sending.contains(*name));
             self.found
                 .extend(others.filter_map(|name| leftover(into, name, recognise(name)?)));
         }
-        self.known = Some((folder, names));
+        self.known = Some(Known {
+            is_reported: true,
+            ..Known::new(folder, names)
+        });
         if is_skipped {
             return Ok(false);
         }
         space.map_err(nothing_sent)?;
 
+        let place = Temporary::Device {
+            folder: into.to_string(),
+            name: name.clone(),
+        };
+        if !self.follow.begin(version, place) {
+            return Err(nothing_sent(PushError::OriginalChanged));
+        }
         let unfinished = unfinished.insert(Unfinished {
             folder,
             into: into.clone(),
@@ -1338,7 +1686,7 @@ impl Run<'_> {
                 .map_err(|error| failed(error, unfinished, size - sent))?;
             changing = None;
             sent += len;
-            self.meter.advance(sent);
+            self.meter.advance(sent, len);
             match original.read((size - sent).min(PIECE)) {
                 Ok(next) => piece = next,
                 Err(error) => {
@@ -1380,7 +1728,7 @@ impl Run<'_> {
     /// case as long as the old file is where it was.
     async fn place(
         &mut self,
-        file: &PlannedFile,
+        (file, path): (&PlannedFile, &str),
         original: Copied,
         unfinished: &mut Option<Unfinished<'_>>,
     ) -> Result<Option<VerifiedUpload>, (PushError, u64)> {
@@ -1394,8 +1742,9 @@ impl Run<'_> {
         };
         check_stop(self.job.stop).map_err(no_space_missing)?;
         let _changing = session.changing.lock().await;
-        let lookup = || self.job.find_for_place(new, object, &file.name);
-        let (folder, target, old_size) = session
+        let names = (file.name.as_str(), path);
+        let lookup = || self.job.find_for_place(new, object, names);
+        let (folder, target) = session
             .looked_up(lookup(), lookup())
             .await
             .map_err(|error| no_space_missing(error.into()))?;
@@ -1412,7 +1761,13 @@ impl Run<'_> {
 
         if let Some(old) = &old {
             let renamed = session
-                .rename_file(folder, old.object, old_size, &old.name, &old.aside)
+                .rename_file(
+                    folder,
+                    old.seen.object,
+                    old.seen.size,
+                    &old.name,
+                    &old.aside,
+                )
                 .await;
             match renamed {
                 Renamed::Yes(_) => {}
@@ -1432,7 +1787,7 @@ impl Run<'_> {
             Renamed::Yes(entry) => entry,
             Renamed::No(error) => {
                 if let Some(old) = &old
-                    && !self.job.put_back(folder, old, old_size).await
+                    && !self.job.put_back(folder, old).await
                 {
                     self.left.extend(old_left);
                     self.left.extend(new.leftover(LeftoverKind::Unnamed));
@@ -1447,22 +1802,22 @@ impl Run<'_> {
                 return Err(no_space_missing(error.into()));
             }
         };
-        let new_size = new.size;
         *unfinished = None;
 
         if let Some(old) = &old {
-            let object = self.job.can_delete.then_some(old.object);
-            let is_size = |size| size == old_size;
+            let object = self.job.can_delete.then_some(old.seen.object);
+            let is_size = |size| size == old.seen.size;
             let is_gone = session.remove(folder, object, &old.aside, is_size).await;
             if !is_gone {
                 self.left.extend(old_left);
             }
         }
-        self.note_copy(&name, object, new_size, old.as_ref());
+        self.note_copy(&name, object, &entry, old.as_ref());
         let is_kept = |sent: DateTime| entry.modified.is_some_and(|now| is_same_date(sent, now));
         let date = original.version.date();
         Ok(Some(VerifiedUpload {
             date_kept: date.is_some_and(is_kept),
+            modified: entry.modified,
             original,
             storage: folder.0,
             object,
@@ -1472,16 +1827,20 @@ impl Run<'_> {
 
     /// Adds a copy to the names that are known. A replaced file that couldn't be
     /// deleted needs no mention, because its name is only looked up when renaming.
-    fn note_copy(&mut self, name: &str, object: ObjectId, size: u64, old: Option<&Old>) {
-        if let Some((_, names)) = &mut self.known {
-            let names = Arc::make_mut(names);
+    fn note_copy(&mut self, name: &str, object: ObjectId, entry: &Entry, old: Option<&Old>) {
+        if let Some(known) = &mut self.known {
+            let names = Arc::make_mut(&mut known.names);
             if let Some(old) = old {
                 names.remove(&old.name);
             }
             let seen = Seen {
                 object,
                 is_folder: false,
-                size,
+                size: match entry.kind {
+                    EntryKind::File { size } => size,
+                    EntryKind::Folder => 0,
+                },
+                modified: entry.modified,
                 is_duplicate: false,
             };
             names.insert(name.into(), seen);

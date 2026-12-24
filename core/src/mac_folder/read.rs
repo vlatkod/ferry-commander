@@ -12,7 +12,7 @@ use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jiff::tz::TimeZone;
-use rustix::fs::{Dir, FileType, Mode, OFlags};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 
 use super::{MacFolder, local_time, system_time};
@@ -23,6 +23,8 @@ use crate::DateTime;
 pub(crate) enum MacItem {
     File {
         size: u64,
+        /// Seconds and nanoseconds.
+        modified: (i64, i64),
     },
     Folder,
     /// A symbolic link.
@@ -54,12 +56,69 @@ impl MacFolder {
             stat.map(|stat| match FileType::from_raw_mode(stat.st_mode) {
                 FileType::RegularFile => MacItem::File {
                     size: u64::try_from(stat.st_size).unwrap_or(0),
+                    modified: modified(&stat),
                 },
                 FileType::Directory => MacItem::Folder,
                 FileType::Symlink => MacItem::Link,
                 _ => MacItem::Special,
             }),
         )
+    }
+
+    /// Deletes a file. The caller has just made sure that it is the right one.
+    pub(crate) fn delete_file(&self, name: &str) -> Result<(), Errno> {
+        crate::steps::step("about to delete an original");
+        rustix::fs::unlinkat(&self.0, name, AtFlags::empty())?;
+        crate::steps::step("an original was deleted");
+        Ok(())
+    }
+
+    /// Deletes a folder in this one if nothing is left in it. Returns whether it is
+    /// gone.
+    ///
+    /// What only means something together with the folder's other files goes with it:
+    /// `.DS_Store`, and a `._photo.jpg` that macOS made for a `photo.jpg` which isn't
+    /// there any more.
+    pub(crate) fn delete_empty_folder(&self, name: &str) -> Result<bool, Errno> {
+        let Ok(Some(folder)) = self.subfolder(name) else {
+            return Ok(false);
+        };
+        let names = folder.names()?;
+        let is_useless = |file: &OsString| {
+            let Some(file) = file.to_str() else {
+                return false;
+            };
+            let is_file = matches!(folder.item(file), Ok(Some(MacItem::File { .. })));
+            is_file && (file == ".DS_Store" || folder.is_orphaned_companion(file, &names))
+        };
+        if !names.iter().all(is_useless) {
+            return Ok(false);
+        }
+        for file in &names {
+            rustix::fs::unlinkat(&folder.0, file.as_os_str(), AtFlags::empty())?;
+            crate::steps::step("a useless file was deleted");
+        }
+        // Refuses if something was added in the meantime.
+        match rustix::fs::unlinkat(&self.0, name, AtFlags::REMOVEDIR) {
+            Ok(()) => {
+                crate::steps::step("a folder was deleted");
+                Ok(true)
+            }
+            Err(Errno::NOTEMPTY | Errno::EXIST) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Whether a file only holds the extended attributes of a file that is gone. One
+    /// that is merely called like that could be anything.
+    fn is_orphaned_companion(&self, name: &str, names: &[OsString]) -> bool {
+        const MAGIC: [u8; 4] = [0, 5, 22, 7];
+        let Some(owner) = name.strip_prefix("._") else {
+            return false;
+        };
+        let start = self.original(name).ok().flatten();
+        let start = start.and_then(|mut file| file.read(MAGIC.len() as u64).ok());
+        start.is_some_and(|start| start == MAGIC) && !names.iter().any(|name| name == owner)
     }
 
     /// Opens a file to copy it. Returns `None` if it isn't a file any more.
@@ -78,6 +137,16 @@ impl MacFolder {
             file,
         }))
     }
+}
+
+/// The date in seconds and nanoseconds.
+#[allow(
+    clippy::unnecessary_cast,
+    clippy::cast_possible_wrap,
+    reason = "the types depend on the system, and there are less than 10^9 nanoseconds"
+)]
+pub(super) fn modified(stat: &Stat) -> (i64, i64) {
+    (stat.st_mtime as i64, stat.st_mtime_nsec as i64)
 }
 
 /// An open file that is being copied.
@@ -110,6 +179,11 @@ impl Version {
         self.size
     }
 
+    /// When it was changed, in seconds and nanoseconds.
+    pub(crate) fn modified(&self) -> (i64, i64) {
+        self.modified
+    }
+
     /// The date as a clock on this Mac showed it. `None` if it can't be told.
     pub(crate) fn date(&self) -> Option<DateTime> {
         let (seconds, _) = self.modified;
@@ -130,6 +204,10 @@ impl Original {
 
     pub(crate) fn copied(&self) -> Copied {
         self.copied
+    }
+
+    pub(crate) fn modified(&self) -> Option<SystemTime> {
+        self.file.metadata().ok()?.modified().ok()
     }
 
     /// Reads the next bytes, at most `len`. There are fewer only at the end.
@@ -179,6 +257,12 @@ impl Copied {
         }
     }
 
+    /// Whether nothing had touched the file for a while when it was opened. If not,
+    /// [`is_at`](Self::is_at) is always `false`.
+    pub(crate) fn is_settled(&self) -> bool {
+        self.is_settled
+    }
+
     /// Whether the file with this name is still exactly what was copied. A link
     /// isn't followed. Always `false` if the file was changed less than about two
     /// seconds before it was opened, because another change right after that could go
@@ -198,7 +282,7 @@ impl Copied {
 fn is_past(seconds: i64) -> bool {
     let now = SystemTime::now();
     #[cfg(test)]
-    let now = now + super::faults::CLOCK_AHEAD.get();
+    let now = super::faults::CLOCK.get().unwrap_or(now) + super::faults::CLOCK_AHEAD.get();
     let Ok(now) = now.duration_since(UNIX_EPOCH) else {
         return false;
     };

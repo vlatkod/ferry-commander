@@ -956,6 +956,7 @@ fn progress_is_complete_but_not_reported_for_every_piece() {
         total_bytes,
         files: 1,
         total_files: 1,
+        transferred: total_bytes,
     };
     assert_eq!(reports.last(), Some(&end));
 }

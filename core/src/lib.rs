@@ -14,6 +14,9 @@
 //! changes files goes through that session. An app that stays open follows the
 //! devices with a [`DeviceWatch`].
 //!
+//! Copying and moving goes through the [`Queue`]. It works through the transfers of each
+//! device by itself, and survives quitting and crashes.
+//!
 //! `mtp-rs` types stay inside this crate, in the `usb` module, so the library
 //! can be upgraded or replaced without changing the apps. The rest of the crate
 //! talks to devices through the traits in the `transport` module.
@@ -24,13 +27,18 @@ mod entry;
 mod error;
 #[cfg(test)]
 mod fake;
+mod follow;
+mod guard;
 mod mac_folder;
 mod manager;
+mod moving;
 mod name;
 mod path;
 mod pull;
 mod push;
+mod queue;
 mod session;
+mod steps;
 mod transport;
 mod usb;
 mod watch;
@@ -41,6 +49,7 @@ pub use entry::{DateTime, Entry, EntryKind};
 pub use error::Error;
 pub use mac_folder::MacFolder;
 pub use manager::DeviceManager;
+pub use moving::KeptReason;
 pub use name::{NameError, check_name};
 pub use path::DevicePath;
 pub use pull::{
@@ -50,6 +59,11 @@ pub use pull::{
 pub use push::{
     IncompleteMacFolder, LeftOut, Leftover, LeftoverKind, PushError, PushReport, PushRequest,
     PushResult, PushedFile, VerifiedUpload,
+};
+pub use queue::{
+    AddError, CopiedFile, FailedFile, FolderAccess, KeptOriginal, NewOperation, OperationId,
+    OriginalDate, QuestionId, Queue, QueueApp, QueueError, QueueLeftover, QueueOptions,
+    QueueSnapshot, Route, Transfer, TransferError, TransferId, TransferOutcome, TransferState,
 };
 pub use session::{Listing, Session};
 pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};

@@ -60,7 +60,9 @@ impl FakeConnection {
         make: impl FnOnce(&mut State) + Send,
     ) -> Result<Answer, Error> {
         yield_once().await;
+        crate::steps::step("about to change the phone");
         let answer = self.make(change, make)?;
+        crate::steps::step("the phone was changed");
         // The change is made, but nobody has the answer yet.
         yield_once().await;
         Ok(answer)

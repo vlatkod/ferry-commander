@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::transport::{Connection, Item, Items, ObjectId};
-use crate::{DeviceId, DevicePath, Entry, EntryKind, Error, Storage, StorageId};
+use crate::{DateTime, DeviceId, DevicePath, Entry, EntryKind, Error, Storage, StorageId};
 
 /// Items in one page of a listing. A phone that has to describe files one by one
 /// needs about a second for this many.
@@ -55,6 +55,7 @@ pub(crate) struct Seen {
     pub(crate) is_folder: bool,
     /// 0 for a folder.
     pub(crate) size: u64,
+    pub(crate) modified: Option<DateTime>,
     /// Another item in the folder has the same name.
     pub(crate) is_duplicate: bool,
 }
@@ -205,6 +206,7 @@ impl Session {
                     return Ok(Seen {
                         is_folder: entry.kind == EntryKind::Folder,
                         size: size(entry.kind),
+                        modified: entry.modified,
                         ..seen
                     });
                 }
@@ -386,6 +388,7 @@ impl Listing {
                 object,
                 is_folder: entry.kind == EntryKind::Folder,
                 size: size(entry.kind),
+                modified: entry.modified,
                 is_duplicate: false,
             });
     }

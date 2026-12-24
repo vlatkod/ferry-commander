@@ -921,6 +921,8 @@ dependencies = [
  "jiff",
  "mtp-rs",
  "rustix",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror",
  "unicode-normalization",
