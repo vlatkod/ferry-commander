@@ -798,6 +798,10 @@ a string catalog of their own. `AppStore.xcconfig` excludes them, and `#if HOMEB
 the places that use them. CI searches the built app with `macos/check-app-store.sh`, whose
 comment says what that proves. To remove the feature, delete those files and places.
 
+The texts in that catalog are marked as `manual`. Otherwise Xcode would take them for unused
+and remove them when it builds the App Store version. `macos/sync-text.sh` sets the mark, and
+still updates and removes texts as in the other catalog.
+
 ## Access to Mac folders
 
 `FolderAccess` in `macos/Tether/Folders/` is the only way to files on the Mac, in
