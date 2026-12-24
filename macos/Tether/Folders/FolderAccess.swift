@@ -10,6 +10,8 @@ import Observation
 protocol FolderChooser {
     /// `nil` if the user cancels.
     func chooseFolder(_ request: FolderChoiceRequest) async -> URL?
+    /// Files and folders to copy to a phone. Empty if the user cancels.
+    func chooseFiles() async -> [URL]
 }
 
 struct FolderChoiceRequest: Equatable, Sendable {
@@ -33,6 +35,8 @@ struct FolderChoiceRequest: Equatable, Sendable {
 @Observable
 final class FolderAccess {
     private(set) var folders: [ChosenFolder]
+    /// For the transfer queue. It always knows the same folders.
+    @ObservationIgnored let gate: FolderGate
 
     @ObservationIgnored private let store: FolderStore
     @ObservationIgnored private let opener: FolderOpener
@@ -46,7 +50,9 @@ final class FolderAccess {
         self.store = store
         self.chooser = chooser
         opener = FolderOpener(system: system)
-        folders = store.load().map { ChosenFolder(record: $0, status: .checking) }
+        let records = store.load()
+        gate = FolderGate(opener: opener, records: records)
+        folders = records.map { ChosenFolder(record: $0, status: .checking) }
     }
 
     // MARK: Using folders
@@ -175,7 +181,9 @@ final class FolderAccess {
     }
 
     private func save() {
-        store.save(folders.map(\.record))
+        let records = folders.map(\.record)
+        store.save(records)
+        gate.use(records)
     }
 
     // MARK: Looking at the disk
@@ -225,9 +233,7 @@ final class FolderAccess {
             PathNames.split((try? PathNames.resolvingLinks(path).get()) ?? path)
         }
         // The innermost chosen folder first. It tells most about what went wrong.
-        let candidates = folders
-            .filter { PathNames.starts(wanted, with: PathNames.split($0.path)) }
-            .sorted { $0.path.utf8.count > $1.path.utf8.count }
+        let candidates = folders.map(\.record).containing(wanted)
 
         var failure: SearchFailure?
         var takenPath: String?
@@ -242,11 +248,10 @@ final class FolderAccess {
                 return .success(try await Self.existingFolder(names, in: session))
             } catch {
                 let found = SearchFailure(problem: error, folderID: folder.id)
-                switch error {
-                case .moved, .inTrash, .replaced, .driveNotConnected:
+                if error.isTaken {
                     if takenPath == nil { failure = found }
                     takenPath = folder.path
-                case .notChosen, .missing, .unreadableBookmark, .noAccess, .notReadable, .readOnly:
+                } else {
                     failure = failure ?? found
                 }
             }

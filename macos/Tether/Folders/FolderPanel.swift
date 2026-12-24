@@ -23,11 +23,37 @@ struct FolderPanel: FolderChooser {
             panel.directoryURL = URL(filePath: path, directoryHint: .isDirectory)
         }
 
-        let response = if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+        return await run(panel) ? panel.url : nil
+    }
+
+    func chooseFiles() async -> [URL] {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        // A link is copied as what it is, or not at all, but never as something else.
+        panel.resolvesAliases = false
+        panel.prompt = String(
+            localized: "Copy", bundle: #bundle,
+            comment: "Button in the macOS dialog for choosing files. It copies them to the phone."
+        )
+        return await run(panel) ? panel.urls : []
+    }
+
+    /// The window that a dialog belongs to. A popover, such as the list of transfers, closes as
+    /// soon as something else is clicked, and would take the dialog with it.
+    static func window(_ window: NSWindow?) -> NSWindow? {
+        var window = window
+        while let current = window, !current.isSheet, let parent = current.parent { window = parent }
+        return window
+    }
+
+    private func run(_ panel: NSOpenPanel) async -> Bool {
+        let response = if let window = Self.window(NSApp.keyWindow ?? NSApp.mainWindow) {
             await panel.beginSheetModal(for: window)
         } else {
             await panel.begin()
         }
-        return response == .OK ? panel.url : nil
+        return response == .OK
     }
 }

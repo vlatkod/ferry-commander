@@ -4,6 +4,20 @@
 
 import SwiftUI
 
+/// Shows the questions of the transfers one after the other. The sheet stays while there is
+/// another one, and only its content changes.
+private struct ConflictSheet: ViewModifier {
+    let transfers: TransferList
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: Binding(get: { transfers.questions.current != nil }, set: { _ in })) {
+            if let conflict = transfers.questions.current {
+                ConflictView(conflict: conflict, transfers: transfers)
+            }
+        }
+    }
+}
+
 /// The main window.
 struct BrowserView: View {
     @Bindable var browser: BrowserModel
@@ -41,6 +55,18 @@ struct BrowserView: View {
         } message: {
             Text("Wait a moment, then try again.", bundle: #bundle, comment: "Text of the message “… couldn’t be ejected”.")
         }
+        .alert(
+            Text(verbatim: browser.copies.problem?.title ?? ""),
+            isPresented: Binding(
+                get: { browser.copies.problem != nil },
+                set: { if !$0 { browser.copies.problem = nil } }
+            )
+        ) {
+            // The system adds “OK”.
+        } message: {
+            Text(verbatim: browser.copies.problem?.text ?? "")
+        }
+        .modifier(ConflictSheet(transfers: browser.transfers))
         .task { browser.start() }
     }
 
@@ -55,10 +81,14 @@ struct BrowserView: View {
         } else {
             #if HOMEBREW
                 PaneView(
-                    pane: browser.pane, devices: browser.devices, preferences: browser.preferences, fix: browser.fix
+                    pane: browser.pane, devices: browser.devices, preferences: browser.preferences,
+                    copies: browser.copies, fix: browser.fix
                 )
             #else
-                PaneView(pane: browser.pane, devices: browser.devices, preferences: browser.preferences)
+                PaneView(
+                    pane: browser.pane, devices: browser.devices, preferences: browser.preferences,
+                    copies: browser.copies
+                )
             #endif
         }
     }

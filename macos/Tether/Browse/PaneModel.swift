@@ -361,6 +361,18 @@ final class PaneModel {
 
     private var isShowingFiles: Bool { screen == .files }
 
+    /// The folder that is shown, if files can be copied to it. Not after a failed reading,
+    /// when nobody can see where they would go.
+    var folderForCopies: PhoneFolder? {
+        switch screen {
+        case .files, .emptyFolder, .noResults: contents?.folder
+        case .waiting, .disconnected, .device, .failed, .storageMissing: nil
+        }
+    }
+
+    /// What is selected and can be seen.
+    var itemsToCopy: [PhoneItem] { isShowingFiles ? contents?.selectedItems ?? [] : [] }
+
     /// Said above the files when they aren't everything.
     enum Notice: Equatable {
         case interrupted

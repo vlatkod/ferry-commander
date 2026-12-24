@@ -25,6 +25,11 @@ final class DeviceList {
     /// The check that the user is waiting for, for each device.
     private var requestedChecks: [DeviceId: UInt64] = [:]
     private var ejecting: Set<DeviceId> = []
+    /// Asks about unfinished work and ends it (CON-6). The device stays if this is `false`.
+    @ObservationIgnored var beforeEject: (@MainActor (DeviceId) async -> Bool)?
+    @ObservationIgnored var afterEject: (@MainActor (DeviceId) -> Void)?
+    /// The names of devices that may be gone, for their transfers.
+    private var names: [DeviceId: String] = [:]
 
     init(core: any PhoneCore) {
         self.core = core
@@ -58,6 +63,7 @@ final class DeviceList {
         guard snapshot.devices != devices else { return }
         let old = devices
         devices = snapshot.devices
+        for device in devices { names[device.id] = name(of: device) }
         // A result is only about the state that the user asked about.
         requestedChecks = requestedChecks.filter { id, _ in
             old.first { $0.id == id }?.status == status(of: id)
@@ -100,6 +106,12 @@ final class DeviceList {
         return isShared ? "\(name) (\(device.id.short()))" : name
     }
 
+    /// The name to show for a device that doesn't have to be connected. `saved` is what it was
+    /// called before the app was opened.
+    func lastName(of id: DeviceId, saved: String? = nil) -> String {
+        names[id] ?? DeviceWording.name(saved)
+    }
+
     // MARK: Actions
 
     /// Looks at the devices again. The core does so by itself too, only not at once.
@@ -131,12 +143,19 @@ final class DeviceList {
         }
     }
 
-    /// Lets go of a device, so that it can be unplugged. The only way to do it, so
-    /// questions about unfinished work belong here (CON-6).
+    /// The device finishes its work and is let go.
+    func isEjecting(_ id: DeviceId) -> Bool { ejecting.contains(id) }
+
+    /// Lets go of a device, so that it can be unplugged. The only way to do it, so that
+    /// nobody is spared the question about unfinished work (CON-6).
     func eject(_ id: DeviceId) async {
         guard canEject(id), let device = self[id] else { return }
         ejecting.insert(id)
-        defer { ejecting.remove(id) }
+        defer {
+            ejecting.remove(id)
+            afterEject?(id)
+        }
+        if let beforeEject, await !beforeEject(id) { return }
         do {
             try await core.close(id)
         } catch DeviceError.Disconnected {

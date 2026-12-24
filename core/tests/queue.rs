@@ -60,6 +60,7 @@ fn open(folder: &Path) -> App {
             devices,
             watch: Arc::clone(&watch),
             access: Box::new(|_| Some(Box::new(()))),
+            passage: None,
         });
         match queue {
             // A program that was started by another test has the lock for a moment.

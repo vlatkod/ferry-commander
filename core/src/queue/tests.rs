@@ -258,6 +258,7 @@ impl World {
                     Some(Box::new(Access(Arc::clone(&accesses))))
                 }
             }),
+            passage: Some(self.mac("passage")),
             interval: Duration::ZERO,
             rest: self.rest,
             hooks: self.hooks.clone(),

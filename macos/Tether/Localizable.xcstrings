@@ -10,6 +10,17 @@
     "%@ is in use by another app" : {
       "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
     },
+    "%@ of %@" : {
+      "comment" : "Progress of a transfer. The variables are sizes.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
     "%@ of %@ free" : {
       "comment" : "Free space on a storage of a phone, below its name in the sidebar. The variables are sizes, such as “143 GB of 256 GB free”.",
       "localizations" : {
@@ -17,6 +28,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ of %2$@ free"
+          }
+        }
+      }
+    },
+    "%@ of %@ · %@/s · %@ left" : {
+      "comment" : "Progress of a transfer, such as “1 GB of 4 GB · 35 MB/s · 2 min left”.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@ · %3$@/s · %4$@ left"
           }
         }
       }
@@ -34,6 +56,75 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ · %2$@ available"
+          }
+        }
+      }
+    },
+    "%lld extra files were left behind" : {
+      "comment" : "Below a transfer. Tether couldn’t tidy up its own temporary files.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld extra file was left behind"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld extra files were left behind"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files already exist in “%@”" : {
+      "comment" : "Title of the conflict dialog. The variable is the name of a folder.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld file already exists in “%2$@”"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld files already exist in “%2$@”"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files skipped" : {
+      "comment" : "Below a finished transfer. The user chose to skip them.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file skipped"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files skipped"
+                }
+              }
+            }
           }
         }
       }
@@ -61,6 +152,86 @@
         }
       }
     },
+    "%lld items couldn’t be copied" : {
+      "comment" : "State of a transfer of a folder. The rest was copied.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item couldn’t be copied"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items couldn’t be copied"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items were copied" : {
+      "comment" : "Spoken by VoiceOver when several transfers are done.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item was copied"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items were copied"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld links or special files left out" : {
+      "comment" : "Below a finished transfer. Links to other files are never copied.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld link or special file left out"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld links or special files left out"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of %lld items couldn’t be copied completely" : {
+      "comment" : "Spoken by VoiceOver when several transfers are over.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld items couldn’t be copied completely"
+          }
+        }
+      }
+    },
     "%lld of %lld selected" : {
       "comment" : "Below the file list. The first variable is how many items are selected, the second how many there are.",
       "localizations" : {
@@ -68,6 +239,29 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$lld of %2$lld selected"
+          }
+        }
+      }
+    },
+    "%lld transfers in progress" : {
+      "comment" : "Number of files and folders that are copied or wait for that.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transfer in progress"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transfers in progress"
+                }
+              }
+            }
           }
         }
       }
@@ -98,6 +292,12 @@
     "A different folder is now in this place. Choose it again if you want to use it." : {
       "comment" : "Why a folder can’t be used: it was deleted or moved, and another folder has its name."
     },
+    "A newer version of Tether has saved the list of transfers. Update Tether to use it. Nothing was changed." : {
+      "comment" : "Above the list of transfers, which is empty then. “Tether” is the app’s name."
+    },
+    "An unfinished copy. You can delete it." : {
+      "comment" : "About a file that a transfer has left behind."
+    },
     "Android device" : {
       "comment" : "Name of a phone or tablet that doesn’t tell its name."
     },
@@ -110,14 +310,55 @@
     "Android package" : {
       "comment" : "Kind of an “.apk” file in the file list. It installs an app on Android."
     },
+    "Another copy of Tether is open and uses the list of transfers. Quit it, then try again." : {
+      "comment" : "Above the list of transfers, which is empty then. “Tether” is the app’s name."
+    },
+    "Apply to all %lld files" : {
+      "comment" : "Checkbox in the conflict dialog. The answer is then for all files that were copied together and exist already.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Apply to %lld file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Apply to all %lld files"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "At least one of the names can’t be used. Rename it, and try again." : {
+      "comment" : "Text of the message “Nothing was copied”."
+    },
     "Back" : {
       "comment" : "Button and menu command that returns to the folder before."
     },
     "Camera" : {
       "comment" : "Folder with photos in the sidebar."
     },
+    "Cancel" : {
+      "comment" : "Button that ends a transfer."
+    },
+    "Cancel All" : {
+      "comment" : "Button in the conflict dialog. It ends everything that was started together."
+    },
+    "Canceled" : {
+      "comment" : "State of a transfer."
+    },
     "Can’t be opened" : {
       "comment" : "State of a phone, below its name in the sidebar."
+    },
+    "Checking the copy…" : {
+      "comment" : "State of a transfer."
     },
     "Choose" : {
       "comment" : "Button in the macOS dialog for choosing a folder."
@@ -131,8 +372,14 @@
     "Choose Folder…" : {
       "comment" : "Button that opens the macOS dialog for choosing a folder."
     },
+    "Clear Completed" : {
+      "comment" : "Button that takes finished transfers off the list."
+    },
     "Clear Search" : {
       "comment" : "Button that empties the search field, so that all files are shown again."
+    },
+    "Collapsed" : {
+      "comment" : "Spoken by VoiceOver for the button “Details”."
     },
     "Connect it again to continue in the same folder." : {
       "comment" : "Below “… was disconnected”. “It” is the phone."
@@ -149,14 +396,84 @@
     "Connecting…" : {
       "comment" : "State of a phone, below its name in the sidebar."
     },
+    "Copied. %lld originals stayed where they are." : {
+      "comment" : "Below a finished move. It is no error.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Copied. %lld original stayed where it is."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Copied. %lld originals stayed where they are."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Copies you start will appear here." : {
+      "comment" : "Below “No transfers yet”."
+    },
+    "Copy" : {
+      "comment" : "Button in the macOS dialog for choosing files. It copies them to the phone."
+    },
+    "Copy from Mac…" : {
+      "comment" : "Menu command. It asks for files and copies them to the folder of the phone that is shown."
+    },
+    "Copy to Mac…" : {
+      "comment" : "Menu command. It asks for a folder and copies the selected files from the phone."
+    },
+    "Copying %lld items" : {
+      "comment" : "Spoken by VoiceOver when several transfers start.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Copying %lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Copying %lld items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Copying “%@”" : {
+      "comment" : "Spoken by VoiceOver when a transfer starts. The variable is the name of a file or folder."
+    },
     "Date Modified" : {
       "comment" : "Column of the file list."
+    },
+    "Details" : {
+      "comment" : "Opens a list of the files that weren’t copied or moved completely."
     },
     "Devices" : {
       "comment" : "Heading in the sidebar above the connected phones."
     },
+    "Do you want to replace it with the one you’re copying?" : {
+      "comment" : "Text of the conflict dialog."
+    },
     "Documents" : {
       "comment" : "Folder in the sidebar."
+    },
+    "Done — %@" : {
+      "comment" : "State of a transfer. The variable is a size."
     },
     "Downloads" : {
       "comment" : "Folder in the sidebar."
@@ -167,11 +484,23 @@
     "Eject %@" : {
       "comment" : "Button and menu command. Afterwards, the phone can be unplugged. The variable is its name."
     },
+    "Eject %@ during a transfer?" : {
+      "comment" : "Title of a message. The variable is the name of a phone."
+    },
+    "Eject Anyway" : {
+      "comment" : "Button that ejects a phone and cancels its transfers."
+    },
     "Ejected" : {
       "comment" : "State of a phone that can be unplugged now, below its name in the sidebar."
     },
+    "Ejecting…" : {
+      "comment" : "State of a phone, below its name in the sidebar."
+    },
     "Enclosing Folder" : {
       "comment" : "Menu command that opens the folder that the current one is in."
+    },
+    "Expanded" : {
+      "comment" : "Spoken by VoiceOver for the button “Details”. It means that the details are shown."
     },
     "Favorites" : {
       "comment" : "Heading in the sidebar above folders such as Camera."
@@ -181,6 +510,9 @@
     },
     "File" : {
       "comment" : "Kind of a file in the file list if nothing more is known about it."
+    },
+    "Files can’t be saved there, only read." : {
+      "comment" : "Why something wasn’t copied."
     },
     "Finishing work on your device…" : {
       "comment" : "Title of a message while the app waits for a phone before it quits."
@@ -206,14 +538,37 @@
     "Internal storage" : {
       "comment" : "Name of a storage of a phone that has no name of its own."
     },
+    "Interrupted at %@ of %@ — reconnect to resume" : {
+      "comment" : "State of a transfer from a phone that was unplugged. The variables are sizes.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Interrupted at %1$@ of %2$@ — reconnect to resume"
+          }
+        }
+      }
+    },
+    "Interrupted — reconnect to continue. A file that was cut off starts again." : {
+      "comment" : "State of a transfer to a phone that was unplugged."
+    },
     "It has hidden files. To see them, choose “Show Hidden Files” in the View menu." : {
       "comment" : "Below “This folder is empty”. Use the same words as the menu command."
+    },
+    "Items you dragged to the Finder will be canceled (%lld). The originals stay on the phone." : {
+      "comment" : "Text of a message before the app quits. The variable is the number of files and folders."
     },
     "Its contents changed while Tether was reading them." : {
       "comment" : "Below “The folder couldn’t be loaded”. “Tether” is the app’s name."
     },
     "It’s still in use. Check that these apps are closed, then try again." : {
       "comment" : "Appears after “Try Again” if another app still uses the phone."
+    },
+    "Keep Both" : {
+      "comment" : "Button in the conflict dialog. The copy gets another name."
+    },
+    "Keep Transferring" : {
+      "comment" : "Button that closes a message and changes nothing."
     },
     "Kind" : {
       "comment" : "Column of the file list."
@@ -256,6 +611,12 @@
     "Looking for devices…" : {
       "comment" : "In the sidebar while no phone is connected."
     },
+    "Move to %@" : {
+      "comment" : "Where a transfer goes to. The original is deleted afterwards. The variable is the name of a folder or phone."
+    },
+    "Move to Mac…" : {
+      "comment" : "Menu command. It asks for a folder, copies the selected files from the phone, and then deletes them there."
+    },
     "Movies" : {
       "comment" : "Folder in the sidebar."
     },
@@ -265,11 +626,31 @@
     "Name" : {
       "comment" : "Column of the file list."
     },
+    "Needs attention" : {
+      "comment" : "Spoken by VoiceOver for the button “Transfers”, if something has failed or has to be answered."
+    },
     "No folders chosen yet" : {
       "comment" : "Shown in Settings instead of the list of folders that Tether may use."
     },
     "No results for “%@”" : {
       "comment" : "Title in place of the file list. The variable is what the user searched for."
+    },
+    "No transfers yet" : {
+      "comment" : "Shown in place of the list of transfers."
+    },
+    "Not enough space: %@ needed, %@ free." : {
+      "comment" : "Why something wasn’t copied. The variables are sizes.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not enough space: %1$@ needed, %2$@ free."
+          }
+        }
+      }
+    },
+    "Nothing was copied" : {
+      "comment" : "Title of a message."
     },
     "Only one app can use the device at a time. Tether connects by itself once it’s free." : {
       "comment" : "Below “… is in use by another app”. “Tether” is the app’s name."
@@ -280,14 +661,43 @@
     "Path" : {
       "comment" : "Spoken by VoiceOver for the row of folders above the file list."
     },
+    "Pause" : {
+      "comment" : "Button of a transfer."
+    },
+    "Pause All" : {
+      "comment" : "Button above the list of transfers."
+    },
+    "Paused" : {
+      "comment" : "State of a transfer."
+    },
+    "Paused — %@ of %@" : {
+      "comment" : "State of a transfer. The variables are sizes.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Paused — %1$@ of %2$@"
+          }
+        }
+      }
+    },
     "Put it back, or choose another place in the sidebar." : {
       "comment" : "Below “This storage was removed”. “It” is an SD card."
+    },
+    "Putting it where you dropped it…" : {
+      "comment" : "State of a file that was dragged to the Finder. It was copied from the phone already."
     },
     "Quit Anyway" : {
       "comment" : "Button that quits the app although it is still busy with a phone."
     },
     "Quit Photos, Image Capture, and Tether in your terminal." : {
       "comment" : "Step 1 of 3 for a phone that another app uses. Photos and Image Capture are Apple’s apps."
+    },
+    "Quit Tether during a transfer?" : {
+      "comment" : "Title of a message. “Tether” is the app’s name."
+    },
+    "Reading the folder…" : {
+      "comment" : "State of a transfer that is about to begin."
     },
     "Refresh" : {
       "comment" : "Command in the View menu that reads the folder on the phone again."
@@ -297,6 +707,21 @@
     },
     "Remove access to %@" : {
       "comment" : "Spoken by VoiceOver for the button “Remove”. The variable is the name of a folder."
+    },
+    "Remove from List" : {
+      "comment" : "Button of a finished transfer. The files stay."
+    },
+    "Replace" : {
+      "comment" : "Button in the conflict dialog. The file that is there is gone afterwards."
+    },
+    "Resume" : {
+      "comment" : "Button of a transfer that was paused."
+    },
+    "Resume All" : {
+      "comment" : "Button above the list of transfers."
+    },
+    "Retry" : {
+      "comment" : "Button of a transfer that has failed."
     },
     "SD card" : {
       "comment" : "Name of a storage of a phone that has no name of its own."
@@ -319,8 +744,32 @@
     "Size" : {
       "comment" : "Column of the file list."
     },
+    "Skip" : {
+      "comment" : "Button in the conflict dialog. The file isn’t copied."
+    },
+    "Skipped" : {
+      "comment" : "State of a transfer: nothing was copied, because the user chose so."
+    },
+    "Some items in this folder couldn’t be read." : {
+      "comment" : "Why a folder wasn’t copied completely."
+    },
+    "Something else with this name is in the way, and Tether never replaces it." : {
+      "comment" : "Why something wasn’t copied. “Tether” is the app’s name."
+    },
+    "Something is still in this folder, so it stayed." : {
+      "comment" : "Why a moved folder is still in its old place."
+    },
+    "Something went wrong in Tether. Try again." : {
+      "comment" : "Why something wasn’t copied. “Tether” is the app’s name."
+    },
+    "Something went wrong with the transfers. Your files are safe. Try again to continue." : {
+      "comment" : "Above the list of transfers, which is empty then."
+    },
     "Sort By" : {
       "comment" : "Submenu of the View menu with the names of the columns."
+    },
+    "Stopping…" : {
+      "comment" : "State of a transfer that was just paused or canceled."
     },
     "Tap the USB notification and choose File transfer." : {
       "comment" : "Step 3 of 3 for connecting a phone. “File transfer” is an option on the phone: use Android’s own wording."
@@ -337,11 +786,23 @@
     "Tether can’t open “%@” yet." : {
       "comment" : "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name. The variable is the name of a folder."
     },
+    "Tether can’t save its list of transfers. Free up some space on your Mac, and try again." : {
+      "comment" : "Text of the message “Nothing was copied”. “Tether” is the app’s name."
+    },
+    "Tether can’t save this list right now. Free up some space on your Mac. Until then, no originals are deleted." : {
+      "comment" : "Above the list of transfers. “Tether” is the app’s name."
+    },
+    "Tether can’t use the folder on your Mac. Connect its drive and try again, or choose the folder again." : {
+      "comment" : "Why something wasn’t copied. “Tether” is the app’s name."
+    },
     "Tether can’t use this folder" : {
       "comment" : "Title of the message after choosing a folder that can’t be used. “Tether” is the app’s name."
     },
     "Tether connects over USB. Wi‑Fi transfers are coming in a future update." : {
       "comment" : "Note below the steps for connecting a phone. “Tether” is the app’s name."
+    },
+    "Tether couldn’t save its list of transfers, so the original stayed." : {
+      "comment" : "Why a moved file is still in its old place. “Tether” is the app’s name."
     },
     "Tether lost its access to this folder. Choose it again." : {
       "comment" : "Why a folder can’t be used: the saved permission is damaged. “Tether” is the app’s name."
@@ -352,11 +813,103 @@
     "Tether will quit by itself when this is done. If you quit now, a change on the device may be left unfinished." : {
       "comment" : "Text of a message while the app waits for a phone before it quits. “Tether” is the app’s name."
     },
+    "The Mac reported a problem: %@" : {
+      "comment" : "Why something wasn’t copied. The variable is a technical text."
+    },
+    "The connection to the phone ended each time. Try another cable or USB port." : {
+      "comment" : "Why something wasn’t copied."
+    },
+    "The copy couldn’t be saved where you dropped it. Check the drive, and try again." : {
+      "comment" : "Why a file that was dragged to the Finder isn’t there."
+    },
+    "The copy is complete. The phone didn’t say whether it deleted the original." : {
+      "comment" : "Why a moved file may still be in its old place."
+    },
+    "The copy was moved or changed, so the original stayed." : {
+      "comment" : "Why a moved file is still in its old place."
+    },
+    "The copy wasn’t complete, so it was removed. Try again." : {
+      "comment" : "Why something wasn’t copied."
+    },
     "The device didn’t answer. Check that it’s unlocked and that the cable is connected." : {
       "comment" : "Below “The folder couldn’t be loaded”. The device is a phone."
     },
+    "The file in the way could be a copy that Tether made earlier, on a drive or in a folder that isn’t there now. So it can’t be replaced. Connect the drive and try again, or choose something else." : {
+      "comment" : "Text of a dialog. “Tether” is the app’s name."
+    },
+    "The file that was replaced. It is still on the phone, perhaps under another name." : {
+      "comment" : "About a file that a transfer has left behind."
+    },
+    "The first one is “%@”. Your answer is for all %lld files." : {
+      "comment" : "Text of the conflict dialog, if it is about several files. The first variable is the name of a file.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The first one is “%1$@”. Your answer is for all %2$lld files."
+          }
+        }
+      }
+    },
     "The folder couldn’t be loaded" : {
       "comment" : "Title in place of the file list."
+    },
+    "The folder for the copy isn’t there any more." : {
+      "comment" : "Why something wasn’t copied."
+    },
+    "The list of transfers can’t be opened: %@" : {
+      "comment" : "Above the list of transfers, which is empty then. The variable is a technical text."
+    },
+    "The list of transfers isn’t available. Open Transfers in the toolbar to see why." : {
+      "comment" : "Text of the message “Nothing was copied”."
+    },
+    "The name can’t be used there. Rename the original and try again." : {
+      "comment" : "Why something wasn’t copied: some characters aren’t allowed in names on phones or drives."
+    },
+    "The new copy is complete, but may still have a temporary name." : {
+      "comment" : "About a file that a transfer has left behind."
+    },
+    "The original can’t be deleted here, so it stayed." : {
+      "comment" : "Why a moved file is still in its old place."
+    },
+    "The original changed while it was copied. Try again." : {
+      "comment" : "Why something wasn’t copied."
+    },
+    "The original isn’t there any more." : {
+      "comment" : "Why something wasn’t copied."
+    },
+    "The original was changed after it was copied, so it stayed." : {
+      "comment" : "Why a moved file is still in its old place."
+    },
+    "The original was changed right before it was copied. It stayed, to be safe." : {
+      "comment" : "Why a moved file is still in its old place."
+    },
+    "The phone can’t be used right now. Connect or unlock it, and try again." : {
+      "comment" : "Text of the message “Nothing was copied”."
+    },
+    "The phone doesn’t allow this." : {
+      "comment" : "Why something wasn’t copied."
+    },
+    "The phone reported a problem: %@" : {
+      "comment" : "Why something wasn’t copied. The variable is a technical text in English."
+    },
+    "The saved list was damaged. What could be read is here, and paused. The damaged file is %@." : {
+      "comment" : "Above the list of transfers. The variable is the path of a file."
+    },
+    "The storage isn’t in the phone any more. Put the card back and try again." : {
+      "comment" : "Why something wasn’t copied, usually because an SD card was taken out."
+    },
+    "The transfer was interrupted. The copy is complete. The original may still be there." : {
+      "comment" : "Why a moved file may still be in its old place."
+    },
+    "There are too many folders inside each other." : {
+      "comment" : "Why a folder wasn’t copied completely."
+    },
+    "There is no space left. Free up some space and try again." : {
+      "comment" : "Why something wasn’t copied."
+    },
+    "There was a problem before the original was deleted, so it stayed." : {
+      "comment" : "Why a moved file is still in its old place."
     },
     "This folder can’t be read right now. Try again later, or choose another one." : {
       "comment" : "Why a folder can’t be used: its drive reported an error or did not answer."
@@ -376,14 +929,35 @@
     "This folder was moved or renamed. Choose it again to keep using it." : {
       "comment" : "Why a folder can’t be used."
     },
+    "This may be the file that was replaced. Look at it before you delete it." : {
+      "comment" : "About a file that a transfer has left behind on the Mac."
+    },
+    "This phone can’t receive files." : {
+      "comment" : "Why something wasn’t copied."
+    },
     "This storage was removed" : {
       "comment" : "Title in place of the file list, when an SD card was taken out of the phone."
+    },
+    "To %@" : {
+      "comment" : "Where a transfer goes to. The variable is the name of a folder or phone."
     },
     "To save here, Tether needs access to “%@”." : {
       "comment" : "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name. The variable is the name of a folder."
     },
+    "To the Finder" : {
+      "comment" : "Where a transfer goes to, after files were dragged out of the window."
+    },
+    "Transfers" : {
+      "comment" : "Button in the toolbar, menu command, and title of the list of files that are copied."
+    },
     "Try Again" : {
       "comment" : "Button after something didn’t work, such as reading a folder on a phone."
+    },
+    "Unfinished transfers will be canceled (%lld). The originals stay where they are." : {
+      "comment" : "Text of a message before a phone is ejected. The variable is the number of transfers."
+    },
+    "Unfinished transfers will stop (%lld). Tether saves the list and continues next time you open it." : {
+      "comment" : "Text of a message before the app quits. “Tether” is the app’s name. The variable is the number of transfers."
     },
     "Unlock %@ to continue" : {
       "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
@@ -406,6 +980,21 @@
     "Wait a moment, then try again." : {
       "comment" : "Text of the message “… couldn’t be ejected”."
     },
+    "Waiting for your answer" : {
+      "comment" : "State of a transfer that has asked what to do about an existing file."
+    },
+    "Waiting — %@ is in use by another app" : {
+      "comment" : "State of a transfer. The variable is the name of a phone."
+    },
+    "Waiting — connect %@ to continue" : {
+      "comment" : "State of a transfer. The variable is the name of a phone."
+    },
+    "Waiting — unlock %@ to continue" : {
+      "comment" : "State of a transfer. The variable is the name of a phone."
+    },
+    "Waiting…" : {
+      "comment" : "State of a transfer that comes after others."
+    },
     "WhatsApp Media" : {
       "comment" : "Folder with pictures and videos from WhatsApp in the sidebar."
     },
@@ -414,6 +1003,12 @@
     },
     "You can unplug it now. To use it again, plug it back in." : {
       "comment" : "Below “… was ejected”. “It” is the phone."
+    },
+    "You chose a different folder. These files need “%@”. To use another folder, start a new copy." : {
+      "comment" : "Text of the message “Nothing was copied”. The variable is the name of a folder."
+    },
+    "and %lld more" : {
+      "comment" : "Below a list of files that isn’t complete."
     },
     "as Icons" : {
       "comment" : "Command in the View menu."
@@ -430,8 +1025,28 @@
     "macOS only lets Tether open the folders you choose." : {
       "comment" : "Why a folder can’t be opened. “Tether” is the app’s name."
     },
+    "“%@” already exists in “%@”" : {
+      "comment" : "Title of the conflict dialog. The variables are the names of a file and a folder.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” already exists in “%2$@”"
+          }
+        }
+      }
+    },
+    "“%@” couldn’t be copied completely" : {
+      "comment" : "Spoken by VoiceOver when a transfer has failed. The variable is the name of a file or folder."
+    },
     "“%@” is not connected. Connect it, or choose another folder." : {
       "comment" : "Why a folder can’t be used. The variable is the name of an external drive or a network drive."
+    },
+    "“%@” may have been copied before" : {
+      "comment" : "Title of a dialog. The variable is the name of a file or folder."
+    },
+    "“%@” was copied" : {
+      "comment" : "Spoken by VoiceOver when a transfer is done. The variable is the name of a file or folder."
     }
   },
   "version" : "1.0"

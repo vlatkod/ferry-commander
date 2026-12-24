@@ -6,7 +6,9 @@
 //! exact moments, which Swift can't. The Swift tests cover the rest.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_executor::block_on;
@@ -14,8 +16,10 @@ use futures_util::{FutureExt, join};
 
 use crate::requests::Lost;
 use crate::{
-    CoreCancellation, CoreDevices, CoreSession, CoreUpdates, Device, DeviceError, DeviceId,
-    DevicePath, DeviceStatus, StorageId, VirtualPhone,
+    Answer, CoreCancellation, CoreDevices, CoreQueue, CoreQueueUpdates, CoreSession, CoreUpdates,
+    Device, DeviceError, DeviceId, DevicePath, DeviceStatus, EntryKind, MacFolders, NewTransfer,
+    NewTransfers, QueueAddError, QueueOpenError, StorageId, Transfer, TransferError, TransferState,
+    VirtualPhone,
 };
 
 /// Every manager opens all phones, so there can be only one at a time.
@@ -116,6 +120,8 @@ fn quitting_waits_for_a_change_and_refuses_new_ones() {
         assert_eq!((&mut delete).now_or_never(), None);
 
         phone.devices.shut_down().await;
+        // Both the change and its result, without waiting any longer.
+        assert!(!phone.folder.join("a").exists());
         assert_eq!(delete.now_or_never(), Some(Ok(())));
         assert_eq!(
             session.storages(wanted()).await,
@@ -244,4 +250,238 @@ fn a_panic_blocks_neither_the_phone_nor_later_changes() {
         let delete = phone.session.delete(Arc::clone(&phone.storage), path("/b"));
         assert_eq!(delete.await, Ok(()));
     });
+}
+
+/// Lends every folder on the Mac, and counts.
+#[derive(Default)]
+struct Folders {
+    started: AtomicU64,
+    ended: AtomicU64,
+    refuses: bool,
+    /// Tells that a folder is wanted, and waits for a message.
+    gate: Option<(mpsc::Sender<()>, Mutex<mpsc::Receiver<()>>)>,
+}
+
+impl MacFolders for Folders {
+    fn start(&self, _path: String) -> Option<u64> {
+        if let Some((arrived, go_on)) = &self.gate {
+            let _ = arrived.send(());
+            // An error means that the wait is over.
+            let _ = go_on.lock().unwrap().recv();
+        }
+        (!self.refuses).then(|| self.started.fetch_add(1, Ordering::SeqCst))
+    }
+
+    fn end(&self, _access: u64) {
+        self.ended.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl Phone {
+    async fn queue(&self, folder: &Path, folders: &Arc<Folders>) -> CoreQueue {
+        let folders: Arc<dyn MacFolders> = Arc::<Folders>::clone(folders);
+        let passage = folder.join("passage").to_str().unwrap().to_owned();
+        let folder = folder.to_str().unwrap().to_owned();
+        let queue = self.devices.open_queue(folder, folders, passage);
+        queue.await.unwrap()
+    }
+
+    /// Copies empty files from the top folder.
+    fn to_mac(&self, names: &[&str], folder: &Path) -> NewTransfers {
+        let items = names.iter().map(|name| NewTransfer::ToMac {
+            original: path(&format!("/{name}")),
+            kind: EntryKind::File { size: 0 },
+            modified: None,
+            folder: folder.to_str().unwrap().into(),
+        });
+        NewTransfers {
+            device: Arc::clone(&self.device),
+            storage: Arc::clone(&self.storage),
+            moves: false,
+            items: items.collect(),
+        }
+    }
+}
+
+/// Reads changes until one has a transfer that fits.
+async fn until(updates: &CoreQueueUpdates, fits: impl Fn(&Transfer) -> bool) -> Transfer {
+    loop {
+        let change = updates.next().await.unwrap().unwrap();
+        if let Some(transfer) = change.transfers.into_iter().find(&fits) {
+            return transfer;
+        }
+    }
+}
+
+#[test]
+fn only_what_has_changed_reaches_swift() {
+    with_phone("changes", &["a", "b", "c"], 0, async |phone| {
+        let mac = tempfile::tempdir().unwrap();
+        let folders = Arc::default();
+        let queue = phone.queue(&mac.path().join("queue"), &folders).await;
+        let updates = queue.updates();
+        assert_eq!(updates.next().await.unwrap().unwrap().transfers.len(), 0);
+
+        queue
+            .add(phone.to_mac(&["a", "b"], mac.path()))
+            .await
+            .unwrap();
+        until(&updates, |t| {
+            t.name == "b" && t.state == TransferState::Done
+        })
+        .await;
+        assert!(mac.path().join("a").exists() && mac.path().join("b").exists());
+        queue.add(phone.to_mac(&["c"], mac.path())).await.unwrap();
+        loop {
+            let change = updates.next().await.unwrap().unwrap();
+            assert!(change.transfers.iter().all(|t| t.name == "c"));
+            assert_eq!(change.removed.len(), 0);
+            if change
+                .transfers
+                .iter()
+                .any(|t| t.state == TransferState::Done)
+            {
+                break;
+            }
+        }
+
+        // A second reader begins with everything, under the same numbers.
+        let all = queue.updates().next().await.unwrap().unwrap().transfers;
+        let all: Vec<_> = all.iter().map(|t| (t.id, t.operation, &*t.name)).collect();
+        assert_eq!(all, [(0, 0, "a"), (1, 0, "b"), (2, 2, "c")]);
+
+        queue.clear(vec![1, 77]);
+        let change = updates.next().await.unwrap().unwrap();
+        assert_eq!((change.transfers.len(), change.removed), (0, vec![1]));
+        // Each access has ended, once.
+        phone.devices.shut_down().await;
+        let started = folders.started.load(Ordering::SeqCst);
+        assert!(started > 0);
+        assert_eq!(folders.ended.load(Ordering::SeqCst), started);
+        assert!(updates.next().await.unwrap().is_none());
+        let add = queue.add(phone.to_mac(&["a"], mac.path())).await;
+        assert!(matches!(
+            add,
+            Err(QueueAddError::Stopped | QueueAddError::NotConnected)
+        ));
+    });
+}
+
+#[test]
+fn an_answer_counts_only_for_its_own_question() {
+    with_phone("questions", &["a"], 0, async |phone| {
+        let mac = tempfile::tempdir().unwrap();
+        let there = mac.path().join("a");
+        std::fs::write(&there, "precious").unwrap();
+        let queue = phone
+            .queue(&mac.path().join("queue"), &Arc::default())
+            .await;
+        let updates = queue.updates();
+        queue.add(phone.to_mac(&["a"], mac.path())).await.unwrap();
+        let asking = until(&updates, |t| t.state == TransferState::Asking).await;
+        assert_eq!(
+            (asking.conflicts, asking.first_conflict.as_deref()),
+            (1, Some("a"))
+        );
+        let first = asking.question.unwrap();
+
+        // The file in the way changes, so the answer isn't about it any more.
+        std::fs::write(&there, "even more precious").unwrap();
+        queue.decide(vec![Arc::clone(&first)], Answer::Replace);
+        let again = until(&updates, |t| {
+            t.state == TransferState::Asking && t.question.as_ref() != Some(&first)
+        })
+        .await;
+        // A second click on the first dialog.
+        queue.decide(vec![first], Answer::Replace);
+        queue.decide(vec![again.question.unwrap()], Answer::KeepBoth);
+        until(&updates, |t| t.state == TransferState::Done).await;
+        assert_eq!(
+            std::fs::read_to_string(&there).unwrap(),
+            "even more precious"
+        );
+        let copies = std::fs::read_dir(mac.path()).unwrap().flatten();
+        assert_eq!(copies.filter(|file| file.path().is_file()).count(), 2);
+    });
+}
+
+#[test]
+fn quitting_waits_for_a_copy_and_the_next_start_continues() {
+    with_phone("quitting copy", &["a"], 0, async |phone| {
+        let mac = tempfile::tempdir().unwrap();
+        let (arrived, is_wanted) = mpsc::channel();
+        let (go_on, wait) = mpsc::channel();
+        let gate = Some((arrived, Mutex::new(wait)));
+        let folders = Arc::new(Folders {
+            gate,
+            ..Folders::default()
+        });
+        let store = mac.path().join("queue");
+        let queue = phone.queue(&store, &folders).await;
+        queue.add(phone.to_mac(&["a"], mac.path())).await.unwrap();
+        is_wanted.recv().unwrap();
+
+        // The queue is in the middle of something, so the phone mustn't be closed yet.
+        let mut quitting = Box::pin(phone.devices.shut_down());
+        assert_eq!((&mut quitting).now_or_never(), None);
+        assert_eq!((&mut quitting).now_or_never(), None);
+        drop(go_on);
+        quitting.await;
+        assert!(!mac.path().join("a").exists());
+
+        let next = CoreDevices::new();
+        let store = store.to_str().unwrap().to_owned();
+        let queue = next
+            .open_queue(store, Arc::<Folders>::default(), String::new())
+            .await
+            .unwrap();
+        let done = until(&queue.updates(), |t| t.state == TransferState::Done).await;
+        assert!(done.device_name.is_some());
+        assert!(mac.path().join("a").exists());
+        next.shut_down().await;
+    });
+}
+
+#[test]
+fn a_queue_is_used_by_one_app_and_can_be_opened_again() {
+    with_phone("two apps", &["a"], 0, async |phone| {
+        let mac = tempfile::tempdir().unwrap();
+        let store = mac.path().join("queue");
+        let refusing = Arc::new(Folders {
+            refuses: true,
+            ..Folders::default()
+        });
+        let queue = phone.queue(&store, &refusing).await;
+        queue.add(phone.to_mac(&["a"], mac.path())).await.unwrap();
+        let failed = until(&queue.updates(), |t| t.state == TransferState::Failed).await;
+        assert_eq!(failed.error, Some(TransferError::NoAccess));
+
+        let other = CoreDevices::new();
+        let text = store.to_str().unwrap().to_owned();
+        let opened = other
+            .open_queue(text, Arc::<Folders>::default(), String::new())
+            .await;
+        assert_eq!(opened.err(), Some(QueueOpenError::InUse));
+        other.shut_down().await;
+
+        // As after a mistake in the queue. The first one ends.
+        let updates = queue.updates();
+        let again = phone.queue(&store, &Arc::default()).await;
+        while updates.next().await.unwrap().is_some() {}
+        let shown = again.updates();
+        let failed = until(&shown, |t| t.state == TransferState::Failed).await;
+        again.retry(vec![failed.id]);
+        until(&shown, |t| t.state == TransferState::Done).await;
+    });
+}
+
+/// Whoever runs the tests may be using a phone with this Mac.
+#[test]
+fn tests_never_look_at_usb() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let devices = CoreDevices::new();
+    let updates = devices.updates().unwrap().unwrap();
+    let snapshot = block_on(updates.next()).unwrap().unwrap();
+    assert_eq!(snapshot.devices.len(), 0);
+    block_on(devices.shut_down());
 }

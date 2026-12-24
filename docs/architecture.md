@@ -18,9 +18,9 @@ tables below say which parts exist. The behaviour each part must have is in
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building or releasing guide yet |
-| `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders and changes. No copying or queue yet |
+| `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes and the transfer queue |
 | `hardware-kit/` | Rust: runs the [hardware tests](hardware-kit.md) on real phones. For development only, never released | Exists. No results from real phones yet |
-| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones in one pane, and has folder access in Settings. No copying, changes to files or second pane yet |
+| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones in one pane, copies in both directions, and has folder access in Settings. No other changes to files or second pane yet |
 | `.github/` | Workflows, website link check, issue and pull request templates | Started. Switched off until the repository is public. No release workflow yet |
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac | Exists |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
@@ -108,12 +108,13 @@ stopping the watch lets the last request finish first.
 ## From Rust to Swift
 
 `ffi/` translates the core's interface, and UniFFI generates Swift code from it. The app
-uses that through three small types in `macos/Tether/Core/`:
+uses that through a few small types in `macos/Tether/Core/`:
 
 | Swift | What it does |
 |---|---|
 | `DeviceManager` | Follows the devices, opens and closes them. `snapshots` can be read by several windows |
 | `DeviceSession` | Reads and changes one phone. `pages(of:on:)` reads a folder |
+| `TransferQueue` | What the app needs from `CoreQueue`: adding transfers, buttons, answers and changes |
 | `waitUnlessCancelled` | Lets a cancelled task stop waiting |
 
 **Requests always finish.** Rust futures run only while someone asks for them, and
@@ -125,13 +126,20 @@ were made. A read waits there without a thread, and is withdrawn if its task is 
 So reads that nobody wants any more, such as those of folders that were left quickly, don't
 pile up. Changes can't be withdrawn. A folder is read page by page, and others get their
 turn between two pages. Copies must not take a turn, because they last for minutes: `pull`
-and `push` let others in by themselves.
+and `push` let others in by themselves. The transfer queue does that on its own threads.
+
+**The queue** saves every change before its functions return, so nothing of it runs on the
+main thread. `add` waits for the result. Pausing, answering and the other buttons only leave
+a note: another thread carries out all notes in their order, and the result is in the next
+change. Swift gets only transfers whose `revision` is newer, at most five times a second,
+with numbers for them that are good until the app quits. A question is an object, and an
+answer is for exactly the questions that are passed back.
 
 | What happens in Swift | What happens to a running request |
 |---|---|
 | The task is cancelled | It goes on. If a read hasn't begun, it never will. Reading stops waiting and throws `CancellationError`. A change keeps waiting, so that its result is known. UniFFI itself ignores cancellation |
 | The session, a loop or the device manager is released | It goes on, and holds what it needs until it is done |
-| The app quits | It would be cut off. The app has to wait for `DeviceManager.shutDown()` first. That has no limit: a phone may take minutes to delete or move something, and changes that wait for others are made too. The app has to offer to quit anyway, by cancelling the task that waits |
+| The app quits | It would be cut off. The app has to wait for `DeviceManager.shutDown()` first. It stops the queue, whose copies continue after the next start, and then the phones. That has no limit: a phone may take minutes to delete or move something, and changes that wait for others are made too. The app has to offer to quit anyway, by cancelling the task that waits |
 | The app crashes or is killed | It is cut off |
 
 A change that throws `CancellationError` was never begun. Otherwise it throws a
@@ -239,6 +247,9 @@ The models get the core as a `PhoneCore`, so tests can use a stand-in.
 | `ShortcutFinder` | Which shortcuts in the sidebar exist on each phone |
 | `PaneModel` | One pane: its phone, its history, and what it shows instead of files |
 | `FolderContents` | One visit to a folder: items, order, search, selection, scroll position, and whether it was read completely |
+| `TransferList` | All transfers, their totals, and the buttons. Each row is a `TransferItem` of its own, so progress redraws only that row |
+| `TransferQuestions` | Which question about existing files is on the screen |
+| `CopyStarter` | Starting copies with commands and by dragging, and asking for the folder on the Mac |
 | `Quitting` | Waiting for the phones before the app quits |
 | `FixConnection` | Who holds a phone, and taking it back from macOS. [Homebrew version only](#fix-connection) |
 
@@ -270,8 +281,61 @@ of scrolling. `ListBenchmark` in the tests repeats the measurement.
 up to date only when AppKit asks for it.
 
 **Quitting** waits for `DeviceManager.shutDown()`. After three seconds, a message offers
-"Quit Anyway". There is no way back, because nothing can begin after `shutDown()`.
-The app has one main window, and quits when it is closed.
+"Quit Anyway". There is no way back, because nothing can begin after `shutDown()`. If a
+transfer runs, waits for its turn, asks something or goes to the Finder, the app asks before
+all that. The app
+has one main window, and quits when it is closed, unless there is such a transfer.
+
+### Transfers in the Mac app
+
+**The file** of the queue is in `Application Support/<bundle identifier>`, which is in the
+sandbox container for the App Store version. If it can't be used, the list says why. If
+another copy of the app has it, or the disk has a problem, "Try Again" opens it once more.
+If a newer version has saved it, only an update helps. A damaged file is named.
+
+**Folders on the Mac** are lent to the queue by `FolderGate`, by the same rules as in
+`FolderAccess`: for each transfer, from its start to its end, also right after a restart. The
+gate never asks the user. A transfer without access fails, and its row offers to choose the
+folder again. After that, all transfers that failed for the same reason go on. Another folder
+is never used instead.
+
+**Questions** are shown one at a time. "Apply to all" covers the transfers of the same
+operation that ask the same at that moment, and says how many files those are. It doesn't
+answer later questions. A new question ignores clicks and keys until it has been on the screen
+for 0.7 seconds: it may have to wait behind another dialog. "Keep Both" is the default, and
+Escape is "Cancel All". The app can be quit without an answer.
+
+**Ejecting** asks if the phone has unfinished transfers. They are canceled, nothing new is
+accepted, and the phone is closed once none of them uses it any more.
+
+**Dragging** always copies, in both directions. "Move to Mac…" is a command of its own.
+
+- Into the app: files and folders go to the folder under the pointer, or to the one that is
+  shown. The queue needs the folder that they are in, so the first drop from a folder asks
+  for it. Promised files from other apps, such as Photos, aren't accepted yet.
+- To the Finder: each item is a promised file. The Finder names a place only after the drop
+  and gives access to nothing else, so the queue copies to a temporary folder of the app, and
+  the app moves the checked copy (`Delivery`). A folder arrives even if some of its files
+  couldn't be copied, and the list says which. Canceling tells the Finder.
+
+The last step of a dragged file is only a new name if the place is on the same disk. On another
+disk, the app has to copy once more, which needs the space twice for a moment. The sandbox
+doesn't allow a temporary file next to the place, but it does allow the folder that macOS has
+for this on each disk (`.TemporaryItems`). The copy grows there, is written to the disk, and
+gets its final name in one step. So no part of a file ever has that name, not even after a
+crash. On exFAT, an empty file or folder reserves the name first, as in the core. If a disk has
+no such folder, nothing is copied, and the user hears why. A crash can leave a part in the
+hidden folder.
+
+Until that step is over, the transfer counts as unfinished: it keeps the Mac awake and the app
+open, and only then the row and VoiceOver say that it was copied. If it fails, the row and a
+message say why. Quitting asks, because the Finder doesn't wait for the next start: "Quit
+Anyway" stops the step and removes what was copied. Dragged files that overlap are announced
+as one.
+
+The queue knows the temporary folder of the app as its `passage`. It would look for copies
+there for ever, so they only count inside of it (`Copies::matters`). Nothing can be
+moved into it, only copied, so the original of such a copy is always still on the phone.
 
 ## The transfer queue
 
@@ -583,6 +647,7 @@ version, signed for one Mac. Results go to [hardware-tests.md](hardware-tests.md
 The Mac app's unit tests run without starting the app: the test target compiles
 the app's source files itself, except `TetherApp.swift`. Code that keeps settings
 takes its store as a parameter, so that tests never use `UserDefaults.standard`. They
-link their own build of the core, which can connect virtual phones. For states that a
+link their own build of the core, which can connect virtual phones. That build, and the tests
+of `ffi/`, never look at USB, so they can't touch a phone that somebody is using. For states that a
 virtual phone can't have, such as locked or in use, `StandInCore` takes the place of the
 core.

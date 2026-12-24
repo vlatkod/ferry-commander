@@ -55,6 +55,7 @@ pub(super) struct Settings {
     pub(super) manager: Arc<DeviceManager>,
     pub(super) source: Box<dyn Source>,
     pub(super) access: FolderAccess,
+    pub(super) passage: Option<PathBuf>,
     pub(super) interval: Duration,
     /// How long a device is left alone after its first problem.
     pub(super) rest: Duration,
@@ -123,7 +124,13 @@ pub(super) fn start(settings: Settings) -> Result<Arc<Shared>, QueueError> {
     let (journal, mut loaded) = Journal::open(&settings.folder, settings.app.file_name())?;
     let damaged = loaded.damaged.clone();
     loaded.records.shrink_to_fit();
-    let mut board = Board::new(journal, loaded, settings.app, settings.rest);
+    let mut board = Board::new(
+        journal,
+        loaded,
+        settings.app,
+        settings.rest,
+        settings.passage,
+    );
     let first = board.snapshot(Duration::ZERO).unwrap_or_default();
     let shared = Arc::new(Shared {
         board: Mutex::new(board),

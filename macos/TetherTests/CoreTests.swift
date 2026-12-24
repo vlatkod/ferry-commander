@@ -274,7 +274,6 @@ struct CoreTests {
             }
             browser.start()
             try await TetherTests.waitUntil { browser.devices.isReady(phone.device.id) }
-            // Real phones may be connected too.
             browser.go(to: .device(phone.device.id))
             try await TetherTests.waitUntil { isShown(["DCIM", "Download"]) }
 
@@ -291,6 +290,100 @@ struct CoreTests {
             phone.devices.checkNow()
             try await TetherTests.waitUntil { pane.screen == .waiting || pane.screen == .disconnected }
             #expect(pane.contents?.shown.isEmpty == true)
+        }
+    }
+
+    @Test("The browser copies both ways with the real queue, and gives back every folder")
+    func copies() async throws {
+        try await withPhone(files: ["a.jpg", "b.jpg"]) { @MainActor phone in
+            let mac = try TemporaryFolder()
+            defer { withExtendedLifetime(mac) {} }
+            let photos = try mac.makeFolder("Photos")
+            let chooser = FakeChooser(photos)
+            let system = FakeFolderSystem()
+            let browser = BrowserModel(
+                core: phone.devices, defaults: mac.defaults, chooser: chooser, system: system
+            ) { _ in }
+            browser.start()
+            browser.pane.show(phone.device.id)
+            try await TetherTests.waitUntil {
+                browser.pane.contents?.isSettled == true && browser.transfers.stage == .open
+            }
+            let shown = try #require(browser.pane.contents)
+            await browser.copies.copyToMac(shown.shown, from: shown.folder, moves: false)
+            #expect(browser.copies.problem == nil)
+            try await TetherTests.waitUntil { browser.transfers.totals.clearable == 2 }
+            #expect(FileManager.default.fileExists(atPath: "\(photos)/b.jpg") && phone.has("b.jpg"))
+
+            // The same again asks, and the answer replaces nothing.
+            chooser.answers = [photos]
+            await browser.copies.copyToMac([shown.shown[0]], from: shown.folder, moves: false)
+            try await TetherTests.waitUntil { browser.transfers.questions.current != nil }
+            let conflict = try #require(browser.transfers.questions.current)
+            browser.transfers.questions.shown(conflict)
+            try await Task.sleep(for: TransferQuestions.pause)
+            browser.transfers.answer(conflict, .keepBoth, all: false)
+            try await TetherTests.waitUntil { browser.transfers.totals.clearable == 3 }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: photos).count == 3)
+
+            try Data("new".utf8).write(to: URL(filePath: "\(photos)/new.txt"))
+            await browser.copies.copy([URL(filePath: "\(photos)/new.txt")], into: shown.folder)
+            try await TetherTests.waitUntil { browser.transfers.totals.clearable == 4 }
+            #expect(phone.has("new.txt"))
+            // The pane shows it by itself.
+            try await TetherTests.waitUntil { shown.shown.contains { $0.entry.name == "new.txt" } }
+
+            // Dragged to the Finder.
+            let place = URL(filePath: "\(mac.path)/dropped.jpg")
+            try await browser.copies.deliver(shown.shown[0], from: shown.folder, to: place)
+            #expect(FileManager.default.fileExists(atPath: place.path(percentEncoded: false)))
+
+            // Ejecting has nothing to ask, and every access has ended with its transfer.
+            await browser.devices.eject(phone.device.id)
+            try await TetherTests.waitUntil { system.now.openScopes == 0 }
+        }
+    }
+
+    @Test("“Replace” replaces the old file, also if the same one was dragged to the Finder before")
+    func replacing() async throws {
+        try await withPhone(files: ["a.jpg", "b.jpg"]) { @MainActor phone in
+            let mac = try TemporaryFolder()
+            defer { withExtendedLifetime(mac) {} }
+            let photos = try mac.makeFolder("Photos")
+            for name in ["a.jpg", "b.jpg"] { try Data("old".utf8).write(to: URL(filePath: "\(photos)/\(name)")) }
+            let browser = BrowserModel(
+                core: phone.devices, defaults: mac.defaults, chooser: FakeChooser(photos, photos)
+            ) { _ in }
+            browser.start()
+            browser.pane.show(phone.device.id)
+            try await TetherTests.waitUntil {
+                browser.pane.contents?.isSettled == true && browser.transfers.stage == .open
+            }
+            let shown = try #require(browser.pane.contents)
+            let a = try #require(shown.shown.first { $0.entry.name == "a.jpg" })
+            let b = try #require(shown.shown.first { $0.entry.name == "b.jpg" })
+            let questions = browser.transfers.questions
+
+            // As long as this one waits for an answer, the queue remembers its copies.
+            await browser.copies.copyToMac([b], from: shown.folder, moves: false)
+            try await TetherTests.waitUntil { questions.current?.name.contains("b.jpg") == true }
+            let place = URL(filePath: "\(mac.path)/dropped.jpg")
+            try await browser.copies.deliver(a, from: shown.folder, to: place)
+            await browser.copies.copyToMac([a], from: shown.folder, moves: false)
+            try await TetherTests.waitUntil { browser.transfers.totals.asking == 2 }
+
+            for (name, answer) in [("b.jpg", Answer.skip), ("a.jpg", .replace)] {
+                try await TetherTests.waitUntil { questions.current?.name.contains(name) == true }
+                let conflict = try #require(questions.current)
+                questions.shown(conflict)
+                try await Task.sleep(for: TransferQuestions.pause)
+                browser.transfers.answer(conflict, answer, all: false)
+            }
+            try await TetherTests.waitUntil { browser.transfers.totals.unfinished == 0 || questions.current != nil }
+            #expect(questions.current == nil && browser.transfers.totals.failed == 0)
+            #expect(try Data(contentsOf: URL(filePath: "\(photos)/a.jpg")) == Data(contentsOf: place))
+            #expect(try Data(contentsOf: URL(filePath: "\(photos)/b.jpg")) == Data("old".utf8))
+            await browser.devices.eject(phone.device.id)
         }
     }
 
@@ -358,7 +451,7 @@ private struct Phone {
 }
 
 extension DeviceManager {
-    /// Real phones may be connected too, so only the one with this name is looked at.
+    /// Follows the phone with this name.
     fileprivate func waitUntil(_ name: String?, _ isReached: (Device?) -> Bool) async throws -> Device? {
         for try await snapshot in snapshots {
             let device = snapshot.devices.first { $0.name == name }

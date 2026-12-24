@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The toolbar and the menus do the same things, with the same words.
 struct BrowserToolbar: ToolbarContent {
-    let browser: BrowserModel
+    @Bindable var browser: BrowserModel
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
@@ -39,6 +39,9 @@ struct BrowserToolbar: ToolbarContent {
             .pickerStyle(.segmented)
             .labelStyle(.iconOnly)
         }
+        ToolbarItem(placement: .primaryAction) {
+            TransfersButton(actions: browser.transferActions, isOpen: $browser.isShowingTransfers)
+        }
     }
 }
 
@@ -54,6 +57,13 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut("o")
             .disabled(!pane.canOpenSelection)
+            Divider()
+            Button { browser.copySelection(moves: false) } label: { Text(verbatim: CopyText.copyToMac) }
+                .disabled(pane.itemsToCopy.isEmpty)
+            Button { browser.copySelection(moves: true) } label: { Text(verbatim: CopyText.moveToMac) }
+                .disabled(pane.itemsToCopy.isEmpty)
+            Button(action: browser.copyFromMac) { Text(verbatim: CopyText.copyFromMac) }
+                .disabled(pane.folderForCopies == nil)
             Divider()
             Button {
                 if let device = browser.ejectable { browser.eject(device) }
@@ -75,6 +85,8 @@ struct BrowserCommands: Commands {
             .disabled(pane.contents == nil)
         }
         CommandGroup(before: .toolbar) {
+            Button { browser.isShowingTransfers = true } label: { TransfersText.title }
+                .keyboardShortcut("l", modifiers: [.command, .option])
             ViewCommands(preferences: browser.preferences, pane: pane, refresh: browser.refresh)
         }
         CommandMenu(Text("Go", bundle: #bundle, comment: "Title of a menu with the commands Back, Forward and Enclosing Folder.")) {

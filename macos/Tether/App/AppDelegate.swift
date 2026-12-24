@@ -7,6 +7,7 @@ import AppKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    let access: FolderAccess
     let browser: BrowserModel
     let quitting: Quitting
     private var alert: QuitAlert?
@@ -14,10 +15,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override init() {
         // Exactly one, because a phone can be opened only once.
         let core = DeviceManager()
-        browser = BrowserModel(core: core, defaults: .standard) { text in
+        let panel = FolderPanel()
+        access = FolderAccess(store: FolderStore(defaults: .standard), chooser: panel)
+        // In the App Store version, macOS puts this into the container of the app.
+        let folder = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "Tether")
+        browser = BrowserModel(
+            core: core, access: access, chooser: panel, defaults: .standard,
+            queueFolder: folder.path(percentEncoded: false)
+        ) { text in
             AccessibilityNotification.Announcement(text).post()
         }
-        quitting = Quitting { try await core.shutDown() }
+        quitting = Quitting(shutDown: browser.shutDown)
     }
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -27,9 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// There is nothing left to do then. This changes with the menu bar item.
+    /// There is nothing left to do then, unless something is copied. This changes with the
+    /// menu bar item.
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
-        true
+        !browser.transfers.totals.needsApp
     }
 
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
@@ -38,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .finishing, .takesLong: return .terminateLater
         case .notAsked: break
         }
+        guard browser.mayQuit() else { return .terminateCancel }
         quitting.onTakesLong = { [weak self] in self?.offerToQuitAnyway() }
         quitting.begin { [weak self] in
             self?.alert?.close()

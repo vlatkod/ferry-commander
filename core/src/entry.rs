@@ -53,3 +53,23 @@ pub struct DateTime {
     /// phone's local time, in a time zone the phone doesn't tell.
     pub utc_offset_minutes: Option<i16>,
 }
+
+impl DateTime {
+    /// Puts together a date that a device has reported before, for the Mac app.
+    #[must_use]
+    pub const fn new(
+        (year, month, day): (u16, u8, u8),
+        (hour, minute, second): (u8, u8, u8),
+        utc_offset_minutes: Option<i16>,
+    ) -> Self {
+        Self {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            utc_offset_minutes,
+        }
+    }
+}

@@ -49,8 +49,13 @@ final class DeviceManager: Sendable {
         try await core.close(id: id)
     }
 
-    /// Call this before the app quits, and quit when it returns. Whatever runs on a phone
-    /// is finished first, because quitting in the middle could leave a change half done
+    /// See `CoreDevices.openQueue`.
+    func openCoreQueue(in folder: String, folders: any MacFolders, passage: String) async throws -> CoreQueue {
+        try await core.openQueue(folder: folder, folders: folders, passage: passage)
+    }
+
+    /// Call this before the app quits, and quit when it returns. Copies stop where they
+    /// are, and any other work on a phone is finished first, because quitting in the middle could leave a change half done
     /// or the phone unable to answer. Nothing new can begin.
     ///
     /// There is no limit to that: a phone may take minutes to delete a large folder, and

@@ -85,6 +85,12 @@ pub struct QueueOptions {
     pub watch: Arc<DeviceWatch>,
     /// Starts the access to folders on the Mac.
     pub access: FolderAccess,
+    /// A folder that belongs to the app, and that copies only pass through: the app moves
+    /// each one on, to a place that the queue doesn't know.
+    ///
+    /// Such a copy isn't protected from being replaced once it has left. So nothing can be
+    /// moved into this folder, only copied, and the original stays.
+    pub passage: Option<PathBuf>,
 }
 
 /// Why the queue can't be opened. Nothing was changed, except after
@@ -123,7 +129,7 @@ impl From<Errno> for QueueError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AddError {
     /// There is nothing to copy, or a path isn't complete, has a `..` part or can't be
-    /// saved as text.
+    /// saved as text. Or something was to be moved into [`QueueOptions::passage`].
     #[error("invalid path")]
     InvalidPath,
     /// It couldn't be saved, for example because the disk is full. Nothing was added.
@@ -138,9 +144,27 @@ pub enum AddError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TransferId(u64);
 
+#[cfg(feature = "stand-ins")]
+impl TransferId {
+    /// The number of a transfer that doesn't exist.
+    #[must_use]
+    pub fn stand_in(number: u64) -> Self {
+        Self(number)
+    }
+}
+
 /// Identifies a question to the user. Each has another number, also after a restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct QuestionId(u64);
+
+#[cfg(feature = "stand-ins")]
+impl QuestionId {
+    /// The number of a question that nobody has asked.
+    #[must_use]
+    pub fn stand_in(number: u64) -> Self {
+        Self(number)
+    }
+}
 
 /// Identifies the transfers that were added together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -220,6 +244,8 @@ pub struct Transfer {
     pub revision: u64,
     /// The device it comes from or goes to.
     pub device: DeviceId,
+    /// The name that the device had, for when it isn't connected. It is untrusted text.
+    pub device_name: Option<String>,
     /// What is copied, and where to. Paths are untrusted text, see
     /// [`Entry::name`](crate::Entry::name).
     pub route: Arc<Route>,
@@ -397,6 +423,10 @@ impl Queue {
             manager: options.devices,
             source: Box::new(watch),
             access: options.access,
+            // Any other path could stand for every folder there is.
+            passage: options
+                .passage
+                .filter(|passage| passage.is_absolute() && passage.parent().is_some()),
             interval: coordinator::SNAPSHOT_INTERVAL,
             rest: coordinator::REST,
             #[cfg(test)]

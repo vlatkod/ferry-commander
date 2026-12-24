@@ -70,6 +70,9 @@ final class FileTable: FileListController {
             table.autosaveName = autosaveName
             table.autosaveTableColumns = true
         }
+        table.registerForDraggedTypes([.fileURL])
+        table.setDraggingSourceOperationMask(.copy, forLocal: false)
+        table.setDraggingSourceOperationMask([], forLocal: true)
         let menu = NSMenu()
         menu.delegate = self
         table.menu = menu
@@ -144,6 +147,26 @@ extension FileTable: NSTableViewDataSource, NSTableViewDelegate {
         // As in Finder. The dot at the start of the name says the same.
         cell.alphaValue = item.isHidden ? 0.6 : 1
         return cell
+    }
+
+    func tableView(_: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+        promise(row: row)
+    }
+
+    func tableView(
+        _: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int,
+        proposedDropOperation operation: NSTableView.DropOperation
+    ) -> NSDragOperation {
+        guard canDrop(info) else { return [] }
+        // The whole list lights up, unless the pointer is on a folder.
+        if operation != .on || folder(at: row) == nil { table.setDropRow(-1, dropOperation: .on) }
+        return .copy
+    }
+
+    func tableView(
+        _: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation _: NSTableView.DropOperation
+    ) -> Bool {
+        drop(info, onto: row)
     }
 
     func tableViewSelectionDidChange(_: Notification) {

@@ -7,7 +7,6 @@ import SwiftUI
 @main
 struct TetherApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var access = FolderAccess(store: FolderStore(defaults: .standard), chooser: FolderPanel())
 
     var body: some Scene {
         Window(Text(verbatim: "Tether"), id: "main") {
@@ -20,7 +19,7 @@ struct TetherApp: App {
         .commands { BrowserCommands(browser: delegate.browser) }
 
         Settings {
-            SettingsView(access: access)
+            SettingsView(access: delegate.access)
         }
     }
 }
