@@ -22,6 +22,7 @@ use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, Stat, XattrF
 use rustix::io::Errno;
 
 use crate::device::stable_hash;
+use crate::follow::Mark;
 use crate::guard::{Guard, Numbers, Verdict};
 use crate::steps::step;
 use crate::{DateTime, DeviceId, DevicePath, OnConflict, PullError, StorageId};
@@ -281,6 +282,19 @@ impl MacFolder {
         // Some disks give an empty file a new number each time.
         let is_same = size == 0 || identity(&stat) == copy.numbers.file;
         Ok(is_file && is_same && u64::try_from(stat.st_size) == Ok(size))
+    }
+
+    /// Finds the file with this number under `name`, or under one of the names that "Keep
+    /// Both" would have given it.
+    pub(crate) fn find_numbered(&self, name: &str, file: u64) -> Option<(String, Replaceable)> {
+        let numbers = (2..10_000).map(|number| numbered(name, number, MAX_NAME));
+        let mut taken = std::iter::once(name.to_owned())
+            .chain(numbers)
+            .take_while(|name| self.has(name) == Ok(true));
+        taken.find_map(|name| {
+            let found = self.replaceable(&name).ok().flatten()?;
+            (found.identity().1 == file).then_some((name, found))
+        })
     }
 
     /// Whether the file with this name could be a copy with this size and date.
@@ -662,6 +676,16 @@ impl<'a> Partial<'a> {
             self.note(0)?;
         }
         Ok(())
+    }
+
+    /// What recognises this file under its final name. Some disks give a file another number
+    /// once it isn't empty any more, so ask when it is complete.
+    pub(crate) fn mark(&self) -> Result<Mark, PullError> {
+        let stat = rustix::fs::fstat(&self.file)?;
+        Ok(Mark::Mac {
+            folder: self.folder.identity()?.1,
+            file: identity(&stat).1,
+        })
     }
 
     /// Removes the file now instead of keeping it for later.

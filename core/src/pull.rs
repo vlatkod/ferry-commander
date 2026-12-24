@@ -948,6 +948,7 @@ impl Run<'_> {
             }
             return Err(error);
         }
+        self.follow.mark(&original, partial.mark()?);
         let copy = partial.finish(name, size, modified, on_conflict)?;
         Ok(copy.map(|copy| VerifiedCopy {
             storage,

@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use super::super::journal::Journal;
 use super::super::record::{Record, Unfinished};
 use super::*;
-use crate::follow::{Temporary, Version};
+use crate::follow::{Mark, Temporary, Version};
 
 /// Moves `items` with the user's answer given in advance.
 fn move_all(items: Vec<Route>, on_conflict: Option<OnConflict>) -> NewOperation {
@@ -37,7 +37,7 @@ fn assert_kept(world: &World, contents: &[u8]) {
 impl Queue {
     /// Waits until a transfer asks or is over.
     #[track_caller]
-    fn wait_for_answer(&self, id: TransferId) -> Transfer {
+    pub(super) fn wait_for_answer(&self, id: TransferId) -> Transfer {
         let snapshot = self.wait_for(|snapshot| {
             let mut transfers = snapshot.transfers.iter();
             transfers.any(|t| t.id == id && (t.state.is_finished() || t.state.wants_answer()))
@@ -1087,8 +1087,8 @@ fn a_moved_copy_is_asked_about_although_its_drive_is_away() {
 }
 
 /// The app was killed after a copy had its name, before that was noted. Two transfers want
-/// the same name there.
-fn after_unnoted_copy(to_device: bool) -> (World, Queue) {
+/// the same name there. `meanwhile` runs before the app starts again.
+fn after_unnoted_copy(to_device: bool, meanwhile: impl Fn(&World)) -> (World, Queue) {
     let mut world = World::new();
     let (first, second) = if to_device {
         world.write("1/a.jpg", &contents(1));
@@ -1120,14 +1120,78 @@ fn after_unnoted_copy(to_device: bool) -> (World, Queue) {
     let picture = std::mem::take(&mut *picture.lock().unwrap());
     assert!(String::from_utf8_lossy(&picture).contains(r#"{"Begin":"#));
     fs::write(world.queue_file(), picture).unwrap();
+    meanwhile(&world);
     let queue = world.open();
     (world, queue)
+}
+
+/// What happens before the app starts again.
+type Meanwhile<'a> = &'a dyn Fn(&World);
+
+/// Something about the file isn't as it was when the copy got its name.
+#[test]
+fn a_file_that_only_looks_like_the_copy_does_not_count() {
+    let other = || vec![7; contents(1).len()];
+    // Its number says nothing on a phone, so the date has to be the same.
+    let has_date_on_phone = |world: &World| {
+        let date = Some(DateTime { second: 6, ..DATE });
+        let mut state = world.state();
+        state.folders.insert(CAMERA, Vec::new());
+        state.put(CAMERA, 20, "a.jpg", date, &other());
+    };
+    let has_number = |world: &World| {
+        let (old, new) = (world.mac("a.jpg"), world.mac("new"));
+        write_dated(&new, &other(), modified(&old));
+        fs::rename(new, old).unwrap();
+    };
+    // These two keep the number of the file.
+    let has_size = |world: &World| {
+        let path = world.mac("a.jpg");
+        write_dated(&path, b"shorter", modified(&path));
+    };
+    let has_date = |world: &World| {
+        let path = world.mac("a.jpg");
+        let later = modified(&path) + Duration::from_mins(1);
+        write_dated(&path, &other(), later);
+    };
+    // As if another drive was connected at the same path.
+    let is_in_another_folder = |world: &World| {
+        let (folder, away) = (world.mac(""), world.files.path().join("away"));
+        fs::rename(&folder, &away).unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::rename(away.join("a.jpg"), folder.join("a.jpg")).unwrap();
+    };
+    let cases: [(bool, Meanwhile); 5] = [
+        (true, &has_date_on_phone),
+        (false, &has_number),
+        (false, &has_size),
+        (false, &has_date),
+        (false, &is_in_another_folder),
+    ];
+    for (number, (to_device, change)) in cases.into_iter().enumerate() {
+        let (_world, queue) = after_unnoted_copy(to_device, change);
+        let transfer = queue.wait_for_answer(queue.ids()[0]);
+        assert_eq!(transfer.state, TransferState::Asking, "case {number}");
+        assert_eq!(transfer.outcome.copied, 0, "case {number}");
+        queue.end();
+    }
+}
+
+fn modified(path: &Path) -> SystemTime {
+    fs::metadata(path).unwrap().modified().unwrap()
+}
+
+/// Writes into the file that is there, if there is one.
+fn write_dated(path: &Path, contents: &[u8], date: SystemTime) {
+    fs::write(path, contents).unwrap();
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(date).unwrap();
 }
 
 #[test]
 fn a_copy_that_is_recognised_after_a_crash_is_protected_too() {
     for to_device in [false, true] {
-        let (world, queue) = after_unnoted_copy(to_device);
+        let (world, queue) = after_unnoted_copy(to_device, |_| {});
         let ids = queue.ids();
         assert_eq!(queue.wait_for_answer(ids[0]).state, TransferState::Done);
         queue.resume(&ids[1..]);
@@ -1190,6 +1254,7 @@ fn a_copy_of_another_transfer_does_not_count_as_ones_own() {
                 Temporary::Mac { place: 1 }
             },
             is_repeated: false,
+            mark: None,
         };
         let folder = world.files.path().join("queue");
         let (mut journal, loaded) = Journal::open(&folder, world.app.file_name()).unwrap();
@@ -1204,6 +1269,158 @@ fn a_copy_of_another_transfer_does_not_count_as_ones_own() {
         assert_eq!(transfer.state, TransferState::Asking);
         assert_eq!(transfer.outcome.copied, 0);
         queue.end();
+    }
+}
+
+/// Two transfers have noted that their copy is about to get the same name on the phone. Only
+/// the user can tell whose file is there. The same goes for a mark in a damaged file, which
+/// may have lost the note about the copy of another transfer.
+#[test]
+fn a_mark_that_proves_nothing_does_not_count() {
+    for is_damaged in [false, true] {
+        let world = World::new();
+        let count = if is_damaged { 1 } else { 2 };
+        let mut begun = Vec::new();
+        world.source.remove(&id(0));
+        let queue = world.open();
+        // Something that can be damaged.
+        world.write("other.jpg", &contents(3));
+        queue.pause_new(world.to_device("other.jpg"));
+        for number in 1..=count {
+            let path = format!("{number}/a.jpg");
+            world.write(&path, &contents(9));
+            queue.pause_new(world.to_device(&path));
+            let modified = fs::metadata(world.mac(&path)).unwrap();
+            let name = format!(".tether-000000000000000{number}.partial");
+            begun.push(Record::Begin {
+                id: queue.last().0,
+                copy: Unfinished {
+                    original: Version {
+                        path: "a.jpg".into(),
+                        size: contents(9).len() as u64,
+                        stamp: Stamp::Mac(modified.mtime(), modified.mtime_nsec()),
+                    },
+                    temporary: Temporary::Device {
+                        folder: "/DCIM/Camera".into(),
+                        name,
+                    },
+                    is_repeated: false,
+                    mark: Some(Mark::Device {
+                        path: "/DCIM/Camera/a.jpg".into(),
+                        modified: Some(DATE),
+                    }),
+                },
+            });
+        }
+        let ids = queue.ids();
+        queue.end();
+        world.put(20, "a.jpg", &vec![7; contents(9).len()]);
+        let folder = world.files.path().join("queue");
+        let (mut journal, loaded) = Journal::open(&folder, world.app.file_name()).unwrap();
+        let records = loaded.records.into_iter().chain(begun);
+        journal.rewrite(records).unwrap();
+        drop(journal);
+        if is_damaged {
+            damage(&world, |record| record.contains("other.jpg"));
+        }
+
+        world.report(0, true);
+        let queue = world.open();
+        assert_eq!(queue.damaged_file().is_some(), is_damaged);
+        queue.resume(&ids[1..]);
+        for id in &ids[1..] {
+            let transfer = queue.wait_for_answer(*id);
+            assert_eq!(transfer.state, TransferState::Asking);
+            assert_eq!(transfer.outcome.copied, 0);
+        }
+        // Whoever looks again finds no mark either.
+        for id in &ids[1..] {
+            queue.answer(*id, OnConflict::KeepBoth);
+            assert_eq!(queue.wait_for_answer(*id).state, TransferState::Done);
+            let copy = one(queue.copies(*id)).copy;
+            assert_ne!(copy, "/DCIM/Camera/a.jpg");
+            assert_eq!(world.phone_files()[&copy], contents(9));
+        }
+        queue.end();
+    }
+}
+
+/// Puts `/DCIM/Camera/a.jpg` and `/DCIM/Other/a.jpg` on the phone. Returns their transfers.
+pub(super) fn put_equal_photos(world: &World) -> [Route; 2] {
+    world.put(10, "a.jpg", &vec![7; contents(9).len()]);
+    [world.file_to_mac("a.jpg"), add_second_folder(world)]
+}
+
+/// Transfers of [`put_equal_photos`] have noted the same number for their copies. exFAT gives
+/// that of a deleted file to another one. The file on the Mac is the copy of the second one.
+pub(super) fn add_equal_marks(world: &World, ids: [TransferId; 2]) {
+    let date = jiff::civil::datetime(2026, 7, 1, 12, 30, 5, 0);
+    let date = jiff::tz::TimeZone::system().to_timestamp(date).unwrap();
+    let date = Duration::from_secs(date.as_second().unsigned_abs());
+    let date = SystemTime::UNIX_EPOCH + date;
+    write_dated(&world.mac("a.jpg"), &contents(9), date);
+    let number = |path| fs::metadata(world.mac(path)).unwrap().ino();
+    let mark = Mark::Mac {
+        folder: number(""),
+        file: number("a.jpg"),
+    };
+    let begun = ids.into_iter().zip(["Camera", "Other"]);
+    let begun = begun.map(|(id, folder)| Record::Begin {
+        id: id.0,
+        copy: Unfinished {
+            original: Version {
+                path: format!("/DCIM/{folder}/a.jpg"),
+                size: contents(9).len() as u64,
+                stamp: Stamp::Device(DATE),
+            },
+            temporary: Temporary::Mac { place: id.0 },
+            is_repeated: false,
+            mark: Some(mark.clone()),
+        },
+    });
+    let folder = world.files.path().join("queue");
+    let (mut journal, loaded) = Journal::open(&folder, world.app.file_name()).unwrap();
+    let records = loaded.records.into_iter().chain(begun);
+    journal.rewrite(records).unwrap();
+}
+
+/// Like [`a_mark_that_proves_nothing_does_not_count`]. Each transfer is looked at more than
+/// once, also after a restart or together with the other one.
+#[test]
+fn equal_marks_on_the_mac_never_count() {
+    for (restarts, together) in [(false, false), (true, false), (false, true)] {
+        let world = World::new();
+        let items = put_equal_photos(&world);
+        world.source.remove(&id(0));
+        let queue = world.open();
+        for item in items {
+            queue.pause_new(item);
+        }
+        let ids = [queue.ids()[0], queue.ids()[1]];
+        queue.end();
+        add_equal_marks(&world, ids);
+
+        let mut queue = world.open();
+        let first = if together { &ids[..] } else { &ids[..1] };
+        queue.resume(first);
+        world.report(0, true);
+        for id in first {
+            assert_eq!(queue.wait_for_answer(*id).state, TransferState::Asking);
+        }
+        if restarts {
+            queue.end();
+            queue = world.open();
+            queue.wait_for_answer(ids[0]);
+        }
+        queue.answer(ids[0], OnConflict::KeepBoth);
+        assert_eq!(queue.wait_for_answer(ids[0]).state, TransferState::Done);
+        assert_eq!(one(queue.copies(ids[0])).copy, "a 2.jpg");
+        queue.resume(&ids[1..]);
+        assert_eq!(queue.wait_for_answer(ids[1]).state, TransferState::Asking);
+        queue.end();
+        let copy = vec![7; contents(9).len()];
+        let expected = map([("a 2.jpg", copy), ("a.jpg", contents(9))]);
+        assert_eq!(world.mac_files(), expected);
     }
 }
 

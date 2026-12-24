@@ -532,14 +532,14 @@ the end. At each start, and once it has more than doubled, the file is written a
 another name, flushed, and renamed.
 
 It never gets larger than 1 GB, because a larger one would count as damaged. `add` and `import`
-fail once half of that is used, so that the rest can be noted. An import needs about 2.4 KB for
+fail once half of that is used, so that the rest can be noted. An import needs about 2.5 KB for
 each photo.
 
 | What is found | What happens |
 |---|---|
 | The last line is cut off or damaged | It was being written during a crash, and nobody was told that it was saved. It is left out |
 | Another line is damaged | The file is kept as `….damaged-1`. Whatever can be read is in the queue, but paused, and `damaged_file` says so. Every "Replace" is taken back and asked again, because the queue may not know all its copies any more |
-| An older version | It is read. Version 1 had no [imports](#importing-photos) |
+| An older version | It is read. Version 1 had no [imports](#importing-photos), and before version 3 there were no [marks](#crashes) |
 | A newer version | It isn't touched, and the queue doesn't open (`Newer`) |
 
 If the file was deleted or replaced while the app runs, it is written anew.
@@ -562,12 +562,30 @@ original because of its file. It keeps it, and says so.
 | Before the first byte | The transfer in the file | Begins |
 | During a file, to the Mac | A temporary file with a note about its original | Continues it, if size and date are the same |
 | During a file, to the phone | A temporary file, whose name is in the queue's file | Removes it and sends the file again |
-| After the copy got its name, before that was noted | The complete copy | Its name was free before. So a file there with the same size, and on the Mac the same date, is that copy, unless another transfer has put it there. The same goes for a file that was replaced, unless the old one is still there. With "keep both", there can be two copies |
+| After the copy got its name, before that was noted | The complete copy | If the file has the mark of this transfer, it is that copy, also if it got a number with "keep both". Otherwise the user is asked, or with "keep both" there is a second copy |
 | While replacing on the Mac | The old file, or the new one, under its name. The other one may have a temporary name | Copies again. The old file is not deleted any more, but reported as left over |
 | While replacing on the phone | Both files, one of them perhaps under a name of its own | The old file gets its name back, if that is free and the file is certainly the one that was to be replaced. Otherwise it is reported as left over. Then the copy is made again, unless the user has canceled |
 | After the copy was noted, before its original was deleted | Both | Keeps the original: `Interrupted` |
 | After the original was deleted, before that was noted | The copy | The same. The original is then reported although it is gone |
 | While folders are deleted | Folders with nothing in them | Deletes the rest |
+
+A **mark** says which transfer made a copy. The name, the size and the date don't: another
+transfer could have copied a file that has the same ones into the same folder. So right before
+a copy gets its name, when it is complete, the queue notes what recognises it.
+
+| | The mark | It counts if |
+|---|---|---|
+| On the Mac | The numbers of the folder and of the file | The file with that number has the name, with or without a number for "keep both", and still has the size and date of the original |
+| On the phone | The path it is about to get, which is free or belongs to the file that is replaced, and the date that the phone gave the file | The temporary file is gone, and the file with that path has the right size and that date. The numbers of a phone change, so they don't help |
+
+It doesn't count if another transfer has noted that file as its copy. If two have the same
+mark, both lose it for good: exFAT and FAT32 use the number of a deleted file again. If the
+queue's file was damaged, no mark on a phone counts. Without a mark that counts, the file is
+like any other one that is in the way.
+
+A mark is not flushed, so it costs no time. It survives if the app crashes or is killed. A
+power failure can take it, and then the user is asked. Empty files on exFAT and FAT32 get a
+new number all the time, so the user is asked about those too.
 
 The order on the disk makes that true: the contents are flushed before a copy gets its
 name, the name before the queue notes it, and the note before the original is deleted.

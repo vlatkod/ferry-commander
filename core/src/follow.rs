@@ -59,6 +59,21 @@ pub(crate) enum Temporary {
     Device { folder: String, name: String },
 }
 
+/// What recognises a complete copy after a crash, if it has its final name by then. Noted
+/// right before it gets that name. The file has to be complete until then, so nothing else
+/// is needed to know that this copy was made, and by which transfer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum Mark {
+    /// The numbers of the folder and of the file on the Mac. The name doesn't matter.
+    Mac { folder: u64, file: u64 },
+    /// The path that it is about to get on the device, which is free or belongs to the file
+    /// that it replaces, and the date that the device gave it.
+    Device {
+        path: String,
+        modified: Option<DateTime>,
+    },
+}
+
 /// Hears about each file of a copy. The calls come from the thread of the copy, which
 /// waits for them.
 pub(crate) trait Follow<File>: Send + Sync {
@@ -68,6 +83,10 @@ pub(crate) trait Follow<File>: Send + Sync {
     /// A file is about to be created under a temporary name. Returns `false` if this
     /// version of the original must not be copied.
     fn begin(&mut self, original: Version, temporary: Temporary) -> bool;
+
+    /// The copy of the original with this path is complete and is about to get its final
+    /// name.
+    fn mark(&mut self, path: &str, mark: Mark);
 
     /// The result of a file is known. `copies` is the folder of the copy, if that is on
     /// the Mac.
@@ -85,6 +104,8 @@ impl<File: Sync> Follow<File> for Alone {
     fn begin(&mut self, _: Version, _: Temporary) -> bool {
         true
     }
+
+    fn mark(&mut self, _: &str, _: Mark) {}
 
     fn end<'a>(&'a mut self, _: &'a File, _: Option<&'a MacFolder>) -> BoxFuture<'a, ()> {
         Box::pin(async {})

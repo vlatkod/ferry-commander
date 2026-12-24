@@ -384,9 +384,107 @@ fn a_target_that_is_not_a_full_path_is_refused() {
     queue.end();
 }
 
-/// Queues saved before there were imports.
+/// The app was killed when the copy had its name. Whatever has that name after the restart is
+/// only taken for the copy if it is that.
 #[test]
-fn the_first_version_of_the_file_is_still_read() {
+fn a_photo_is_not_remembered_because_of_another_file() {
+    for is_other in [false, true] {
+        let mut world = World::new();
+        world.put_photos(1..=1);
+        let picture = Arc::new(Mutex::new(Vec::new()));
+        let (file, shared) = (world.queue_file(), Arc::clone(&picture));
+        world.hooks.on_step = Some(Arc::new(move |step| {
+            if step == "the copy has its name" {
+                *shared.lock().unwrap() = fs::read(&file).unwrap();
+            }
+        }));
+        let queue = world.open();
+        queue.import(&world.find(&queue), &world.options()).unwrap();
+        queue.wait_for_all(TransferState::Done);
+        queue.end();
+        world.hooks.on_step = None;
+        fs::write(world.queue_file(), &*picture.lock().unwrap()).unwrap();
+        fs::remove_file(world.history().path()).unwrap();
+        let other = vec![7; contents(1).len()];
+        if is_other {
+            let path = world.mac("01.jpg");
+            let date = fs::metadata(&path).unwrap().modified().unwrap();
+            fs::write(world.mac("new"), &other).unwrap();
+            let file = fs::File::options().write(true).open(world.mac("new"));
+            file.unwrap().set_modified(date).unwrap();
+            fs::rename(world.mac("new"), path).unwrap();
+        }
+
+        let queue = world.open();
+        queue.wait_for_all(TransferState::Done);
+        let expected = if is_other {
+            map([("01 2.jpg", contents(1)), ("01.jpg", other)])
+        } else {
+            map([("01.jpg", contents(1))])
+        };
+        assert_eq!(world.mac_files(), expected);
+        queue.wait_until_idle();
+        assert_eq!(names(&world.find(&queue)), NONE);
+        queue.end();
+    }
+}
+
+/// Two photos have the same mark, and the phone goes away between the first look at one of
+/// them and its copy. So the queue looks at it again.
+#[test]
+fn a_photo_is_not_remembered_because_of_an_equal_mark() {
+    let world = World::new();
+    super::replace::put_equal_photos(&world);
+    let queue = world.open();
+    let plan = world.find(&queue);
+    queue.end();
+    world.source.remove(&id(0));
+    let queue = world.open();
+    queue.import(&plan, &world.options()).unwrap();
+    queue.wait_for(|snapshot| snapshot.transfers.len() == 2);
+    queue.pause(&queue.ids());
+    let find = |folder: &str| {
+        let original = device_path(&format!("/DCIM/{folder}/a.jpg"));
+        let snapshot = queue.wait_for_all(TransferState::Paused);
+        let mut transfers = snapshot.iter();
+        let is_it =
+            |t: &&Transfer| matches!(&*t.route, Route::ToMac { original: o, .. } if *o == original);
+        transfers.find(is_it).unwrap().id
+    };
+    let ids = [find("Camera"), find("Other")];
+    queue.end();
+    super::replace::add_equal_marks(&world, ids);
+
+    // The first look at a single photo reads no folder. A new session knows none yet.
+    world.reconnect();
+    world.source.remove(&id(0));
+    world.state().list_error = Some(Error::Disconnected);
+    let queue = world.open();
+    queue.resume(&ids[..1]);
+    world.report(0, true);
+    let start = Instant::now();
+    while !world.state().broken {
+        assert!(start.elapsed() < LIMIT, "nothing was copied");
+        thread::yield_now();
+    }
+    world.source.remove(&id(0));
+    queue.wait_until_idle();
+    world.state().list_error = None;
+    world.reconnect();
+    let transfer = queue.wait_for_answer(ids[0]);
+    assert_eq!(transfer.state, TransferState::Done);
+    assert_eq!(one(queue.copies(ids[0])).copy, "a 2.jpg");
+    assert_eq!(world.mac_files()["a 2.jpg"], vec![7; contents(9).len()]);
+    queue.end();
+}
+
+/// Queues saved before there were imports, and before complete copies had marks.
+#[test]
+fn older_versions_of_the_file_are_still_read() {
+    (1..=2).for_each(read_older_version);
+}
+
+fn read_older_version(version: u32) {
     let world = World::new();
     world.put_photos(1..=1);
     let queue = world.open();
@@ -400,14 +498,19 @@ fn the_first_version_of_the_file_is_still_read() {
     let file = fs::read_to_string(world.queue_file()).unwrap();
     let old = file.lines().map(|line| {
         let Some((_, json)) = line.split_once(' ').filter(|_| !line.starts_with('{')) else {
-            return line.replace("\"version\":2", "\"version\":1") + "\n";
+            return line.replace("\"version\":3", &format!("\"version\":{version}")) + "\n";
         };
-        let json = json.replace(",\"import\":null", "");
+        let json = if version == 1 {
+            json.replace(",\"import\":null", "")
+        } else {
+            json.to_owned()
+        };
         let hash = crate::device::stable_hash(&json);
         format!("{hash:016x} {json}\n")
     });
     let old: String = old.collect();
-    assert!(old.contains("\"version\":1") && !old.contains("import"));
+    assert!(old.contains(&format!("\"version\":{version}")));
+    assert_eq!(old.contains("import"), version == 2);
     fs::write(world.queue_file(), old).unwrap();
     let queue = world.open();
     assert_eq!(queue.damaged_file(), None);
@@ -432,6 +535,8 @@ struct Run {
     /// Everything that was on the phone and that the user hasn't deleted there.
     expected: BTreeSet<Vec<u8>>,
     count: u32,
+    /// Where photos with the same size and date have been.
+    twins: BTreeSet<(u64, &'static str)>,
     /// A photo can be there twice after a crash, but not otherwise.
     may_have_twins: bool,
     log: Vec<String>,
@@ -465,6 +570,7 @@ impl Run {
             steps_left,
             expected: BTreeSet::new(),
             count: 0,
+            twins: BTreeSet::new(),
             may_have_twins: false,
             log: Vec::new(),
         }
@@ -483,14 +589,15 @@ impl Run {
     }
 
     /// The user takes a photo. It can get the name of an earlier one, and with that its size
-    /// or its date, but not both.
+    /// or its date. It gets both only if the earlier one was in the other folder.
     fn take_photo(&mut self) {
         self.count += 1;
         let folder = self.random.pick(&FOLDERS).unwrap();
         let name = self.random.pick(&NAMES).unwrap();
-        let has_same_date = self.random.chance(30);
+        let is_twin = self.random.chance(30) && self.twins.insert((folder, name));
+        let has_same_date = is_twin || self.random.chance(30);
         let size = 1600
-            + if has_same_date {
+            + if has_same_date && !is_twin {
                 self.count as usize
             } else {
                 0
