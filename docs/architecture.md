@@ -429,6 +429,10 @@ The first line holds the version. Each other line is a change with a checksum, a
 the end. At each start, and once it has more than doubled, the file is written anew under
 another name, flushed, and renamed.
 
+It never gets larger than 1 GB, because a larger one would count as damaged. `add` and `import`
+fail once half of that is used, so that the rest can be noted. An import needs about 2.4 KB for
+each photo.
+
 | What is found | What happens |
 |---|---|
 | The last line is cut off or damaged | It was being written during a crash, and nobody was told that it was saved. It is left out |
@@ -609,7 +613,7 @@ read or a line is added. If another app holds it for ten seconds, the error is `
 | What is found | What happens |
 |---|---|
 | The last line is cut off | It was being written during a crash. It is ignored, and removed before the next line is added |
-| Another line is damaged | Only its photo is offered again. `is_history_damaged` says so. Before the next line is added, the file is kept as `imported.jsonl.damaged-1`, and the readable lines go to a new one |
+| Another line is damaged | Only its photo is offered again. `is_history_damaged` says so. Before the next line is added, the file is kept as `imported.jsonl.damaged-1`, and the readable lines go to a new one. So does what the app has read before the damage |
 | Fields or lines that this version doesn't know | They are ignored and kept |
 | A line for which a newer version is needed | The file isn't touched, and nothing is imported (`Newer`). Otherwise photos could be copied twice |
 | No file | Everything is new |

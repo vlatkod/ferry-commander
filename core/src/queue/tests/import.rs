@@ -203,9 +203,14 @@ fn an_import_that_is_too_large_for_the_file_is_refused() {
     let queue = world.open();
     world.source.remove(&id(0));
     let plan = world.find(&queue);
-    queue.0.board().limit_file(5_000);
     let import = world.options();
-    assert_eq!(queue.import(&plan, &import), Err(AddError::NotSaved));
+    // The second time they fit, but not what has to be noted about them later.
+    for size in [5_000, 12_000] {
+        queue.0.board().limit_file(size);
+        assert_eq!(queue.import(&plan, &import), Err(AddError::NotSaved));
+        let file = fs::metadata(world.queue_file()).unwrap();
+        assert!(file.len() < 1_000, "{file:?}");
+    }
     assert_eq!(names(&world.find(&queue)).len(), 9);
     queue.end();
     let queue = world.open();
