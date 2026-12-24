@@ -142,7 +142,7 @@ struct FixConnectionTests {
         try await waitUntil { browser.fix.uses[id] != nil }
 
         let preferences = BrowsePreferences(defaults: defaults.defaults)
-        let pane = PaneModel(devices: list, preferences: preferences)
+        let pane = PaneModel(devices: list, preferences: preferences, access: browser.access)
         list.onChange(pane.devicesChanged)
         try await connect(service(1))
         let view = PaneView(pane: pane, devices: list, preferences: preferences, copies: browser.copies, fix: fix)

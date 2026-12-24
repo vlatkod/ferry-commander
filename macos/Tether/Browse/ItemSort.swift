@@ -22,11 +22,11 @@ struct ItemSort: Equatable, Sendable {
         self.isAscending = isAscending ?? key.startsAscending
     }
 
-    func sorted(_ items: [PhoneItem]) -> [PhoneItem] {
+    func sorted(_ items: [FileItem]) -> [FileItem] {
         items.sorted(by: isBefore)
     }
 
-    func isBefore(_ one: PhoneItem, _ other: PhoneItem) -> Bool {
+    func isBefore(_ one: FileItem, _ other: FileItem) -> Bool {
         if one.isFolder != other.isFolder { return one.isFolder }
         let order = switch key {
         case .name: ComparisonResult.orderedSame
@@ -53,13 +53,13 @@ struct ItemSort: Equatable, Sendable {
     }
 
     /// The parts of the date in one number. No date counts as the oldest.
-    private static func moment(_ item: PhoneItem) -> UInt64 {
+    private static func moment(_ item: FileItem) -> UInt64 {
         guard let date = item.entry.modified else { return 0 }
         return [UInt64(date.month), UInt64(date.day), UInt64(date.hour), UInt64(date.minute), UInt64(date.second)]
             .reduce(UInt64(date.year) + 1) { $0 << 8 | $1 }
     }
 
-    private static func size(_ item: PhoneItem) -> UInt64 {
+    private static func size(_ item: FileItem) -> UInt64 {
         if case .file(let size) = item.entry.kind { size } else { 0 }
     }
 }
@@ -70,7 +70,7 @@ struct ItemFilter: Equatable, Sendable {
     var showsHidden = false
     var query = ""
 
-    func matches(_ item: PhoneItem) -> Bool {
+    func matches(_ item: FileItem) -> Bool {
         (showsHidden || !item.isHidden) && (query.isEmpty || item.entry.name.localizedStandardContains(query))
     }
 }
@@ -78,14 +78,14 @@ struct ItemFilter: Equatable, Sendable {
 /// Sorts and filters away from the main thread: with 10,000 files, that could be felt.
 struct Arrangement: Sendable {
     /// All items in the order of `sort`. Typing in the search field needs no new sorting.
-    var sorted: [PhoneItem]
-    var shown: [PhoneItem]
+    var sorted: [FileItem]
+    var shown: [FileItem]
     var rows: [ItemID: Int]
     /// Items that are left out only because their names start with a dot.
     var hiddenCount: Int
 
     @concurrent
-    static func make(_ items: [PhoneItem], sort: ItemSort?, filter: ItemFilter) async -> Arrangement {
+    static func make(_ items: [FileItem], sort: ItemSort?, filter: ItemFilter) async -> Arrangement {
         let sorted = sort?.sorted(items) ?? items
         let shown = sorted.filter(filter.matches)
         var rows: [ItemID: Int] = [:]

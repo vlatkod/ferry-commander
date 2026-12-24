@@ -7,22 +7,35 @@ import AppKit
 /// What the user can do in a list of files.
 @MainActor
 struct FileActions {
-    var open: (PhoneItem) -> Void
+    var open: (FileItem) -> Void
     var sort: (ItemSort) -> Void
     /// Asks for a folder on the Mac. `moves` deletes the originals afterwards.
-    var copyToMac: ((_ items: [PhoneItem], _ moves: Bool) -> Void)?
-    /// Copies files from the Mac to a folder in the list, or to the one that is shown.
-    var copyHere: ((_ files: [URL], _ into: PhoneItem?) -> Void)?
+    var copyToMac: ((_ items: [FileItem], _ moves: Bool) -> Void)?
+    /// The same with the folder of the other pane, for F5 and F6.
+    var copyToOther: ((_ items: [FileItem], _ moves: Bool) -> Void)?
+    /// Copies files of another app to a folder in the list, or to the one that is shown.
+    var copyHere: ((_ files: [URL], _ into: FileItem?) -> Void)?
+    /// Copies items that were dragged from another pane, in the same way.
+    var copyItemsHere: ((_ items: [FileItem], _ from: FolderPlace, _ into: FileItem?) -> Void)?
+    /// Whether items from this folder can be copied here.
+    var accepts: (FolderPlace) -> Bool = { _ in false }
+    /// Where an item on the Mac is. `nil` for a phone.
+    var fileOnMac: ((FileItem) -> URL?)?
     /// Copies an item to a place that the Finder has chosen.
-    var deliver: ((PhoneItem, URL) async throws -> Void)?
+    var deliver: ((FileItem, URL) async throws -> Void)?
 
     /// The menu for a click with the right button. Empty if nothing can be done.
-    func menuItems(for items: [PhoneItem]) -> [NSMenuItem] {
+    func menuItems(for items: [FileItem]) -> [NSMenuItem] {
         var menu: [NSMenuItem] = []
         if items.count == 1, items[0].isFolder {
             menu.append(ActionMenuItem(title: String(
                 localized: "Open", bundle: #bundle, comment: "Command that opens a folder."
             )) { open(items[0]) })
+        }
+        if let copyToOther, !items.isEmpty {
+            if !menu.isEmpty { menu.append(.separator()) }
+            menu.append(ActionMenuItem(title: CopyText.copyToOther) { copyToOther(items, false) })
+            menu.append(ActionMenuItem(title: CopyText.moveToOther) { copyToOther(items, true) })
         }
         if let copyToMac, !items.isEmpty {
             if !menu.isEmpty { menu.append(.separator()) }
@@ -35,6 +48,14 @@ struct FileActions {
 
 /// The names of the commands, which are in several menus.
 enum CopyText {
+    static var copyToOther: String {
+        String(localized: "Copy to Other Pane", bundle: #bundle, comment: "Menu command. It copies the selected files to the folder in the other half of the window.")
+    }
+
+    static var moveToOther: String {
+        String(localized: "Move to Other Pane", bundle: #bundle, comment: "Menu command. It copies the selected files to the folder in the other half of the window, and then deletes the originals.")
+    }
+
     static var copyToMac: String {
         String(localized: "Copy to Mac…", bundle: #bundle, comment: "Menu command. It asks for a folder and copies the selected files from the phone.")
     }
@@ -81,7 +102,7 @@ extension NSEvent {
 enum FileIcons {
     private static var icons: [String: NSImage] = [:]
 
-    static func icon(for item: PhoneItem) -> NSImage {
+    static func icon(for item: FileItem) -> NSImage {
         let type = item.kind.type
         if let icon = icons[type.identifier] { return icon }
         let icon = NSWorkspace.shared.icon(for: type)

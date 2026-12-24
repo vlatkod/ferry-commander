@@ -29,10 +29,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_: Notification) {
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.modifierFlags.contains(.command) { MenuRefresh.now() }
-            return event
-        }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { MenuRefresh.before($0) }
+    }
+
+    func applicationDidBecomeActive(_: Notification) {
+        browser.becameActive()
     }
 
     /// There is nothing left to do then, unless something is copied. This changes with the

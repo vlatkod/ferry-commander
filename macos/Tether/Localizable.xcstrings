@@ -372,6 +372,9 @@
     "Choose Folder…" : {
       "comment" : "Button that opens the macOS dialog for choosing a folder."
     },
+    "Choose a folder on your Mac" : {
+      "comment" : "Title in place of the file list, until the user has chosen a folder."
+    },
     "Clear Completed" : {
       "comment" : "Button that takes finished transfers off the list."
     },
@@ -423,13 +426,16 @@
       "comment" : "Below “No transfers yet”."
     },
     "Copy" : {
-      "comment" : "Button in the macOS dialog for choosing files. It copies them to the phone."
+      "comment" : "Button in the macOS dialog for choosing files. It copies them to the phone.\nShort button below two panes. It copies the selected files to the other pane."
     },
     "Copy from Mac…" : {
       "comment" : "Menu command. It asks for files and copies them to the folder of the phone that is shown."
     },
     "Copy to Mac…" : {
       "comment" : "Menu command. It asks for a folder and copies the selected files from the phone."
+    },
+    "Copy to Other Pane" : {
+      "comment" : "Menu command. It copies the selected files to the folder in the other half of the window."
     },
     "Copying %lld items" : {
       "comment" : "Spoken by VoiceOver when several transfers start.",
@@ -478,6 +484,12 @@
     "Downloads" : {
       "comment" : "Folder in the sidebar."
     },
+    "Drag files here to copy them." : {
+      "comment" : "Below “This folder is empty”, for a folder on a phone."
+    },
+    "Drag files here, or copy them from the other pane with F5." : {
+      "comment" : "Below “This folder is empty”, if there are two panes. F5 is a key."
+    },
     "Eject" : {
       "comment" : "Menu command while there is no phone to eject."
     },
@@ -516,6 +528,12 @@
     },
     "Finishing work on your device…" : {
       "comment" : "Title of a message while the app waits for a phone before it quits."
+    },
+    "First pane" : {
+      "comment" : "Spoken by VoiceOver for one of the two halves of the window."
+    },
+    "First pane, active" : {
+      "comment" : "Spoken by VoiceOver for one of the two halves of the window. Commands are about the active one."
     },
     "Folder" : {
       "comment" : "Kind of an item in the file list."
@@ -611,11 +629,17 @@
     "Looking for devices…" : {
       "comment" : "In the sidebar while no phone is connected."
     },
+    "Move" : {
+      "comment" : "Short button below two panes. It moves the selected files to the other pane."
+    },
     "Move to %@" : {
       "comment" : "Where a transfer goes to. The original is deleted afterwards. The variable is the name of a folder or phone."
     },
     "Move to Mac…" : {
       "comment" : "Menu command. It asks for a folder, copies the selected files from the phone, and then deletes them there."
+    },
+    "Move to Other Pane" : {
+      "comment" : "Menu command. It copies the selected files to the folder in the other half of the window, and then deletes the originals."
     },
     "Movies" : {
       "comment" : "Folder in the sidebar."
@@ -700,7 +724,7 @@
       "comment" : "State of a transfer that is about to begin."
     },
     "Refresh" : {
-      "comment" : "Command in the View menu that reads the folder on the phone again."
+      "comment" : "Command in the View menu that reads the folders in the window again."
     },
     "Remove" : {
       "comment" : "Button that takes a folder off the list. The folder itself stays."
@@ -734,6 +758,12 @@
     },
     "Search looks in the current folder. Try a shorter name." : {
       "comment" : "Below “No results for …”."
+    },
+    "Second pane" : {
+      "comment" : "Spoken by VoiceOver for one of the two halves of the window."
+    },
+    "Second pane, active" : {
+      "comment" : "Spoken by VoiceOver for one of the two halves of the window. Commands are about the active one."
     },
     "Several items have the same name, so it isn’t clear which one is meant. Rename one of them on the device." : {
       "comment" : "Below “Tether can’t open this folder”. The device is a phone."
@@ -770,6 +800,9 @@
     },
     "Stopping…" : {
       "comment" : "State of a transfer that was just paused or canceled."
+    },
+    "Switch Pane" : {
+      "comment" : "Menu command and button that go to the other half of the window."
     },
     "Tap the USB notification and choose File transfer." : {
       "comment" : "Step 3 of 3 for connecting a phone. “File transfer” is an option on the phone: use Android’s own wording."
@@ -911,6 +944,9 @@
     "There was a problem before the original was deleted, so it stayed." : {
       "comment" : "Why a moved file is still in its old place."
     },
+    "This Mac" : {
+      "comment" : "Heading in the sidebar above the folders that the user chose. Also below the name of such a folder in the title of the window."
+    },
     "This folder can’t be read right now. Try again later, or choose another one." : {
       "comment" : "Why a folder can’t be used: its drive reported an error or did not answer."
     },
@@ -952,6 +988,12 @@
     },
     "Try Again" : {
       "comment" : "Button after something didn’t work, such as reading a folder on a phone."
+    },
+    "Two Panes" : {
+      "comment" : "Command in the View menu that shows two folders side by side, or only one."
+    },
+    "Two panes" : {
+      "comment" : "Button in the toolbar that shows two folders side by side, or only one."
     },
     "Unfinished transfers will be canceled (%lld). The originals stay where they are." : {
       "comment" : "Text of a message before a phone is ejected. The variable is the number of transfers."

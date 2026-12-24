@@ -330,6 +330,68 @@ struct FileListTests {
         #expect(table.tableView(table.table, validateDrop: link, proposedRow: 0, proposedDropOperation: .on) == [])
     }
 
+    @Test("A narrow list leaves out columns instead of cutting them off, and never the names")
+    func narrow() async throws {
+        let table = FileTable()
+        show(table, try await read([file("a")]))
+        func shown(at width: CGFloat) -> [String] {
+            window.setContentSize(NSSize(width: width, height: 300))
+            window.contentView?.layoutSubtreeIfNeeded()
+            #expect(table.table.frame.width <= width + 1)
+            return table.table.tableColumns.filter { !$0.isHidden }.map(\.identifier.rawValue)
+        }
+        #expect(shown(at: 800) == ["name", "date", "size", "kind"])
+        #expect(shown(at: 400) == ["name", "date", "size"])
+        #expect(shown(at: 300) == ["name", "size"])
+        #expect(shown(at: 200) == ["name"])
+        #expect(shown(at: 800) == ["name", "date", "size", "kind"])
+    }
+
+    @Test("Files go from one pane to the other, always as copies, and nowhere else")
+    func betweenPanes() async throws {
+        var dropped: [(names: [String], into: String?)] = []
+        let table = FileTable(), grid = FileGrid()
+        show(table, try await read([file("a"), directory("b"), file("..")]))
+        var actions = actions
+        actions.copyItemsHere = { items, _, into in dropped.append((items.map(\.entry.name), into?.entry.name)) }
+        let macFolder = MacFolder(root: UUID())
+        actions.accepts = { CopyStarter.canCopy(from: $0, to: .mac(macFolder)) }
+        var reader = ItemReader(place: .mac(macFolder))
+        grid.setItems(reader.items([directory("Album"), file("x")]))
+        grid.show(try await read([directory("Album")]), title: "", actions: actions)
+
+        // What the pasteboard has from a phone is something that the panes listen to.
+        let promise = FilePromise(name: "a", type: "public.data") { _ in }
+        let drag = Drag(promise)
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        #expect(drag.draggingPasteboard.availableType(from: FileDrop.types) != nil)
+        drag.draggingSource = table.table
+        #expect(!grid.canDrop(drag))
+        let session = NSDraggingSession()
+        table.tableView(table.table, draggingSession: session, willBeginAt: .zero, forRowIndexes: [0, 1, 2])
+        #expect(grid.canDrop(drag) && grid.drop(drag, onto: 0) && grid.drop(drag, onto: nil))
+        #expect(dropped.map(\.names) == [["b", "a"], ["b", "a"]] && dropped.map(\.into) == ["Album", nil])
+
+        let area = PaneAreaView()
+        area.actions = actions
+        #expect(area.draggingEntered(drag) == .copy && area.performDragOperation(drag) && dropped.count == 3)
+        // With ⌘, the user asks for a move, which dragging doesn't do.
+        drag.draggingSourceOperationMask = .generic
+        #expect(!grid.canDrop(drag) && area.draggingEntered(drag) == [])
+        drag.draggingSourceOperationMask = .copy
+        // Not from a phone to a phone, and so not within one list.
+        actions.accepts = { CopyStarter.canCopy(from: $0, to: .phone(folder("/"))) }
+        area.actions = actions
+        #expect(area.draggingEntered(drag) == [])
+        table.tableView(table.table, draggingSession: session, endedAt: .zero, operation: .copy)
+        #expect(!grid.canDrop(drag))
+
+        // Other apps can't take a file away either.
+        for local in [true, false] {
+            #expect(table.table.draggingSession(session, sourceOperationMaskFor: local ? .withinApplication : .outsideApplication) == .copy)
+        }
+    }
+
     @Test("A dragged file has its name from the phone, and none that leads somewhere else")
     func dragging() async throws {
         var actions = actions
@@ -360,10 +422,11 @@ private struct Files: View {
     let contents: FolderContents
     let mode: Mode
     let actions: FileActions
+    @State private var focus = ListFocus()
     var body: some View {
         VStack {
             TextField("", text: .constant("")).frame(height: 30)
-            FileView(contents: contents, title: "", viewMode: mode.value, actions: actions)
+            FileView(contents: contents, title: "", viewMode: mode.value, actions: actions, focus: focus, autosaveName: "test")
         }
     }
 }

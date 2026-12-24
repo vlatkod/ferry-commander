@@ -10,7 +10,9 @@ struct FileView: View {
     let title: String
     let viewMode: BrowsePreferences.ViewMode
     let actions: FileActions
-    @State private var focus = ListFocus()
+    let focus: ListFocus
+    /// Remembers the columns.
+    let autosaveName: String
 
     var body: some View {
         // Read here, so that SwiftUI calls `updateNSView` when one of them changes.
@@ -18,7 +20,7 @@ struct FileView: View {
         switch viewMode {
         case .list:
             FileListingView(contents: contents, title: title, actions: actions, state: state) {
-                let list = FileTable(autosaveName: "files")
+                let list = FileTable(autosaveName: autosaveName)
                 list.table.focus = focus
                 focus.newest = list.table
                 return list

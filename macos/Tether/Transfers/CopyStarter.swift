@@ -32,10 +32,42 @@ final class CopyStarter {
         self.chooser = chooser
     }
 
+    // MARK: Between panes
+
+    /// The queue copies between a phone and the Mac, and nothing else.
+    static func canCopy(from source: FolderPlace, to target: FolderPlace) -> Bool {
+        (source.phone == nil) != (target.phone == nil)
+    }
+
+    /// Copies items to the folder of another pane. `moves` deletes the originals afterwards,
+    /// each only once its copy is checked.
+    func copy(_ items: [FileItem], from source: FolderPlace, to target: FolderPlace, moves: Bool) async {
+        guard !items.isEmpty else { return }
+        do {
+            switch (source, target) {
+            case (.phone(let folder), .mac(let place)):
+                let path = try await access.location(of: place, forWriting: true).withPath { $0 }
+                try await transfers.add(new(items, from: folder, into: path, moves: moves))
+            case (.mac(let place), .phone(let folder)):
+                let path = try await access.location(of: place, forWriting: moves).withPath { $0 }
+                try await transfers.add(NewTransfers(
+                    device: folder.device, storage: folder.storage, moves: moves,
+                    items: items.map {
+                        .toDevice(original: PathNames.join(PathNames.split(path) + [$0.entry.name]), folder: folder.path)
+                    }
+                ))
+            case (.phone, .phone), (.mac, .mac):
+                assertionFailure("Ask `canCopy` first")
+            }
+        } catch {
+            problem = Self.problem(error)
+        }
+    }
+
     // MARK: To the Mac
 
     /// Asks for a folder and copies there. `moves` deletes the originals afterwards.
-    func copyToMac(_ items: [PhoneItem], from folder: PhoneFolder, moves: Bool) async {
+    func copyToMac(_ items: [FileItem], from folder: PhoneFolder, moves: Bool) async {
         guard !items.isEmpty else { return }
         do {
             guard let id = try await access.chooseFolder() else { return }
@@ -47,7 +79,7 @@ final class CopyStarter {
         }
     }
 
-    private func new(_ items: [PhoneItem], from folder: PhoneFolder, into path: String, moves: Bool) throws -> NewTransfers {
+    private func new(_ items: [FileItem], from folder: PhoneFolder, into path: String, moves: Bool) throws -> NewTransfers {
         NewTransfers(
             device: folder.device, storage: folder.storage, moves: moves,
             items: try items.map { item in
@@ -129,7 +161,7 @@ final class CopyStarter {
     /// The queue can only write to folders that Tether may use, also after a restart. The
     /// Finder gives access to this one file, and only now. So the copy goes to a folder of the
     /// app first, and is moved from there once it is checked. See `Delivery`.
-    func deliver(_ item: PhoneItem, from folder: PhoneFolder, to place: URL) async throws {
+    func deliver(_ item: FileItem, from folder: PhoneFolder, to place: URL) async throws {
         let staging = "\(FolderGate.ownFolder)/\(Self.launch)/\(UUID().uuidString)"
         try await offMain {
             try FileManager.default.createDirectory(atPath: staging, withIntermediateDirectories: true)

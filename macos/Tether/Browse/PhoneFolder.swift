@@ -29,7 +29,7 @@ struct PhoneFolder: Hashable, Sendable {
     }
 
     /// `nil` if the item is a file, or has a name that can't be part of a path.
-    func folder(_ item: PhoneItem) -> PhoneFolder? {
+    func folder(_ item: FileItem) -> PhoneFolder? {
         guard item.isFolder, let path = try? path.child(name: item.entry.name) else { return nil }
         return PhoneFolder(device: device, storage: storage, path: path)
     }

@@ -17,9 +17,9 @@ final class FileGrid: FileListController {
         grid.allowsEmptySelection = true
         grid.dataSource = self
         grid.delegate = self
-        grid.registerForDraggedTypes([.fileURL])
+        grid.registerForDraggedTypes(FileDrop.types)
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)
-        grid.setDraggingSourceOperationMask([], forLocal: true)
+        grid.setDraggingSourceOperationMask(.copy, forLocal: true)
         grid.openSelected = { [weak self] in self?.openSelected() }
         grid.openItem = { [weak self] in self?.open(row: $0) }
         grid.menuItems = { [weak self] index in
@@ -74,7 +74,15 @@ extension FileGrid: NSCollectionViewDataSource, NSCollectionViewDelegate {
     }
 
     func collectionView(_: NSCollectionView, pasteboardWriterForItemAt path: IndexPath) -> (any NSPasteboardWriting)? {
-        promise(row: path.item)
+        pasteboardWriter(row: path.item)
+    }
+
+    func collectionView(_: NSCollectionView, draggingSession _: NSDraggingSession, willBeginAt _: NSPoint, forItemsAt paths: Set<IndexPath>) {
+        dragging(paths.map(\.item).sorted())
+    }
+
+    func collectionView(_: NSCollectionView, draggingSession _: NSDraggingSession, endedAt _: NSPoint, dragOperation _: NSDragOperation) {
+        dragging([])
     }
 
     func collectionView(
@@ -112,6 +120,7 @@ final class FileGridView: NSCollectionView {
     var menuItems: ((Int?) -> [NSMenuItem])?
 
     override func keyDown(with event: NSEvent) {
+        if focus?.handles(event, in: self) == true { return }
         if event.isOpenShortcut {
             openSelected?()
         } else {
@@ -127,6 +136,8 @@ final class FileGridView: NSCollectionView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
+        // The commands are about this pane, so it is the active one from now on.
+        window?.makeFirstResponder(self)
         let path = indexPathForItem(at: convert(event.locationInWindow, from: nil))
         if let path, !selectionIndexPaths.contains(path) {
             selectionIndexPaths = [path]
@@ -145,6 +156,7 @@ final class FileGridView: NSCollectionView {
     var isFocused: Bool { window?.isKeyWindow == true && window?.firstResponder === self }
 
     override func becomeFirstResponder() -> Bool {
+        focus?.gained()
         defer { focusChanged() }
         return super.becomeFirstResponder()
     }

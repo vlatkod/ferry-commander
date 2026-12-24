@@ -37,6 +37,8 @@ final class FolderAccess {
     private(set) var folders: [ChosenFolder]
     /// For the transfer queue. It always knows the same folders.
     @ObservationIgnored let gate: FolderGate
+    /// Told after a folder was added, replaced or removed.
+    @ObservationIgnored var onChange: (@MainActor () -> Void)?
 
     @ObservationIgnored private let store: FolderStore
     @ObservationIgnored private let opener: FolderOpener
@@ -62,6 +64,12 @@ final class FolderAccess {
         let session = try await check(id)
         if forWriting, !session.isWritable { throw .readOnly }
         return session
+    }
+
+    /// Opens a chosen folder, or an existing one inside it, without asking the user anything.
+    func location(of folder: MacFolder, forWriting: Bool) async throws(FolderProblem) -> FolderLocation {
+        let session = try await open(folder.root, forWriting: forWriting)
+        return try await Self.existingFolder(folder.names.map(\.text), in: session)
     }
 
     enum RequestResult: Sendable {
@@ -184,6 +192,7 @@ final class FolderAccess {
         let records = folders.map(\.record)
         store.save(records)
         gate.use(records)
+        onChange?()
     }
 
     // MARK: Looking at the disk

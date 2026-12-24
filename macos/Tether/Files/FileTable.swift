@@ -70,9 +70,9 @@ final class FileTable: FileListController {
             table.autosaveName = autosaveName
             table.autosaveTableColumns = true
         }
-        table.registerForDraggedTypes([.fileURL])
+        table.registerForDraggedTypes(FileDrop.types)
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
-        table.setDraggingSourceOperationMask([], forLocal: true)
+        table.setDraggingSourceOperationMask(.copy, forLocal: true)
         let menu = NSMenu()
         menu.delegate = self
         table.menu = menu
@@ -93,9 +93,23 @@ final class FileTable: FileListController {
 
     override func fitToWidth() {
         table.alignTitles()
+        leaveOutColumns()
         table.sizeToFit()
         // Or the table stays as wide as before when the view gets narrower.
         table.tile()
+    }
+
+    /// In a narrow pane, the least important columns go, so that the names stay in sight.
+    private func leaveOutColumns() {
+        var width = scrollView.contentView.frame.width
+        for column in Column.allCases {
+            width -= column.widths.1 + table.intercellSpacing.width
+        }
+        for column in [Column.kind, .date, .size] {
+            guard let view = table.tableColumn(withIdentifier: column.identifier) else { continue }
+            if view.isHidden != (width < 0) { view.isHidden = width < 0 }
+            if width < 0 { width += column.widths.1 + table.intercellSpacing.width }
+        }
     }
 
     override func setSelectedRows(_ rows: IndexSet) {
@@ -150,7 +164,15 @@ extension FileTable: NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func tableView(_: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
-        promise(row: row)
+        pasteboardWriter(row: row)
+    }
+
+    func tableView(_: NSTableView, draggingSession _: NSDraggingSession, willBeginAt _: NSPoint, forRowIndexes rows: IndexSet) {
+        dragging(rows)
+    }
+
+    func tableView(_: NSTableView, draggingSession _: NSDraggingSession, endedAt _: NSPoint, operation _: NSDragOperation) {
+        dragging([])
     }
 
     func tableView(
@@ -209,6 +231,7 @@ final class FileTableView: NSTableView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if focus?.handles(event, in: self) == true { return }
         if event.isOpenShortcut {
             openSelected?()
         } else {
@@ -217,6 +240,17 @@ final class FileTableView: NSTableView {
     }
 
     weak var focus: ListFocus?
+
+    override func becomeFirstResponder() -> Bool {
+        focus?.gained()
+        return super.becomeFirstResponder()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        // The commands are about this pane, so it is the active one from now on.
+        window?.makeFirstResponder(self)
+        return super.menu(for: event)
+    }
 
     override func viewWillMove(toWindow new: NSWindow?) {
         focus?.leaving(self, for: new)
