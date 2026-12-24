@@ -34,6 +34,10 @@ final class BrowserModel {
     let copies: CopyStarter
     /// The list of transfers is open.
     var isShowingTransfers = false
+    /// The sheet for importing, while it is open.
+    private(set) var smartImport: SmartImport?
+    /// The main window.
+    @ObservationIgnored weak var window: NSWindow?
     #if HOMEBREW
         let fix: FixConnection
     #endif
@@ -96,6 +100,7 @@ final class BrowserModel {
         }
         devices.onChange { [shortcuts] in shortcuts.devicesChanged() }
         devices.onChange { [weak self] in self?.tellNews() }
+        devices.onChange { [weak self] in self?.smartImport?.devicesChanged() }
         devices.beforeEject = { [weak self] in await self?.endTransfers(on: $0) ?? true }
         devices.afterEject = { [transfers] in transfers.letBack($0) }
         transfers.onNews = { [weak self] in self?.tell($0) }
@@ -186,6 +191,46 @@ final class BrowserModel {
     /// Other apps may have changed the folders on the Mac. Nothing tells Tether.
     func becameActive() {
         for side in sides where pane(side).isOnMac { pane(side).refresh() }
+    }
+
+    // MARK: Importing
+
+    /// The phone that an import is from: that of the active pane, or else of the other one,
+    /// or else any that there is.
+    var importSource: DeviceId? {
+        let shown = [active, active.other].filter(sides.contains).compactMap { side in
+            pane(side).isOnMac ? nil : pane(side).device
+        }
+        if let device = shown.first(where: { devices[$0] != nil }) { return device }
+        let connected = devices.devices.filter { $0.status != .closed }
+        return (connected.first { devices.isReady($0.id) } ?? connected.first)?.id
+    }
+
+    /// Opens the sheet and looks for new photos. Always a new one, so nothing of an earlier
+    /// time is left, least of all the choice to delete.
+    func showImport() {
+        guard smartImport == nil, let device = importSource else { return }
+        let model = SmartImport(
+            device: device, devices: devices, transfers: transfers, access: access,
+            preferences: preferences, announce: announce
+        )
+        smartImport = model
+        model.find()
+    }
+
+    /// For the command in the menu and its shortcut, which also work while the window is
+    /// behind something.
+    func showImportIfInFront() {
+        guard let window, isInFront(window) else {
+            NSSound.beep()
+            return
+        }
+        showImport()
+    }
+
+    func closeImport() {
+        smartImport?.close()
+        smartImport = nil
     }
 
     // MARK: Transfers

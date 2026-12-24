@@ -235,6 +235,58 @@ final class TransferList {
         try await queue.add(transfers: new)
     }
 
+    // MARK: Importing
+
+    func findNewPhotos(on device: DeviceId) async throws -> any FoundPhotos {
+        // The app may have just been opened.
+        while stage == .opening { await change() }
+        try Task.checkCancellation()
+        guard let queue else { throw QueueAddError.Stopped }
+        return try await queue.findNewPhotos(on: device)
+    }
+
+    func space(for photos: any FoundPhotos, in folder: String, byDay: Bool) async throws -> ImportSpace {
+        guard let queue else { throw QueueAddError.Stopped }
+        return try await queue.space(for: photos, in: folder, byDay: byDay)
+    }
+
+    /// Like `add`, for what a search has found on this device.
+    func importPhotos(
+        _ photos: any FoundPhotos, from device: DeviceId, into folder: String, byDay: Bool, deleteOriginals: Bool
+    ) async throws {
+        guard let queue else { throw QueueAddError.Stopped }
+        guard !leaving.contains(device) else { throw QueueAddError.NotConnected }
+        try await queue.importPhotos(photos, into: folder, byDay: byDay, deleteOriginals: deleteOriginals)
+    }
+
+    /// How much is still to be written to the drive of a folder, by what is in the queue.
+    func bytesToCome(onDriveOf folder: String) async -> UInt64 {
+        let waiting = items.map(\.transfer).filter { !$0.isFinished && !$0.isToDevice }
+            .map { (folder: $0.macFolder, bytes: $0.totalBytes > $0.bytes ? $0.totalBytes - $0.bytes : 0) }
+        return await offMain {
+            guard let drive = Self.drive(of: folder) else { return 0 }
+            var drives: [String: dev_t?] = [:]
+            var sum: UInt64 = 0
+            for transfer in waiting {
+                if drives[transfer.folder] == nil { drives[transfer.folder] = .some(Self.drive(of: transfer.folder)) }
+                if drives[transfer.folder] == drive { sum &+= transfer.bytes }
+            }
+            return sum
+        }
+    }
+
+    /// A folder for a day may not be there yet, so the one around it counts.
+    private nonisolated static func drive(of folder: String) -> dev_t? {
+        var path = folder
+        while true {
+            var info = stat()
+            if stat(path, &info) == 0 { return info.st_dev }
+            let parent = (path as NSString).deletingLastPathComponent
+            if parent == path || parent.isEmpty { return nil }
+            path = parent
+        }
+    }
+
     /// Announces a transfer that isn't over when the queue is done with it, but only with
     /// `arrived`. `stop` ends what comes after the queue.
     func expect(in macFolder: String, stop: @escaping @Sendable () -> Void) {

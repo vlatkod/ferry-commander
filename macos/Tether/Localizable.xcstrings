@@ -106,6 +106,29 @@
         }
       }
     },
+    "%lld files are waiting in Transfers already, and aren’t counted here." : {
+      "comment" : "In the import dialog.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is waiting in Transfers already, and isn’t counted here."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are waiting in Transfers already, and aren’t counted here."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld files skipped" : {
       "comment" : "Below a finished transfer. The user chose to skip them.",
       "localizations" : {
@@ -243,6 +266,52 @@
         }
       }
     },
+    "%lld photos" : {
+      "comment" : "In the import dialog, how many new photos there are.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld related files" : {
+      "comment" : "In the import dialog: files that belong to photos by their names, and come along.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld related file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld related files"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld transfers in progress" : {
       "comment" : "Number of files and folders that are copied or wait for that.",
       "localizations" : {
@@ -259,6 +328,29 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld transfers in progress"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld videos" : {
+      "comment" : "In the import dialog, how many new videos there are.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld video"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld videos"
                 }
               }
             }
@@ -292,6 +384,9 @@
     "A different folder is now in this place. Choose it again if you want to use it." : {
       "comment" : "Why a folder can’t be used: it was deleted or moved, and another folder has its name."
     },
+    "A newer version of Tether has saved the list of imported files. Update Tether to import." : {
+      "comment" : "In the import dialog. “Tether” is the app’s name."
+    },
     "A newer version of Tether has saved the list of transfers. Update Tether to use it. Nothing was changed." : {
       "comment" : "Above the list of transfers, which is empty then. “Tether” is the app’s name."
     },
@@ -309,6 +404,9 @@
     },
     "Android package" : {
       "comment" : "Kind of an “.apk” file in the file list. It installs an app on Android."
+    },
+    "Another app is using the list of imported files. Try again in a moment." : {
+      "comment" : "In the import dialog."
     },
     "Another copy of Tether is open and uses the list of transfers. Quit it, then try again." : {
       "comment" : "Above the list of transfers, which is empty then. “Tether” is the app’s name."
@@ -346,7 +444,7 @@
       "comment" : "Folder with photos in the sidebar."
     },
     "Cancel" : {
-      "comment" : "Button that ends a transfer."
+      "comment" : "Button that closes a dialog without doing anything.\nButton that ends a transfer."
     },
     "Cancel All" : {
       "comment" : "Button in the conflict dialog. It ends everything that was started together."
@@ -466,6 +564,9 @@
     "Date Modified" : {
       "comment" : "Column of the file list."
     },
+    "Delete from device after import" : {
+      "comment" : "Checkbox in the import dialog."
+    },
     "Details" : {
       "comment" : "Opens a list of the files that weren’t copied or moved completely."
     },
@@ -511,6 +612,9 @@
     "Enclosing Folder" : {
       "comment" : "Menu command that opens the folder that the current one is in."
     },
+    "Everything on this device is already imported." : {
+      "comment" : "In the import dialog, when there is nothing new."
+    },
     "Expanded" : {
       "comment" : "Spoken by VoiceOver for the button “Details”. It means that the details are shown."
     },
@@ -544,11 +648,46 @@
     "Forward" : {
       "comment" : "Button and menu command that undoes “Back”."
     },
+    "From %@" : {
+      "comment" : "Below the title of the import dialog. The variable is the name of a phone."
+    },
     "Go" : {
       "comment" : "Title of a menu with the commands Back, Forward and Enclosing Folder."
     },
     "Icon view" : {
       "comment" : "Button in the toolbar."
+    },
+    "Import" : {
+      "comment" : "Button in the toolbar that opens the dialog for importing photos and videos."
+    },
+    "Import %lld items" : {
+      "comment" : "Button that starts the import. The variable is the number of files.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Import %lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Import %lld items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Import Photos & Videos" : {
+      "comment" : "Title of the dialog for importing from the phone."
+    },
+    "Import Photos & Videos…" : {
+      "comment" : "Menu command that opens the dialog for importing from the phone."
     },
     "In use by another app" : {
       "comment" : "State of a phone, below its name in the sidebar."
@@ -626,8 +765,14 @@
     "Locked — unlock to continue" : {
       "comment" : "State of a phone, below its name in the sidebar."
     },
+    "Look Again" : {
+      "comment" : "Button in the import dialog that searches the phone once more."
+    },
     "Looking for devices…" : {
       "comment" : "In the sidebar while no phone is connected."
+    },
+    "Looking for new photos and videos…" : {
+      "comment" : "In the import dialog, while the phone is searched."
     },
     "Move" : {
       "comment" : "Short button below two panes. It moves the selected files to the other pane."
@@ -653,8 +798,14 @@
     "Needs attention" : {
       "comment" : "Spoken by VoiceOver for the button “Transfers”, if something has failed or has to be answered."
     },
+    "No folder chosen" : {
+      "comment" : "In the import dialog, in place of the folder to import to."
+    },
     "No folders chosen yet" : {
       "comment" : "Shown in Settings instead of the list of folders that Tether may use."
+    },
+    "No new photos or videos in the folders that could be read." : {
+      "comment" : "In the import dialog, when some folders on the phone couldn’t be read."
     },
     "No results for “%@”" : {
       "comment" : "Title in place of the file list. The variable is what the user searched for."
@@ -673,14 +824,26 @@
         }
       }
     },
+    "Nothing else to import." : {
+      "comment" : "In the import dialog, when all new files are in the list of transfers already."
+    },
     "Nothing was copied" : {
       "comment" : "Title of a message."
+    },
+    "Nothing was copied yet, because you chose a different folder. To save there, import again." : {
+      "comment" : "In the import dialog, after the folder to save to couldn’t be used."
     },
     "Only one app can use the device at a time. Tether connects by itself once it’s free." : {
       "comment" : "Below “… is in use by another app”. “Tether” is the app’s name."
     },
     "Open" : {
       "comment" : "Command that opens a folder."
+    },
+    "Originals are removed only after each copy is verified. They can’t be recovered on the device." : {
+      "comment" : "Warning in the import dialog, while the originals are to be deleted."
+    },
+    "Part of the list of imported files is damaged. Some files may be imported again." : {
+      "comment" : "Warning in the import dialog."
     },
     "Path" : {
       "comment" : "Spoken by VoiceOver for the row of folders above the file list."
@@ -750,6 +913,9 @@
     "SD card" : {
       "comment" : "Name of a storage of a phone that has no name of its own."
     },
+    "Save to" : {
+      "comment" : "Label of the folder that photos are imported to."
+    },
     "Screenshots" : {
       "comment" : "Folder in the sidebar."
     },
@@ -780,6 +946,9 @@
     "Skipped" : {
       "comment" : "State of a transfer: nothing was copied, because the user chose so."
     },
+    "Some folders couldn’t be read, so there may be more new photos and videos." : {
+      "comment" : "Warning in the import dialog."
+    },
     "Some items in this folder couldn’t be read." : {
       "comment" : "Why a folder wasn’t copied completely."
     },
@@ -797,6 +966,9 @@
     },
     "Sort By" : {
       "comment" : "Submenu of the View menu with the names of the columns."
+    },
+    "Sort into folders by date" : {
+      "comment" : "Checkbox in the import dialog. It makes a folder for each day."
     },
     "Stopping…" : {
       "comment" : "State of a transfer that was just paused or canceled."
@@ -818,6 +990,9 @@
     },
     "Tether can’t open “%@” yet." : {
       "comment" : "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name. The variable is the name of a folder."
+    },
+    "Tether can’t read or save the list of imported files: %@" : {
+      "comment" : "In the import dialog. “Tether” is the app’s name. The variable is a technical text."
     },
     "Tether can’t save its list of transfers. Free up some space on your Mac, and try again." : {
       "comment" : "Text of the message “Nothing was copied”. “Tether” is the app’s name."
@@ -925,6 +1100,9 @@
     },
     "The phone reported a problem: %@" : {
       "comment" : "Why something wasn’t copied. The variable is a technical text in English."
+    },
+    "The photos on the phone couldn’t be read. Try again." : {
+      "comment" : "In the import dialog."
     },
     "The saved list was damaged. What could be read is here, and paused. The damaged file is %@." : {
       "comment" : "Above the list of transfers. The variable is the path of a file."

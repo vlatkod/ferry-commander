@@ -52,6 +52,86 @@ final class StandInQueue: TransferQueue {
     nonisolated func damagedFile() -> String? { MainActor.assumeIsolated { damaged } }
 
     private nonisolated func note(_ call: Call) { MainActor.assumeIsolated { calls.append(call) } }
+
+    // MARK: Importing
+
+    /// What the next search finds, or why it fails.
+    var found: Result<StandInPhotos, ImportFindError> = .success(StandInPhotos())
+    /// Searches answer only when the test calls `answerSearches`.
+    var holdsSearches = false
+    private(set) var searches: [DeviceId] = []
+    private(set) var cancelledSearches = 0
+    var free: UInt64 = 1_000_000_000
+    /// Happens while the space is looked up.
+    var whileAskingForSpace: (@MainActor () -> Void)?
+    var importError: QueueAddError?
+    private(set) var imports: [Import] = []
+    private var held = AsyncStream.makeStream(of: Void.self)
+
+    struct Import: Equatable {
+        let photos: ObjectIdentifier
+        let folder: String
+        let byDay: Bool
+        let deleteOriginals: Bool
+    }
+
+    func answerSearches() {
+        held.continuation.finish()
+        held = AsyncStream.makeStream(of: Void.self)
+    }
+
+    nonisolated func findNewPhotos(on device: DeviceId) async throws -> any FoundPhotos {
+        let (found, wait) = await begin(device)
+        if let wait { for await _ in wait {} }
+        if Task.isCancelled {
+            await noteCancelled()
+            throw ImportFindError.Stopped
+        }
+        return try found.get()
+    }
+
+    private func begin(_ device: DeviceId) -> (Result<StandInPhotos, ImportFindError>, AsyncStream<Void>?) {
+        searches.append(device)
+        return (found, holdsSearches ? held.stream : nil)
+    }
+
+    private func noteCancelled() { cancelledSearches += 1 }
+
+    nonisolated func space(for photos: any FoundPhotos, in _: String, byDay _: Bool) async throws -> ImportSpace {
+        await space(photos.summary().bytes)
+    }
+
+    private func space(_ needed: UInt64) -> ImportSpace {
+        whileAskingForSpace?()
+        return ImportSpace(needed: needed, available: free)
+    }
+
+    nonisolated func importPhotos(
+        _ photos: any FoundPhotos, into folder: String, byDay: Bool, deleteOriginals: Bool
+    ) async throws {
+        try await note(Import(photos: ObjectIdentifier(photos), folder: folder, byDay: byDay, deleteOriginals: deleteOriginals))
+    }
+
+    private func note(_ new: Import) throws {
+        if let importError { throw importError }
+        imports.append(new)
+    }
+}
+
+final class StandInPhotos: FoundPhotos {
+    private let value: ImportSummary
+
+    init(
+        files: UInt64 = 3, photos: UInt64 = 2, videos: UInt64 = 1, bytes: UInt64 = 1000,
+        incompleteFolders: UInt64 = 0, waiting: UInt64 = 0, isHistoryDamaged: Bool = false
+    ) {
+        value = ImportSummary(
+            files: files, photos: photos, videos: videos, bytes: bytes,
+            incompleteFolders: incompleteFolders, waiting: waiting, isHistoryDamaged: isHistoryDamaged
+        )
+    }
+
+    func summary() -> ImportSummary { value }
 }
 
 /// A transfer from the phone to a folder on the Mac, unless something else is asked for.
@@ -81,12 +161,13 @@ extension BrowserModel {
         core: any PhoneCore, defaults: UserDefaults, chooser: any FolderChooser = FakeChooser(),
         system: any FolderSystem = FakeFolderSystem(), deliveries: Deliveries = Deliveries(),
         confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { _ in .alertFirstButtonReturn },
-        announce: @escaping @MainActor (String) -> Void
+        queueFolder: String? = nil, announce: @escaping @MainActor (String) -> Void
     ) {
         self.init(
             core: core, access: FolderAccess(store: FolderStore(defaults: defaults), chooser: chooser, system: system),
             chooser: chooser, defaults: defaults,
-            queueFolder: "\(NSTemporaryDirectory())/TetherTests-queue-\(UUID().uuidString)", deliveries: deliveries,
+            // The import history is next to it, so tests that import pass one of their own.
+            queueFolder: queueFolder ?? "\(NSTemporaryDirectory())/TetherTests-queue-\(UUID().uuidString)", deliveries: deliveries,
             confirm: confirm, announce: announce
         )
     }
@@ -110,6 +191,7 @@ final class StandInWindow: NSWindow {
     convenience init(_ browser: BrowserModel) {
         self.init(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
         isReleasedWhenClosed = false
+        browser.window = self
         for side in PaneSide.allCases {
             let pane = Pane()
             contentView?.addSubview(pane)

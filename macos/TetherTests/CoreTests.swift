@@ -345,6 +345,54 @@ struct CoreTests {
         }
     }
 
+    @Test("An import finds what is new, copies it into a folder per day and deletes only what was counted")
+    func imports() async throws {
+        try await withPhone(files: ["DCIM/Camera/a.jpg", "DCIM/Camera/b.mp4", "other.jpg"]) { @MainActor phone in
+            let mac = try TemporaryFolder()
+            defer { withExtendedLifetime(mac) {} }
+            let photos = try mac.makeFolder("Photos")
+            // The import history is next to the folder of the queue.
+            let browser = BrowserModel(
+                core: phone.devices, defaults: mac.defaults, chooser: FakeChooser(photos),
+                queueFolder: "\(mac.path)/Support/queue"
+            ) { _ in }
+            try await browser.access.chooseFolder()
+            browser.start()
+            try await TetherTests.waitUntil { browser.devices.isReady(phone.device.id) }
+            @MainActor func open() async throws -> (SmartImport, ImportSummary) {
+                browser.showImport()
+                let model = try #require(browser.smartImport)
+                try await TetherTests.waitUntil { if case .finding = model.stage { false } else { true } }
+                guard case .found(_, let summary) = model.stage else { throw CancellationError() }
+                return (model, summary)
+            }
+            var (model, summary) = try await open()
+            #expect(summary.files == 2 && summary.photos == 1 && summary.videos == 1)
+            model.destination = browser.access.folders.first?.id
+            model.byDay = true
+            model.deletesOriginals = true
+            // What arrives after counting stays.
+            #expect(FileManager.default.createFile(atPath: "\(phone.folder)/DCIM/Camera/late.jpg", contents: Data([0])))
+            await model.start()
+            #expect(model.problem == nil)
+            browser.closeImport()
+            try await TetherTests.waitUntil { browser.transfers.totals.clearable == 2 }
+            #expect(!phone.has("DCIM/Camera/a.jpg") && !phone.has("DCIM/Camera/b.mp4"))
+            #expect(phone.has("DCIM/Camera/late.jpg") && phone.has("other.jpg"))
+            let days = try FileManager.default.contentsOfDirectory(atPath: photos)
+            #expect(days.count == 1)
+            let copies = try FileManager.default.contentsOfDirectory(atPath: "\(photos)/\(try #require(days.first))")
+            #expect(copies.sorted() == ["a.jpg", "b.mp4"])
+            #expect(FileManager.default.fileExists(atPath: "\(mac.path)/Support/io.github.vlatkod.tether-import-history"))
+
+            (model, summary) = try await open()
+            #expect(summary.files == 1 && !model.deletesOriginals)
+            #expect(model.destination == browser.access.folders.first?.id)
+            browser.closeImport()
+            await browser.devices.eject(phone.device.id)
+        }
+    }
+
     @Test("F6 moves a file from the phone to the other pane, and F5 copies it back")
     func otherPane() async throws {
         try await withPhone(files: ["a.jpg", "b.jpg"]) { @MainActor phone in

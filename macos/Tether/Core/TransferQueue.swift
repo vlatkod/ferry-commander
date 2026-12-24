@@ -20,7 +20,22 @@ protocol TransferQueue: AnyObject, Sendable {
     func decide(questions: [TransferQuestion], answer: Answer)
     func details(transfer: UInt64) -> TransferDetails?
     func damagedFile() -> String?
+
+    /// The photos and videos on a phone that weren't imported yet. Cancelling the task ends
+    /// the search, which then throws `ImportFindError.Stopped`.
+    func findNewPhotos(on device: DeviceId) async throws -> any FoundPhotos
+    /// How much space they need in a folder, which the app must have access to meanwhile.
+    func space(for photos: any FoundPhotos, in folder: String, byDay: Bool) async throws -> ImportSpace
+    /// Adds a transfer for each file that was counted, and for no other.
+    func importPhotos(_ photos: any FoundPhotos, into folder: String, byDay: Bool, deleteOriginals: Bool) async throws
 }
+
+/// What a search has found. The real one keeps the files themselves in the core.
+protocol FoundPhotos: AnyObject, Sendable {
+    func summary() -> ImportSummary
+}
+
+extension CoreImportPlan: FoundPhotos {}
 
 extension CoreQueue: TransferQueue {
     func follow(_ receive: @MainActor @Sendable (QueueChange) -> Void) async throws {
@@ -31,5 +46,29 @@ extension CoreQueue: TransferQueue {
         } onCancel: {
             updates.cancel()
         }
+    }
+
+    func findNewPhotos(on device: DeviceId) async throws -> any FoundPhotos {
+        let stop = CoreImportStop()
+        // UniFFI doesn't tell Rust about a cancelled task.
+        return try await withTaskCancellationHandler {
+            try await findNewPhotos(device: device, stop: stop)
+        } onCancel: {
+            stop.stop()
+        }
+    }
+
+    func space(for photos: any FoundPhotos, in folder: String, byDay: Bool) async throws -> ImportSpace {
+        try await importSpace(plan: try Self.plan(photos), into: folder, byDay: byDay)
+    }
+
+    func importPhotos(_ photos: any FoundPhotos, into folder: String, byDay: Bool, deleteOriginals: Bool) async throws {
+        try await importPhotos(plan: try Self.plan(photos), into: folder, byDay: byDay, deleteOriginals: deleteOriginals)
+    }
+
+    private static func plan(_ photos: any FoundPhotos) throws -> CoreImportPlan {
+        // Only tests have other ones.
+        guard let plan = photos as? CoreImportPlan else { throw QueueAddError.Internal }
+        return plan
     }
 }

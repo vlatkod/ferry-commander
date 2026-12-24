@@ -29,6 +29,9 @@ final class BrowsePreferences {
         }
     }
 
+    /// Where the last import went. The folder may not be chosen any more.
+    var importFolder: UUID? { didSet { defaults.set(importFolder?.uuidString, forKey: "importFolder") } }
+
     /// Told after `showsHidden` changed.
     @ObservationIgnored var onChange: (@MainActor () -> Void)?
     @ObservationIgnored private let defaults: UserDefaults
@@ -40,5 +43,6 @@ final class BrowsePreferences {
         showsTwoPanes = defaults.bool(forKey: "showsTwoPanes")
         let key = defaults.string(forKey: "sortKey").flatMap(ItemSort.Key.init)
         sort = key.map { ItemSort($0, isAscending: defaults.bool(forKey: "sortIsAscending")) } ?? ItemSort()
+        importFolder = defaults.string(forKey: "importFolder").flatMap(UUID.init)
     }
 }
