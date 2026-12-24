@@ -774,9 +774,6 @@
     "Folder access" : {
       "comment" : "Heading in Settings above the folders that Tether may use."
     },
-    "Folders go with everything in them." : {
-      "comment" : "Warning before folders are deleted."
-    },
     "Forward" : {
       "comment" : "Button and menu command that undoes “Back”."
     },
@@ -1415,6 +1412,9 @@
     },
     "This folder was moved or renamed. Choose it again to keep using it." : {
       "comment" : "Why a folder can’t be used."
+    },
+    "This includes everything inside the folders." : {
+      "comment" : "Warning before folders are deleted."
     },
     "This is a storage and not a folder, so it can’t be changed." : {
       "comment" : "Why something on a phone couldn’t be changed."
