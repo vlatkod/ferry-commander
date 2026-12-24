@@ -99,6 +99,9 @@ app() {
 }
 
 check_mac() {
+  step "Release scripts"
+  python3 -I scripts/release/test_release.py
+
   step "Tests of the Mac app, Homebrew version"
   xcodebuild -version
   app test -scheme Tether-Homebrew -destination "platform=macOS,arch=$(uname -m)"
