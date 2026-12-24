@@ -12,9 +12,9 @@ use std::sync::Arc;
 use futures_executor::block_on;
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 use tether_core::{
-    DeviceManager, DevicePath, DeviceStatus, DeviceWatch, EntryKind, NewOperation, OnConflict,
-    Queue, QueueApp, QueueError, QueueOptions, QueueSnapshot, Route, TransferState, WatchedDevice,
-    register_virtual_device, unregister_virtual_device,
+    DeviceManager, DevicePath, DeviceStatus, DeviceWatch, EntryKind, ImportHistory, NewOperation,
+    OnConflict, Queue, QueueApp, QueueError, QueueOptions, QueueSnapshot, Route, TransferState,
+    WatchedDevice, register_virtual_device, unregister_virtual_device,
 };
 
 /// Tells the test binary that it is the process that gets killed.
@@ -60,6 +60,7 @@ fn open(folder: &Path) -> App {
             watch: Arc::clone(&watch),
             access: Box::new(|_| Some(Box::new(()))),
             passage: None,
+            history: ImportHistory::new(folder),
         });
         match queue {
             // A program that was started by another test has the lock for a moment.

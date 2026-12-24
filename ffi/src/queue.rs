@@ -19,8 +19,8 @@ use futures_channel::oneshot;
 use futures_util::stream::{self, AbortHandle, Abortable, BoxStream};
 use futures_util::{StreamExt, lock};
 use tether_core::{
-    DeviceManager, DeviceWatch, OperationId, QuestionId, Queue, QueueApp, QueueError, QueueOptions,
-    QueueSnapshot, TransferId,
+    DeviceManager, DeviceWatch, ImportHistory, OperationId, QuestionId, Queue, QueueApp,
+    QueueError, QueueOptions, QueueSnapshot, TransferId,
 };
 
 use crate::error::DeviceError;
@@ -122,6 +122,8 @@ impl Inner {
                 devices: Arc::clone(devices),
                 watch: Arc::clone(&watch),
                 passage: Some(passage.to_owned()),
+                // The folder of the queue is in "Application Support" of the app.
+                history: ImportHistory::new(folder.parent().unwrap_or(folder)),
                 access: Box::new(move |path| {
                     let number = folders.start(path.to_str()?.to_owned())?;
                     let folders = Arc::clone(&folders);

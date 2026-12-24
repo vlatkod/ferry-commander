@@ -21,6 +21,7 @@ use crate::follow::{Follow, Stamp, Survey, Temporary, Version};
 use crate::guard::{
     DeviceCopy, Findings, Found, Guard, Ledger, Locate, Located, MacCopy, Numbers, StorageKey, Twin,
 };
+use crate::import::Place;
 use crate::mac_folder::{MacItem, Replaceable};
 use crate::moving::delete_empty_mac_folder;
 use crate::pull::PullPlan;
@@ -146,6 +147,10 @@ impl Worker<'_> {
                     self.report(job.id, end);
                 }
                 self.shared.board().finish(job.id, end, findings);
+                if job.import.is_some() {
+                    // If it doesn't work, the coordinator tries it again.
+                    self.shared.remember_photo(job.id);
+                }
             }
         }
     }
@@ -183,6 +188,36 @@ impl Worker<'_> {
         open_folder(self.shared, path)
     }
 
+    /// Opens the folder for the copies. For an import, that can be one for a day, which is
+    /// made in the chosen folder. If it isn't there and `makes_day` is `false`, this is the
+    /// chosen folder.
+    fn open_target(&self, job: &Job, into: &Path, makes_day: bool) -> Result<OpenFolder, End> {
+        let chosen = job.import.as_deref();
+        let Some(chosen) = chosen.filter(|chosen| *chosen != into) else {
+            return Ok(self.open(into)?);
+        };
+        let day = into.file_name().and_then(|name| name.to_str());
+        let day = day.ok_or(TransferError::Internal)?;
+        let mut opened = self.open(chosen)?;
+        if makes_day {
+            opened.folder = opened.folder.make_subfolder(day)?;
+        } else if let Some(folder) = opened.folder.subfolder(day)? {
+            opened.folder = folder;
+        }
+        Ok(opened)
+    }
+
+    /// Whether somebody else has imported this photo since it was added.
+    fn is_imported(&self, job: &Job) -> bool {
+        let Some(photo) = job.photo().filter(|_| job.import.is_some()) else {
+            return false;
+        };
+        let place = Place::new(self.device, job.device_name.as_ref(), &job.storage);
+        // In any doubt it is copied again.
+        let known = self.shared.history.contains(&[(&place, Some(photo))]);
+        known.is_ok_and(|(known, _)| known == [true])
+    }
+
     /// Opens the folder that holds an original on the Mac.
     fn open_original<'p>(&self, path: &'p Path) -> Result<(OpenFolder, &'p str), TransferError> {
         let name = path.file_name().and_then(|name| name.to_str());
@@ -218,7 +253,7 @@ impl Worker<'_> {
                 modified,
                 into,
             } => {
-                let folder = self.open(into)?;
+                let folder = self.open_target(job, into, false)?;
                 let (into_path, into) = (into, &folder.folder);
                 let mut done = job.files.clone();
                 for file in self.settle(job, original, (into_path, into), &guard) {
@@ -300,6 +335,11 @@ impl Worker<'_> {
         if job.is_complete() {
             return Ok(());
         }
+        if self.is_imported(job) {
+            let mut board = self.shared.board();
+            board.note(job.id, |outcome| outcome.skipped += 1);
+            return Ok(());
+        }
         let link = self.link().await?;
         let storage = find_storage(&link.storages, &job.storage)?.id;
         let mut progress = |progress: Progress| {
@@ -326,7 +366,7 @@ impl Worker<'_> {
                 modified,
                 into,
             } => {
-                let folder = self.open(into)?;
+                let folder = self.open_target(job, into, true)?;
                 let plan = plan_pull(&link.session, storage, original, *kind, *modified, job);
                 let plan = match plan.await {
                     Err(error) if is_moved_away(job, &error) => return Ok(()),

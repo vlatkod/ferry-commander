@@ -13,7 +13,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | Path | Contents | State |
 |---|---|---|
 | `Cargo.toml` | Rust workspace root | Exists |
-| `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Loads previews and keeps them in a cache. No history yet |
+| `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Loads previews and keeps them in a cache. Finds new photos, imports them and remembers them |
 | `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. The commands `devices`, `ls`, `pull` and `push`. No import and no full-screen interface yet |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
@@ -498,11 +498,15 @@ The first line holds the version. Each other line is a change with a checksum, a
 the end. At each start, and once it has more than doubled, the file is written anew under
 another name, flushed, and renamed.
 
+It never gets larger than 1 GB, because a larger one would count as damaged. `add` and `import`
+fail once half of that is used, so that the rest can be noted. An import needs about 2.4 KB for
+each photo.
+
 | What is found | What happens |
 |---|---|
 | The last line is cut off or damaged | It was being written during a crash, and nobody was told that it was saved. It is left out |
 | Another line is damaged | The file is kept as `….damaged-1`. Whatever can be read is in the queue, but paused, and `damaged_file` says so. Every "Replace" is taken back and asked again, because the queue may not know all its copies any more |
-| An older version | It is read. There is none yet |
+| An older version | It is read. Version 1 had no [imports](#importing-photos) |
 | A newer version | It isn't touched, and the queue doesn't open (`Newer`) |
 
 If the file was deleted or replaced while the app runs, it is written anew.
@@ -607,6 +611,89 @@ the card to the phone. A copy only counts as still in its place if the file ther
 size and date: another file could have got its old name. The guard doesn't recognise a copy
 that was moved from one phone to another, or between a phone and the Mac.
 
+## Importing photos
+
+An import copies what is new in the camera folder of a phone (IMP-1 to IMP-6). The apps only
+show the plan and choose the folder. What is new, and what may be remembered or deleted, is
+decided in `core/src/import.rs`.
+
+The rule: a photo is remembered only once its copy is complete and checked. In any doubt it is
+offered again. A second copy costs space, but a photo that is never offered again is lost
+with the phone.
+
+### What is new
+
+`find_new` reads `DCIM` with everything in it, on every storage. Hidden files and folders are
+left out: they hold previews, videos that are still being recorded, and deleted photos.
+Photos and videos are recognised by their extension. Another file with the same name next to
+one, such as `IMG_1.xmp`, comes along. `other_files` counts the rest.
+
+A photo counts as imported only if all of this is the same: phone, storage, path, size and
+date. A camera that starts again with `IMG_0001` is no problem, and neither are equal names in
+two folders. These limits are left:
+
+- Without a date, nobody can tell two photos with the same name and size apart. Such a photo
+  is imported, but offered again each time.
+- Many phones send the local time without its zone. After a journey, or if a phone corrects
+  the time in summer and winter, their photos can be offered again.
+- A phone without a serial number is recognised by its USB port. If two of the same model
+  use the same port, only their photos tell them apart. A photo would be missed only if the
+  other phone had one with the same path, size and second.
+
+If a folder can't be read, it is in `incomplete_folders`. Then nobody may say that everything
+was imported.
+
+### Copying
+
+The name of a file on the Mac proves nothing, so nothing is skipped or replaced because of
+one. The copy gets a number, as with "keep both" (IMP-5). Each file of a group gets its own
+number, so `IMG_1.jpg` and `IMG_1 2.dng` can belong together if only one name was taken.
+
+With a folder per day, its name is the date that the phone shows, such as `2026-07-01`. Files
+that belong together get into the same one, also around midnight. A date that doesn't exist
+makes no folder.
+
+| | `Session::import`, for `tether import` | `Queue::import`, for apps that stay open |
+|---|---|---|
+| Finds what is new with | `ImportHistory::find_new` | `Queue::find_new_photos`, which leaves out what is waiting in the queue |
+| Remembers a photo | Right after its copy was checked | The same. If that doesn't work, about every minute and after a restart. Until then, the queue keeps the photo in its own file, also if the user clears the list |
+| If the history can't be written | Ends, because the other photos would be copied again too | Goes on, because nothing gets lost |
+| Can delete the originals | No | Yes, like every other [move](#moving) |
+
+In the queue, each photo is a transfer of its own, so one that fails holds up nothing else.
+Before its turn, the history is asked once more: if another app has imported the photo
+meanwhile, it is skipped and its original stays.
+
+### The history file
+
+`~/Library/Application Support/io.github.vlatkod.tether-import-history/imported.jsonl` has a
+line for each photo. The terminal app and the Homebrew version of the Mac app share it. It has
+a folder of its own because `brew uninstall --zap tether` removes that of the Mac app, and the
+terminal app would then offer every photo again. A test compares the two. To forget all
+imports, delete the folder.
+
+The App Store version can't reach this folder. It has its own history in its container, so it
+offers what the others have imported, and the other way round.
+
+Lines are only added, about 250 bytes for each photo. So the file isn't written anew when it
+grows, and an app reads only what is new in it. A lock on the file is held only while it is
+read or a line is added. If another app holds it for ten seconds, the error is `InUse`.
+
+| What is found | What happens |
+|---|---|
+| The last line is cut off | It was being written during a crash. It is ignored, and removed before the next line is added |
+| Another line is damaged | Only its photo is offered again. `is_history_damaged` says so. Before the next line is added, the file is kept as `imported.jsonl.damaged-1`, and the readable lines go to a new one. So does what the app has read before the damage |
+| Fields or lines that this version doesn't know | They are ignored and kept |
+| A line for which a newer version is needed | The file isn't touched, and nothing is imported (`Newer`). Otherwise photos could be copied twice |
+| No file | Everything is new |
+
+Each line begins with the oldest format that a reader has to know. So a newer version only
+locks out older ones if it has to. That is important here, because the two apps are updated
+separately.
+
+Only the user can read the file, because it holds names and serial numbers. Its errors
+contain neither.
+
 ## The two Mac app versions
 
 Both versions are one app target built from the same code. Each difference is a
@@ -635,7 +722,8 @@ treats them as the same app. Install one or the other:
 - They share the notification permission and the login item.
 - Their data is separate: the App Store version keeps it in its sandbox container,
   the Homebrew version in `~/Library`. After switching, settings start afresh and
-  folder access has to be granted again.
+  folder access has to be granted again. The [import history](#the-history-file) of the
+  Homebrew version stays for the terminal app.
 
 The identifier can't change after the first upload to the App Store.
 

@@ -12,9 +12,10 @@ use std::task::{Context, Poll, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::board::Board;
+use super::board::{Board, Unremembered};
 use super::journal::Journal;
 use super::{FolderAccess, QueueApp, QueueError, QueueSnapshot, worker};
+use crate::import::ImportHistory;
 use crate::watch::Alarm;
 use crate::{DeviceManager, DeviceSnapshot, DeviceWatch};
 
@@ -29,6 +30,9 @@ pub(super) const REST: Duration = Duration::from_secs(1);
 
 /// How long to wait if nothing happens. Whatever does happen rings the alarm.
 const IDLE: Duration = Duration::from_mins(1);
+
+/// So many transfers are added to the import history at once. New ones begin in between.
+const REMEMBER: usize = if cfg!(test) { 2 } else { 500 };
 
 /// Where the queue learns about devices.
 pub(super) trait Source: Send + Sync {
@@ -56,6 +60,7 @@ pub(super) struct Settings {
     pub(super) source: Box<dyn Source>,
     pub(super) access: FolderAccess,
     pub(super) passage: Option<PathBuf>,
+    pub(super) history: ImportHistory,
     pub(super) interval: Duration,
     /// How long a device is left alone after its first problem.
     pub(super) rest: Duration,
@@ -71,6 +76,7 @@ pub(super) struct Shared {
     pub(super) manager: Arc<DeviceManager>,
     pub(super) source: Box<dyn Source>,
     pub(super) access: FolderAccess,
+    pub(super) history: ImportHistory,
     interval: Duration,
     pub(super) damaged: Option<PathBuf>,
     #[cfg(test)]
@@ -101,6 +107,38 @@ impl Shared {
         let result = change(&mut self.board());
         self.alarm.ring();
         result
+    }
+
+    /// Adds the photo of a transfer to the history, if it was imported. If that doesn't work,
+    /// the coordinator tries it again.
+    pub(super) fn remember_photo(&self, id: u64) {
+        let photo = self.board().unremembered(id);
+        self.remember(photo.as_slice());
+    }
+
+    /// Adds photos that were imported to the history, but not all at once, because the
+    /// caller has other things to do. Returns whether there are more.
+    fn remember_some_photos(&self) -> bool {
+        let photos = self.board().all_unremembered(REMEMBER);
+        let is_full = photos.len() == REMEMBER;
+        self.remember(&photos) && is_full
+    }
+
+    fn remember(&self, photos: &[Unremembered]) -> bool {
+        if photos.is_empty() {
+            return true;
+        }
+        let all = photos.iter().flat_map(|transfer| {
+            let photos = transfer.photos.iter();
+            photos.map(|photo| (&transfer.place, photo))
+        });
+        // Not while the board is locked: another app can use the history.
+        let is_added = self.history.add_all(&all.collect::<Vec<_>>()).is_ok();
+        if is_added {
+            let ids: Vec<_> = photos.iter().map(|transfer| transfer.id).collect();
+            self.board().set_remembered(&ids);
+        }
+        is_added
     }
 
     pub(super) fn stop(&self) {
@@ -144,6 +182,7 @@ pub(super) fn start(settings: Settings) -> Result<Arc<Shared>, QueueError> {
         manager: settings.manager,
         source: settings.source,
         access: settings.access,
+        history: settings.history,
         interval: settings.interval,
         damaged,
         #[cfg(test)]
@@ -187,6 +226,7 @@ fn run(shared: &Arc<Shared>) {
     let start = Instant::now();
     let mut devices = Some(0);
     let mut told_at: Option<Duration> = None;
+    let mut remember_at = start;
     loop {
         // The watch has all changes in its latest snapshot, so one look is enough.
         if let Some(after) = devices
@@ -196,6 +236,15 @@ fn run(shared: &Arc<Shared>) {
             shared.board().update_devices(snapshot.as_ref());
             // Asks again for the next one.
             shared.alarm.ring();
+        }
+
+        // Those from before a restart, and those for which it didn't work.
+        if remember_at <= Instant::now() {
+            if shared.remember_some_photos() {
+                shared.alarm.ring();
+            } else {
+                remember_at = Instant::now() + IDLE;
+            }
         }
 
         let rest = shared.board().wake(Instant::now());

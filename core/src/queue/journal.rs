@@ -34,12 +34,13 @@ use crate::device::stable_hash;
 use crate::mac_folder::flush;
 
 /// Has to go up with every change to a saved type. A newer version reads all older ones.
-pub(super) const VERSION: u32 = 1;
+pub(super) const VERSION: u32 = 2;
 
 const FORMAT: &str = "tether-queue";
 
-/// Far more than any real queue needs, in bytes.
-const MAX_SIZE: u64 = 256 * 1024 * 1024;
+/// Far more than any real queue needs, in bytes. An import takes about 2.4 KB for each
+/// photo. Never written, because a larger file counts as damaged.
+const MAX_SIZE: u64 = 1024 * 1024 * 1024;
 
 /// The file is written anew after this many bytes were added, or as many as it had.
 const REWRITE_AFTER: u64 = 1024 * 1024;
@@ -62,6 +63,8 @@ pub(super) struct Journal {
     len: u64,
     /// What it was when the file was written anew.
     first_len: u64,
+    /// Smaller in some tests.
+    pub(super) max_size: u64,
     _lock: File,
 }
 
@@ -101,6 +104,7 @@ impl Journal {
             file: None,
             len: 0,
             first_len: 0,
+            max_size: MAX_SIZE,
             _lock: lock,
         };
         let loaded = journal.load()?;
@@ -158,6 +162,11 @@ impl Journal {
         self.file.is_none() || self.len > self.first_len.saturating_mul(2) + REWRITE_AFTER
     }
 
+    /// Whether transfers may still be added. The other half is for what happens to them.
+    pub(super) fn has_room(&self) -> bool {
+        self.len <= self.max_size / 2
+    }
+
     /// Adds records and waits until they are on the disk. After an error, only
     /// [`rewrite`](Self::rewrite) can save anything.
     pub(super) fn append(&mut self, records: &[Record], is_flushed: bool) -> Result<(), Errno> {
@@ -173,6 +182,9 @@ impl Journal {
         let mut lines = String::new();
         for record in records {
             add_line(&mut lines, record)?;
+        }
+        if self.len + lines.len() as u64 > self.max_size {
+            return Err(Errno::FBIG);
         }
         crate::steps::step("append");
         let written = write_at(&file, lines.as_bytes(), self.len)
@@ -213,6 +225,9 @@ impl Journal {
         text.push('\n');
         for record in records {
             add_line(&mut text, &record)?;
+        }
+        if text.len() as u64 > self.max_size {
+            return Err(Errno::FBIG);
         }
         crate::steps::queue_disk()?;
         // Left over from a crash. Whoever holds the lock may delete it.
@@ -276,7 +291,7 @@ fn read_records(bytes: &[u8]) -> Result<(Vec<Record>, bool), QueueError> {
     let header = serde_json::from_slice::<Header>(header).ok();
     let is_known = match header.filter(|header| header.format == FORMAT) {
         Some(header) if header.version > VERSION => return Err(QueueError::Newer),
-        Some(header) => header.version == VERSION,
+        Some(header) => (1..=VERSION).contains(&header.version),
         None => false,
     };
     let mut records = Vec::new();

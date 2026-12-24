@@ -5,7 +5,7 @@
 //! What the queue saves. Every change to these types, or to a type inside them, needs a
 //! new [`VERSION`](super::journal::VERSION).
 
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::{Route, TransferOutcome, TransferState};
 use crate::follow::{Temporary, Version};
 use crate::guard::{Answer, Numbers};
-use crate::{DateTime, DeviceId, KeptReason, OnConflict, Storage};
+use crate::{DateTime, DeviceId, EntryKind, KeptReason, OnConflict, Storage};
 
 /// One line of the file.
 #[derive(Clone, Serialize, Deserialize)]
@@ -63,6 +63,18 @@ pub(super) struct Saved {
     pub(super) is_cleared: bool,
     /// Its copies don't have to be protected any more.
     pub(super) is_forgotten: bool,
+    /// The photo has to be remembered once it is copied. Since version 2.
+    #[serde(default)]
+    pub(super) import: Option<SavedImport>,
+}
+
+/// What a transfer has to know if it imports a photo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct SavedImport {
+    /// The folder that the user has chosen. The target is that, or a folder for a day in it.
+    pub(super) chosen: PathBuf,
+    /// The copy is in the import history. Until then, this transfer isn't forgotten.
+    pub(super) is_remembered: bool,
 }
 
 /// A copy that was begun.
@@ -132,7 +144,23 @@ impl Saved {
     /// sense before anything is done with it.
     pub(super) fn is_valid(&self) -> bool {
         let numbers = [self.id, self.operation, self.asked];
-        self.id != 0 && !numbers.contains(&u64::MAX) && self.route.is_valid()
+        self.id != 0
+            && !numbers.contains(&u64::MAX)
+            && self.route.is_valid()
+            && self.is_valid_import()
+    }
+
+    fn is_valid_import(&self) -> bool {
+        let Some(SavedImport { chosen, .. }) = &self.import else {
+            return true;
+        };
+        match &*self.route {
+            Route::ToMac { into, kind, .. } => {
+                let is_there = into == chosen || into.parent() == Some(chosen);
+                matches!(kind, EntryKind::File { .. }) && is_plain(chosen) && is_there
+            }
+            Route::ToDevice { .. } => false,
+        }
     }
 }
 
