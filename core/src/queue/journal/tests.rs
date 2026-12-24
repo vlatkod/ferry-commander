@@ -228,7 +228,8 @@ fn nothing_is_written_that_could_not_be_read_again() {
     journal.max_size = 2 * size - 1;
     assert!(!journal.has_room());
     let too_large = Some(Errno::FBIG);
-    assert_eq!(journal.append(&[transfer(2, "/a")], true).err(), too_large);
+    let two = [transfer(2, "/a"), transfer(3, "/a")];
+    assert_eq!(journal.append(&two, true).err(), too_large);
     let all = (1..=3).map(|id| transfer(id, "/a"));
     assert_eq!(journal.rewrite(all).err(), too_large);
     drop(journal);
