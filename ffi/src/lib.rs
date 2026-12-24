@@ -14,7 +14,7 @@
 //! - It runs through [`Requests`](requests::Requests), so it is finished whatever
 //!   happens in Swift. UniFFI alone would run it only while Swift asks for it.
 //! - It waits for its turn on the device. Only something that takes minutes and lets
-//!   others in by itself, such as a copy, must not.
+//!   others in by itself, such as a copy, must not: that belongs into the [`CoreQueue`].
 //! - Each enum of the core is translated without a `_` arm, so a new case can't be
 //!   forgotten.
 //! - Text that must not end up in a log is wrapped in [`Detail`], and so is
@@ -30,17 +30,25 @@ compile_error!("the virtual phone is for tests only and must not be in a release
 mod convert;
 mod devices;
 mod error;
+mod queue;
 mod requests;
 mod session;
 #[cfg(test)]
 mod tests;
+mod transfer;
 mod types;
 #[cfg(any(test, feature = "virtual-phone"))]
 mod virtual_phone;
 
 pub use devices::{CoreDevices, CoreUpdates};
 pub use error::{ChangeError, Detail, DeviceError, NameError, check_name};
+pub use queue::{CoreQueue, CoreQueueUpdates, MacFolders, TransferQuestion};
 pub use session::{CoreCancellation, CoreListing, CoreSession};
+pub use transfer::{
+    Answer, FailedItem, KeptOriginal, KeptReason, LeftoverFile, LeftoverKind, NewTransfer,
+    NewTransfers, QueueAddError, QueueChange, QueueOpenError, Transfer, TransferDetails,
+    TransferError, TransferState,
+};
 pub use types::{
     Abilities, Device, DeviceDate, DeviceId, DevicePath, DeviceSnapshot, DeviceStatus,
     DeviceStorage, EntryKind, FolderEntry, FolderPage, StorageId,

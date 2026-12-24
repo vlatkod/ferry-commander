@@ -9,8 +9,10 @@ use futures_util::{StreamExt, lock};
 use tether_core::{DeviceManager, DeviceWatch, Session};
 
 use crate::error::DeviceError;
+use crate::queue::{self, CoreQueue, MacFolders};
 use crate::requests::{DropElsewhere, Requests, Turns};
 use crate::session::CoreSession;
+use crate::transfer::QueueOpenError;
 use crate::types::{DeviceId, DeviceSnapshot};
 
 /// Finds devices and keeps them open. Create one for the whole app.
@@ -20,11 +22,43 @@ pub struct CoreDevices {
     pub(crate) requests: Arc<Requests>,
     /// Shared by all windows. Starts when the first one asks.
     watch: Mutex<Option<Arc<DeviceWatch>>>,
-    /// The queue of each open session. The core returns the same session every time.
+    /// The one queue of the app, once it was opened. Kept until the app is gone, so that
+    /// `shut_down` can always wait for it.
+    queue: Arc<Mutex<Option<Arc<queue::Inner>>>>,
+    /// The queue of requests of each open session. The core returns the same session every time.
     turns: Mutex<Vec<(Weak<Session>, Arc<Turns>)>>,
 }
 
 impl CoreDevices {
+    /// The watch that all share, or `None` if the app quits.
+    fn watch(&self) -> Result<Option<Arc<DeviceWatch>>, DeviceError> {
+        let mut current = self.watch.lock().unwrap_or_else(PoisonError::into_inner);
+        // Asked under the lock, so that `shut_down` can't miss a new watch.
+        if self.requests.is_quitting() {
+            return Ok(None);
+        }
+        let working = current.take_if(|watch| !watch.has_failed());
+        let watch = if let Some(watch) = working {
+            watch
+        } else {
+            // A queue would wait for the old watch for ever.
+            if let Some(queue) = &*queue::lock(&self.queue) {
+                queue.stop();
+            }
+            Arc::new(self.manager.watch()?)
+        };
+        *current = Some(Arc::clone(&watch));
+        Ok(Some(watch))
+    }
+
+    /// Stops the queue, if there is one, and waits until it uses no device any more.
+    async fn finish_queue(&self) {
+        let queue = queue::lock(&self.queue).clone();
+        if let Some(queue) = queue {
+            queue.finish().await;
+        }
+    }
+
     fn turns(&self, session: &Arc<Session>) -> Arc<Turns> {
         let mut all = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
         all.retain(|(session, _)| session.strong_count() > 0);
@@ -47,10 +81,14 @@ impl CoreDevices {
     #[expect(clippy::new_without_default, reason = "Swift can't use `Default`")]
     #[must_use]
     pub fn new() -> Self {
+        // A test must never open a phone that somebody is using with this Mac.
+        #[cfg(any(test, feature = "virtual-phone"))]
+        tether_core::use_only_virtual(|_| {});
         Self {
             manager: DropElsewhere::new(Arc::new(DeviceManager::new())),
             requests: Arc::default(),
             watch: Mutex::default(),
+            queue: Arc::default(),
             turns: Mutex::default(),
         }
     }
@@ -62,18 +100,40 @@ impl CoreDevices {
     ///
     /// Returns `Discovery` if the system can't start a thread.
     pub fn updates(&self) -> Result<Option<Arc<CoreUpdates>>, DeviceError> {
-        let mut current = self.watch.lock().unwrap_or_else(PoisonError::into_inner);
-        // Asked under the lock, so that `shut_down` can't miss a new watch.
-        if self.requests.is_quitting() {
-            return Ok(None);
-        }
-        let working = current.take_if(|watch| !watch.has_failed());
-        let watch = match working {
-            Some(watch) => watch,
-            None => Arc::new(self.manager.watch()?),
-        };
-        *current = Some(Arc::clone(&watch));
-        Ok(Some(Arc::new(CoreUpdates::new(watch))))
+        let watch = self.watch()?;
+        Ok(watch.map(|watch| Arc::new(CoreUpdates::new(watch))))
+    }
+
+    /// Opens the transfer queue, with everything that wasn't finished when the app quit.
+    /// That continues by itself once its device is ready, unless it was paused.
+    ///
+    /// `folder` holds the files of the queue, and is created if necessary. If a queue has
+    /// failed, call this again.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the queue can't be used. Its files are then as before.
+    pub async fn open_queue(
+        &self,
+        folder: String,
+        folders: Arc<dyn MacFolders>,
+    ) -> Result<CoreQueue, QueueOpenError> {
+        let watch = self.watch().map_err(|_| QueueOpenError::Internal)?;
+        let watch = watch.ok_or(QueueOpenError::Internal)?;
+        let manager = Arc::clone(&self.manager);
+        let slot = Arc::clone(&self.queue);
+        let opened = self.requests.run(async move {
+            // Lets go of the file, unless something still copies.
+            let old = queue::lock(&slot).take();
+            let is_again = old.is_some();
+            if let Some(old) = old {
+                old.finish().await;
+            }
+            let queue = queue::Inner::open(folder.as_ref(), &folders, &manager, watch, is_again)?;
+            *queue::lock(&slot) = Some(Arc::clone(&queue));
+            CoreQueue::new(queue)
+        });
+        opened.await?
     }
 
     /// Checks all devices now, for "Try Again". Returns the number that the `checks`
@@ -124,6 +184,8 @@ impl CoreDevices {
     /// Lets nothing new begin and waits until everything that runs has ended,
     /// including changes that wait for others.
     ///
+    /// Copies come first. They stop where they are, and continue after the next start.
+    ///
     /// There is no limit. Most requests fail after 30 seconds if the phone doesn't
     /// answer, but it may take as long as it wants to delete or move something. So the
     /// user must be able to give up. This can be called again after that.
@@ -131,6 +193,7 @@ impl CoreDevices {
         let mut finish = Box::pin(self.requests.finish());
         // Polled once, so that nothing can begin from here on.
         let finished = futures_util::poll!(&mut finish);
+        self.finish_queue().await;
         let watch = self
             .watch
             .lock()
@@ -143,6 +206,8 @@ impl CoreDevices {
         if finished.is_pending() {
             finish.await;
         }
+        // One that was just being opened.
+        self.finish_queue().await;
     }
 }
 

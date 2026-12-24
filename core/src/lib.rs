@@ -70,4 +70,6 @@ pub use queue::{
     QueueSnapshot, Route, Transfer, TransferError, TransferId, TransferOutcome, TransferState,
 };
 pub use session::{Listing, Session};
+#[cfg(feature = "stand-ins")]
+pub use usb::use_only_virtual;
 pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};

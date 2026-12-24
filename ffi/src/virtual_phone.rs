@@ -62,11 +62,14 @@ impl VirtualPhone {
             long_operation_answer_delay: Duration::from_millis(answer_delay_ms),
             ..Default::default()
         });
-        Self(info.location_id)
+        let location = info.location_id;
+        tether_core::use_only_virtual(|phones| phones.push(info));
+        Self(location)
     }
 
     /// Unplugs the phone.
     pub fn unplug(&self) {
+        tether_core::use_only_virtual(|phones| phones.retain(|p| p.location_id != self.0));
         unregister_virtual_device(self.0);
     }
 }

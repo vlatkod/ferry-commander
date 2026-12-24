@@ -24,6 +24,22 @@ use crate::{DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, S
 mod change;
 mod upload;
 
+/// The virtual phones to use instead of USB, if a test has asked for that.
+#[cfg(feature = "stand-ins")]
+static ONLY_VIRTUAL: Mutex<Option<Vec<MtpDeviceInfo>>> = Mutex::new(None);
+
+#[cfg(feature = "stand-ins")]
+fn only_virtual() -> MutexGuard<'static, Option<Vec<MtpDeviceInfo>>> {
+    ONLY_VIRTUAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// From now on, no manager in this process looks at USB: not even one phone of whoever
+/// runs the tests is touched. Only the virtual ones in this list are found.
+#[cfg(feature = "stand-ins")]
+pub fn use_only_virtual(change: impl FnOnce(&mut Vec<MtpDeviceInfo>)) {
+    change(only_virtual().get_or_insert_default());
+}
+
 /// Connects over USB.
 #[derive(Default)]
 pub(crate) struct Usb {
@@ -54,7 +70,12 @@ impl Transport for Usb {
             // This also opens every USB device that doesn't say what it is, such as
             // some keyboards and hubs, so it must not be done all the time. It can
             // take a while, so nothing is locked yet.
-            let found = MtpDevice::list_devices().map_err(|error| Error::Discovery {
+            #[cfg(feature = "stand-ins")]
+            let only = only_virtual().clone();
+            #[cfg(not(feature = "stand-ins"))]
+            let only = None;
+            let found = only.map_or_else(MtpDevice::list_devices, Ok);
+            let found = found.map_err(|error| Error::Discovery {
                 detail: error.to_string(),
             })?;
             let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
@@ -63,6 +84,10 @@ impl Transport for Usb {
     }
 
     fn changes(&self) -> Option<Changes> {
+        #[cfg(feature = "stand-ins")]
+        if only_virtual().is_some() {
+            return None;
+        }
         let changes = watch_devices().ok()?.map(|event| match event {
             HotplugEvent::Arrived(_) => Change::Arrived,
             HotplugEvent::Left(info) => Change::Left(info.location_id),
