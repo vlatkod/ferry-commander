@@ -568,13 +568,15 @@ def upload(package, version, build, states=build_states, tool=altool, sleep=time
         "--bundle-short-version-string", version.marketing,
     )  # fmt: skip
     print(result.stdout, result.stderr, sep="\n")
-    # altool was seen to end without an error although Apple had refused the file.
-    failed = result.returncode != 0 or re.search(
-        r"\bERROR\b|failed to upload|upload failed", result.stdout + result.stderr, re.I
-    )
+    failed = result.returncode != 0
     # Only the list proves that the build has arrived. That takes a few minutes. After a
     # failure it is asked once, because the answer to a good upload can get lost.
     there = poll(lambda: states(version.marketing, build)[1], 60, 1 if failed else 30, sleep)
+    # altool was seen to end without an error although Apple had refused the file. Its
+    # warnings mention errors too, so the text only decides what to say.
+    failed = failed or re.search(
+        r"\bERROR\b|failed to upload|upload failed", result.stdout + result.stderr, re.I
+    )
     if there:
         build_step(there)
         print(f"Uploaded {version.marketing} ({build}). Submit it for review by hand.")

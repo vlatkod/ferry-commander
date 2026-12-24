@@ -440,10 +440,14 @@ class AppStore(Quiet):
             self.upload([[], ["INVALID"]])
         self.assertNotIn("Uploaded", self.output.getvalue())
 
+    def test_a_warning_that_mentions_an_error(self):
+        said = "No errors, 2 warnings. A non-validation error occurred during validation."
+        self.assertEqual(self.upload([[], [], [], ["PROCESSING"]], said=said), 1)
+        self.assertIn("Uploaded", self.output.getvalue())
+
     def test_a_failure_that_altool_doesnt_admit(self):
         with self.assertRaisesRegex(Problem, "upload failed"):
             self.upload([[]], said="ERROR: Failed to upload package. (409)")
-        self.assertEqual(self.waited, 1)
         # Without a word about it, only the list shows it.
         with self.assertRaisesRegex(Problem, "doesn't list the build"):
             self.upload([[]])
