@@ -91,3 +91,29 @@ extension BrowserModel {
         )
     }
 }
+
+/// A window that counts as being in front, with a view for each pane. It never appears. Keep it
+/// for as long as the panes need it.
+@MainActor
+final class StandInWindow: NSWindow {
+    private final class Pane: NSView {
+        override var acceptsFirstResponder: Bool { true }
+    }
+
+    var isMain = true
+    var isKey = true
+    var dialog: NSWindow?
+    override var isMainWindow: Bool { isMain }
+    override var isKeyWindow: Bool { isKey }
+    override var attachedSheet: NSWindow? { dialog }
+
+    convenience init(_ browser: BrowserModel) {
+        self.init(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
+        isReleasedWhenClosed = false
+        for side in PaneSide.allCases {
+            let pane = Pane()
+            contentView?.addSubview(pane)
+            browser.focus(of: side).newest = pane
+        }
+    }
+}

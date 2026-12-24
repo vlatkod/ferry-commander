@@ -107,6 +107,10 @@ final class FolderContents {
     @ObservationIgnored private var lastDropped = 0
     @ObservationIgnored private var remembered: RememberedSelection?
     @ObservationIgnored private var reader: Task<Void, Never>?
+    /// A reading of a folder on the Mac hasn't come back from the drive yet, and whether to
+    /// read once more afterwards.
+    @ObservationIgnored private var isAtDrive = false
+    @ObservationIgnored private var readsAgain = false
     /// Goes up when `current` changes, and when they are dropped.
     @ObservationIgnored private var version = 0
     @ObservationIgnored private var dropped = 0
@@ -146,10 +150,16 @@ final class FolderContents {
     /// Reads the folder, from the start. What is shown stays until the new list has at least
     /// as much, so that a refresh doesn't make the list jump.
     func read() {
+        // Each reading of a dead drive blocks a thread, also after it was cancelled, and those
+        // are limited. So there is never more than one, but one more afterwards.
+        if isAtDrive {
+            readsAgain = true
+            if reading != .underway { begin() }
+            return
+        }
         reader?.cancel()
-        reading = .underway
-        readings += 1
-        incoming = []
+        begin()
+        if case .mac = source { isAtDrive = true }
         reader = Task { [weak self, source, place] in
             do {
                 let pages = PageReader(place: place)
@@ -160,7 +170,14 @@ final class FolderContents {
                         return await self?.receive(items, page) ?? false
                     }
                 case .mac(let folder, let access):
-                    let listing = try await MacListing.read(folder, access)
+                    let result: Result<MacListing, FolderProblem>
+                    do throws(FolderProblem) {
+                        result = .success(try await MacListing.read(folder, access))
+                    } catch {
+                        result = .failure(error)
+                    }
+                    guard self?.leftDrive() == false else { return }
+                    let listing = try result.get()
                     self?.receive(await pages.items(listing.entries), listing)
                 }
             } catch is CancellationError {
@@ -175,10 +192,26 @@ final class FolderContents {
         }
     }
 
+    private func begin() {
+        reading = .underway
+        readings += 1
+        incoming = []
+    }
+
+    /// The drive has answered. Returns `true` if that was too early, and a new reading began.
+    private func leftDrive() -> Bool {
+        isAtDrive = false
+        guard readsAgain else { return false }
+        readsAgain = false
+        read()
+        return true
+    }
+
     /// Stops reading. What is there stays, for coming back to it.
     func stop() {
         reader?.cancel()
         reader = nil
+        readsAgain = false
         incoming = nil
         location = nil
         if reading == .underway { reading = .notRead }

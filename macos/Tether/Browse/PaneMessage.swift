@@ -13,6 +13,11 @@ struct PaneMessage: Equatable {
         #endif
     }
 
+    /// How the user can get files into an empty folder.
+    enum Filling {
+        case drag, dragOrF5
+    }
+
     var symbol: String
     var title: String
     var text: String?
@@ -29,8 +34,8 @@ struct PaneMessage: Equatable {
 
 extension PaneMessage {
     /// `nil` for the screens that need no message. `stillFails` is `true` after the user
-    /// tried again in vain.
-    init?(_ screen: PaneModel.Screen, device: String, stillFails: Bool = false) {
+    /// tried again in vain. `filling` is `nil` if the folder accepts no files.
+    init?(_ screen: PaneModel.Screen, device: String, stillFails: Bool = false, filling: Filling? = nil) {
         switch screen {
         case .waiting, .files:
             return nil
@@ -46,12 +51,7 @@ extension PaneMessage {
             self.init(
                 symbol: "folder",
                 title: String(localized: "This folder is empty", bundle: #bundle, comment: "Title in place of the file list."),
-                text: hasHidden
-                    ? String(
-                        localized: "It has hidden files. To see them, choose “Show Hidden Files” in the View menu.",
-                        bundle: #bundle, comment: "Below “This folder is empty”. Use the same words as the menu command."
-                    )
-                    : nil
+                text: Self.emptyFolder(hasHidden, filling)
             )
         case .noResults(let query):
             self.init(
@@ -93,6 +93,26 @@ extension PaneMessage {
                 action: problem.isLasting ? .chooseFolder : .tryAgain
             )
         }
+    }
+
+    private static func emptyFolder(_ hasHidden: Bool, _ filling: Filling?) -> String? {
+        let hidden = hasHidden ? String(
+            localized: "It has hidden files. To see them, choose “Show Hidden Files” in the View menu.",
+            bundle: #bundle, comment: "Below “This folder is empty”. Use the same words as the menu command."
+        ) : nil
+        let hint: String? = switch filling {
+        case .dragOrF5: String(
+                localized: "Drag files here, or copy them from the other pane with F5.", bundle: #bundle,
+                comment: "Below “This folder is empty”, if there are two panes. F5 is a key."
+            )
+        case .drag: String(
+                localized: "Drag files here to copy them.", bundle: #bundle,
+                comment: "Below “This folder is empty”, for a folder on a phone."
+            )
+        case nil: nil
+        }
+        let texts = [hidden, hint].compactMap(\.self)
+        return texts.isEmpty ? nil : texts.joined(separator: "\n")
     }
 
     private init?(_ status: DeviceStatus, device: String, stillFails: Bool) {

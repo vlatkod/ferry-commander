@@ -27,10 +27,8 @@ final class BrowserModel {
     private(set) var active = PaneSide.trailing
     @ObservationIgnored private let panes: [PaneSide: PaneModel]
     @ObservationIgnored private let focuses: [PaneSide: ListFocus]
-    /// Whether a window is in front and shows no dialog. For tests, whose windows never appear.
-    @ObservationIgnored var isInFront: @MainActor (NSWindow) -> Bool = {
-        $0.isMainWindow && $0.attachedSheet == nil && NSApp.modalWindow == nil
-    }
+    /// Can be replaced for tests, whose windows never appear.
+    @ObservationIgnored var isInFront: @MainActor (NSWindow) -> Bool = BrowserModel.isInFront
     let access: FolderAccess
     let transfers: TransferList
     let copies: CopyStarter
@@ -158,14 +156,24 @@ final class BrowserModel {
     /// For F5 and F6, and the commands in the menus. `moves` deletes the originals once the
     /// copies are checked.
     func copySelectionToOther(moves: Bool) {
-        // The user looks at a dialog or another window now, and not at what is selected here.
-        if let window = focus(of: active).newest?.window, !isInFront(window) {
+        // The user can't see what is selected, or looks at something else now. The app can be
+        // open without its window.
+        guard let window = focus(of: active).newest?.window, isInFront(window) else {
             NSSound.beep()
             return
         }
         copyToOther(pane.itemsToCopy, from: active, moves: moves)
     }
 
+    /// Whether the user looks at this window, and not at a dialog or a popover. A window stays
+    /// the main one while a popover has the keyboard.
+    static func isInFront(_ window: NSWindow) -> Bool {
+        window.isMainWindow && window.isKeyWindow && window.attachedSheet == nil
+            && NSApplication.shared.modalWindow == nil
+    }
+
+    /// For the menu of the files, which can only be opened where they are seen. The window
+    /// doesn't have to be in front for that.
     func copyToOther(_ items: [FileItem], from side: PaneSide, moves: Bool) {
         guard canCopyToOther(from: side), let source = pane(side).contents?.place,
               let target = pane(side.other).placeForCopies,

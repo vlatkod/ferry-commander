@@ -333,7 +333,8 @@ the files. A narrow list leaves out columns, first the kind, then the date and t
 to the other. `MacListing` reads the second kind through `FolderAccess`. The access stays open
 while the folder is shown. Links count as files, because they could lead out of the chosen
 folder. macOS doesn't tell about changes by other apps, so the pane reads the folder again when
-Tether becomes the active app and after transfers.
+Tether becomes the active app and after transfers. A drive that doesn't answer blocks a thread,
+so a folder is never read twice at once, but once more afterwards.
 
 **Connection states** come only from snapshots. The app reads a phone only while it is
 `Ready`. As soon as it isn't, its items are dropped, so nothing old is on the screen.
@@ -396,8 +397,8 @@ accepted, and the phone is closed once none of them uses it any more.
 
 **Between panes**, F5 copies and F6 moves the selection to the folder of the other pane. The
 queue copies between a phone and the Mac and nothing else, so with two phones or two folders on
-the Mac both commands are off. They also do nothing while a dialog or another window is in
-front.
+the Mac both commands are off. They also do nothing while a dialog, a popover or another window
+is in front, or while the main window is closed.
 
 **Dragging** always copies, in every direction. Moving takes a command: F6 or "Move to Mac…".
 

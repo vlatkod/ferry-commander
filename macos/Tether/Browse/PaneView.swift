@@ -4,7 +4,6 @@
 
 import SwiftUI
 
-/// One file pane: the path, the files or what is in their place, and a line about them.
 /// What a pane knows about the one next to it.
 @MainActor
 struct PaneNeighbor {
@@ -13,11 +12,14 @@ struct PaneNeighbor {
     let isFirst: Bool
     /// Items can be copied from this pane to the other one.
     let canCopy: Bool
+    /// Items can be copied from the other pane to this one.
+    let canReceive: Bool
     let copy: (_ items: [FileItem], _ moves: Bool) -> Void
     /// Makes this pane the active one.
     let activate: () -> Void
 }
 
+/// One file pane: the path, the files or what is in their place, and a line about them.
 struct PaneView: View {
     let pane: PaneModel
     let devices: DeviceList
@@ -139,7 +141,14 @@ struct PaneView: View {
                 return message
             }
         #endif
-        return PaneMessage(screen, device: name, stillFails: stillFails)
+        return PaneMessage(screen, device: name, stillFails: stillFails, filling: filling)
+    }
+
+    /// How files get into this folder. Nothing can be dropped on a folder on the Mac but the
+    /// files of a phone in the other pane.
+    private var filling: PaneMessage.Filling? {
+        if neighbor?.canReceive == true { return .dragOrF5 }
+        return pane.isOnMac ? nil : .drag
     }
 
     private var stillFails: Bool { pane.device.map(devices.stillFails) ?? false }

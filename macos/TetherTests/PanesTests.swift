@@ -162,6 +162,8 @@ struct PanesTests {
     @Test("F5 and F6 go to the folder of the other pane, and only F6 deletes originals")
     func copying() async throws {
         try await start()
+        let window = StandInWindow(browser)
+        defer { withExtendedLifetime(window) {} }
         #expect(browser.active == .trailing && !browser.canCopySelectionToOther)
         try select("a.txt", in: phonePane)
         #expect(browser.canCopySelectionToOther)
@@ -230,11 +232,17 @@ struct PanesTests {
         let macItem = try #require(mac.contents?.shown.last)
         // From a folder that isn't shown any more.
         browser.copyToOther([macItem], from: .trailing, moves: true)
-        let window = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
-        let view = NSView()
-        window.contentView = view
-        browser.focus(of: .trailing).newest = view
-        browser.isInFront = { _ in false }
+        // The app stays open without its window, and its menus still work.
+        #expect(browser.canCopySelectionToOther && browser.focus(of: .trailing).newest == nil)
+        browser.copySelectionToOther(moves: true)
+        let window = StandInWindow(browser)
+        #expect(BrowserModel.isInFront(window))
+        // A popover has the keyboard, then another window, then there is a dialog.
+        window.isKey = false
+        browser.copySelectionToOther(moves: true)
+        (window.isMain, window.isKey) = (false, true)
+        browser.copySelectionToOther(moves: true)
+        (window.isMain, window.dialog) = (true, NSWindow())
         browser.copySelectionToOther(moves: true)
 
         mac.open(.phone(folder("/DCIM")))
@@ -251,6 +259,8 @@ struct PanesTests {
     @Test("Moving out of a folder that can't be changed copies nothing, and says why")
     func readOnly() async throws {
         try await start()
+        let window = StandInWindow(browser)
+        defer { withExtendedLifetime(window) {} }
         chmod(photos, 0o555)
         defer { chmod(photos, 0o755) }
         browser.activate(.leading)
@@ -261,6 +271,82 @@ struct PanesTests {
         // Copying only reads.
         browser.copySelectionToOther(moves: false)
         _ = try await added()
+    }
+
+    @Test("A drive that doesn't answer is asked once at a time, and once more when it answers")
+    func slowDrive() async throws {
+        try await start()
+        let gate = Gate()
+        defer { gate.open() }
+        system.change { [photos] in $0.gates = [photos: gate] }
+        let before = system.now.resolved.count
+        browser.becameActive()
+        #expect(await gate.nextEvent() == .arrived)
+        // Also when the pane is left and shown again in between.
+        mac.hide()
+        mac.show()
+        for _ in 0..<5 { browser.becameActive() }
+        // Another folder of the same drive is asked for later, so a second question would have
+        // arrived by then.
+        let access = browser.access
+        let root = try #require(access.folders.first).id
+        let last = Task { try? await access.open(root, forWriting: false) }
+        #expect(await gate.nextEvent() == .arrived)
+        #expect(system.now.resolved.count == before + 2 && mac.contents?.reading == .underway)
+
+        try Data().write(to: URL(filePath: "\(photos)/new"))
+        gate.open()
+        _ = await last.value
+        try await settled(mac)
+        #expect(mac.contents?.shown.contains { $0.entry.name == "new" } == true)
+        #expect(system.now.resolved.count == before + 3)
+    }
+
+    @Test("A pane that was sent to one of several phones waits for it, whatever was there before")
+    func waitsForChosenPhone() async throws {
+        try await start()
+        core.send([])
+        try await waitUntil { phonePane.screen == .waiting }
+        let root = try #require(mac.contents?.place)
+        phonePane.open(root)
+        let (first, second) = (phone(), phone(key: "tablet"))
+        core.send([first, second])
+        try await waitUntil { browser.devices.devices.count == 2 }
+        phonePane.show(first.id)
+        core.send([second])
+        try await waitUntil { browser.devices.devices == [second] }
+        #expect(phonePane.device == first.id && phonePane.screen == .disconnected)
+    }
+
+    @Test("An empty folder says how it gets files, and names F5 only if that works")
+    func emptyFolders() async throws {
+        try await start()
+        func text(_ side: PaneSide) -> String? {
+            let pane = BrowserView(browser: browser).pane(side)
+            return pane.message(pane.pane.screen)?.text
+        }
+        let withF5 = "Drag files here, or copy them from the other pane with F5."
+        phonePane.open(.phone(folder("/DCIM")))
+        mac.open(try #require(mac.contents?.shown.first))
+        try await settled(phonePane)
+        try await settled(mac)
+        #expect(text(.leading) == withF5 && text(.trailing) == withF5)
+
+        // Nothing can be copied from one folder of the Mac to another one.
+        let album = try #require(mac.contents?.place)
+        phonePane.open(album)
+        try await settled(phonePane)
+        #expect(text(.leading) == nil && text(.trailing) == nil)
+        phonePane.goBack()
+        try await settled(phonePane)
+
+        browser.showsTwoPanes = false
+        #expect(text(.trailing) == "Drag files here to copy them.")
+        core.set(folder("/DCIM"), [".x"])
+        phonePane.refresh()
+        try await waitUntil { phonePane.screen == .emptyFolder(hasHidden: true) }
+        #expect(text(.trailing)?.split(separator: "\n").count == 2)
+        #expect(text(.trailing)?.hasPrefix("It has hidden files.") == true)
     }
 
     @Test("The folder on the Mac shows by itself what has arrived there")
@@ -288,10 +374,10 @@ struct PanesTests {
         return window
     }
 
-    private func key(_ characters: String, _ flags: NSEvent.ModifierFlags = [], in window: NSWindow) throws -> NSEvent {
+    private func key(_ characters: String, _ flags: NSEvent.ModifierFlags = [], isARepeat: Bool = false, in window: NSWindow) throws -> NSEvent {
         try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
-            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: isARepeat,
             keyCode: characters == "\r" ? 36 : characters == " " ? 49 : 48
         ))
     }
@@ -342,6 +428,9 @@ struct PanesTests {
         area.act = { count += 1 }
         area.keyDown(with: try key("\r", in: window))
         area.keyDown(with: try key(" ", in: window))
+        // Holding the key down must not do it again.
+        area.keyDown(with: try key("\r", isARepeat: true, in: window))
+        area.keyDown(with: try key(" ", isARepeat: true, in: window))
         #expect(count == 2)
     }
 }

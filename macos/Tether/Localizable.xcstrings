@@ -484,6 +484,12 @@
     "Downloads" : {
       "comment" : "Folder in the sidebar."
     },
+    "Drag files here to copy them." : {
+      "comment" : "Below “This folder is empty”, for a folder on a phone."
+    },
+    "Drag files here, or copy them from the other pane with F5." : {
+      "comment" : "Below “This folder is empty”, if there are two panes. F5 is a key."
+    },
     "Eject" : {
       "comment" : "Menu command while there is no phone to eject."
     },

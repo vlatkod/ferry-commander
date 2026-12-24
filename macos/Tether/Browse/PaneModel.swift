@@ -266,6 +266,7 @@ final class PaneModel {
     /// Shows a phone, for the sidebar: its files, or why they can't be used.
     func show(_ id: DeviceId) {
         isChosen = true
+        isAdrift = false
         guard let storage = Self.internalStorage(devices.storages(of: id)), let top = top(of: storage, on: id) else {
             if device != id {
                 remember()
@@ -349,6 +350,8 @@ final class PaneModel {
         isOnMac = next.place.mac != nil
         choiceProblem = nil
         isChosen = true
+        // Once the user went somewhere, the pane waits for that phone, and not for any.
+        isAdrift = false
         isReturning = false
         // The list tells the old one where it is scrolled to when it shows the new one, and
         // needs its items for that.

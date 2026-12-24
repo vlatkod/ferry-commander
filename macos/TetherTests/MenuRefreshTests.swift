@@ -60,10 +60,14 @@ struct MenuRefreshTests {
         let window = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         // As from a keyboard.
-        let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: .function, timestamp: 0, windowNumber: window.windowNumber,
-            context: nil, characters: "\u{F708}", charactersIgnoringModifiers: "\u{F708}", isARepeat: false, keyCode: 96
-        ))
+        func key(isARepeat: Bool) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .function, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{F708}",
+                charactersIgnoringModifiers: "\u{F708}", isARepeat: isARepeat, keyCode: 96
+            ))
+        }
+        let event = try key(isARepeat: false)
 
         let text = NSTextView()
         window.contentView = text
@@ -73,5 +77,7 @@ struct MenuRefreshTests {
         window.makeFirstResponder(nil)
         #expect(MenuRefresh.before(event, main) === event && command.isEnabled)
         #expect(main.performKeyEquivalent(with: event) && lazy.opened == 1)
+        // Holding the key down doesn't start another copy.
+        #expect(MenuRefresh.before(try key(isARepeat: true), main) == nil)
     }
 }

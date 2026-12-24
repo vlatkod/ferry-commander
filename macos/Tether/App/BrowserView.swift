@@ -116,6 +116,7 @@ struct BrowserView: View {
         guard browser.showsTwoPanes else { return nil }
         return PaneNeighbor(
             isActive: browser.active == side, isFirst: side == .leading, canCopy: browser.canCopyToOther(from: side),
+            canReceive: browser.canCopyToOther(from: side.other),
             copy: { browser.copyToOther($0, from: side, moves: $1) }, activate: { _ = browser.focus(of: side).take() }
         )
     }

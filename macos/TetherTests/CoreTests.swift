@@ -355,6 +355,8 @@ struct CoreTests {
             try await browser.access.chooseFolder()
             browser.start()
             browser.showsTwoPanes = true
+            let window = StandInWindow(browser)
+            defer { withExtendedLifetime(window) {} }
             browser.pane.show(phone.device.id)
             @MainActor func select(_ name: String) async throws {
                 try await TetherTests.waitUntil {
