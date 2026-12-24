@@ -3,9 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crate::traffic::Traffic;
 use crate::transport::{Connection, Item, Items, ObjectId};
 use crate::{DateTime, DeviceId, DevicePath, Entry, EntryKind, Error, Storage, StorageId};
 
@@ -30,7 +32,7 @@ pub struct Session {
     connection: Box<dyn Connection>,
     open: AtomicBool,
     /// Requests being made right now.
-    requests: AtomicUsize,
+    pub(crate) requests: AtomicUsize,
     /// The storages as last read, unless the device wasn't ready.
     storages: Mutex<Option<Vec<Storage>>>,
     /// The items of folders that were read to the end, so that a path is looked
@@ -42,6 +44,10 @@ pub struct Session {
     /// Held while something is changed, so that two changes can't both find
     /// the same name free.
     pub(crate) changing: futures_util::lock::Mutex<()>,
+    /// What keeps the device from answering previews quickly.
+    pub(crate) traffic: Traffic,
+    /// Different for each connection.
+    pub(crate) visit: u64,
     /// The temporary names of files that are being sent to the device right now.
     pub(crate) sending: Mutex<HashSet<String>>,
 }
@@ -70,6 +76,9 @@ impl Session {
             storages: Mutex::default(),
             seen: Mutex::default(),
             changing: futures_util::lock::Mutex::default(),
+            traffic: Traffic::default(),
+            // The standard library's only source of random numbers.
+            visit: RandomState::new().hash_one(std::process::id()),
             sending: Mutex::default(),
         }
     }
@@ -84,8 +93,29 @@ impl Session {
 
     /// Marks the session as busy for as long as the result is kept, for an
     /// operation that consists of many requests.
-    pub(crate) fn busy(&self) -> impl Drop + '_ {
-        Running::new(&self.requests)
+    pub(crate) fn busy(&self) -> impl Sized + '_ {
+        (Running::new(&self.requests), self.traffic.copy())
+    }
+
+    /// Whether anyone else is making a request. Always true during a copy.
+    pub(crate) fn is_asked(&self) -> bool {
+        self.requests.load(Ordering::Acquire) > 0
+    }
+
+    /// Whether the device is connected with more than USB 2.
+    pub(crate) fn is_fast(&self) -> bool {
+        self.connection.is_fast()
+    }
+
+    /// The storage as last read.
+    pub(crate) fn known_storage(&self, id: StorageId) -> Option<Storage> {
+        let storages = lock(&self.storages);
+        storages.iter().flatten().find(|s| s.id == id).cloned()
+    }
+
+    /// Whether this folder was read to the end.
+    pub(crate) fn knows(&self, folder: Folder) -> bool {
+        lock(&self.seen).contains_key(&folder)
     }
 
     pub(crate) async fn close(&self) {
@@ -284,10 +314,10 @@ impl Session {
 }
 
 /// Counts one request for as long as it runs, even if it is dropped.
-struct Running<'a>(&'a AtomicUsize);
+pub(crate) struct Running<'a>(&'a AtomicUsize);
 
 impl<'a> Running<'a> {
-    fn new(requests: &'a AtomicUsize) -> Self {
+    pub(crate) fn new(requests: &'a AtomicUsize) -> Self {
         requests.fetch_add(1, Ordering::AcqRel);
         Self(requests)
     }

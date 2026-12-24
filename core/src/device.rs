@@ -24,7 +24,14 @@ use crate::Error;
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct DeviceId(String);
 
+/// How the ID of a device without a serial number of its own starts.
+const PORT: &str = "port:";
+
 impl DeviceId {
+    pub(crate) fn at_port(location: u64) -> Self {
+        Self(format!("{PORT}{location:x}"))
+    }
+
     pub(crate) fn new(key: String) -> Self {
         Self(key)
     }
@@ -40,6 +47,12 @@ impl DeviceId {
     /// may hold it is the transfer queue, which nobody else can read.
     pub(crate) fn key(&self) -> &str {
         &self.0
+    }
+
+    /// Whether it comes from a serial number, and not from the USB port, where another phone
+    /// can be next time.
+    pub(crate) fn has_serial_number(&self) -> bool {
+        !self.0.starts_with(PORT)
     }
 
     /// Four hexadecimal digits that people can type.

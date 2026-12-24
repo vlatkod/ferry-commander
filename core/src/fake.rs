@@ -10,12 +10,13 @@ use std::future::poll_fn;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use futures_util::Stream;
 
 use crate::transport::{
-    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, SendError,
-    Transport, Upload,
+    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, Part,
+    SendError, Transport, Upload,
 };
 use crate::{
     Abilities, DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId,
@@ -43,6 +44,8 @@ pub(crate) struct FakePhone(Arc<Mutex<State>>);
 /// Called with the number of bytes read so far.
 type OnRead = Box<dyn FnMut(&mut State, usize) + Send>;
 
+type OnLook = Box<dyn FnMut(&mut State) + Send>;
+
 type AfterChild = Box<dyn FnOnce(&mut State) + Send>;
 
 #[derive(Default)]
@@ -63,6 +66,15 @@ pub(crate) struct State {
     pub(crate) after_child: Option<AfterChild>,
     /// Files can only be read from the start.
     pub(crate) whole_files_only: bool,
+    /// The small pictures that the phone has.
+    pub(crate) thumbnails: HashMap<u64, Vec<u8>>,
+    /// The files whose thumbnail the phone was asked for.
+    pub(crate) thumbnails_asked: Vec<u64>,
+    /// The parts of files that were read, with their start and length.
+    pub(crate) parts: Vec<(u64, u64, u32)>,
+    /// Runs before each answer with a thumbnail or part.
+    pub(crate) on_look: Option<OnLook>,
+    pub(crate) is_fast: bool,
     /// The date that a file has only while it is being opened.
     pub(crate) date_when_read: Option<DateTime>,
     /// Reading a file fails like this.
@@ -310,6 +322,19 @@ impl FakeConnection {
     }
 }
 
+impl FakeConnection {
+    /// The state after the test had its say.
+    fn look(&self) -> Result<MutexGuard<'_, State>, Error> {
+        let on_look = self.state()?.on_look.take();
+        if let Some(mut on_look) = on_look {
+            let mut state = self.phone.state();
+            on_look(&mut state);
+            state.on_look = Some(on_look);
+        }
+        self.state()
+    }
+}
+
 impl Connection for FakeConnection {
     fn storages(&self) -> BoxFuture<'_, Result<Vec<Storage>, Error>> {
         Box::pin(async {
@@ -409,6 +434,61 @@ impl Connection for FakeConnection {
                 is_over: false,
             }) as Box<dyn Contents>))
         })
+    }
+
+    fn thumbnail(
+        &self,
+        _storage: StorageId,
+        file: ObjectId,
+    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>> {
+        Box::pin(async move {
+            self.state()?.thumbnails_asked.push(file.0);
+            self.phone.answer().await;
+            let state = self.look()?;
+            state.entry(file).ok_or(Error::Changed)?;
+            if let Some(error) = state.read_error.clone() {
+                return Err(error);
+            }
+            Ok(state.thumbnails.get(&file.0).cloned())
+        })
+    }
+
+    fn read_part(
+        &self,
+        _storage: StorageId,
+        file: ObjectId,
+        from: u64,
+        len: u32,
+    ) -> BoxFuture<'_, Result<Option<Part>, Error>> {
+        Box::pin(async move {
+            if self.state()?.whole_files_only {
+                return Ok(None);
+            }
+            self.state()?.parts.push((file.0, from, len));
+            self.phone.answer().await;
+            let state = self.look()?;
+            if let Some(error) = state.read_error.clone() {
+                return Err(error);
+            }
+            let (_, entry) = state.entry(file).ok_or(Error::Changed)?;
+            let entry = entry.clone();
+            let all = &state.contents[&file.0];
+            let from = usize::try_from(from).unwrap().min(all.len());
+            let end = all.len().min(from + len as usize);
+            Ok(Some(Part {
+                bytes: all[from..end].to_vec(),
+                size: match entry.kind {
+                    EntryKind::File { size } => size,
+                    EntryKind::Folder => 0,
+                },
+                modified: state.date_when_read.or(entry.modified),
+                time: Duration::from_millis(1),
+            }))
+        })
+    }
+
+    fn is_fast(&self) -> bool {
+        self.phone.state().is_fast
     }
 
     fn send<'a>(

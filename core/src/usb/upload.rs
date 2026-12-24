@@ -43,6 +43,10 @@ pub(super) async fn start(
 struct UsbUpload(FileUpload);
 
 impl Upload for UsbUpload {
+    fn holds_device(&self) -> bool {
+        !self.0.is_windowed()
+    }
+
     // `mtp-rs` creates the file before it takes the first bytes, whichever way it
     // sends them.
     fn write(&mut self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), SendError>> {

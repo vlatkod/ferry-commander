@@ -1727,6 +1727,8 @@ impl Run<'_> {
             .send_request(upload)
             .await
             .map_err(|error| failed(error, unfinished, size))?;
+        // Previews say that they wait for this.
+        let _held = upload.holds_device().then(|| session.traffic.hold());
         // Until the device has created the file, no other change may take the name.
         let mut changing = Some(changing);
         let mut sent = 0;

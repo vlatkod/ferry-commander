@@ -7,17 +7,18 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use futures_util::StreamExt;
 use mtp_rs::mtp::HotplugEvent;
 use mtp_rs::{
-    ByteRange, DEFAULT_CANCEL_TIMEOUT, FileDownload, ListingItem, MtpDevice, MtpDeviceInfo,
-    ObjectHandle, ObjectListing, StorageType,
+    ByteRange, DEFAULT_CANCEL_TIMEOUT, DownloadPacing, FileDownload, ListingItem, MtpDevice,
+    MtpDeviceInfo, ObjectHandle, ObjectListing, StorageType, UsbSpeed,
 };
 
 use crate::transport::{
-    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, SendError,
-    Transport, Upload,
+    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, Part,
+    SendError, Transport, Upload,
 };
 use crate::{DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
 
@@ -54,6 +55,8 @@ struct Identity {
     /// What the device says about itself, if it has a serial number.
     key: Option<String>,
     id: DeviceId,
+    /// See [`Connection::is_fast`].
+    is_fast: bool,
 }
 
 impl Transport for Usb {
@@ -82,9 +85,12 @@ impl Transport for Usb {
     fn connect(&self, address: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
         Box::pin(async move {
             let device = bus::open_device(address).await.map_err(from_mtp)?;
+            let last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+            let is_fast = last.devices.get(&address).is_some_and(|last| last.is_fast);
             Ok(Box::new(UsbConnection(Mutex::new(Some(Opened {
                 device,
                 storages: HashMap::new(),
+                is_fast,
             })))) as Box<dyn Connection>)
         })
     }
@@ -125,13 +131,14 @@ fn identify(found: &[MtpDeviceInfo], last: &mut HashMap<u64, Identity>) -> Vec<D
         let is_unique = keys.iter().filter(|other| *other == key).count() == 1;
         match key {
             Some(key) if is_unique => DeviceId::new(key.clone()),
-            _ => DeviceId::new(format!("port:{:x}", info.location_id)),
+            _ => DeviceId::at_port(info.location_id),
         }
     };
     let identities: Vec<_> = std::iter::zip(found, &keys)
         .map(|(info, key)| Identity {
             key: key.clone(),
             id: identify(info, key),
+            is_fast: matches!(info.speed, Some(UsbSpeed::Super | UsbSpeed::SuperPlus)),
         })
         .collect();
 
@@ -155,6 +162,7 @@ struct Opened {
     device: MtpDevice,
     /// Kept because looking up a storage costs a request each time.
     storages: HashMap<StorageId, Arc<mtp_rs::Storage>>,
+    is_fast: bool,
 }
 
 impl UsbConnection {
@@ -278,6 +286,71 @@ impl Connection for UsbConnection {
             };
             Ok(Some(Box::new(UsbContents(download)) as Box<dyn Contents>))
         })
+    }
+
+    fn thumbnail(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>> {
+        Box::pin(async move {
+            if !self.device()?.capabilities().supports_thumbnails {
+                return Ok(None);
+            }
+            let storage = self.storage(storage).await?;
+            // `mtp-rs` keeps the whole answer in memory, however long the phone says it is.
+            match storage.thumbnail(ObjectHandle(file.0)).await {
+                Ok(bytes) => Ok(Some(bytes)),
+                // Phones have no common way to say that there is no thumbnail. The second is
+                // a code that `mtp-rs` has no name for, such as "no thumbnail" itself or the
+                // "general error" of Android.
+                Err(mtp_rs::Error::Unsupported | mtp_rs::Error::Other { .. }) => Ok(None),
+                Err(error) => Err(from_mtp(error)),
+            }
+        })
+    }
+
+    fn read_part(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        from: u64,
+        len: u32,
+    ) -> BoxFuture<'_, Result<Option<Part>, Error>> {
+        Box::pin(async move {
+            if !self.device()?.capabilities().supports_partial_download {
+                return Ok(None);
+            }
+            let storage = self.storage(storage).await?;
+            let range = ByteRange::Range {
+                offset: from,
+                len: u64::from(len),
+            };
+            // One window, so that it is one request. `mtp-rs` ends it if the phone sends more.
+            let pacing = DownloadPacing::FixedWindow(len);
+            let download = storage.download_with_pacing(ObjectHandle(file.0), range, pacing);
+            let mut download = match download.await {
+                Err(mtp_rs::Error::Unsupported) => return Ok(None),
+                // It ends before `from` now.
+                Err(mtp_rs::Error::InvalidData { .. }) => return Err(Error::Changed),
+                download => download.map_err(from_mtp)?,
+            };
+            let start = Instant::now();
+            let mut bytes = Vec::new();
+            while let Some(chunk) = download.next_chunk().await {
+                bytes.extend_from_slice(&chunk.map_err(from_mtp)?);
+            }
+            Ok(Some(Part {
+                bytes,
+                size: download.size(),
+                modified: download.modified().map(date),
+                time: start.elapsed(),
+            }))
+        })
+    }
+
+    fn is_fast(&self) -> bool {
+        self.opened().as_ref().is_some_and(|opened| opened.is_fast)
     }
 
     fn send<'a>(
@@ -565,6 +638,7 @@ mod tests {
                     Box::new(UsbConnection(Mutex::new(Some(Opened {
                         device,
                         storages: HashMap::new(),
+                        is_fast: false,
                     })))),
                 ));
                 let storage = StorageId(direct.id().0);
@@ -709,6 +783,7 @@ mod tests {
                     Box::new(UsbConnection(Mutex::new(Some(Opened {
                         device,
                         storages: HashMap::new(),
+                        is_fast: false,
                     })))),
                 ));
                 let path = DevicePath::new("/").unwrap().child(&kept.filename).unwrap();

@@ -16,10 +16,10 @@ use futures_util::{FutureExt, join};
 
 use crate::requests::Lost;
 use crate::{
-    Answer, CoreCancellation, CoreDevices, CoreQueue, CoreQueueUpdates, CoreSession, CoreUpdates,
-    Device, DeviceError, DeviceId, DevicePath, DeviceStatus, EntryKind, MacFolders, NewTransfer,
-    NewTransfers, QueueAddError, QueueOpenError, StorageId, Transfer, TransferError, TransferState,
-    VirtualPhone,
+    Answer, CoreCancellation, CoreDevices, CorePreviews, CoreQueue, CoreQueueUpdates, CoreSession,
+    CoreUpdates, Device, DeviceError, DeviceId, DevicePath, DeviceStatus, EntryKind, MacFolders,
+    NewTransfer, NewTransfers, PreviewContent, PreviewSource, PreviewState, PreviewWanted,
+    QueueAddError, QueueOpenError, StorageId, Transfer, TransferError, TransferState, VirtualPhone,
 };
 
 /// Every manager opens all phones, so there can be only one at a time.
@@ -484,4 +484,87 @@ fn tests_never_look_at_usb() {
     let snapshot = block_on(updates.next()).unwrap().unwrap();
     assert_eq!(snapshot.devices.len(), 0);
     block_on(devices.shut_down());
+}
+
+fn source(phone: &Phone, name: &str) -> PreviewSource {
+    PreviewSource {
+        storage: Arc::clone(&phone.storage),
+        path: path(name),
+        size: std::fs::metadata(phone.folder.join(&name[1..]))
+            .unwrap()
+            .len(),
+        modified: None,
+    }
+}
+
+/// With the date that the phone says, as an app passes it on.
+async fn listed(phone: &Phone, name: &str) -> PreviewSource {
+    let storage = Arc::clone(&phone.storage);
+    let listing = phone.session.list(storage, path("/"), wanted()).await;
+    let page = listing.unwrap().next_page(wanted()).await.unwrap();
+    let mut entries = page.entries.into_iter();
+    let entry = entries.find(|entry| entry.name == name[1..]).unwrap();
+    PreviewSource {
+        modified: entry.modified,
+        ..source(phone, name)
+    }
+}
+
+#[test]
+fn a_preview_arrives_and_is_kept_until_the_cache_is_cleared() {
+    with_phone("preview", &["a.txt"], 0, async |phone| {
+        std::fs::write(phone.folder.join("a.txt"), "hello").unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let previews = phone
+            .devices
+            .previews(cache.path().to_str().unwrap().into());
+        let source = listed(phone, "/a.txt").await;
+        let session = phone.devices.open(Arc::clone(&phone.device)).await.unwrap();
+        let request = previews.request(Arc::new(session), source, PreviewWanted::Best);
+        let first = request.next().await.unwrap();
+        assert!(matches!(first.state, PreviewState::Loading { .. }));
+        let last = request.next().await.unwrap();
+        // There is one more if showing it and being ready were seen separately.
+        let last = request.next().await.unwrap_or(last);
+        assert_eq!(last.state, PreviewState::Ready);
+        assert!(request.next().await.is_none());
+        let Some(PreviewContent::File { file }) = last.preview else {
+            panic!("{last:?}");
+        };
+        let shown = file.path().unwrap();
+        assert_eq!(std::fs::read(&shown).unwrap(), b"hello");
+        previews.clear().await.unwrap();
+        assert!(!Path::new(&shown).exists());
+    });
+}
+
+#[test]
+fn quitting_ends_previews() {
+    with_phone("preview quitting", &["a", "b.jpg"], 200, async |phone| {
+        std::fs::write(phone.folder.join("b.jpg"), "hello").unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let folder = cache.path().to_str().unwrap().to_owned();
+        let previews = phone.devices.previews(folder.clone());
+        let source = listed(phone, "/b.jpg").await;
+        let id = Arc::clone(&phone.device);
+        let session = Arc::new(phone.devices.open(id).await.unwrap());
+        // The phone is busy with this.
+        let mut delete = Box::pin(phone.session.delete(Arc::clone(&phone.storage), path("/a")));
+        assert_eq!((&mut delete).now_or_never(), None);
+        let request = |previews: &CorePreviews| {
+            previews.request(Arc::clone(&session), source.clone(), PreviewWanted::Best)
+        };
+        let waiting = request(&previews);
+        waiting.next().await.unwrap();
+        phone.devices.shut_down().await;
+        assert!(waiting.next().await.is_none());
+        assert!(
+            request(&phone.devices.previews(folder))
+                .next()
+                .await
+                .is_none()
+        );
+        assert!(previews.clear().await.is_err());
+        assert_eq!(delete.now_or_never(), Some(Ok(())));
+    });
 }
