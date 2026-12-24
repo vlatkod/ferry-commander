@@ -108,6 +108,7 @@ impl Inner {
     pub(crate) fn open(
         folder: &Path,
         folders: &Arc<dyn MacFolders>,
+        passage: &Path,
         devices: &Arc<DeviceManager>,
         watch: Arc<DeviceWatch>,
         is_again: bool,
@@ -120,6 +121,7 @@ impl Inner {
                 folder: folder.to_owned(),
                 devices: Arc::clone(devices),
                 watch: Arc::clone(&watch),
+                passage: Some(passage.to_owned()),
                 access: Box::new(move |path| {
                     let number = folders.start(path.to_str()?.to_owned())?;
                     let folders = Arc::clone(&folders);

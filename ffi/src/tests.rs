@@ -280,8 +280,10 @@ impl MacFolders for Folders {
 impl Phone {
     async fn queue(&self, folder: &Path, folders: &Arc<Folders>) -> CoreQueue {
         let folders: Arc<dyn MacFolders> = Arc::<Folders>::clone(folders);
+        let passage = folder.join("passage").to_str().unwrap().to_owned();
         let folder = folder.to_str().unwrap().to_owned();
-        self.devices.open_queue(folder, folders).await.unwrap()
+        let queue = self.devices.open_queue(folder, folders, passage);
+        queue.await.unwrap()
     }
 
     /// Copies empty files from the top folder.
@@ -430,10 +432,11 @@ fn quitting_waits_for_a_copy_and_the_next_start_continues() {
         let next = CoreDevices::new();
         let store = store.to_str().unwrap().to_owned();
         let queue = next
-            .open_queue(store, Arc::<Folders>::default())
+            .open_queue(store, Arc::<Folders>::default(), String::new())
             .await
             .unwrap();
-        until(&queue.updates(), |t| t.state == TransferState::Done).await;
+        let done = until(&queue.updates(), |t| t.state == TransferState::Done).await;
+        assert!(done.device_name.is_some());
         assert!(mac.path().join("a").exists());
         next.shut_down().await;
     });
@@ -455,7 +458,9 @@ fn a_queue_is_used_by_one_app_and_can_be_opened_again() {
 
         let other = CoreDevices::new();
         let text = store.to_str().unwrap().to_owned();
-        let opened = other.open_queue(text, Arc::<Folders>::default()).await;
+        let opened = other
+            .open_queue(text, Arc::<Folders>::default(), String::new())
+            .await;
         assert_eq!(opened.err(), Some(QueueOpenError::InUse));
         other.shut_down().await;
 

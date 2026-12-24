@@ -110,6 +110,9 @@ impl CoreDevices {
     /// `folder` holds the files of the queue, and is created if necessary. If a queue has
     /// failed, call this again.
     ///
+    /// `passage` is a folder of the app that copies only pass through, on their way to a
+    /// place that the queue doesn't know. Nothing can be moved there, only copied.
+    ///
     /// # Errors
     ///
     /// Returns why the queue can't be used. Its files are then as before.
@@ -117,6 +120,7 @@ impl CoreDevices {
         &self,
         folder: String,
         folders: Arc<dyn MacFolders>,
+        passage: String,
     ) -> Result<CoreQueue, QueueOpenError> {
         let watch = self.watch().map_err(|_| QueueOpenError::Internal)?;
         let watch = watch.ok_or(QueueOpenError::Internal)?;
@@ -129,7 +133,14 @@ impl CoreDevices {
             if let Some(old) = old {
                 old.finish().await;
             }
-            let queue = queue::Inner::open(folder.as_ref(), &folders, &manager, watch, is_again)?;
+            let queue = queue::Inner::open(
+                folder.as_ref(),
+                &folders,
+                passage.as_ref(),
+                &manager,
+                watch,
+                is_again,
+            )?;
             *queue::lock(&slot) = Some(Arc::clone(&queue));
             CoreQueue::new(queue)
         });

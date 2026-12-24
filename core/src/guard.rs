@@ -23,7 +23,7 @@
 //! before there was a question doesn't cover such a file.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rustix::io::Errno;
@@ -198,6 +198,8 @@ pub(crate) struct Ledger(Mutex<Copies>);
 
 #[derive(Default)]
 struct Copies {
+    /// See [`QueueOptions::passage`](crate::QueueOptions::passage).
+    passage: Option<PathBuf>,
     /// By [`fold`]ed name, which finds more names equal than any disk does.
     names: HashMap<String, Vec<Arc<MacCopy>>>,
     /// The same ones by the number of the file, without empty ones.
@@ -211,6 +213,13 @@ struct Copies {
 }
 
 impl Ledger {
+    pub(crate) fn new(passage: Option<PathBuf>) -> Self {
+        Self(Mutex::new(Copies {
+            passage,
+            ..Copies::default()
+        }))
+    }
+
     fn copies(&self) -> MutexGuard<'_, Copies> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -236,7 +245,12 @@ impl Ledger {
     }
 
     pub(crate) fn forget(&self) {
-        *self.copies() = Copies::default();
+        let mut copies = self.copies();
+        let passage = copies.passage.take();
+        *copies = Copies {
+            passage,
+            ..Copies::default()
+        };
     }
 }
 
@@ -253,19 +267,39 @@ impl Copies {
         self.names.entry(fold(&copy.name)).or_default().push(copy);
     }
 
-    /// The copies that a file could be.
-    fn candidates(&self, name: &str, number: Option<u64>) -> impl Iterator<Item = &Arc<MacCopy>> {
-        let names = self.names.get(&fold(name));
-        let numbers = number.and_then(|number| self.numbers.get(&number));
-        names.into_iter().chain(numbers).flatten()
+    /// Whether a copy matters to one that goes to `into`.
+    ///
+    /// A copy in the passage doesn't matter elsewhere. The app takes it away from there, so
+    /// it could never be looked up again, and every file with its name would seem to be it.
+    /// Nothing is lost if it is replaced later, wherever it is by then: the queue never moves
+    /// anything into the passage, so it hasn't deleted the original. In the passage itself,
+    /// the files of one folder still can't replace each other.
+    fn matters(&self, copy: &MacCopy, into: &Path) -> bool {
+        let passage = self.passage.as_ref();
+        *copy.into == *into || !passage.is_some_and(|passage| copy.into.starts_with(passage))
     }
 
-    /// The copies that look like this file.
-    fn twins_on_mac(&self, file: &Replaceable) -> Vec<Twin> {
+    /// The copies that a file could be, for a copy that goes to `into`.
+    fn candidates(
+        &self,
+        into: &Path,
+        name: &str,
+        number: Option<u64>,
+    ) -> impl Iterator<Item = &Arc<MacCopy>> {
+        let names = self.names.get(&fold(name));
+        let numbers = number.and_then(|number| self.numbers.get(&number));
+        let all = names.into_iter().chain(numbers).flatten();
+        all.filter(move |copy| self.matters(copy, into))
+    }
+
+    /// The copies that look like this file, for a copy that goes to `into`.
+    fn twins_on_mac(&self, into: &Path, file: &Replaceable) -> Vec<Twin> {
         let (size, (modified, _)) = file.version();
         let same = self.sizes.get(&size).into_iter().flatten();
         // FAT32 only stores every second second.
-        let same = same.filter(|copy| copy.numbers.modified.abs_diff(modified) <= 2);
+        let same = same
+            .filter(|copy| copy.numbers.modified.abs_diff(modified) <= 2)
+            .filter(|copy| self.matters(copy, into));
         same.map(|copy| Twin::Mac(Arc::clone(copy))).collect()
     }
 
@@ -384,7 +418,7 @@ impl<'a> Guard<'a> {
         let mut located = HashMap::new();
         loop {
             let copies = self.ledger.copies();
-            let unknown = copies.candidates(name, number);
+            let unknown = copies.candidates(&self.into, name, number);
             let unknown: Vec<_> = unknown
                 .filter(|copy| !located.contains_key(*copy))
                 .cloned()
@@ -460,12 +494,12 @@ impl Locked<'_> {
         match self.find(folder, name, old) {
             Some(true) => Verdict::Keep,
             Some(false) => {
-                let twins = || self.copies.twins_on_mac(old);
+                let twins = || self.copies.twins_on_mac(&self.guard.into, old);
                 self.guard.is_covered(original, found, twins)
             }
             None => {
                 // Once the copy can be looked up, nobody looks for these any more.
-                let twins = self.copies.twins_on_mac(old);
+                let twins = self.copies.twins_on_mac(&self.guard.into, old);
                 self.guard.note(original, found, true, twins);
                 Verdict::Missing
             }
@@ -477,7 +511,8 @@ impl Locked<'_> {
     fn find(&self, folder: &MacFolder, name: &str, old: &Replaceable) -> Option<bool> {
         let here = folder.identity().ok()?;
         let mut is_certain = true;
-        for copy in self.copies.candidates(name, Some(old.identity().1)) {
+        let number = Some(old.identity().1);
+        for copy in self.copies.candidates(&self.guard.into, name, number) {
             match self.is_copy(copy, folder, here, name, old) {
                 Some(true) => return Some(true),
                 Some(false) => {}

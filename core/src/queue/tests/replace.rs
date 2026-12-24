@@ -69,6 +69,17 @@ impl Queue {
         self.0.board().question(id)
     }
 
+    /// Adds a copy that doesn't begin.
+    fn pause_new(&self, item: Route) {
+        self.add(copy_all(vec![item])).unwrap();
+        self.pause(&[self.last()]);
+        self.wait_for(|s| {
+            let state = s.transfers.last().map(|t| t.state);
+            assert_ne!(state, Some(TransferState::Done));
+            state == Some(TransferState::Paused)
+        });
+    }
+
     fn last(&self) -> TransferId {
         self.0.board().last()
     }
@@ -305,6 +316,93 @@ fn nothing_is_replaced_while_an_earlier_copy_can_not_be_found() {
         assert_kept(&world, b"edited");
         assert_kept(&world, &contents(9));
     }
+}
+
+fn into(mut item: Route, folder: PathBuf) -> Route {
+    let Route::ToMac { into, .. } = &mut item else {
+        panic!("a copy to the Mac")
+    };
+    *into = folder;
+    item
+}
+
+/// The app has moved such a copy on, and has removed its folder.
+#[test]
+fn a_copy_that_only_passed_through_is_in_nobodys_way() {
+    for restarts in [false, true] {
+        let world = World::new();
+        world.put(10, "a.jpg", &contents(1));
+        let second = into(add_second_folder(&world), world.mac("Target"));
+        let queue = world.open();
+        // As long as this one isn't over, the queue remembers its copies.
+        world.write("Out/b.jpg", b"b");
+        queue.pause_new(world.to_device("Out/b.jpg"));
+
+        let passage = world.mac("passage/1");
+        fs::create_dir_all(&passage).unwrap();
+        let first = into(world.file_to_mac("a.jpg"), passage.clone());
+        queue.add(copy_all(vec![first])).unwrap();
+        let state = queue.wait_for_answer(queue.last()).state;
+        assert_eq!(state, TransferState::Done);
+        fs::create_dir(world.mac("Target")).unwrap();
+        // The original is still there, so this copy may be replaced as well.
+        fs::rename(passage.join("a.jpg"), world.mac("Target/a.jpg")).unwrap();
+        fs::remove_dir(&passage).unwrap();
+
+        let queue = if restarts {
+            restart(&world, queue)
+        } else {
+            queue
+        };
+        queue.add(copy_all(vec![second])).unwrap();
+        let second = queue.last();
+        assert_eq!(queue.wait_for_answer(second).state, TransferState::Asking);
+        queue.answer(second, OnConflict::Replace);
+        let state = queue.wait_for_answer(second).state;
+        assert_eq!(state, TransferState::Done);
+        queue.end();
+        assert_eq!(world.mac_files()["Target/a.jpg"], contents(9));
+        assert_kept(&world, &contents(1));
+    }
+}
+
+#[test]
+fn nothing_is_moved_into_the_passage() {
+    let world = World::new();
+    world.put(10, "a.jpg", &contents(1));
+    let queue = world.open();
+    for folder in ["passage", "passage/1"] {
+        let item = into(world.file_to_mac("a.jpg"), world.mac(folder));
+        let result = queue.add(move_all(vec![item], None));
+        assert_eq!(result, Err(AddError::InvalidPath));
+    }
+    // This one only sounds like it.
+    fs::create_dir(world.mac("passage 2")).unwrap();
+    let item = into(world.file_to_mac("a.jpg"), world.mac("passage 2"));
+    queue.add(move_all(vec![item], None)).unwrap();
+    let state = queue.wait_for_answer(queue.last()).state;
+    assert_eq!(state, TransferState::Done);
+    queue.end();
+}
+
+/// Two names that are the same on the Mac.
+#[test]
+fn files_of_one_folder_do_not_replace_each_other_in_the_passage() {
+    let world = World::new();
+    world.put(10, "a.jpg", &contents(1));
+    world.put(11, "A.jpg", &contents(2));
+    let passage = world.mac("passage/1");
+    fs::create_dir_all(&passage).unwrap();
+    let queue = world.open();
+    let mut operation = copy_all(vec![into(world.camera_to_mac(), passage)]);
+    operation.on_conflict = Some(OnConflict::Replace);
+    queue.add(operation).unwrap();
+    let transfer = queue.wait_for_answer(queue.last());
+    assert_eq!(transfer.outcome.failures[0].error, TransferError::NameTaken);
+    queue.end();
+    let files = world.mac_files();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files.values().next(), Some(&contents(1)));
 }
 
 #[test]

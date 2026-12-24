@@ -6,7 +6,7 @@
 //! except for the disk when something is saved.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -38,6 +38,8 @@ pub(super) struct Board {
     /// `None` once the queue has ended.
     journal: Option<Journal>,
     pub(super) ledger: Arc<Ledger>,
+    /// See [`QueueOptions::passage`](super::QueueOptions::passage).
+    passage: Option<PathBuf>,
     /// By ID, which is also the order. Those of one operation follow each other.
     entries: BTreeMap<u64, Entry>,
     next_id: u64,
@@ -314,6 +316,7 @@ impl Entry {
             operation: OperationId(self.saved.operation),
             revision: self.revision,
             device: self.saved.device.clone(),
+            device_name: self.saved.device_name.clone(),
             route: Arc::clone(&self.saved.route),
             moves: self.saved.moves,
             state: self.state,
@@ -386,10 +389,17 @@ impl Link {
 impl Board {
     /// Continues what was saved. If the file was `damaged` or the app wants to ask first,
     /// that begins with everything paused.
-    pub(super) fn new(journal: Journal, loaded: Loaded, app: QueueApp, rest: Duration) -> Self {
+    pub(super) fn new(
+        journal: Journal,
+        loaded: Loaded,
+        app: QueueApp,
+        rest: Duration,
+        passage: Option<PathBuf>,
+    ) -> Self {
         let mut board = Self {
             journal: Some(journal),
-            ledger: Arc::default(),
+            ledger: Arc::new(Ledger::new(passage.clone())),
+            passage,
             entries: BTreeMap::new(),
             next_id: 1,
             devices: HashSet::new(),
@@ -682,6 +692,14 @@ impl Board {
         }
         let items = operation.items;
         if items.is_empty() || !items.iter().all(Route::is_valid) {
+            return Err(AddError::InvalidPath);
+        }
+        // The queue loses sight of such a copy, so the original has to stay.
+        let passes = |route: &Route| match (route, &self.passage) {
+            (Route::ToMac { into, .. }, Some(passage)) => into.starts_with(passage),
+            _ => false,
+        };
+        if operation.moves && items.iter().any(passes) {
             return Err(AddError::InvalidPath);
         }
         let first = self.next_id;

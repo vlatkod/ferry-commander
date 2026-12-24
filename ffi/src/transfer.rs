@@ -128,6 +128,8 @@ pub struct Transfer {
     pub operation: u64,
     /// The device it comes from or goes to.
     pub device: Arc<DeviceId>,
+    /// The name that the device had, for when it isn't connected.
+    pub device_name: Option<String>,
     /// The name of the original.
     pub name: String,
     /// It goes to the device, not to the Mac.
@@ -208,6 +210,7 @@ impl Transfer {
             id,
             operation,
             device: Arc::new(DeviceId(transfer.device.clone())),
+            device_name: transfer.device_name.clone(),
             name,
             is_to_device,
             device_folder: Arc::new(DevicePath(device_folder)),
