@@ -17,12 +17,12 @@ tables below say which parts exist. The behaviour each part must have is in
 | `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. The commands `devices`, `ls`, `pull` and `push`. No import and no full-screen interface yet |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
-| `docs/` | Architecture, requirements, building, releasing | Started. No building or releasing guide yet |
+| `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
 | `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes and the transfer queue |
 | `hardware-kit/` | Rust: runs the [hardware tests](hardware-kit.md) on real phones. For development only, never released | Exists. No results from real phones yet |
 | `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones in one pane, copies in both directions, and has folder access in Settings. No other changes to files or second pane yet |
-| `.github/` | Workflows, website link check, issue and pull request templates | Started. Switched off until the repository is public. No release workflow yet |
-| `scripts/` | `check.sh` runs the checks of the workflows on a Mac | Exists |
+| `.github/` | Workflows, website link check, issue and pull request templates | Started. Switched off until the repository is public. The release workflow has never run |
+| `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
 
 Releases to Homebrew go through a separate tap repository,

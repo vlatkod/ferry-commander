@@ -16,6 +16,8 @@ on:
   schedule:
     # New security advisories appear without any change here.
     - cron: "23 5 * * *"
+  # release.yml runs the same checks before a release.
+  workflow_call:
 
 permissions: {}
 
@@ -126,6 +128,9 @@ jobs:
 
       - name: Install the Rust version from rust-toolchain.toml
         run: rustup toolchain install --no-self-update
+
+      - name: Test the release scripts
+        run: python3 -I scripts/release/test_release.py
 
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       # The runner is Apple silicon and runs the Intel tests through Rosetta.

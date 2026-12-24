@@ -1,0 +1,94 @@
+#!/bin/bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Builds one download for Apple silicon and Intel, and checks it. It needs no keys: this
+# compiles code of many other projects, which must never run next to a key. package.sh signs.
+#
+#   scripts/release/build.sh homebrew    build/release/unsigned/Tether-Homebrew.xcarchive
+#   scripts/release/build.sh cli         build/release/unsigned/tether
+#   scripts/release/build.sh app-store   build/release/unsigned/Tether-AppStore.xcarchive
+#                                        (after homebrew, which it is compared with)
+
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+out=build/release/unsigned
+
+fail() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+# As in macos/build-core.sh, so that both can use what the other compiled.
+MACOSX_DEPLOYMENT_TARGET=$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET = //p' macos/Config/Shared.xcconfig)
+export MACOSX_DEPLOYMENT_TARGET CARGO_INCREMENTAL=0
+versions=$(python3 -I scripts/release/release.py info)
+read -r version marketing number <<<"$versions"
+mkdir -p "$out"
+
+check_program() {
+  [[ -f $1 ]] || fail "there is no program at $1."
+  [[ $(lipo -archs "$1") == "x86_64 arm64" ]] || fail "$1 is not for Apple silicon and Intel."
+  local oldest
+  oldest=$(vtool -show-build "$1" | awk '$1 == "minos" { print $2 }' | sort -u)
+  [[ $oldest == "$MACOSX_DEPLOYMENT_TARGET" ]] || fail "$1 needs macOS $oldest."
+  # mtp-rs mentions its virtual phone by the second name.
+  if LC_ALL=C grep -q -e VirtualPhone -e virtual_device "$1"; then
+    fail "the virtual phone for tests is in $1."
+  fi
+}
+
+archive() {
+  local archive="$out/Tether-$1.xcarchive"
+  rm -rf "$archive"
+  # Not "build", which adds an entitlement for debuggers that Apple refuses.
+  # Signed for this Mac only, which keeps the entitlements and needs no key.
+  xcodebuild archive -quiet -project macos/Tether.xcodeproj -scheme "Tether-$1" \
+    -destination 'generic/platform=macOS' -derivedDataPath build -archivePath "$archive" \
+    CURRENT_PROJECT_VERSION="$number" CODE_SIGN_IDENTITY=- SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+  app="$archive/Products/Applications/Tether.app"
+  check_program "$app/Contents/MacOS/Tether"
+  [[ $(ls "$archive/Products") == Applications ]] || fail "$archive has more in it than the app."
+  # package.sh signs only the app itself.
+  [[ ! -e $app/Contents/Frameworks && ! -e $app/Contents/PlugIns ]] ||
+    fail "the app contains other code by now. package.sh has to sign that first."
+
+  local key expected
+  while read -r key expected; do
+    [[ $(plutil -extract "$key" raw "$app/Contents/Info.plist") == "$expected" ]] ||
+      fail "$key in Info.plist is not $expected."
+  done <<END
+CFBundleShortVersionString $marketing
+CFBundleVersion $number
+LSMinimumSystemVersion $MACOSX_DEPLOYMENT_TARGET
+ITSAppUsesNonExemptEncryption false
+END
+  plutil -extract NSHumanReadableCopyright raw "$app/Contents/Info.plist" >/dev/null ||
+    fail "Info.plist has no copyright."
+
+  entitlements=$(codesign --display --entitlements - --xml "$app" 2>/dev/null)
+  [[ $entitlements != *get-task-allow* ]] || fail "the app lets debuggers in."
+}
+
+case ${1:-} in
+  homebrew)
+    archive Homebrew
+    [[ $entitlements != *"<key>"* ]] || fail "the Homebrew version should have no entitlements."
+    ;;
+  app-store)
+    archive AppStore
+    [[ $entitlements == *com.apple.security.app-sandbox* ]] || fail "the app isn't sandboxed."
+    macos/check-app-store.sh "$app" "$out/Tether-Homebrew.xcarchive/Products/Applications/Tether.app"
+    ;;
+  cli)
+    cargo build --locked --release --package tether-cli --target-dir target \
+      --target aarch64-apple-darwin --target x86_64-apple-darwin
+    lipo -create target/{x86_64,aarch64}-apple-darwin/release/tether -output "$out/tether"
+    check_program "$out/tether"
+    ;;
+  *) fail "usage: scripts/release/build.sh homebrew|cli|app-store" ;;
+esac
+echo "Built $1, version $version, build $number."
