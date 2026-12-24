@@ -165,8 +165,8 @@ func folder(_ path: String, on device: String = "pixel", storage: UInt64 = 1) ->
     )
 }
 
-func items(_ entries: [FolderEntry], in place: PhoneFolder = folder("/")) -> [PhoneItem] {
-    var reader = ItemReader(folder: place)
+func items(_ entries: [FolderEntry], in place: PhoneFolder = folder("/")) -> [FileItem] {
+    var reader = ItemReader(place: .phone(place))
     return reader.items(entries)
 }
 

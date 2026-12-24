@@ -20,7 +20,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
 | `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes, the transfer queue and previews. The Mac app doesn't use the previews yet |
 | `hardware-kit/` | Rust: runs the [hardware tests](hardware-kit.md) on real phones. For development only, never released | Exists. No results from real phones yet |
-| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones in one pane, copies in both directions, and has folder access in Settings. No other changes to files or second pane yet |
+| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones and chosen folders on the Mac in one or two panes, copies and moves between them, and has folder access in Settings. No other changes to files yet |
 | `.github/` | Workflows, website link check, issue and pull request templates | Started. Switched off until the repository is public. The release workflow has never run |
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
@@ -320,13 +320,27 @@ The models get the core as a `PhoneCore`, so tests can use a stand-in.
 | `BrowserModel` | Everything behind the main window. There is one |
 | `DeviceList` | The latest snapshot, "Try Again" and ejecting |
 | `ShortcutFinder` | Which shortcuts in the sidebar exist on each phone |
-| `PaneModel` | One pane: its phone, its history, and what it shows instead of files |
+| `PaneModel` | One pane: its phone or the Mac, its history, and what it shows instead of files |
 | `FolderContents` | One visit to a folder: items, order, search, selection, scroll position, and whether it was read completely |
 | `TransferList` | All transfers, their totals, and the buttons. Each row is a `TransferItem` of its own, so progress redraws only that row |
 | `TransferQuestions` | Which question about existing files is on the screen |
 | `CopyStarter` | Starting copies with commands and by dragging, and asking for the folder on the Mac |
 | `Quitting` | Waiting for the phones before the app quits |
 | `FixConnection` | Who holds a phone, and taking it back from macOS. [Homebrew version only](#fix-connection) |
+
+**Two panes** are always there, but only the visible ones read anything. `BrowserModel.pane` is
+the active one: commands, the search field and the sidebar are about it. A pane becomes active
+when one of its views gets the keyboard (`ListFocus`), so the keyboard and the commands are
+never about different panes. Without files, `PaneArea` takes the place of the list: it can
+have the keyboard and gets dropped files too. Tab goes to the other pane, and Shift-Tab leaves
+the files. A narrow list leaves out columns, first the kind, then the date and the size.
+
+**A place** (`FolderPlace`) is a folder on a phone or on the Mac, and a pane can go from one
+to the other. `MacListing` reads the second kind through `FolderAccess`. The access stays open
+while the folder is shown. Links count as files, because they could lead out of the chosen
+folder. macOS doesn't tell about changes by other apps, so the pane reads the folder again when
+Tether becomes the active app and after transfers. A drive that doesn't answer blocks a thread,
+so a folder is never read twice at once, but once more afterwards.
 
 **Connection states** come only from snapshots. The app reads a phone only while it is
 `Ready`. As soon as it isn't, its items are dropped, so nothing old is on the screen.
@@ -353,7 +367,11 @@ took more than 20 times as long to show a new order, and about 3 times as long p
 of scrolling. `ListBenchmark` in the tests repeats the measurement.
 
 **Shortcuts** of commands that start disabled need `MenuRefresh`: SwiftUI brings the menus
-up to date only when AppKit asks for it.
+up to date only when AppKit asks for it. It also handles function keys: text that is edited
+gets them first, and holding one down does nothing. Every function key is the shortcut of a
+command in a menu. Keys that other controls need, such as Tab, Return and Space, are never
+shortcuts of a menu. The lists handle them in `keyDown`, and a command without a shortcut does
+the same.
 
 **Quitting** waits for `DeviceManager.shutDown()`. After three seconds, a message offers
 "Quit Anyway". There is no way back, because nothing can begin after `shutDown()`. If a
@@ -383,12 +401,21 @@ Escape is "Cancel All". The app can be quit without an answer.
 **Ejecting** asks if the phone has unfinished transfers. They are canceled, nothing new is
 accepted, and the phone is closed once none of them uses it any more.
 
-**Dragging** always copies, in both directions. "Move to Mac…" is a command of its own.
+**Between panes**, F5 copies and F6 moves the selection to the folder of the other pane. The
+queue copies between a phone and the Mac and nothing else, so with two phones or two folders on
+the Mac both commands are off. They also do nothing while a dialog, a popover or another window
+is in front, or while the main window is closed.
+
+**Dragging** always copies, in every direction. Moving takes a command: F6 or "Move to Mac…".
+
+- Between panes: under the same conditions as F5. The list that the files come from says what
+  they are (`FileDrop`), because the pasteboard only has a promise for a file on a phone.
 
 - Into the app: files and folders go to the folder under the pointer, or to the one that is
   shown. The queue needs the folder that they are in, so the first drop from a folder asks
   for it. Promised files from other apps, such as Photos, aren't accepted yet.
-- To the Finder: each item is a promised file. The Finder names a place only after the drop
+- From a folder on the Mac to other apps: the file itself, which they may copy but not take away.
+- From a phone to the Finder: each item is a promised file. The Finder names a place only after the drop
   and gives access to nothing else, so the queue copies to a temporary folder of the app, and
   the app moves the checked copy (`Delivery`). A folder arrives even if some of its files
   couldn't be copied, and the list says which. Canceling tells the Finder.

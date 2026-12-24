@@ -6,20 +6,28 @@ import Foundation
 import Observation
 
 /// One file pane: which folder it shows, how it got there, and what it shows instead while
-/// the phone can't be used.
+/// the phone or the folder on the Mac can't be used.
 @MainActor
 @Observable
 final class PaneModel {
     /// The phone that this pane is about. It stays the same after the phone was unplugged,
-    /// so that the pane can return to its folder.
+    /// so that the pane can return to its folder. `nil` while the pane shows the Mac.
     private(set) var device: DeviceId?
-    /// `nil` until the phone was ready once.
+    /// The pane shows the Mac, although maybe no folder was chosen yet.
+    private(set) var isOnMac = false
+    /// Nobody sees the pane while there is only the other one. Then it reads nothing, and
+    /// keeps no folder open.
+    @ObservationIgnored private var isShown = true
+    /// Why the folder that the user just chose can't be used.
+    private var choiceProblem: FolderProblem?
+    /// `nil` until the phone was ready once, or a folder on the Mac was chosen.
     private(set) var contents: FolderContents?
     private var back: [FolderContents] = []
     private var forward: [FolderContents] = []
 
     private let devices: DeviceList
     private let preferences: BrowsePreferences
+    private let access: FolderAccess
     /// The user asked for this phone. Otherwise the pane goes to the first one that works.
     @ObservationIgnored private var isChosen = false
     /// No phone was connected any more, so the next one may be another.
@@ -39,7 +47,10 @@ final class PaneModel {
     private static let keptFolders = 5
     private static let maxHistory = 100
 
-    init(devices: DeviceList, preferences: BrowsePreferences) {
+    init(devices: DeviceList, preferences: BrowsePreferences, access: FolderAccess, startsOnMac: Bool = false) {
+        self.access = access
+        isOnMac = startsOnMac
+        isChosen = startsOnMac
         self.devices = devices
         self.preferences = preferences
     }
@@ -55,14 +66,17 @@ final class PaneModel {
                 connected(device, storages)
             }
         }
-        for visit in visits where !canRead(visit.folder) {
+        for visit in visits where !canRead(visit.place) {
+            guard let folder = visit.folder else { continue }
             // If the phone is ready but the storage is gone, another card may get its ID.
-            visit.forget(keepingPlace: !devices.isReady(visit.folder.device))
+            visit.forget(keepingPlace: !devices.isReady(folder.device))
         }
         openIfPossible()
     }
 
     private func chooseDevice() {
+        // The user went to the Mac, and a phone must not take that away.
+        guard !isOnMac else { return }
         guard !devices.devices.isEmpty else {
             isAdrift = true
             return
@@ -82,7 +96,7 @@ final class PaneModel {
         else { return }
         remember()
         contents = nil
-        if let last = back.last, last.folder.device == next.id {
+        if let last = back.last, last.folder?.device == next.id {
             contents = back.removeLast()
         }
         device = next.id
@@ -95,9 +109,9 @@ final class PaneModel {
         guard let old else { return }
         guard old.connections != device.connections else {
             // While the phone was locked, another card may have got the ID of the first one.
-            for visit in visits where visit.folder.device == device.id {
+            for visit in visits where visit.folder?.device == device.id {
                 func find(_ storages: [DeviceStorage]) -> DeviceStorage? {
-                    storages.first { $0.id == visit.folder.storage }
+                    storages.first { $0.id == visit.folder?.storage }
                 }
                 if let before = find(old.storages), let now = find(storages),
                    ExactText(before.name) != ExactText(now.name) || before.capacity != now.capacity {
@@ -110,16 +124,16 @@ final class PaneModel {
         // It is probably the same phone, but that isn't certain. So the pane returns to the
         // same folders, but nothing stays selected in them. The storages may have new IDs.
         func moved(_ visit: FolderContents) -> FolderContents? {
-            guard visit.folder.device == device.id else { return visit }
+            guard let folder = visit.folder, folder.device == device.id else { return visit }
             visit.stop()
-            guard let before = old.storages.first(where: { $0.id == visit.folder.storage }),
+            guard let before = old.storages.first(where: { $0.id == folder.storage }),
                   let storage = Self.same(before, in: storages)
             else { return nil }
-            return visitor(PhoneFolder(device: device.id, storage: storage.id, path: visit.folder.path))
+            return visitor(PhoneFolder(device: device.id, storage: storage.id, path: folder.path))
         }
         back = back.compactMap(moved)
         forward = forward.compactMap(moved)
-        if let contents, contents.folder.device == device.id {
+        if let contents, contents.folder?.device == device.id {
             self.contents = moved(contents)
             isReturning = true
         }
@@ -134,11 +148,11 @@ final class PaneModel {
     }
 
     private func openIfPossible() {
-        guard let device, devices.isReady(device) else { return }
+        guard isShown, let device, devices.isReady(device) else { return }
         if contents == nil, let storage = Self.internalStorage(devices.storages(of: device)) {
             contents = top(of: storage, on: device).map(visitor)
         }
-        if let contents, contents.reading == .notRead, canRead(contents.folder) {
+        if let contents, contents.reading == .notRead, canRead(contents.place) {
             contents.read()
         }
     }
@@ -152,13 +166,79 @@ final class PaneModel {
         (try? DevicePath(text: "/")).map { PhoneFolder(device: device, storage: storage.id, path: $0) }
     }
 
-    private func canRead(_ folder: PhoneFolder) -> Bool {
-        devices.storages(of: folder.device).contains { $0.id == folder.storage }
+    private func canRead(_ place: FolderPlace) -> Bool {
+        switch place {
+        case .phone(let folder): devices.storages(of: folder.device).contains { $0.id == folder.storage }
+        case .mac(let folder): access.folders.contains { $0.id == folder.root }
+        }
+    }
+
+    // MARK: On the Mac
+
+    /// Call this when the pane appears.
+    func show() {
+        isShown = true
+        if let contents {
+            contents.pendingPosition = contents.position ?? contents.pendingPosition
+            refresh()
+        } else if isOnMac, let first = access.folders.first {
+            open(.mac(MacFolder(root: first.id)))
+        } else {
+            openIfPossible()
+        }
+    }
+
+    /// Call this when only the other pane stays.
+    func hide() {
+        isShown = false
+        contents?.stop()
+    }
+
+    private func showMac() {
+        isOnMac = true
+        isChosen = true
+        device = nil
+    }
+
+    /// Asks for a folder and shows it. `replacing` is for one that can't be used any more.
+    func chooseFolder(replacing: Bool = false) async {
+        let old = replacing ? contents?.place.mac?.root : nil
+        do throws(FolderProblem) {
+            guard let id = try await access.chooseFolder(replacing: old) else { return }
+            open(.mac(MacFolder(root: id)))
+            // It can be the same one, which works again.
+            if contents?.reading != .underway { refresh() }
+        } catch {
+            remember()
+            contents = nil
+            choiceProblem = error
+            showMac()
+        }
+    }
+
+    /// Call this after the chosen folders have changed.
+    func foldersChanged() {
+        func isGone(_ visit: FolderContents) -> Bool { visit.place.mac != nil && !canRead(visit.place) }
+        // Their access ends with them.
+        visits.filter(isGone).forEach { $0.forget(keepingPlace: false) }
+        back.removeAll(where: isGone)
+        forward.removeAll(where: isGone)
+        if contents.map(isGone) == true { contents = nil }
     }
 
     // MARK: Going somewhere
 
     private var visits: [FolderContents] { back + forward + (contents.map { [$0] } ?? []) }
+
+    private func visitor(_ place: FolderPlace) -> FolderContents {
+        switch place {
+        case .phone(let folder): visitor(folder)
+        case .mac(let folder):
+            FolderContents(
+                folder: folder, access: access, sort: sort, filter: ItemFilter(showsHidden: preferences.showsHidden)
+            )
+        }
+    }
 
     private func visitor(_ folder: PhoneFolder) -> FolderContents {
         let contents = FolderContents(
@@ -186,28 +266,30 @@ final class PaneModel {
     /// Shows a phone, for the sidebar: its files, or why they can't be used.
     func show(_ id: DeviceId) {
         isChosen = true
+        isAdrift = false
         guard let storage = Self.internalStorage(devices.storages(of: id)), let top = top(of: storage, on: id) else {
             if device != id {
                 remember()
                 contents = nil
                 device = id
+                isOnMac = false
             }
             return
         }
-        open(top)
+        open(.phone(top))
     }
 
-    func open(_ folder: PhoneFolder) {
-        guard canRead(folder) else { return }
+    func open(_ place: FolderPlace) {
+        guard canRead(place) else { return }
         isChosen = true
-        guard folder != contents?.folder else { return }
+        guard place != contents?.place else { return }
         remember()
-        arrive(visitor(folder))
+        arrive(visitor(place))
     }
 
     /// Opens a folder in the current one. Files can't be opened yet.
-    func open(_ item: PhoneItem) {
-        guard let folder = contents?.folder.folder(item) else { return }
+    func open(_ item: FileItem) {
+        guard let folder = contents?.place.folder(item) else { return }
         open(folder)
     }
 
@@ -217,38 +299,37 @@ final class PaneModel {
         if let folderToOpen { open(folderToOpen) }
     }
 
-    private var folderToOpen: PhoneFolder? {
+    private var folderToOpen: FolderPlace? {
         guard isShowingFiles, let contents, contents.selectedItems.count == 1 else { return nil }
-        return contents.folder.folder(contents.selectedItems[0])
+        return contents.place.folder(contents.selectedItems[0])
     }
 
-    var canGoUp: Bool { contents.map { canRead($0.folder) && !$0.folder.isTop } ?? false }
+    var canGoUp: Bool { contents.map { canRead($0.place) && !$0.place.isTop } ?? false }
 
     /// Opens the folder that this one is in, with this one selected in it.
     func goUp() {
-        guard canGoUp, let folder = contents?.folder, let parent = folder.parent,
-              let name = folder.path.components().last
+        guard canGoUp, let place = contents?.place, let parent = place.parent, let name = place.names.last
         else { return }
         open(parent)
-        let here = ItemID(folder: parent, name: ExactText(name), occurrence: 0)
+        let here = ItemID(place: parent, name: ExactText(name), occurrence: 0)
         contents?.select([here])
         contents?.pendingPosition = .visible(here)
     }
 
     /// Whether there is a folder to go back to. Those on other phones that aren't ready are
     /// left out.
-    var canGoBack: Bool { back.contains { canRead($0.folder) } }
-    var canGoForward: Bool { forward.contains { canRead($0.folder) } }
+    var canGoBack: Bool { back.contains { canRead($0.place) } }
+    var canGoForward: Bool { forward.contains { canRead($0.place) } }
 
     func goBack() {
-        guard let index = back.lastIndex(where: { canRead($0.folder) }) else { return }
+        guard let index = back.lastIndex(where: { canRead($0.place) }) else { return }
         let target = back.remove(at: index)
         if let contents { forward.append(contents) }
         arrive(target)
     }
 
     func goForward() {
-        guard let index = forward.lastIndex(where: { canRead($0.folder) }) else { return }
+        guard let index = forward.lastIndex(where: { canRead($0.place) }) else { return }
         let target = forward.remove(at: index)
         if let contents { back.append(contents) }
         arrive(target)
@@ -265,8 +346,12 @@ final class PaneModel {
 
     private func arrive(_ next: FolderContents) {
         contents?.stop()
-        device = next.folder.device
+        device = next.folder?.device
+        isOnMac = next.place.mac != nil
+        choiceProblem = nil
         isChosen = true
+        // Once the user went somewhere, the pane waits for that phone, and not for any.
+        isAdrift = false
         isReturning = false
         // The list tells the old one where it is scrolled to when it shows the new one, and
         // needs its items for that.
@@ -281,7 +366,7 @@ final class PaneModel {
 
     /// Reads the folder again. What is on the screen stays until that is done.
     func refresh() {
-        guard let contents, canRead(contents.folder) else { return }
+        guard let contents, canRead(contents.place) else { return }
         contents.read()
     }
 
@@ -319,18 +404,30 @@ final class PaneModel {
         return devices.storages(of: folder.device).first { $0.id == folder.storage }
     }
 
+    /// Bytes on the storage or disk that is shown, if that is known.
+    var free: UInt64? { isOnMac ? contents?.free : storage?.free }
+
     /// The names of the folders on the way to this one. The first is the storage, or the
-    /// phone if it has only one.
+    /// phone if it has only one. On the Mac, it is the folder that the user chose.
     var pathNames: [String] {
-        guard let contents, let storage, let deviceName else { return [] }
-        let top = devices.storages(of: contents.folder.device).count > 1 ? DeviceWording.name(storage) : deviceName
-        return [top] + contents.folder.path.components().map(SafeText.shown)
+        guard let contents, let top = topName(of: contents.place) else { return [] }
+        return [top] + contents.place.names.map(SafeText.shown)
+    }
+
+    private func topName(of place: FolderPlace) -> String? {
+        switch place {
+        case .phone(let folder):
+            guard let storage, let deviceName else { return nil }
+            return devices.storages(of: folder.device).count > 1 ? DeviceWording.name(storage) : deviceName
+        case .mac(let folder):
+            return access.folders.first { $0.id == folder.root }.map { SafeText.shown($0.name) }
+        }
     }
 
     /// Opens one of the folders in `pathNames`.
     func openAncestor(_ index: Int) {
-        guard let folder = contents?.folder.ancestor(depth: index) else { return }
-        open(folder)
+        guard let place = contents?.place.ancestor(depth: index) else { return }
+        open(place)
     }
 
     /// What the pane shows now.
@@ -345,14 +442,25 @@ final class PaneModel {
         case noResults(query: String)
         case failed(DeviceError)
         case storageMissing
+        /// The folder on the Mac can't be used. `.notChosen` if there is none yet.
+        case macFolder(FolderProblem)
     }
 
     var screen: Screen {
+        if isOnMac {
+            guard let contents, canRead(contents.place) else { return .macFolder(choiceProblem ?? .notChosen) }
+            if case .unavailable(let problem) = contents.reading { return .macFolder(problem) }
+            return screen(of: contents)
+        }
         guard !devices.devices.isEmpty, let device else { return .waiting }
         guard let status = devices.status(of: device) else { return .disconnected }
         guard case .ready = status else { return .device(status) }
         guard let contents else { return .files }
-        guard canRead(contents.folder) else { return .storageMissing }
+        guard canRead(contents.place) else { return .storageMissing }
+        return screen(of: contents)
+    }
+
+    private func screen(of contents: FolderContents) -> Screen {
         guard contents.shown.isEmpty, contents.isSettled else { return .files }
         if !contents.filter.query.isEmpty { return .noResults(query: contents.filter.query) }
         if case .failed(let error) = contents.reading { return .failed(error) }
@@ -363,15 +471,15 @@ final class PaneModel {
 
     /// The folder that is shown, if files can be copied to it. Not after a failed reading,
     /// when nobody can see where they would go.
-    var folderForCopies: PhoneFolder? {
+    var placeForCopies: FolderPlace? {
         switch screen {
-        case .files, .emptyFolder, .noResults: contents?.folder
-        case .waiting, .disconnected, .device, .failed, .storageMissing: nil
+        case .files, .emptyFolder, .noResults: contents?.place
+        case .waiting, .disconnected, .device, .failed, .storageMissing, .macFolder: nil
         }
     }
 
     /// What is selected and can be seen.
-    var itemsToCopy: [PhoneItem] { isShowingFiles ? contents?.selectedItems ?? [] : [] }
+    var itemsToCopy: [FileItem] { isShowingFiles ? contents?.selectedItems ?? [] : [] }
 
     /// Said above the files when they aren't everything.
     enum Notice: Equatable {
@@ -383,7 +491,7 @@ final class PaneModel {
         guard let contents else { return nil }
         switch screen {
         case .files, .noResults, .emptyFolder: break
-        case .waiting, .disconnected, .device, .failed, .storageMissing: return nil
+        case .waiting, .disconnected, .device, .failed, .storageMissing, .macFolder: return nil
         }
         if case .failed = contents.reading { return .interrupted }
         return contents.unreadable > 0 ? .unreadable(contents.unreadable) : nil

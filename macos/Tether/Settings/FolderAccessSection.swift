@@ -29,7 +29,7 @@ struct FolderAccessSection: View {
             Button {
                 choose()
             } label: {
-                Text("Choose Folder…", bundle: #bundle, comment: "Button that opens the macOS dialog for choosing a folder.")
+                ChooseFolderLabel()
             }
         } header: {
             Text("Folder access", bundle: #bundle, comment: "Heading in Settings above the folders that Tether may use.")
@@ -64,6 +64,12 @@ struct FolderAccessSection: View {
                 problem = error
             }
         }
+    }
+}
+
+struct ChooseFolderLabel: View {
+    var body: some View {
+        Text("Choose Folder…", bundle: #bundle, comment: "Button that opens the macOS dialog for choosing a folder.")
     }
 }
 

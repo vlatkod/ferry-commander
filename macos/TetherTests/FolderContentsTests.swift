@@ -106,7 +106,7 @@ struct FolderContentsTests {
         #expect(contents.shown.count == 1 && contents.selection.isEmpty)
     }
 
-    private func sizes(_ items: [PhoneItem]) -> [UInt64] {
+    private func sizes(_ items: [FileItem]) -> [UInt64] {
         items.map { if case .file(let size) = $0.entry.kind { size } else { 0 } }
     }
 

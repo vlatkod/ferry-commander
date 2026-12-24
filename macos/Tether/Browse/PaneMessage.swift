@@ -7,10 +7,15 @@ import Foundation
 /// What a pane says in place of the files.
 struct PaneMessage: Equatable {
     enum Action: Equatable {
-        case tryAgain, clearSearch
+        case tryAgain, clearSearch, chooseFolder
         #if HOMEBREW
             case fixConnection
         #endif
+    }
+
+    /// How the user can get files into an empty folder.
+    enum Filling {
+        case drag, dragOrF5
     }
 
     var symbol: String
@@ -29,8 +34,8 @@ struct PaneMessage: Equatable {
 
 extension PaneMessage {
     /// `nil` for the screens that need no message. `stillFails` is `true` after the user
-    /// tried again in vain.
-    init?(_ screen: PaneModel.Screen, device: String, stillFails: Bool = false) {
+    /// tried again in vain. `filling` is `nil` if the folder accepts no files.
+    init?(_ screen: PaneModel.Screen, device: String, stillFails: Bool = false, filling: Filling? = nil) {
         switch screen {
         case .waiting, .files:
             return nil
@@ -46,12 +51,7 @@ extension PaneMessage {
             self.init(
                 symbol: "folder",
                 title: String(localized: "This folder is empty", bundle: #bundle, comment: "Title in place of the file list."),
-                text: hasHidden
-                    ? String(
-                        localized: "It has hidden files. To see them, choose “Show Hidden Files” in the View menu.",
-                        bundle: #bundle, comment: "Below “This folder is empty”. Use the same words as the menu command."
-                    )
-                    : nil
+                text: Self.emptyFolder(hasHidden, filling)
             )
         case .noResults(let query):
             self.init(
@@ -77,7 +77,42 @@ extension PaneMessage {
                     comment: "Below “This storage was removed”. “It” is an SD card."
                 )
             )
+        case .macFolder(.notChosen):
+            self.init(
+                symbol: "folder",
+                title: String(localized: "Choose a folder on your Mac", bundle: #bundle, comment: "Title in place of the file list, until the user has chosen a folder."),
+                text: FolderProblem.notChosen.explanation,
+                action: .chooseFolder
+            )
+        case .macFolder(let problem):
+            self.init(
+                symbol: "exclamationmark.triangle",
+                title: Self.cannotOpen,
+                text: problem.explanation,
+                // The others can end without a new choice, for example with the drive back.
+                action: problem.isLasting ? .chooseFolder : .tryAgain
+            )
         }
+    }
+
+    private static func emptyFolder(_ hasHidden: Bool, _ filling: Filling?) -> String? {
+        let hidden = hasHidden ? String(
+            localized: "It has hidden files. To see them, choose “Show Hidden Files” in the View menu.",
+            bundle: #bundle, comment: "Below “This folder is empty”. Use the same words as the menu command."
+        ) : nil
+        let hint: String? = switch filling {
+        case .dragOrF5: String(
+                localized: "Drag files here, or copy them from the other pane with F5.", bundle: #bundle,
+                comment: "Below “This folder is empty”, if there are two panes. F5 is a key."
+            )
+        case .drag: String(
+                localized: "Drag files here to copy them.", bundle: #bundle,
+                comment: "Below “This folder is empty”, for a folder on a phone."
+            )
+        case nil: nil
+        }
+        let texts = [hidden, hint].compactMap(\.self)
+        return texts.isEmpty ? nil : texts.joined(separator: "\n")
     }
 
     private init?(_ status: DeviceStatus, device: String, stillFails: Bool) {
@@ -158,6 +193,10 @@ extension PaneMessage {
         }
     }
 
+    private static var cannotOpen: String {
+        String(localized: "Tether can’t open this folder", bundle: #bundle, comment: "Title in place of the file list. “Tether” is the app’s name.")
+    }
+
     private static func title(_ error: DeviceError) -> String {
         switch error {
         case .NotFound, .NotAFolder:
@@ -165,7 +204,7 @@ extension PaneMessage {
         case .AccessDenied:
             String(localized: "Android doesn’t give access to this folder", bundle: #bundle, comment: "Title in place of the file list.")
         case .DuplicateName, .InvalidPath:
-            String(localized: "Tether can’t open this folder", bundle: #bundle, comment: "Title in place of the file list. “Tether” is the app’s name.")
+            cannotOpen
         case .Discovery, .Disconnected, .NotReady, .InUse, .Changed, .Device, .Internal:
             String(localized: "The folder couldn’t be loaded", bundle: #bundle, comment: "Title in place of the file list.")
         }
@@ -213,6 +252,16 @@ extension PaneModel.Notice {
 
 /// The line below the files.
 enum PaneStatus {
+    /// Spoken by VoiceOver for one of two panes.
+    static func name(isFirst: Bool, isActive: Bool) -> String {
+        switch (isFirst, isActive) {
+        case (true, true): String(localized: "First pane, active", bundle: #bundle, comment: "Spoken by VoiceOver for one of the two halves of the window. Commands are about the active one.")
+        case (true, false): String(localized: "First pane", bundle: #bundle, comment: "Spoken by VoiceOver for one of the two halves of the window.")
+        case (false, true): String(localized: "Second pane, active", bundle: #bundle, comment: "Spoken by VoiceOver for one of the two halves of the window. Commands are about the active one.")
+        case (false, false): String(localized: "Second pane", bundle: #bundle, comment: "Spoken by VoiceOver for one of the two halves of the window.")
+        }
+    }
+
     static func text(shown: Int, selected: Int, isReading: Bool, free: UInt64?, format: ItemFormat = ItemFormat()) -> String {
         let items = if selected > 0 {
             String(

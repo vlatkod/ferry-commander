@@ -47,6 +47,18 @@ struct SidebarView: View {
                     }
                 }
             }
+
+            Section {
+                ForEach(browser.access.folders) { folder in
+                    Label { Text(verbatim: SafeText.shown(folder.name)).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: "folder") }
+                        .help(Text(verbatim: folder.path))
+                        .tag(BrowserModel.Place.mac(MacFolder(root: folder.id)))
+                }
+                Button { Task { await browser.pane.chooseFolder() } } label: { ChooseFolderLabel() }
+                    .buttonStyle(.borderless)
+            } header: {
+                Text(verbatim: SidebarText.thisMac)
+            }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
@@ -55,6 +67,12 @@ struct SidebarView: View {
                     .padding(12)
             }
         }
+    }
+}
+
+enum SidebarText {
+    static var thisMac: String {
+        String(localized: "This Mac", bundle: #bundle, comment: "Heading in the sidebar above the folders that the user chose. Also below the name of such a folder in the title of the window.")
     }
 }
 
