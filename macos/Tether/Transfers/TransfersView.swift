@@ -63,6 +63,19 @@ enum TransfersText {
         return count.isEmpty ? look : "\(look), \(count)"
     }
 
+    @ViewBuilder
+    static func pauseButton(_ transfers: TransferList) -> some View {
+        if transfers.totals.pausable > 0 {
+            Button(action: transfers.pauseAll) {
+                Text("Pause All", bundle: #bundle, comment: "Button above the list of transfers.")
+            }
+        } else if transfers.totals.paused > 0 {
+            Button(action: transfers.resumeAll) {
+                Text("Resume All", bundle: #bundle, comment: "Button above the list of transfers.")
+            }
+        }
+    }
+
     static func inProgress(_ count: Int) -> String {
         String(localized: "\(count) transfers in progress", bundle: #bundle, comment: "Number of files and folders that are copied or wait for that.")
     }
@@ -110,15 +123,7 @@ struct TransfersView: View {
     @ViewBuilder
     private var buttons: some View {
         let transfers = actions.transfers
-        if transfers.totals.pausable > 0 {
-            Button(action: transfers.pauseAll) {
-                Text("Pause All", bundle: #bundle, comment: "Button above the list of transfers.")
-            }
-        } else if transfers.totals.paused > 0 {
-            Button(action: transfers.resumeAll) {
-                Text("Resume All", bundle: #bundle, comment: "Button above the list of transfers.")
-            }
-        }
+        TransfersText.pauseButton(transfers)
         Button(action: transfers.clearCompleted) {
             Text("Clear Completed", bundle: #bundle, comment: "Button that takes finished transfers off the list.")
         }

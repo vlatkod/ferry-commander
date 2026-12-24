@@ -132,7 +132,7 @@ struct BrowserCommands: Commands {
             .disabled(pane.contents == nil)
         }
         CommandGroup(before: .toolbar) {
-            Button { browser.isShowingTransfers = true } label: { TransfersText.title }
+            Button(action: browser.showTransfers) { TransfersText.title }
                 .keyboardShortcut("l", modifiers: [.command, .option])
             ViewCommands(browser: browser, preferences: browser.preferences, pane: pane)
         }

@@ -127,7 +127,7 @@ private struct DeviceRows: View {
 
     private var status: String? {
         browser.devices.isEjecting(device.id)
-            ? String(localized: "Ejecting…", bundle: #bundle, comment: "State of a phone, below its name in the sidebar.")
+            ? EjectText.ejecting
             : DeviceWording.shortStatus(device.status)
     }
 
@@ -138,6 +138,10 @@ private struct DeviceRows: View {
 }
 
 enum EjectText {
+    static var ejecting: String {
+        String(localized: "Ejecting…", bundle: #bundle, comment: "State of a phone, below its name in the sidebar.")
+    }
+
     static func text(_ name: String) -> Text {
         Text(
             "Eject \(SafeText.quoted(name))", bundle: #bundle,

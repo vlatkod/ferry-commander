@@ -401,8 +401,8 @@ struct TransferWording {
             String(localized: "\(count) items were copied", bundle: #bundle, comment: "Spoken by VoiceOver when several transfers are done.")
         case .finished(_, let count, let failed):
             String(localized: "\(failed) of \(count) items couldn’t be copied completely", bundle: #bundle, comment: "Spoken by VoiceOver when several transfers are over.")
-        case .canceled:
-            // The user did that.
+        case .canceled, .interrupted, .continued:
+            // The user did that, or hears it about the phone.
             nil
         }
     }

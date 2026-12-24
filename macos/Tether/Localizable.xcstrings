@@ -175,6 +175,29 @@
         }
       }
     },
+    "%lld items aren’t copied yet." : {
+      "comment" : "Text of a notification “Transfer interrupted”.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item isn’t copied yet."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items aren’t copied yet."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld items couldn’t be copied" : {
       "comment" : "State of a transfer of a folder. The rest was copied.",
       "localizations" : {
@@ -339,6 +362,29 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld related files"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld transfers have failed" : {
+      "comment" : "In the menu bar item.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transfer has failed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transfers have failed"
                 }
               }
             }
@@ -521,6 +567,9 @@
     },
     "Clear Search" : {
       "comment" : "Button that empties the search field, so that all files are shown again."
+    },
+    "Close" : {
+      "comment" : "Button that closes a message."
     },
     "Collapsed" : {
       "comment" : "Spoken by VoiceOver for the button “Details”."
@@ -1005,6 +1054,9 @@
     "New Folder" : {
       "comment" : "Name of a new folder at first, title of the dialog for it, and command that opens it."
     },
+    "No device connected" : {
+      "comment" : "In the menu bar item, in place of the names of phones."
+    },
     "No folder chosen" : {
       "comment" : "In the import dialog, in place of the folder to import to."
     },
@@ -1019,6 +1071,9 @@
     },
     "No results for “%@”" : {
       "comment" : "Title in place of the file list. The variable is what the user searched for."
+    },
+    "No transfers in progress" : {
+      "comment" : "In the menu bar item, in place of the names of files."
     },
     "No transfers yet" : {
       "comment" : "Shown in place of the list of transfers."
@@ -1061,8 +1116,14 @@
     "Open" : {
       "comment" : "Command that opens a folder."
     },
+    "Open Tether Window" : {
+      "comment" : "Command of the menu bar item. “Tether” is the app’s name."
+    },
     "Originals are removed only after each copy is verified. They can’t be recovered on the device." : {
       "comment" : "Warning in the import dialog, while the originals are to be deleted."
+    },
+    "Overall progress" : {
+      "comment" : "Spoken by VoiceOver for a bar in the menu bar item."
     },
     "Part of the list of imported files is damaged. Some files may be imported again." : {
       "comment" : "Warning in the import dialog."
@@ -1162,14 +1223,23 @@
     "Second pane, active" : {
       "comment" : "Spoken by VoiceOver for one of the two halves of the window. Commands are about the active one."
     },
+    "Settings…" : {
+      "comment" : "Command of the menu bar item."
+    },
     "Several items have the same name, so it isn’t clear which one is meant. Rename one of them on the device." : {
       "comment" : "Below “Tether can’t open this folder”. The device is a phone."
     },
     "Several items here have the same name, so Tether can’t tell which one you mean. Rename one of them on the phone first." : {
       "comment" : "Why something on a phone couldn’t be changed. “Tether” is the app’s name."
     },
+    "Show All Transfers" : {
+      "comment" : "Command of the menu bar item."
+    },
     "Show Hidden Files" : {
       "comment" : "Command in the View menu, for files whose names start with a dot."
+    },
+    "Show Transfers" : {
+      "comment" : "Button that opens the list of transfers."
     },
     "Size" : {
       "comment" : "Column of the file list."
@@ -1395,6 +1465,9 @@
     "This Mac" : {
       "comment" : "Heading in the sidebar above the folders that the user chose. Also below the name of such a folder in the title of the window."
     },
+    "This continues as soon as Tether can use %@ again." : {
+      "comment" : "Text of a notification “Transfer interrupted”. The variable is the name of a phone that was unplugged, or is used by another app. “Tether” is the app’s name."
+    },
     "This drive has no Trash, and Tether never deletes files on your Mac for good. Use the Finder instead." : {
       "comment" : "Why a file on an external or network drive wasn’t deleted. “Tether” is the app’s name."
     },
@@ -1454,6 +1527,15 @@
     },
     "To the Finder" : {
       "comment" : "Where a transfer goes to, after files were dragged out of the window."
+    },
+    "Transfer complete" : {
+      "comment" : "Title of a notification: everything was copied."
+    },
+    "Transfer incomplete" : {
+      "comment" : "Title of a notification: some or all files couldn’t be copied."
+    },
+    "Transfer interrupted" : {
+      "comment" : "Title of a notification: a phone was unplugged."
     },
     "Transfers" : {
       "comment" : "Button in the toolbar, menu command, and title of the list of files that are copied."
@@ -1567,6 +1649,9 @@
     },
     "“%@” is not connected. Connect it, or choose another folder." : {
       "comment" : "Why a folder can’t be used. The variable is the name of an external drive or a network drive."
+    },
+    "“%@” isn’t copied completely." : {
+      "comment" : "Text of a notification “Transfer interrupted”. The variable is the name of a file or folder."
     },
     "“%@” may have been copied before" : {
       "comment" : "Title of a dialog. The variable is the name of a file or folder."

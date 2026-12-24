@@ -36,6 +36,19 @@ final class TransferList {
         case finished(TransferItem, count: Int, failed: Int)
         /// The user has canceled at least a part, and knows.
         case canceled(TransferItem)
+        /// It had begun, and `count` transfers wait for the phone now.
+        case interrupted(TransferItem, count: Int)
+        /// The phone is back.
+        case continued(TransferItem)
+
+        /// One of those that it is about. `nil` for a question.
+        var item: TransferItem? {
+            switch self {
+            case .started(let item, _), .finished(let item, _, _), .canceled(let item), .interrupted(let item, _),
+                 .continued(let item): item
+            case .asks: nil
+            }
+        }
     }
 
     @ObservationIgnored var onNews: (@MainActor (News) -> Void)?
@@ -62,13 +75,17 @@ final class TransferList {
         var unfinished = 0
         var failed = 0
         var canceled = 0
+        var interrupted = 0
         var isStarted = false
+        /// The user knows that it was interrupted.
+        var isInterrupted = false
 
         mutating func count(_ transfer: Transfer, _ sign: Int) {
             count += sign
             if !transfer.isFinished { unfinished += sign }
             if transfer.state == .failed { failed += sign }
             if transfer.state == .canceled { canceled += sign }
+            if transfer.state == .interrupted { interrupted += sign }
         }
     }
 
@@ -182,6 +199,7 @@ final class TransferList {
             guard let operation = operations[id] else { continue }
             if operation.unfinished == 0 {
                 operations[id]?.isStarted = false
+                operations[id]?.isInterrupted = false
                 guard touched.hadUnfinished, !isFirst else { continue }
                 news.append(operation.canceled > 0
                     ? .canceled(touched.item)
@@ -189,6 +207,15 @@ final class TransferList {
             } else if touched.isWorking, !operation.isStarted {
                 operations[id]?.isStarted = true
                 if !isFirst { news.append(.started(touched.item, count: operation.count)) }
+            }
+            guard operation.unfinished > 0, (operation.interrupted > 0) != operation.isInterrupted else { continue }
+            if operation.interrupted == 0 {
+                operations[id]?.isInterrupted = false
+                news.append(.continued(touched.item))
+            } else if operation.isStarted || isFirst {
+                // Others hadn't begun, so nothing has changed for them.
+                operations[id]?.isInterrupted = true
+                if !isFirst { news.append(.interrupted(touched.item, count: operation.interrupted)) }
             }
         }
         if let conflict = questions.choose() { news.append(.asks(conflict)) }
@@ -224,6 +251,19 @@ final class TransferList {
         let items = abandoned.compactMap { byID[$0] }
         queue?.cancel(transfers: items.filter { !$0.transfer.isFinished }.map(\.id))
         queue?.clear(transfers: items.filter(\.transfer.isFinished).map(\.id))
+    }
+
+    /// Up to this many that aren't finished: first those that are copied, then those that ask,
+    /// then the ones that were added first.
+    func mostImportant(_ most: Int) -> [TransferItem] {
+        var working: [TransferItem] = [], asking: [TransferItem] = [], others: [TransferItem] = []
+        for item in items.reversed() where !item.transfer.isFinished {
+            if item.transfer.isWorking { working.append(item) }
+            else if item.transfer.isAsking { asking.append(item) }
+            else if others.count < most { others.append(item) }
+            if working.count == most { break }
+        }
+        return Array((working + asking + others).prefix(most))
     }
 
     // MARK: Adding

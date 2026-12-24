@@ -176,14 +176,14 @@ extension BrowserModel {
         core: any PhoneCore, defaults: UserDefaults, chooser: any FolderChooser = FakeChooser(),
         system: any FolderSystem = FakeFolderSystem(), deliveries: Deliveries = Deliveries(),
         confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { _ in .alertFirstButtonReturn },
-        queueFolder: String? = nil, announce: @escaping @MainActor (String) -> Void
+        queueFolder: String? = nil, notifications: (any NotificationSystem)? = nil, announce: @escaping @MainActor (String) -> Void
     ) {
         self.init(
             core: core, access: FolderAccess(store: FolderStore(defaults: defaults), chooser: chooser, system: system),
             chooser: chooser, defaults: defaults,
             // The import history is next to it, so tests that import pass one of their own.
             queueFolder: queueFolder ?? "\(NSTemporaryDirectory())/TetherTests-queue-\(UUID().uuidString)", deliveries: deliveries,
-            confirm: confirm, announce: announce
+            notifications: notifications, confirm: confirm, announce: announce
         )
     }
 }

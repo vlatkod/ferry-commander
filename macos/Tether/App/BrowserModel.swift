@@ -33,12 +33,15 @@ final class BrowserModel {
     let transfers: TransferList
     let copies: CopyStarter
     let changes: FileChanges
+    let notices: Notices
     /// The list of transfers is open.
     var isShowingTransfers = false
     /// The sheet for importing, while it is open.
     private(set) var smartImport: SmartImport?
     /// The main window.
     @ObservationIgnored weak var window: NSWindow?
+    /// Opens the main window, or brings it to the front.
+    @ObservationIgnored var openWindow: @MainActor () -> Void = {}
     #if HOMEBREW
         let fix: FixConnection
     #endif
@@ -56,7 +59,8 @@ final class BrowserModel {
     /// `confirm` shows a question and returns its answer.
     init(
         core: any PhoneCore, access: FolderAccess, chooser: any FolderChooser, defaults: UserDefaults,
-        queueFolder: String, deliveries: Deliveries = Deliveries(), confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() },
+        queueFolder: String, deliveries: Deliveries = Deliveries(), notifications: (any NotificationSystem)? = nil,
+        confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() },
         announce: @escaping @MainActor (String) -> Void
     ) {
         devices = DeviceList(core: core)
@@ -70,6 +74,7 @@ final class BrowserModel {
         }
         copies = CopyStarter(transfers: transfers, access: access, chooser: chooser, deliveries: deliveries)
         changes = FileChanges(core: core, access: access, announce: announce)
+        notices = Notices(system: notifications)
         shutDown = {
             // At the same time: a slow drive must not keep the phone from being told to stop.
             async let ended: Void = deliveries.end()
@@ -269,6 +274,12 @@ final class BrowserModel {
         model.find()
     }
 
+    /// For the menu bar item: the sheet needs the window.
+    func showImportInWindow() {
+        showWindow()
+        if !hasDialog { showImport() }
+    }
+
     /// For the command in the menu and its shortcut, which also work while the window is
     /// behind something.
     func showImportIfInFront() {
@@ -284,6 +295,32 @@ final class BrowserModel {
         smartImport = nil
     }
 
+    // MARK: The main window
+
+    /// Also if it was closed.
+    func showWindow() {
+        NSApp?.activate()
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        openWindow()
+    }
+
+    func showTransfers() {
+        showWindow()
+        // The user has to answer that first, and sees it now.
+        if !hasDialog { isShowingTransfers = true }
+    }
+
+    private var hasDialog: Bool { window?.attachedSheet != nil || transfers.questions.current != nil }
+
+    /// Ejecting can lead to a question or a message, which need the app in front.
+    func ejectFromMenuBar(_ id: DeviceId) {
+        if !transfers.unfinished(on: id).isEmpty { NSApp?.activate() }
+        Task {
+            await devices.eject(id)
+            if devices.ejectProblem != nil { showWindow() }
+        }
+    }
+
     // MARK: Transfers
 
     var transferActions: TransferActions {
@@ -292,13 +329,22 @@ final class BrowserModel {
 
     private func tell(_ news: TransferList.News) {
         if let text = TransferWording.announcement(news) { announce(text) }
+        let item = news.item
+        if let item, let notice = NoticeWording.notice(news, device: devices.lastName(of: item.transfer.device, saved: item.transfer.deviceName)) {
+            notices.show(notice)
+        }
         switch news {
         case .started:
+            notices.askForPermission()
+        case .interrupted:
             break
+        case .continued(let item):
+            notices.withdraw(item.group)
         case .asks:
             // Copying waits for the user, who may be somewhere else by now.
             NSApp?.requestUserAttention(.informationalRequest)
         case .finished(let item, _, _), .canceled(let item):
+            if case .canceled = news { notices.withdraw(item.group) }
             // Something has come or gone, but only these transfers can say where.
             let done = transfers.items.filter { $0.operation == item.operation }.map(\.transfer)
             for side in sides where done.contains(where: { Self.changes($0, pane(side)) }) { pane(side).refresh() }
