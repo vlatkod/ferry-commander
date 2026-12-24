@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/// Tells an item apart from all others, on all phones.
+/// Tells an item apart from all others, on all phones and on the Mac.
 ///
 /// A name isn't enough, and neither is a path: a folder on a phone can hold two items with
 /// the same name. The core then refuses to change either, because the path could mean both.
 struct ItemID: Hashable, Sendable {
-    let folder: PhoneFolder
+    let place: FolderPlace
     let name: ExactText
-    /// 0, or higher for further items with the same name, in the order the phone lists them.
+    /// 0, or higher for further items with the same name, in the order in which they are listed.
     let occurrence: Int
 
     func hash(into hasher: inout Hasher) {
@@ -20,7 +20,7 @@ struct ItemID: Hashable, Sendable {
 }
 
 /// A file or folder in a list.
-struct PhoneItem: Identifiable, Sendable {
+struct FileItem: Identifiable, Sendable {
     let id: ItemID
     let entry: FolderEntry
     /// The name to show and to speak. See `SafeText`.
@@ -33,20 +33,20 @@ struct PhoneItem: Identifiable, Sendable {
 
 /// Turns the pages of one folder into items.
 struct ItemReader {
-    let folder: PhoneFolder
+    let place: FolderPlace
     private var occurrences: [ExactText: Int] = [:]
 
-    init(folder: PhoneFolder) {
-        self.folder = folder
+    init(place: FolderPlace) {
+        self.place = place
     }
 
-    mutating func items(_ entries: [FolderEntry]) -> [PhoneItem] {
+    mutating func items(_ entries: [FolderEntry]) -> [FileItem] {
         entries.map { entry in
             let name = ExactText(entry.name)
             let occurrence = occurrences[name, default: 0]
             occurrences[name] = occurrence + 1
-            return PhoneItem(
-                id: ItemID(folder: folder, name: name, occurrence: occurrence),
+            return FileItem(
+                id: ItemID(place: place, name: name, occurrence: occurrence),
                 entry: entry,
                 shownName: SafeText.shown(entry.name),
                 kind: ItemKind.of(entry)

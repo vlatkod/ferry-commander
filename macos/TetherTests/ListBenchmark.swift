@@ -36,7 +36,7 @@ struct ListBenchmark {
         print("MEASURE filter: \(milliseconds(filter))")
     }
 
-    private static let items: [PhoneItem] = cameraItems(count)
+    private static let items: [FileItem] = cameraItems(count)
 
     private func measure(_ name: String, _ make: () -> any Candidate) throws {
         let window = NSWindow(
@@ -101,7 +101,7 @@ struct ListBenchmark {
 }
 
 /// Files as a camera names them, not in order.
-func cameraItems(_ count: Int) -> [PhoneItem] {
+func cameraItems(_ count: Int) -> [FileItem] {
     items((0..<count).map { index in
         let number = index * 7919 % count
         return file(
@@ -119,7 +119,7 @@ func cameraItems(_ count: Int) -> [PhoneItem] {
 @MainActor
 private protocol Candidate {
     var view: NSView { get }
-    func show(_ items: [PhoneItem])
+    func show(_ items: [FileItem])
 }
 
 private struct AppKitCandidate: Candidate {
@@ -130,7 +130,7 @@ private struct AppKitCandidate: Candidate {
         self.controller = controller
     }
 
-    func show(_ items: [PhoneItem]) {
+    func show(_ items: [FileItem]) {
         controller.setItems(items)
     }
 }
@@ -138,7 +138,7 @@ private struct AppKitCandidate: Candidate {
 @MainActor
 @Observable
 private final class CandidateModel {
-    var items: [PhoneItem] = []
+    var items: [FileItem] = []
     var selection: Set<ItemID> = []
 }
 
@@ -150,7 +150,7 @@ private struct SwiftUICandidate: Candidate {
         view = NSHostingView(rootView: make(model))
     }
 
-    func show(_ items: [PhoneItem]) {
+    func show(_ items: [FileItem]) {
         model.items = items
     }
 }

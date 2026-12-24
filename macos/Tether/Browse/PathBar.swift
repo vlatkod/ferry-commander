@@ -27,6 +27,7 @@ struct PathBar: NSViewRepresentable {
 final class PathBarController: NSObject {
     let control = NSPathControl()
     private var names: [String] = []
+    private var symbol = ""
     private var open: ((Int) -> Void)?
 
     override init() {
@@ -47,8 +48,9 @@ final class PathBarController: NSObject {
 
     func show(_ names: [String], symbol: String, open: @escaping (Int) -> Void) {
         self.open = open
-        guard names != self.names || control.pathItems.isEmpty else { return }
+        guard names != self.names || symbol != self.symbol || control.pathItems.isEmpty else { return }
         self.names = names
+        self.symbol = symbol
         control.pathItems = names.enumerated().map { index, name in
             let item = NSPathControlItem()
             item.title = name

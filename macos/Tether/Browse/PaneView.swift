@@ -5,6 +5,19 @@
 import SwiftUI
 
 /// One file pane: the path, the files or what is in their place, and a line about them.
+/// What a pane knows about the one next to it.
+@MainActor
+struct PaneNeighbor {
+    /// The keyboard and the commands are about this pane, not about the other one.
+    let isActive: Bool
+    let isFirst: Bool
+    /// Items can be copied from this pane to the other one.
+    let canCopy: Bool
+    let copy: (_ items: [FileItem], _ moves: Bool) -> Void
+    /// Makes this pane the active one.
+    let activate: () -> Void
+}
+
 struct PaneView: View {
     let pane: PaneModel
     let devices: DeviceList
@@ -13,14 +26,23 @@ struct PaneView: View {
     #if HOMEBREW
         let fix: FixConnection
     #endif
+    /// `nil` if this is the only pane.
+    var neighbor: PaneNeighbor?
+    var focus = ListFocus()
 
     var body: some View {
         let screen = pane.screen
         VStack(spacing: 0) {
-            if !pane.pathNames.isEmpty {
-                PathBar(names: pane.pathNames, symbol: "smartphone", open: pane.openAncestor)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 28)
+            if let neighbor { ActiveMark(isActive: neighbor.isActive) }
+            // Next to another one, it stays when it is empty, so that the lists begin at the
+            // same height.
+            if !pane.pathNames.isEmpty || neighbor != nil {
+                PathBar(names: pane.pathNames, symbol: pane.isOnMac ? "folder" : "smartphone") {
+                    neighbor?.activate()
+                    pane.openAncestor($0)
+                }
+                .padding(.horizontal, 8)
+                .frame(minHeight: 28)
                 Divider()
             }
             if let notice = pane.notice {
@@ -29,9 +51,9 @@ struct PaneView: View {
             }
             content(screen)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let contents = pane.contents, let storage = pane.storage {
+            if let contents = pane.contents, pane.isOnMac ? !contents.isUnavailable : pane.storage != nil {
                 Divider()
-                PaneStatusBar(contents: contents, free: storage.free)
+                PaneStatusBar(contents: contents, free: pane.free)
             }
         }
     }
@@ -39,38 +61,74 @@ struct PaneView: View {
     @ViewBuilder
     private func content(_ screen: PaneModel.Screen) -> some View {
         if let message = message(screen) {
-            PaneMessageView(message: message, isWaiting: isChecking) { act(message.action) }
-                .contentShape(.rect)
-                .dropDestination(for: URL.self) { files, _ in
-                    guard let folder = pane.folderForCopies else { return false }
-                    Task { await copies.copy(files, into: folder) }
-                    return true
-                }
+            let canAct = message.action != nil && !message.isActionOff && !isChecking
+            PaneArea(
+                label: message.title, focus: focus, actions: actions,
+                act: canAct ? { act(message.action) } : nil,
+                content: PaneMessageView(message: message, isWaiting: isChecking) { act(message.action) }
+            )
+        } else if screen == .waiting {
+            PaneArea(label: WaitingView.title, focus: focus, actions: actions, act: nil, content: waiting)
         } else if let contents = pane.contents {
             FileView(
                 contents: contents,
                 title: pane.pathNames.last ?? "",
                 viewMode: preferences.viewMode,
-                actions: actions(contents.folder)
+                actions: actions,
+                focus: focus,
+                autosaveName: neighbor?.isFirst == true ? "files.leading" : "files"
             )
             .overlay {
                 if contents.shown.isEmpty, !contents.isSettled { LoadingView() }
             }
         } else {
-            LoadingView()
+            PaneArea(label: LoadingView.title, focus: focus, actions: actions, act: nil, content: LoadingView())
         }
     }
 
-    private func actions(_ folder: PhoneFolder) -> FileActions {
-        FileActions(
-            open: { pane.open($0) }, sort: { pane.sort = $0 },
-            copyToMac: { items, moves in Task { await copies.copyToMac(items, from: folder, moves: moves) } },
-            copyHere: { files, item in
-                guard let target = item.map({ folder.folder($0) }) ?? folder else { return }
+    private var waiting: some View {
+        // Scrolls only if large text or a small window needs it.
+        ViewThatFits(in: .vertical) {
+            waitingTexts
+            ScrollView { waitingTexts }
+        }
+    }
+
+    private var waitingTexts: some View {
+        VStack(spacing: 0) {
+            WaitingView()
+            if devices.hasProblem {
+                DiscoveryProblem(tryAgain: devices.tryAgain)
+                    .padding(.bottom, 24)
+            }
+        }
+    }
+
+    /// What can be done with the files, or with the folder while it is empty.
+    var actions: FileActions {
+        var actions = FileActions(open: { pane.open($0) }, sort: { pane.sort = $0 })
+        // Only what can be seen can be copied, and only a folder that was read gets files.
+        guard let contents = pane.contents, let place = pane.placeForCopies else { return actions }
+        func target(_ item: FileItem?) -> FolderPlace? { item.map { place.folder($0) } ?? place }
+        if let neighbor, neighbor.canCopy { actions.copyToOther = neighbor.copy }
+        actions.accepts = { CopyStarter.canCopy(from: $0, to: place) }
+        actions.copyItemsHere = { items, source, item in
+            guard let target = target(item) else { return }
+            Task { await copies.copy(items, from: source, to: target, moves: false) }
+        }
+        switch place {
+        case .phone(let folder):
+            actions.copyToMac = { items, moves in Task { await copies.copyToMac(items, from: folder, moves: moves) } }
+            actions.copyHere = { files, item in
+                guard let target = target(item)?.phone else { return }
                 Task { await copies.copy(files, into: target) }
-            },
-            deliver: { item, place in try await copies.deliver(item, from: folder, to: place) }
-        )
+            }
+            actions.deliver = { item, place in try await copies.deliver(item, from: folder, to: place) }
+        case .mac:
+            // The queue can't copy from the Mac to the Mac, and the Finder can.
+            actions.fileOnMac = { [weak contents] in contents?.file($0) }
+        }
+        return actions
     }
 
     func message(_ screen: PaneModel.Screen) -> PaneMessage? {
@@ -98,6 +156,8 @@ struct PaneView: View {
         switch action {
         case .tryAgain:
             if case .device = pane.screen { devices.tryAgain() } else { pane.refresh() }
+        case .chooseFolder:
+            Task { await pane.chooseFolder(replacing: true) }
         case .clearSearch:
             pane.query = ""
         #if HOMEBREW
@@ -110,13 +170,30 @@ struct PaneView: View {
     }
 }
 
+/// A line at the top of the active one of two panes.
+private struct ActiveMark: View {
+    let isActive: Bool
+
+    var body: some View {
+        Rectangle()
+            .fill(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear))
+            .frame(height: 3)
+            // The pane itself says it.
+            .accessibilityHidden(true)
+    }
+}
+
 /// Appears only if loading takes a while, so that quick folders don't flicker.
 private struct LoadingView: View {
     @State private var isShown = false
 
+    static var title: String {
+        String(localized: "Loading…", bundle: #bundle, comment: "Shown in place of the file list until the first items appear.")
+    }
+
     var body: some View {
         ProgressView {
-            Text("Loading…", bundle: #bundle, comment: "Shown in place of the file list until the first items appear.")
+            Text(verbatim: Self.title)
         }
         .controlSize(.small)
         .opacity(isShown ? 1 : 0)
@@ -156,7 +233,7 @@ struct TryAgainLabel: View {
 
 private struct PaneStatusBar: View {
     let contents: FolderContents
-    let free: UInt64
+    let free: UInt64?
 
     var body: some View {
         HStack(spacing: 8) {

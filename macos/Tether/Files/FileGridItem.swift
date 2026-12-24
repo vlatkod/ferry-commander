@@ -61,7 +61,7 @@ final class FileGridItem: NSCollectionViewItem {
         view.setAccessibilityRole(.staticText)
     }
 
-    func show(_ item: PhoneItem) {
+    func show(_ item: FileItem) {
         icon.image = FileIcons.icon(for: item)
         label.stringValue = item.shownName
         icon.alphaValue = item.isHidden ? 0.6 : 1

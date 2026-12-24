@@ -40,6 +40,12 @@ struct BrowserToolbar: ToolbarContent {
             .labelStyle(.iconOnly)
         }
         ToolbarItem(placement: .primaryAction) {
+            Toggle(isOn: $browser.showsTwoPanes) {
+                Label { BrowserText.twoPanes } icon: { Image(systemName: "rectangle.split.2x1") }
+            }
+            .help(BrowserText.twoPanes)
+        }
+        ToolbarItem(placement: .primaryAction) {
             TransfersButton(actions: browser.transferActions, isOpen: $browser.isShowingTransfers)
         }
     }
@@ -58,12 +64,21 @@ struct BrowserCommands: Commands {
             .keyboardShortcut("o")
             .disabled(!pane.canOpenSelection)
             Divider()
+            // A function key alone never acts while text is edited or a dialog is open, see
+            // `MenuRefresh` and `copySelectionToOther`.
+            Button { browser.copySelectionToOther(moves: false) } label: { Text(verbatim: CopyText.copyToOther) }
+                .keyboardShortcut(.f5, modifiers: [])
+                .disabled(!browser.canCopySelectionToOther)
+            Button { browser.copySelectionToOther(moves: true) } label: { Text(verbatim: CopyText.moveToOther) }
+                .keyboardShortcut(.f6, modifiers: [])
+                .disabled(!browser.canCopySelectionToOther)
+            Divider()
             Button { browser.copySelection(moves: false) } label: { Text(verbatim: CopyText.copyToMac) }
-                .disabled(pane.itemsToCopy.isEmpty)
+                .disabled(pane.isOnMac || pane.itemsToCopy.isEmpty)
             Button { browser.copySelection(moves: true) } label: { Text(verbatim: CopyText.moveToMac) }
-                .disabled(pane.itemsToCopy.isEmpty)
+                .disabled(pane.isOnMac || pane.itemsToCopy.isEmpty)
             Button(action: browser.copyFromMac) { Text(verbatim: CopyText.copyFromMac) }
-                .disabled(pane.folderForCopies == nil)
+                .disabled(pane.placeForCopies?.phone == nil)
             Divider()
             Button {
                 if let device = browser.ejectable { browser.eject(device) }
@@ -87,7 +102,7 @@ struct BrowserCommands: Commands {
         CommandGroup(before: .toolbar) {
             Button { browser.isShowingTransfers = true } label: { TransfersText.title }
                 .keyboardShortcut("l", modifiers: [.command, .option])
-            ViewCommands(preferences: browser.preferences, pane: pane, refresh: browser.refresh)
+            ViewCommands(browser: browser, preferences: browser.preferences, pane: pane)
         }
         CommandMenu(Text("Go", bundle: #bundle, comment: "Title of a menu with the commands Back, Forward and Enclosing Folder.")) {
             Button(action: pane.goBack) { BrowserText.back }
@@ -106,9 +121,9 @@ struct BrowserCommands: Commands {
 }
 
 private struct ViewCommands: View {
+    @Bindable var browser: BrowserModel
     @Bindable var preferences: BrowsePreferences
     let pane: PaneModel
-    let refresh: () -> Void
 
     var body: some View {
         Picker(selection: $preferences.viewMode) {
@@ -130,21 +145,36 @@ private struct ViewCommands: View {
         } label: {
             Text("Sort By", bundle: #bundle, comment: "Submenu of the View menu with the names of the columns.")
         }
+        Toggle(isOn: $browser.showsTwoPanes) {
+            Text("Two Panes", bundle: #bundle, comment: "Command in the View menu that shows two folders side by side, or only one.")
+        }
+        .keyboardShortcut("d", modifiers: [.command, .shift])
+        // Tab does the same, but only in the files. As a shortcut here, it would also be
+        // taken away from text fields and dialogs.
+        Button { browser.switchPane() } label: { BrowserText.switchPane }
+            .disabled(!preferences.showsTwoPanes)
         Toggle(isOn: $preferences.showsHidden) {
             Text("Show Hidden Files", bundle: #bundle, comment: "Command in the View menu, for files whose names start with a dot.")
         }
         .keyboardShortcut(".", modifiers: [.command, .shift])
-        Button(action: refresh) {
-            Text("Refresh", bundle: #bundle, comment: "Command in the View menu that reads the folder on the phone again.")
+        Button(action: browser.refresh) {
+            Text("Refresh", bundle: #bundle, comment: "Command in the View menu that reads the folders in the window again.")
         }
         .keyboardShortcut("r")
-        .disabled(pane.contents == nil)
+        .disabled(browser.sides.allSatisfy { browser.pane($0).contents == nil })
         Divider()
     }
 }
 
+extension KeyEquivalent {
+    static let f5 = KeyEquivalent("\u{F708}")
+    static let f6 = KeyEquivalent("\u{F709}")
+}
+
 @MainActor
-private enum BrowserText {
+enum BrowserText {
+    static var twoPanes: Text { Text("Two panes", bundle: #bundle, comment: "Button in the toolbar that shows two folders side by side, or only one.") }
+    static var switchPane: Text { Text("Switch Pane", bundle: #bundle, comment: "Menu command and button that go to the other half of the window.") }
     static var back: Text { Text("Back", bundle: #bundle, comment: "Button and menu command that returns to the folder before.") }
     static var forward: Text { Text("Forward", bundle: #bundle, comment: "Button and menu command that undoes “Back”.") }
     static var listView: Text { Text("List view", bundle: #bundle, comment: "Button in the toolbar.") }

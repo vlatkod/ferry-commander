@@ -17,6 +17,14 @@ final class FolderContents {
         case complete
         /// Items may be missing or out of date.
         case failed(DeviceError)
+        /// The same for a folder on the Mac. Nothing of it is shown.
+        case unavailable(FolderProblem)
+    }
+
+    /// Who is asked what is in the folder.
+    private enum Source {
+        case phone(PhoneFolder, any PhoneCore)
+        case mac(MacFolder, FolderAccess)
     }
 
     /// Where a list is scrolled to. It names an item instead of a distance, because items
@@ -28,11 +36,13 @@ final class FolderContents {
         case visible(ItemID)
     }
 
-    let folder: PhoneFolder
+    let place: FolderPlace
+    /// `nil` for a folder on the Mac.
+    var folder: PhoneFolder? { place.phone }
 
     // MARK: What the list shows
 
-    private(set) var shown: [PhoneItem] = []
+    private(set) var shown: [FileItem] = []
     /// Where each item is in `shown`.
     private(set) var rows: [ItemID: Int] = [:]
     /// Goes up with every change of `shown`.
@@ -42,11 +52,28 @@ final class FolderContents {
     // MARK: How complete it is
 
     private(set) var reading = Reading.notRead
+    var isUnavailable: Bool { if case .unavailable = reading { true } else { false } }
     /// Items that the phone listed but couldn't describe.
     private(set) var unreadable: UInt64 = 0
     private var isArranging = false
     /// `shown` holds everything that was read. Until then, an empty list means nothing.
     var isSettled: Bool { reading != .underway && reading != .notRead && !isArranging }
+
+    // MARK: On the Mac
+
+    /// Keeps the access open while the folder is shown. Empty until it is read.
+    @ObservationIgnored private(set) var location: FolderLocation?
+    private(set) var free: UInt64?
+
+    /// Where an item on the Mac is.
+    func file(_ item: FileItem) -> URL? {
+        location?.withPath { path in
+            URL(
+                filePath: PathNames.join(PathNames.split(path) + [item.entry.name]),
+                directoryHint: item.isFolder ? .isDirectory : .notDirectory
+            )
+        }
+    }
 
     // MARK: What the user did
 
@@ -55,7 +82,7 @@ final class FolderContents {
     ///
     /// Empty while a selection waits in `remembered`.
     private(set) var selection: Set<ItemID> = []
-    private(set) var selectedItems: [PhoneItem] = []
+    private(set) var selectedItems: [FileItem] = []
     /// Kept up to date by the list.
     @ObservationIgnored var position: ScrollPosition?
     /// Where the list has to scroll to as soon as the item is there. The list clears it, also
@@ -65,14 +92,14 @@ final class FolderContents {
     var sort: ItemSort { didSet { if sort != oldValue { arrange() } } }
     var filter: ItemFilter { didSet { if filter != oldValue { arrange() } } }
 
-    /// Told when reading has ended, with the error if it failed.
+    /// Told when reading a folder on a phone has ended, with the error if it failed.
     @ObservationIgnored var onEnd: (@MainActor (DeviceError?) -> Void)?
 
-    @ObservationIgnored private let core: any PhoneCore
+    @ObservationIgnored private let source: Source
     @ObservationIgnored private let arranger: Arranger
     /// All items, and those of a new reading that hasn't replaced them yet.
     @ObservationIgnored private var current = Listing()
-    @ObservationIgnored private var incoming: [PhoneItem]?
+    @ObservationIgnored private var incoming: [FileItem]?
     /// What `shown` was made from. It can be older than `current`.
     @ObservationIgnored private(set) var arranged = Listing()
     @ObservationIgnored private var readings = 0
@@ -87,15 +114,25 @@ final class FolderContents {
     @ObservationIgnored private var sortedBy: ItemSort?
     @ObservationIgnored private var needsArranging = false
 
-    typealias Arranger = @Sendable ([PhoneItem], ItemSort?, ItemFilter) async -> Arrangement
+    typealias Arranger = @Sendable ([FileItem], ItemSort?, ItemFilter) async -> Arrangement
 
-    init(
+    convenience init(
         folder: PhoneFolder, core: any PhoneCore, sort: ItemSort, filter: ItemFilter,
         arranger: @escaping Arranger = { await Arrangement.make($0, sort: $1, filter: $2) }
     ) {
+        self.init(.phone(folder), .phone(folder, core), sort, filter, arranger)
+    }
+
+    convenience init(folder: MacFolder, access: FolderAccess, sort: ItemSort, filter: ItemFilter) {
+        self.init(.mac(folder), .mac(folder, access), sort, filter) { await Arrangement.make($0, sort: $1, filter: $2) }
+    }
+
+    private init(
+        _ place: FolderPlace, _ source: Source, _ sort: ItemSort, _ filter: ItemFilter, _ arranger: @escaping Arranger
+    ) {
         self.arranger = arranger
-        self.folder = folder
-        self.core = core
+        self.place = place
+        self.source = source
         self.sort = sort
         self.filter = filter
     }
@@ -113,14 +150,23 @@ final class FolderContents {
         reading = .underway
         readings += 1
         incoming = []
-        reader = Task { [weak self, core, folder] in
+        reader = Task { [weak self, source, place] in
             do {
-                let pages = PageReader(folder: folder)
-                try await core.read(folder) { [weak self] page in
-                    let items = await pages.items(page.entries)
-                    return await self?.receive(items, page) ?? false
+                let pages = PageReader(place: place)
+                switch source {
+                case .phone(let folder, let core):
+                    try await core.read(folder) { [weak self] page in
+                        let items = await pages.items(page.entries)
+                        return await self?.receive(items, page) ?? false
+                    }
+                case .mac(let folder, let access):
+                    let listing = try await MacListing.read(folder, access)
+                    self?.receive(await pages.items(listing.entries), listing)
                 }
             } catch is CancellationError {
+            } catch let problem as FolderProblem {
+                guard !Task.isCancelled else { return }
+                self?.fail(problem)
             } catch {
                 // A cancelled reader has no say any more: there may be a new one.
                 guard !Task.isCancelled else { return }
@@ -134,6 +180,7 @@ final class FolderContents {
         reader?.cancel()
         reader = nil
         incoming = nil
+        location = nil
         if reading == .underway { reading = .notRead }
     }
 
@@ -162,7 +209,7 @@ final class FolderContents {
     }
 
     /// Called by the task that reads. Returns whether to go on.
-    private func receive(_ new: [PhoneItem], _ page: FolderPage) -> Bool {
+    private func receive(_ new: [FileItem], _ page: FolderPage) -> Bool {
         guard !Task.isCancelled, reading == .underway, var next = incoming else { return false }
         incoming = nil
         next += new
@@ -179,6 +226,21 @@ final class FolderContents {
             incoming = next
         }
         return true
+    }
+
+    private func receive(_ items: [FileItem], _ listing: MacListing) {
+        guard !Task.isCancelled else { return }
+        location = listing.location
+        free = listing.free
+        _ = receive(items, FolderPage(entries: [], unreadable: listing.unreadable, isLast: true))
+    }
+
+    /// Nothing old may stay: another folder or drive can be in this place by now. The
+    /// selection only waits for a drive that may come back.
+    private func fail(_ problem: FolderProblem) {
+        forget(keepingPlace: !problem.isLasting)
+        free = nil
+        reading = .unavailable(problem)
     }
 
     private func fail(_ error: DeviceError) {
@@ -306,7 +368,7 @@ struct Listing {
     /// Which reading it is from. 0 is none.
     var reading = 0
     var isComplete = false
-    var items: [PhoneItem] = []
+    var items: [FileItem] = []
 
     /// The items with these names, in the order of the phone.
     func groups(_ names: Set<ExactText>) -> [ExactText: [FolderEntry]] {
@@ -349,11 +411,11 @@ private struct RememberedSelection {
 private actor PageReader {
     private var reader: ItemReader
 
-    init(folder: PhoneFolder) {
-        reader = ItemReader(folder: folder)
+    init(place: FolderPlace) {
+        reader = ItemReader(place: place)
     }
 
-    func items(_ entries: [FolderEntry]) -> [PhoneItem] {
+    func items(_ entries: [FolderEntry]) -> [FileItem] {
         reader.items(entries)
     }
 }

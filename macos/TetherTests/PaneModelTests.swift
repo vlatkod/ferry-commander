@@ -29,10 +29,10 @@ struct PaneModelTests {
     }
 
     private func settled(_ path: String) async throws {
-        try await waitUntil { pane.contents?.folder.path == folder(path).path && pane.contents?.isSettled == true }
+        try await waitUntil { pane.contents?.folder?.path == folder(path).path && pane.contents?.isSettled == true }
     }
 
-    private func item(_ name: String) throws -> PhoneItem {
+    private func item(_ name: String) throws -> FileItem {
         try #require(pane.contents?.shown.first { $0.entry.name == name })
     }
 
@@ -94,7 +94,7 @@ struct PaneModelTests {
         core.set(folder("/"), .init(pages: [[directory("DCIM")], [file("x")]], isHeld: true))
         core.set(folder("/DCIM"), ["a"])
         let devices = DeviceList(core: core)
-        let pane = PaneModel(devices: devices, preferences: BrowsePreferences(defaults: defaults.defaults))
+        let pane = PaneModel(devices: devices, preferences: BrowsePreferences(defaults: defaults.defaults), access: browser.access)
         devices.onChange { pane.devicesChanged() }
         devices.start()
         core.send([phone()])
@@ -112,7 +112,7 @@ struct PaneModelTests {
     func locking() async throws {
         try await connect(phone())
         try await settled("/")
-        pane.open(folder("/DCIM"))
+        pane.open(.phone(folder("/DCIM")))
         try await settled("/DCIM")
         let selected = try item("a").id
         pane.contents?.select([selected])
@@ -129,7 +129,7 @@ struct PaneModelTests {
     func replugging() async throws {
         try await connect(phone())
         try await settled("/")
-        pane.open(folder("/DCIM"))
+        pane.open(.phone(folder("/DCIM")))
         try await settled("/DCIM")
         pane.contents?.select([try item("a").id])
         try await connect()
@@ -149,7 +149,7 @@ struct PaneModelTests {
     func folderGone() async throws {
         try await connect(phone())
         try await settled("/")
-        pane.open(folder("/DCIM"))
+        pane.open(.phone(folder("/DCIM")))
         try await settled("/DCIM")
         try await connect()
         core.set(folder("/DCIM"), .init(pages: [], error: .NotFound))
@@ -162,7 +162,7 @@ struct PaneModelTests {
     func topGone() async throws {
         try await connect(phone())
         try await settled("/")
-        pane.open(folder("/DCIM"))
+        pane.open(.phone(folder("/DCIM")))
         try await settled("/DCIM")
         try await connect()
         for path in ["/", "/DCIM"] { core.set(folder(path), .init(pages: [], error: .NotFound)) }
@@ -179,7 +179,7 @@ struct PaneModelTests {
     func deletedLater() async throws {
         try await connect(phone())
         try await settled("/")
-        pane.open(folder("/DCIM"))
+        pane.open(.phone(folder("/DCIM")))
         try await settled("/DCIM")
         try await connect()
         try await connect(phone(connections: 2))
@@ -196,7 +196,7 @@ struct PaneModelTests {
         for number in [UInt64(2), 3, 8, 9] { core.set(folder("/", storage: number), ["c\(number)"]) }
         try await connect(phone(.ready(storages: [storage(), card(2), card(3)])))
         try await settled("/")
-        pane.open(folder("/", storage: 2))
+        pane.open(.phone(folder("/", storage: 2)))
         try await waitUntil { pane.contents?.shown.map(\.entry.name) == ["c2"] }
         try await connect(phone(.ready(storages: [storage(), card(8), card(9)]), connections: 2))
         try await waitUntil { pane.contents?.isSettled == true }
@@ -209,7 +209,7 @@ struct PaneModelTests {
         core.set(folder("/", storage: 2), ["c"])
         try await connect(phone(.ready(storages: [storage(), card])))
         try await settled("/")
-        pane.open(folder("/", storage: 2))
+        pane.open(.phone(folder("/", storage: 2)))
         try await waitUntil { pane.contents?.shown.count == 1 }
         pane.contents?.select([try item("c").id])
         pane.contents?.position = .top(try item("c").id, offset: 3)
@@ -233,7 +233,7 @@ struct PaneModelTests {
         core.set(folder("/", storage: 2), ["c"])
         try await connect(ready("Card", 64, free: 9))
         try await settled("/")
-        pane.open(folder("/", storage: 2))
+        pane.open(.phone(folder("/", storage: 2)))
         try await waitUntil { pane.contents?.shown.count == 1 }
         pane.contents?.select([try item("c").id])
         let old = pane.contents?.arranged
@@ -265,7 +265,7 @@ struct PaneModelTests {
         core.set(folder("/", on: "tablet"), ["t"])
         try await connect(phone())
         try await settled("/")
-        pane.open(folder("/DCIM"))
+        pane.open(.phone(folder("/DCIM")))
         try await settled("/DCIM")
         try await connect()
         try await connect(phone(.connecting, key: "tablet"))
@@ -284,7 +284,7 @@ struct PaneModelTests {
         core.set(folder("/", storage: 2), ["c"])
         try await connect(phone(.ready(storages: [storage(), card])))
         try await settled("/")
-        pane.open(folder("/", storage: 2))
+        pane.open(.phone(folder("/", storage: 2)))
         try await waitUntil { pane.contents?.shown.map(\.entry.name) == ["c"] }
         #expect(pane.pathNames == ["Card"])
         try await connect(phone())
@@ -297,7 +297,7 @@ struct PaneModelTests {
     func screens() async throws {
         try await connect(phone())
         try await settled("/")
-        pane.open(folder("/Download"))
+        pane.open(.phone(folder("/Download")))
         try await settled("/Download")
         #expect(pane.screen == .emptyFolder(hasHidden: false) && pane.notice == nil)
 
@@ -317,7 +317,7 @@ struct PaneModelTests {
         #expect(pane.screen == .files && core.checks == 1)
 
         core.set(folder("/DCIM"), .init(pages: [], error: .AccessDenied))
-        pane.open(folder("/DCIM"))
+        pane.open(.phone(folder("/DCIM")))
         try await waitUntil { pane.screen == .failed(.AccessDenied) }
         #expect(pane.notice == nil)
     }
@@ -328,7 +328,7 @@ struct PaneModelTests {
         try await settled("/")
         pane.sort = ItemSort(.size)
         browser.preferences.viewMode = .icons
-        pane.open(folder("/DCIM"))
+        pane.open(.phone(folder("/DCIM")))
         #expect(pane.contents?.sort == ItemSort(.size))
         let next = BrowsePreferences(defaults: defaults.defaults)
         #expect(next.sort == ItemSort(.size) && next.viewMode == .icons && !next.showsHidden)

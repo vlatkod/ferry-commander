@@ -6,15 +6,19 @@ import SwiftUI
 
 /// Explains how to connect a phone while none is available (CON-1).
 struct WaitingView: View {
+    static var title: String {
+        String(
+            localized: "Connect your Android device",
+            bundle: #bundle,
+            comment: "Title of the screen shown while no phone is connected."
+        )
+    }
+
     var body: some View {
         VStack(spacing: 16) {
             ConnectIllustration()
 
-            Text(
-                "Connect your Android device",
-                bundle: #bundle,
-                comment: "Title of the screen shown while no phone is connected."
-            )
+            Text(verbatim: Self.title)
             .font(.title.weight(.semibold))
             .multilineTextAlignment(.center)
             .accessibilityAddTraits(.isHeader)

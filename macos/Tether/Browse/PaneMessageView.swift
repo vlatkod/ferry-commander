@@ -60,6 +60,8 @@ struct PaneMessageView: View {
                         TryAgainLabel()
                     case .clearSearch:
                         Text("Clear Search", bundle: #bundle, comment: "Button that empties the search field, so that all files are shown again.")
+                    case .chooseFolder:
+                        ChooseFolderLabel()
                     #if HOMEBREW
                         case .fixConnection:
                             FixConnectionLabel()

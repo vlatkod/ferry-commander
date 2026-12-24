@@ -5,15 +5,32 @@
 import AppKit
 import Observation
 
+/// Where a pane is. In right-to-left languages, the leading one is on the right.
+enum PaneSide: CaseIterable, Sendable {
+    /// Shows the Mac at first.
+    case leading
+    /// Shows a phone at first, also when it is the only one.
+    case trailing
+
+    var other: PaneSide { self == .leading ? .trailing : .leading }
+}
+
 /// Everything behind the main window. There is one for the app, because the app has one
-/// main window: two panes will be the way to see two folders at once.
+/// main window: two panes are the way to see two folders at once.
 @MainActor
 @Observable
 final class BrowserModel {
     let devices: DeviceList
     let preferences: BrowsePreferences
     let shortcuts: ShortcutFinder
-    let pane: PaneModel
+    /// The pane that commands, the search field and the sidebar are about.
+    private(set) var active = PaneSide.trailing
+    @ObservationIgnored private let panes: [PaneSide: PaneModel]
+    @ObservationIgnored private let focuses: [PaneSide: ListFocus]
+    /// Whether a window is in front and shows no dialog. For tests, whose windows never appear.
+    @ObservationIgnored var isInFront: @MainActor (NSWindow) -> Bool = {
+        $0.isMainWindow && $0.attachedSheet == nil && NSApp.modalWindow == nil
+    }
     let access: FolderAccess
     let transfers: TransferList
     let copies: CopyStarter
@@ -57,16 +74,28 @@ final class BrowserModel {
         }
         preferences = BrowsePreferences(defaults: defaults)
         shortcuts = ShortcutFinder(devices: devices)
-        pane = PaneModel(devices: devices, preferences: preferences)
+        let sides = PaneSide.allCases
+        panes = Dictionary(uniqueKeysWithValues: sides.map { [devices, preferences] in
+            ($0, PaneModel(devices: devices, preferences: preferences, access: access, startsOnMac: $0 == .leading))
+        })
+        focuses = Dictionary(uniqueKeysWithValues: sides.map { ($0, ListFocus()) })
+        if !preferences.showsTwoPanes { panes[.leading]?.hide() }
         self.announce = announce
         #if HOMEBREW
             fix = FixConnection(devices: devices, system: MacSystem(), announce: announce)
             devices.onChange { [fix] in fix.devicesChanged() }
         #endif
 
-        preferences.onChange = { [pane] in pane.preferencesChanged() }
-        // The pane comes first, so that its folder is read before the shortcuts.
-        devices.onChange { [pane] in pane.devicesChanged() }
+        let all = Array(panes.values)
+        preferences.onChange = { all.forEach { $0.preferencesChanged() } }
+        access.onChange = { all.forEach { $0.foldersChanged() } }
+        // The panes come first, so that their folders are read before the shortcuts.
+        devices.onChange { all.forEach { $0.devicesChanged() } }
+        for (side, focus) in focuses {
+            focus.isActive = { [weak self] in self?.active == side }
+            focus.gained = { [weak self] in self?.activate(side) }
+            focus.switchPane = { [weak self] in self?.switchPane() ?? false }
+        }
         devices.onChange { [shortcuts] in shortcuts.devicesChanged() }
         devices.onChange { [weak self] in self?.tellNews() }
         devices.beforeEject = { [weak self] in await self?.endTransfers(on: $0) ?? true }
@@ -78,6 +107,77 @@ final class BrowserModel {
     func start() {
         devices.start()
         transfers.start()
+        if preferences.showsTwoPanes { pane(active.other).show() }
+    }
+
+    // MARK: The panes
+
+    var pane: PaneModel { pane(active) }
+    func pane(_ side: PaneSide) -> PaneModel { panes[side]! }
+    func focus(of side: PaneSide) -> ListFocus { focuses[side]! }
+    /// The panes that can be seen.
+    var sides: [PaneSide] { preferences.showsTwoPanes ? PaneSide.allCases : [active] }
+
+    func activate(_ side: PaneSide) {
+        if side != active, sides.contains(side) { active = side }
+    }
+
+    /// The active one stays when there is only one again.
+    var showsTwoPanes: Bool {
+        get { preferences.showsTwoPanes }
+        set {
+            guard newValue != preferences.showsTwoPanes else { return }
+            preferences.showsTwoPanes = newValue
+            if newValue { pane(active.other).show() } else { pane(active.other).hide() }
+        }
+    }
+
+    /// Goes to the other pane, with the keyboard. Returns `false` if there is none.
+    @discardableResult
+    func switchPane() -> Bool {
+        guard preferences.showsTwoPanes else { return false }
+        // `active` changes as soon as the other one has the keyboard.
+        let next = active.other
+        let focus = focus(of: next)
+        // The keyboard and the commands must never be about different panes.
+        guard focus.newest?.window == nil || focus.take() else { return false }
+        activate(next)
+        return true
+    }
+
+    /// Whether items from this pane can be copied to the other one.
+    func canCopyToOther(from side: PaneSide) -> Bool {
+        guard preferences.showsTwoPanes, let source = pane(side).contents?.place,
+              let target = pane(side.other).placeForCopies
+        else { return false }
+        return CopyStarter.canCopy(from: source, to: target)
+    }
+
+    var canCopySelectionToOther: Bool { canCopyToOther(from: active) && !pane.itemsToCopy.isEmpty }
+
+    /// For F5 and F6, and the commands in the menus. `moves` deletes the originals once the
+    /// copies are checked.
+    func copySelectionToOther(moves: Bool) {
+        // The user looks at a dialog or another window now, and not at what is selected here.
+        if let window = focus(of: active).newest?.window, !isInFront(window) {
+            NSSound.beep()
+            return
+        }
+        copyToOther(pane.itemsToCopy, from: active, moves: moves)
+    }
+
+    func copyToOther(_ items: [FileItem], from side: PaneSide, moves: Bool) {
+        guard canCopyToOther(from: side), let source = pane(side).contents?.place,
+              let target = pane(side.other).placeForCopies,
+              // Nothing from a folder that the pane showed before.
+              items.allSatisfy({ $0.id.place == source })
+        else { return }
+        Task { await copies.copy(items, from: source, to: target, moves: moves) }
+    }
+
+    /// Other apps may have changed the folders on the Mac. Nothing tells Tether.
+    func becameActive() {
+        for side in sides where pane(side).isOnMac { pane(side).refresh() }
     }
 
     // MARK: Transfers
@@ -96,13 +196,20 @@ final class BrowserModel {
             NSApp?.requestUserAttention(.informationalRequest)
         case .finished(let item, _, _), .canceled(let item):
             // Something has come or gone, but only these transfers can say where.
-            let changed = transfers.items.contains {
-                $0.operation == item.operation && ($0.transfer.isToDevice || $0.transfer.moves)
-                    && $0.transfer.device == pane.device
-                    && $0.transfer.deviceFolder == pane.contents?.folder.path
-            }
-            if changed { pane.refresh() }
+            let done = transfers.items.filter { $0.operation == item.operation }.map(\.transfer)
+            for side in sides where done.contains(where: { Self.changes($0, pane(side)) }) { pane(side).refresh() }
         }
+    }
+
+    private static func changes(_ transfer: Transfer, _ pane: PaneModel) -> Bool {
+        guard let contents = pane.contents else { return false }
+        guard let folder = contents.folder else {
+            guard !transfer.isToDevice || transfer.moves else { return false }
+            // Without a path, the folder is being read, maybe from before the change.
+            return contents.location?.withPath { ExactText($0) == ExactText(transfer.macFolder) } ?? true
+        }
+        return (transfer.isToDevice || transfer.moves) && transfer.device == folder.device
+            && transfer.deviceFolder == folder.path
     }
 
     /// Whether the app may quit. Asks if that would stop a transfer (TRF-9).
@@ -124,13 +231,13 @@ final class BrowserModel {
     }
 
     func copySelection(moves: Bool) {
-        guard let folder = pane.folderForCopies else { return }
+        guard let folder = pane.placeForCopies?.phone else { return }
         let items = pane.itemsToCopy
         Task { await copies.copyToMac(items, from: folder, moves: moves) }
     }
 
     func copyFromMac() {
-        guard let folder = pane.folderForCopies else { return }
+        guard let folder = pane.placeForCopies?.phone else { return }
         Task { await copies.copyFromMac(into: folder) }
     }
 
@@ -143,7 +250,7 @@ final class BrowserModel {
     }
 
     func refresh() {
-        pane.refresh()
+        for side in sides { pane(side).refresh() }
         if let device = pane.device { shortcuts.refresh(device) }
     }
 
@@ -161,10 +268,12 @@ final class BrowserModel {
     enum Place: Hashable {
         case device(DeviceId)
         case folder(PhoneFolder)
+        case mac(MacFolder)
     }
 
     /// The place in the sidebar that the pane shows, if there is one.
     var place: Place? {
+        if let folder = pane.contents?.place.mac { return .mac(folder) }
         guard let device = pane.device, devices[device] != nil else { return nil }
         guard devices.isReady(device), let folder = pane.contents?.folder else { return .device(device) }
         let hasRowsForStorages = devices.storages(of: device).count > 1
@@ -174,7 +283,8 @@ final class BrowserModel {
     func go(to place: Place) {
         switch place {
         case .device(let id): pane.show(id)
-        case .folder(let folder): pane.open(folder)
+        case .folder(let folder): pane.open(.phone(folder))
+        case .mac(let folder): pane.open(.mac(folder))
         }
     }
 }

@@ -7,7 +7,7 @@ import Foundation
 /// What a pane says in place of the files.
 struct PaneMessage: Equatable {
     enum Action: Equatable {
-        case tryAgain, clearSearch
+        case tryAgain, clearSearch, chooseFolder
         #if HOMEBREW
             case fixConnection
         #endif
@@ -76,6 +76,21 @@ extension PaneMessage {
                     localized: "Put it back, or choose another place in the sidebar.", bundle: #bundle,
                     comment: "Below “This storage was removed”. “It” is an SD card."
                 )
+            )
+        case .macFolder(.notChosen):
+            self.init(
+                symbol: "folder",
+                title: String(localized: "Choose a folder on your Mac", bundle: #bundle, comment: "Title in place of the file list, until the user has chosen a folder."),
+                text: FolderProblem.notChosen.explanation,
+                action: .chooseFolder
+            )
+        case .macFolder(let problem):
+            self.init(
+                symbol: "exclamationmark.triangle",
+                title: Self.cannotOpen,
+                text: problem.explanation,
+                // The others can end without a new choice, for example with the drive back.
+                action: problem.isLasting ? .chooseFolder : .tryAgain
             )
         }
     }
@@ -158,6 +173,10 @@ extension PaneMessage {
         }
     }
 
+    private static var cannotOpen: String {
+        String(localized: "Tether can’t open this folder", bundle: #bundle, comment: "Title in place of the file list. “Tether” is the app’s name.")
+    }
+
     private static func title(_ error: DeviceError) -> String {
         switch error {
         case .NotFound, .NotAFolder:
@@ -165,7 +184,7 @@ extension PaneMessage {
         case .AccessDenied:
             String(localized: "Android doesn’t give access to this folder", bundle: #bundle, comment: "Title in place of the file list.")
         case .DuplicateName, .InvalidPath:
-            String(localized: "Tether can’t open this folder", bundle: #bundle, comment: "Title in place of the file list. “Tether” is the app’s name.")
+            cannotOpen
         case .Discovery, .Disconnected, .NotReady, .InUse, .Changed, .Device, .Internal:
             String(localized: "The folder couldn’t be loaded", bundle: #bundle, comment: "Title in place of the file list.")
         }
@@ -213,6 +232,16 @@ extension PaneModel.Notice {
 
 /// The line below the files.
 enum PaneStatus {
+    /// Spoken by VoiceOver for one of two panes.
+    static func name(isFirst: Bool, isActive: Bool) -> String {
+        switch (isFirst, isActive) {
+        case (true, true): String(localized: "First pane, active", bundle: #bundle, comment: "Spoken by VoiceOver for one of the two halves of the window. Commands are about the active one.")
+        case (true, false): String(localized: "First pane", bundle: #bundle, comment: "Spoken by VoiceOver for one of the two halves of the window.")
+        case (false, true): String(localized: "Second pane, active", bundle: #bundle, comment: "Spoken by VoiceOver for one of the two halves of the window. Commands are about the active one.")
+        case (false, false): String(localized: "Second pane", bundle: #bundle, comment: "Spoken by VoiceOver for one of the two halves of the window.")
+        }
+    }
+
     static func text(shown: Int, selected: Int, isReading: Bool, free: UInt64?, format: ItemFormat = ItemFormat()) -> String {
         let items = if selected > 0 {
             String(

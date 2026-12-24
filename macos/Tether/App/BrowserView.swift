@@ -72,40 +72,93 @@ struct BrowserView: View {
 
     @ViewBuilder
     private var detail: some View {
-        if browser.pane.screen == .waiting {
-            // Scrolls only if large text or a small window needs it.
-            ViewThatFits(in: .vertical) {
-                waiting
-                ScrollView { waiting }
+        if browser.showsTwoPanes {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    half(.leading)
+                    Divider()
+                    half(.trailing)
+                }
+                Divider()
+                FunctionBar(browser: browser)
             }
         } else {
-            #if HOMEBREW
-                PaneView(
-                    pane: browser.pane, devices: browser.devices, preferences: browser.preferences,
-                    copies: browser.copies, fix: browser.fix
-                )
-            #else
-                PaneView(
-                    pane: browser.pane, devices: browser.devices, preferences: browser.preferences,
-                    copies: browser.copies
-                )
-            #endif
+            pane(browser.active)
         }
     }
 
-    private var waiting: some View {
-        VStack(spacing: 0) {
-            WaitingView()
-            if browser.devices.hasProblem {
-                DiscoveryProblem(tryAgain: browser.devices.tryAgain)
-                    .padding(.bottom, 24)
-            }
-        }
+    /// The least for one of two panes, so that both fit next to the sidebar in the smallest
+    /// window.
+    private static let paneWidth: CGFloat = 200
+
+    private func half(_ side: PaneSide) -> some View {
+        pane(side)
+            .frame(minWidth: Self.paneWidth, maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text(verbatim: PaneStatus.name(isFirst: side == .leading, isActive: browser.active == side)))
+    }
+
+    func pane(_ side: PaneSide) -> PaneView {
+        #if HOMEBREW
+            PaneView(
+                pane: browser.pane(side), devices: browser.devices, preferences: browser.preferences,
+                copies: browser.copies, fix: browser.fix, neighbor: neighbor(of: side), focus: browser.focus(of: side)
+            )
+        #else
+            PaneView(
+                pane: browser.pane(side), devices: browser.devices, preferences: browser.preferences,
+                copies: browser.copies, neighbor: neighbor(of: side), focus: browser.focus(of: side)
+            )
+        #endif
+    }
+
+    private func neighbor(of side: PaneSide) -> PaneNeighbor? {
+        guard browser.showsTwoPanes else { return nil }
+        return PaneNeighbor(
+            isActive: browser.active == side, isFirst: side == .leading, canCopy: browser.canCopyToOther(from: side),
+            copy: { browser.copyToOther($0, from: side, moves: $1) }, activate: { _ = browser.focus(of: side).take() }
+        )
     }
 
     /// The phone, unless the title is its name already.
     private var subtitle: String {
         guard browser.pane.pathNames.count > 1 else { return "" }
-        return browser.pane.deviceName ?? ""
+        return browser.pane.deviceName ?? (browser.pane.isOnMac ? SidebarText.thisMac : "")
+    }
+}
+
+/// The keys for two panes, as buttons: on many keyboards they need the Fn key.
+struct FunctionBar: View {
+    let browser: BrowserModel
+
+    var body: some View {
+        HStack(spacing: 4) {
+            button("F5", Text("Copy", bundle: #bundle, comment: "Short button below two panes. It copies the selected files to the other pane.")) {
+                browser.copySelectionToOther(moves: false)
+            }
+            .disabled(!browser.canCopySelectionToOther)
+            .help(Text(verbatim: CopyText.copyToOther))
+            button("F6", Text("Move", bundle: #bundle, comment: "Short button below two panes. It moves the selected files to the other pane.")) {
+                browser.copySelectionToOther(moves: true)
+            }
+            .disabled(!browser.canCopySelectionToOther)
+            .help(Text(verbatim: CopyText.moveToOther))
+            button("⇥", BrowserText.switchPane) { browser.switchPane() }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: 32)
+    }
+
+    private func button(_ key: String, _ label: Text, act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 6) {
+                Text(verbatim: key)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                label.lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .controlSize(.small)
     }
 }

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import SwiftUI
 import Testing
 
 @MainActor
@@ -40,5 +41,37 @@ struct MenuRefreshTests {
         #expect(command.isEnabled)
         menu.performActionForItem(at: 0)
         #expect(lazy.opened == 1)
+    }
+
+    @Test("A function key follows its command, but not while text is edited")
+    func functionKeys() throws {
+        _ = NSApplication.shared
+        let lazy = LazyMenu()
+        lazy.isAllowed = true
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.delegate = lazy
+        let command = menu.addItem(withTitle: "Copy", action: #selector(LazyMenu.open), keyEquivalent: String(KeyEquivalent.f5.character))
+        command.keyEquivalentModifierMask = []
+        command.target = lazy
+        command.isEnabled = false
+        let main = NSMenu()
+        main.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = menu
+        let window = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        // As from a keyboard.
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .function, timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "\u{F708}", charactersIgnoringModifiers: "\u{F708}", isARepeat: false, keyCode: 96
+        ))
+
+        let text = NSTextView()
+        window.contentView = text
+        window.makeFirstResponder(text)
+        #expect(event.window === window && MenuRefresh.before(event, main) == nil && !command.isEnabled)
+
+        window.makeFirstResponder(nil)
+        #expect(MenuRefresh.before(event, main) === event && command.isEnabled)
+        #expect(main.performKeyEquivalent(with: event) && lazy.opened == 1)
     }
 }
