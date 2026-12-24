@@ -438,7 +438,8 @@ fn a_crash_during_a_move_to_the_phone_loses_nothing() {
 }
 
 /// Two transfers copy files with the same name, size and date into one folder. The app is
-/// killed during the second one, when the first one had begun but copied nothing.
+/// killed during the second one, when the first one had begun but copied nothing. Each of them
+/// may be `Done` only if its own file was copied, and nothing is copied twice.
 struct Twins {
     to_device: bool,
     moves: bool,
@@ -637,17 +638,42 @@ impl Twins {
     }
 }
 
-/// Each file is `Done` only if it was copied, and nothing is copied twice.
 #[test]
-fn after_a_crash_a_copy_counts_only_for_the_transfer_that_made_it() {
-    for to_device in [false, true] {
-        for (moves, on_conflict) in [(true, None), (false, Some(OnConflict::KeepBoth))] {
-            Twins {
-                to_device,
-                moves,
-                on_conflict,
-            }
-            .check_all();
-        }
+fn after_a_crash_a_copy_to_the_mac_counts_only_for_its_transfer_in_a_move() {
+    Twins {
+        to_device: false,
+        moves: true,
+        on_conflict: None,
     }
+    .check_all();
+}
+
+#[test]
+fn after_a_crash_a_copy_to_the_mac_counts_only_for_its_transfer_with_keep_both() {
+    Twins {
+        to_device: false,
+        moves: false,
+        on_conflict: Some(OnConflict::KeepBoth),
+    }
+    .check_all();
+}
+
+#[test]
+fn after_a_crash_a_copy_to_the_phone_counts_only_for_its_transfer_in_a_move() {
+    Twins {
+        to_device: true,
+        moves: true,
+        on_conflict: None,
+    }
+    .check_all();
+}
+
+#[test]
+fn after_a_crash_a_copy_to_the_phone_counts_only_for_its_transfer_with_keep_both() {
+    Twins {
+        to_device: true,
+        moves: false,
+        on_conflict: Some(OnConflict::KeepBoth),
+    }
+    .check_all();
 }

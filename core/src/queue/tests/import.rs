@@ -429,6 +429,55 @@ fn a_photo_is_not_remembered_because_of_another_file() {
     }
 }
 
+/// Two photos have the same mark, and the phone goes away between the first look at one of
+/// them and its copy. So the queue looks at it again.
+#[test]
+fn a_photo_is_not_remembered_because_of_an_equal_mark() {
+    let world = World::new();
+    super::replace::put_equal_photos(&world);
+    let queue = world.open();
+    let plan = world.find(&queue);
+    queue.end();
+    world.source.remove(&id(0));
+    let queue = world.open();
+    queue.import(&plan, &world.options()).unwrap();
+    queue.wait_for(|snapshot| snapshot.transfers.len() == 2);
+    queue.pause(&queue.ids());
+    let find = |folder: &str| {
+        let original = device_path(&format!("/DCIM/{folder}/a.jpg"));
+        let snapshot = queue.wait_for_all(TransferState::Paused);
+        let mut transfers = snapshot.iter();
+        let is_it =
+            |t: &&Transfer| matches!(&*t.route, Route::ToMac { original: o, .. } if *o == original);
+        transfers.find(is_it).unwrap().id
+    };
+    let ids = [find("Camera"), find("Other")];
+    queue.end();
+    super::replace::add_equal_marks(&world, ids);
+
+    // The first look at a single photo reads no folder. A new session knows none yet.
+    world.reconnect();
+    world.source.remove(&id(0));
+    world.state().list_error = Some(Error::Disconnected);
+    let queue = world.open();
+    queue.resume(&ids[..1]);
+    world.report(0, true);
+    let start = Instant::now();
+    while !world.state().broken {
+        assert!(start.elapsed() < LIMIT, "nothing was copied");
+        thread::yield_now();
+    }
+    world.source.remove(&id(0));
+    queue.wait_until_idle();
+    world.state().list_error = None;
+    world.reconnect();
+    let transfer = queue.wait_for_answer(ids[0]);
+    assert_eq!(transfer.state, TransferState::Done);
+    assert_eq!(one(queue.copies(ids[0])).copy, "a 2.jpg");
+    assert_eq!(world.mac_files()["a 2.jpg"], vec![7; contents(9).len()]);
+    queue.end();
+}
+
 /// Queues saved before there were imports, and before complete copies had marks.
 #[test]
 fn older_versions_of_the_file_are_still_read() {

@@ -1457,15 +1457,26 @@ impl Board {
     }
 
     /// Whether a file that has the mark of this copy can only be this copy. If another one
-    /// has the same mark, nobody can tell, and neither of them counts from now on.
+    /// has the same mark, nobody can tell, and none of them counts from now on.
     ///
     /// That is rare. A device lets a transfer use a name only if it is free, so the earlier
     /// one of two marks is out of date. On the Mac, some disks use a number again.
     pub(super) fn is_only_mark(&mut self, id: u64, copy: &Unfinished) -> bool {
         let place = |saved: &Saved| StorageKey::new(&saved.device, &saved.storage);
-        let Some(storage) = self.entries.get(&id).map(|entry| place(&entry.saved)) else {
+        let Some(entry) = self.entries.get(&id) else {
             return false;
         };
+        // The worker's copy of it can be older than a clash that another transfer has found.
+        let mut known = entry.saved.unfinished.iter();
+        let has_mark = |known: &Unfinished| {
+            known.original.path == copy.original.path
+                && known.mark.is_some()
+                && known.mark == copy.mark
+        };
+        if !known.any(has_mark) {
+            return false;
+        }
+        let storage = place(&entry.saved);
         let is_same = |other: &Unfinished, saved_at: &StorageKey| match (&other.mark, &copy.mark) {
             (Some(Mark::Device { path: other, .. }), Some(Mark::Device { path, .. })) => {
                 fold(other) == fold(path) && *saved_at == storage
@@ -1473,22 +1484,33 @@ impl Board {
             (Some(other), Some(mark)) => other == mark,
             _ => false,
         };
-        let mut others = Vec::new();
-        for (other, entry) in &mut self.entries {
+        let mut is_only = true;
+        let mut same = Vec::new();
+        for (other, entry) in &self.entries {
             if entry.saved.unfinished.is_empty() {
                 continue;
             }
             let saved_at = place(&entry.saved);
-            for unfinished in &mut entry.saved.unfinished {
-                let is_it = *other == id && unfinished.original.path == copy.original.path;
-                if !is_it && is_same(unfinished, &saved_at) {
-                    unfinished.mark = None;
-                    others.push(*other);
+            for (index, unfinished) in entry.saved.unfinished.iter().enumerate() {
+                if is_same(unfinished, &saved_at) {
+                    let is_own = *other == id && unfinished.original.path == copy.original.path;
+                    is_only &= is_own;
+                    same.push((*other, index));
                 }
             }
         }
-        self.save_entries(&others);
-        others.is_empty()
+        if is_only {
+            return true;
+        }
+        // Also the own one: a transfer can be looked at more than once.
+        for (id, index) in &same {
+            if let Some(entry) = self.entries.get_mut(id) {
+                entry.saved.unfinished[*index].mark = None;
+            }
+        }
+        let ids: Vec<_> = same.into_iter().map(|(id, _)| id).collect();
+        self.save_entries(&ids);
+        false
     }
 
     /// Notes a copied file. Returns whether that is saved.
@@ -1523,7 +1545,12 @@ impl Board {
     /// An unfinished copy is gone, or has to stay as it is.
     pub(super) fn forget_unfinished(&mut self, id: u64, copies: &[Unfinished]) {
         if let Some(entry) = self.entry(id) {
-            entry.saved.unfinished.retain(|copy| !copies.contains(copy));
+            // The mark can be gone in the meantime.
+            let is_it = |gone: &Unfinished, copy: &Unfinished| {
+                (&gone.original, &gone.temporary) == (&copy.original, &copy.temporary)
+            };
+            let unfinished = &mut entry.saved.unfinished;
+            unfinished.retain(|copy| !copies.iter().any(|gone| is_it(gone, copy)));
         }
     }
 
