@@ -72,8 +72,14 @@ struct BrowserToolbar: ToolbarContent {
 
 struct BrowserCommands: Commands {
     let browser: BrowserModel
+    @Environment(\.openWindow) private var openWindow
+
+    static let mainWindow = "main"
 
     var body: some Commands {
+        // For the parts of the app that aren't views. The menus also exist while no window is
+        // open. It has to be here: SwiftUI never looks at commands without any menu items.
+        let _ = browser.openWindow = { [openWindow] in openWindow(id: Self.mainWindow) }
         let pane = browser.pane
         SidebarCommands()
         CommandGroup(replacing: .newItem) {

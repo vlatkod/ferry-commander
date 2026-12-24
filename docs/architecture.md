@@ -434,8 +434,8 @@ given, the notices appear in the main window.
 **The menu bar item** (`macos/Tether/MenuBar/`) works without the main window. So closing the
 window doesn't quit the app any more, and the devices and the queue are followed from the start.
 What needs the window opens it: the list of transfers, importing, and a phone that couldn't be
-ejected. If a question waits there, only that is shown. `WindowOpener` hands SwiftUI's action
-for opening the window to the rest of the app.
+ejected. If a question waits there, only that is shown. `BrowserCommands` hands SwiftUI's
+action for opening the window to the rest of the app.
 
 **Between panes**, F5 copies and F6 moves the selection to the folder of the other pane. The
 queue copies between a phone and the Mac and nothing else, so with two phones or two folders on
