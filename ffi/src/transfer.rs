@@ -89,13 +89,7 @@ impl From<NewTransfer> for Route {
                     EntryKind::File { size } => tether_core::EntryKind::File { size },
                     EntryKind::Folder => tether_core::EntryKind::Folder,
                 },
-                modified: modified.map(|date| {
-                    tether_core::DateTime::new(
-                        (date.year, date.month, date.day),
-                        (date.hour, date.minute, date.second),
-                        date.utc_offset_minutes,
-                    )
-                }),
+                modified: modified.map(Into::into),
                 into: folder.into(),
             },
             NewTransfer::ToDevice { original, folder } => Self::ToDevice {

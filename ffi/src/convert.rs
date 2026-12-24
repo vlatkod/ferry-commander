@@ -93,15 +93,31 @@ impl From<tether_core::Entry> for FolderEntry {
                 tether_core::EntryKind::File { size } => EntryKind::File { size },
                 tether_core::EntryKind::Folder => EntryKind::Folder,
             },
-            modified: entry.modified.map(|date| DeviceDate {
-                year: date.year,
-                month: date.month,
-                day: date.day,
-                hour: date.hour,
-                minute: date.minute,
-                second: date.second,
-                utc_offset_minutes: date.utc_offset_minutes,
-            }),
+            modified: entry.modified.map(Into::into),
         }
+    }
+}
+
+impl From<tether_core::DateTime> for DeviceDate {
+    fn from(date: tether_core::DateTime) -> Self {
+        Self {
+            year: date.year,
+            month: date.month,
+            day: date.day,
+            hour: date.hour,
+            minute: date.minute,
+            second: date.second,
+            utc_offset_minutes: date.utc_offset_minutes,
+        }
+    }
+}
+
+impl From<DeviceDate> for tether_core::DateTime {
+    fn from(date: DeviceDate) -> Self {
+        Self::new(
+            (date.year, date.month, date.day),
+            (date.hour, date.minute, date.second),
+            date.utc_offset_minutes,
+        )
     }
 }

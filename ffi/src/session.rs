@@ -56,6 +56,10 @@ impl CoreSession {
         }
     }
 
+    pub(crate) fn session(&self) -> &Arc<Session> {
+        &self.session
+    }
+
     async fn read<T, F>(
         &self,
         cancellation: &CoreCancellation,

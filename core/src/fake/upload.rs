@@ -158,6 +158,10 @@ impl FakeUpload {
 }
 
 impl Upload for FakeUpload {
+    fn holds_device(&self) -> bool {
+        self.in_one_piece
+    }
+
     fn write(&mut self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), SendError>> {
         Box::pin(async move {
             self.step().await?;

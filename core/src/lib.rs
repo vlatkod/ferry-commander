@@ -40,6 +40,7 @@ mod moving;
 mod name;
 mod path;
 mod preview;
+mod previews;
 mod pull;
 mod push;
 mod queue;
@@ -47,6 +48,7 @@ mod session;
 #[cfg(feature = "stand-ins")]
 mod stand_in;
 mod steps;
+mod traffic;
 mod transport;
 mod usb;
 mod watch;
@@ -61,6 +63,10 @@ pub use moving::KeptReason;
 pub use name::{NameError, check_name, device_name_key, mac_name_key};
 pub use path::DevicePath;
 pub use preview::{Planned, PreviewedPull, PreviewedPush, PullPreview, PushPreview, SpaceNeeded};
+pub use previews::{
+    Preview, PreviewError, PreviewFile, PreviewLack, PreviewRequest, PreviewSnapshot,
+    PreviewSource, PreviewState, Previews, Wanted,
+};
 pub use pull::{
     FileResult, IncompleteFolder, OnConflict, Progress, PullError, PullReport, PullRequest,
     PulledFile, Stop, VerifiedCopy,

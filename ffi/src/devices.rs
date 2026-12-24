@@ -6,9 +6,10 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use futures_util::stream::{self, AbortHandle, Abortable, BoxStream};
 use futures_util::{StreamExt, lock};
-use tether_core::{DeviceManager, DeviceWatch, Session};
+use tether_core::{DeviceManager, DeviceWatch, Previews, Session};
 
 use crate::error::DeviceError;
+use crate::preview::CorePreviews;
 use crate::queue::{self, CoreQueue, MacFolders};
 use crate::requests::{DropElsewhere, Requests, Turns};
 use crate::session::CoreSession;
@@ -25,6 +26,8 @@ pub struct CoreDevices {
     /// The one queue of the app, once it was opened. Kept until the app is gone, so that
     /// `shut_down` can always wait for it.
     queue: Arc<Mutex<Option<Arc<queue::Inner>>>>,
+    /// The previews of the app, once they were asked for.
+    previews: Mutex<Option<Arc<Previews>>>,
     /// The queue of requests of each open session. The core returns the same session every time.
     turns: Mutex<Vec<(Weak<Session>, Arc<Turns>)>>,
 }
@@ -91,6 +94,7 @@ impl CoreDevices {
             requests: Arc::default(),
             watch: Mutex::default(),
             queue: Arc::default(),
+            previews: Mutex::default(),
             turns: Mutex::default(),
         }
     }
@@ -147,6 +151,20 @@ impl CoreDevices {
             CoreQueue::new(queue)
         });
         opened.await?
+    }
+
+    /// The previews of the app. `folder` is its folder for caches. The first call decides
+    /// which one is used. Nothing is loaded any more once the app quits.
+    #[must_use]
+    #[expect(clippy::needless_pass_by_value, reason = "Swift passes a copy anyway")]
+    pub fn previews(&self, folder: String) -> CorePreviews {
+        let mut current = queue::lock(&self.previews);
+        let previews = current.get_or_insert_with(|| Arc::new(Previews::new(folder.as_ref())));
+        // Asked under the lock, so that `shut_down` can't miss new ones.
+        if self.requests.is_quitting() {
+            previews.stop();
+        }
+        CorePreviews::new(Arc::clone(previews), Arc::clone(&self.requests))
     }
 
     /// Checks all devices now, for "Try Again". Returns the number that the `checks`
@@ -206,6 +224,11 @@ impl CoreDevices {
         let mut finish = Box::pin(self.requests.finish());
         // Polled once, so that nothing can begin from here on.
         let finished = futures_util::poll!(&mut finish);
+        // Previews come before the copies, because they need only a moment.
+        let previews = queue::lock(&self.previews).clone();
+        if let Some(previews) = &previews {
+            previews.stop();
+        }
         self.finish_queue().await;
         let watch = self
             .watch
@@ -221,6 +244,9 @@ impl CoreDevices {
         }
         // One that was just being opened.
         self.finish_queue().await;
+        if let Some(previews) = previews {
+            previews.stopped().await;
+        }
     }
 }
 
