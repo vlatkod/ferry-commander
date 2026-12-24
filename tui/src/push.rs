@@ -19,6 +19,7 @@ use crate::progress::{Amount, Meter};
 use crate::pull::plan;
 use crate::reason::{End, Reason};
 use crate::report::{Kind, Outcome, Record, Report};
+use crate::wait::Meant;
 use crate::{CopyOptions, OnTaken, Terminal, wait};
 
 /// One file or folder that the user has named.
@@ -107,7 +108,7 @@ pub async fn run(
     let mut connector = Connector::new(manager);
     let result = async {
         let wait = options.common.wait;
-        let phone = wait::repeat(manager, Some(target), wait, terminal, async || {
+        let phone = wait::repeat(manager, Meant::Paths(target), wait, terminal, async || {
             connector.connect(target).await
         });
         let phone = phone.await?;

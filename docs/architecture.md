@@ -226,7 +226,7 @@ A dry run uses the same previews. They decide with the functions that the copy i
 uses, and tests compare the two.
 
 `tether import` calls `ImportHistory::find_new` and `Session::import`, see
-[Importing photos](#importing-photos). It names no phone, so it takes the only one that is
+[Importing photos](#importing-photos). Without `--phone` it takes the only phone that is
 connected and refuses to guess between two. `main` alone knows where the history is, and
 passes the folder in: the example below takes it from a variable and has no default, so no
 test can touch the history of whoever runs it.

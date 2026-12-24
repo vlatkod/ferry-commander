@@ -60,6 +60,10 @@ struct Setup {
     has_twin: bool,
     /// Files that the phone can't describe, as paths on the storage.
     undescribable: &'static [&'static str],
+    /// A second phone, called "Tablet".
+    tablet: Option<TempDir>,
+    /// "Pixel" is only connected after a line on the standard input.
+    is_late: bool,
 }
 
 const MIB: u64 = 1024 * 1024;
@@ -75,6 +79,8 @@ fn setup() -> Setup {
         can_rename: true,
         has_twin: false,
         undescribable: &[],
+        tablet: None,
+        is_late: false,
     }
 }
 
@@ -95,6 +101,7 @@ impl Setup {
                 "serial": serial,
                 "can_rename": self.can_rename,
                 "undescribable": self.undescribable,
+                "late": self.is_late,
                 "storages": [
                     { "name": "Internal", "folder": self.phone.path(), "capacity": self.capacity },
                     { "name": "SD card", "folder": self.card.path(), "capacity": self.capacity },
@@ -104,6 +111,14 @@ impl Setup {
         let mut phones = vec![phone("one")];
         if self.has_twin {
             phones.push(phone("two"));
+        }
+        if let Some(folder) = &self.tablet {
+            phones.push(json!({
+                "name": "Tablet",
+                "serial": "tablet",
+                "can_rename": true,
+                "storages": [{ "name": "Internal", "folder": folder.path(), "capacity": MIB }],
+            }));
         }
         let mut command = Command::new(program());
         command
@@ -1143,43 +1158,75 @@ fn a_dry_run_of_an_import_writes_nothing() {
 /// The key test of the import.
 #[test]
 fn a_file_that_fails_is_the_only_one_offered_again() {
-    let setup = setup();
-    for day in 1..=10 {
-        photo(&setup.phone(&format!("DCIM/{day:02}.jpg")), "photo", day);
+    for is_link in [false, true] {
+        let setup = setup();
+        for day in 1..=10 {
+            photo(&setup.phone(&format!("DCIM/{day:02}.jpg")), "photo", day);
+        }
+        // Something that has the name of the folder for the fifth day.
+        let blocker = setup.mac("to/2026-07-05");
+        if is_link {
+            fs::create_dir_all(setup.mac("elsewhere")).unwrap();
+            fs::create_dir(setup.mac("to")).unwrap();
+            symlink(setup.mac("elsewhere"), &blocker).unwrap();
+        } else {
+            write(&blocker, "in the way");
+        }
+
+        let args = ["import", "--to", "to", "--by-day", "--json"];
+        let dry = [&args[..], &["--dry-run"]].concat();
+        let (lines, summary) = imported(&setup.run(&dry).expect(1));
+        assert_eq!(
+            (&summary["copied"], &summary["failed"]),
+            (&json!(9), &json!(1))
+        );
+        assert_eq!(
+            (
+                &lines[4]["result"],
+                &lines[4]["reason"],
+                &lines[4]["target"]
+            ),
+            (&json!("would_fail"), &json!("name_taken"), &Value::Null)
+        );
+
+        let ran = setup.run(args).expect(1);
+        let (lines, summary) = imported(&ran);
+        assert_eq!(
+            (&summary["copied"], &summary["failed"]),
+            (&json!(9), &json!(1))
+        );
+        assert_eq!(
+            (
+                &lines[4]["result"],
+                &lines[4]["remembered"],
+                &lines[4]["target"]
+            ),
+            (&json!("failed"), &json!(false), &Value::Null)
+        );
+        assert_eq!(
+            lines[3],
+            json!({
+                "name": "04.jpg", "type": "file", "bytes": 5, "source": "/DCIM/04.jpg",
+                "target": "to/2026-07-04/04.jpg", "result": "copied", "reason": null,
+                "message": null, "remembered": true,
+            })
+        );
+        assert!(ran.err.starts_with("error: /DCIM/05.jpg: "), "{ran:?}");
+        if is_link {
+            assert_eq!(names(&setup.mac("elsewhere")), [""; 0]);
+        }
+
+        fs::remove_file(&blocker).unwrap();
+        for (extra, result) in [(&dry[..], "would_copy"), (&args[..], "copied")] {
+            let (lines, summary) = imported(&setup.run(extra).expect(0));
+            assert_eq!(lines.len(), 1);
+            assert_eq!(
+                (&lines[0]["source"], &lines[0]["result"]),
+                (&json!("/DCIM/05.jpg"), &json!(result))
+            );
+            assert_eq!(summary["already_imported"], 9);
+        }
     }
-    // Something that has the name of the folder for the fifth day.
-    write(&setup.mac("to/2026-07-05"), "in the way");
-
-    let args = ["import", "--to", "to", "--by-day", "--json"];
-    let ran = setup.run(args).expect(1);
-    let (lines, summary) = imported(&ran);
-    assert_eq!(
-        (&summary["copied"], &summary["failed"]),
-        (&json!(9), &json!(1))
-    );
-    assert_eq!(
-        (
-            &lines[4]["result"],
-            &lines[4]["remembered"],
-            &lines[4]["target"]
-        ),
-        (&json!("failed"), &json!(false), &Value::Null)
-    );
-    assert_eq!(
-        lines[3],
-        json!({
-            "name": "04.jpg", "type": "file", "bytes": 5, "source": "/DCIM/04.jpg",
-            "target": "to/2026-07-04/04.jpg", "result": "copied", "reason": null,
-            "message": null, "remembered": true,
-        })
-    );
-    assert!(ran.err.starts_with("error: /DCIM/05.jpg: "), "{ran:?}");
-
-    fs::remove_file(setup.mac("to/2026-07-05")).unwrap();
-    let (lines, summary) = imported(&setup.run(args).expect(0));
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["source"], "/DCIM/05.jpg");
-    assert_eq!(summary["already_imported"], 9);
 }
 
 #[test]
@@ -1283,4 +1330,74 @@ fn an_import_never_says_that_it_got_everything_from_a_folder_it_could_not_read()
     // Also if nothing is new in what could be read.
     let ran = setup.run(["import", "--to", "to"]).expect(1);
     assert!(!ran.err.contains("Nothing new"), "{ran:?}");
+}
+
+#[test]
+fn import_takes_the_phone_that_is_named_if_several_are_connected() {
+    let tablet = tempfile::tempdir().unwrap();
+    photo(&tablet.path().join("DCIM/tablet.jpg"), "tablet", 1);
+    let setup = Setup {
+        tablet: Some(tablet),
+        ..setup()
+    };
+    photo(&setup.phone("DCIM/pixel.jpg"), "pixel", 1);
+    fs::create_dir(setup.mac("to")).unwrap();
+    let import = |phone: &str| setup.run(["import", "--to", "to", "--phone", phone]);
+
+    let ran = setup.run(["import", "--to", "to"]).expect(2);
+    assert!(ran.err.contains("Add --phone"), "{ran:?}");
+    let ran = import("Nokia").expect(3);
+    assert!(ran.err.contains("“Nokia” is not connected"), "{ran:?}");
+    assert_eq!(names(&setup.mac("to")), [""; 0]);
+
+    import("Tablet").expect(0);
+    assert_eq!(names(&setup.mac("to")), ["tablet.jpg"]);
+    let devices = setup.run(["devices", "--json"]).expect(0).lines();
+    let pixel = devices.iter().find(|line| line["name"] == "Pixel").unwrap();
+    import(pixel["id"].as_str().unwrap()).expect(0);
+    assert_eq!(names(&setup.mac("to")), ["pixel.jpg", "tablet.jpg"]);
+
+    // Two phones with the same name.
+    let twins = Setup {
+        has_twin: true,
+        ..self::setup()
+    };
+    fs::create_dir(twins.mac("to")).unwrap();
+    let ran = twins.run(["import", "--to", "to", "--phone", "Pixel"]);
+    assert!(ran.expect(2).err.contains("Use the ID"));
+}
+
+#[test]
+fn import_waits_for_a_phone_and_goes_on_once_it_is_connected() {
+    for named in [false, true] {
+        let tablet = tempfile::tempdir().unwrap();
+        photo(&tablet.path().join("DCIM/tablet.jpg"), "tablet", 1);
+        let setup = Setup {
+            is_late: true,
+            // It is there all along, and isn't the one that is meant.
+            tablet: named.then_some(tablet),
+            ..setup()
+        };
+        photo(&setup.phone("DCIM/pixel.jpg"), "pixel", 1);
+        fs::create_dir(setup.mac("to")).unwrap();
+        let mut args = vec!["import", "--to", "to", "--wait"];
+        if named {
+            args.extend(["--phone", "Pixel"]);
+        }
+
+        let mut command = setup.command(args);
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        let mut waiting = Held {
+            err: BufReader::new(child.stderr.take().unwrap()),
+            child,
+        };
+        waiting.wait_for("Waiting for a phone");
+        waiting.say("connect");
+        waiting.finish().expect(0);
+        assert_eq!(names(&setup.mac("to")), ["pixel.jpg"]);
+    }
 }

@@ -4,7 +4,7 @@
 
 //! `tether import`
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -19,6 +19,7 @@ use crate::progress::Meter;
 use crate::reason::{Reason, no_space};
 use crate::report::{ImportTotals, Kind, Outcome, Record, Report};
 use crate::text::{self, printable};
+use crate::wait::Meant;
 use crate::{ImportOptions, Terminal, copy, pull, wait};
 
 /// `support` is the folder "Application Support" of the user, where the history is.
@@ -40,8 +41,10 @@ pub async fn run(
     let mut connector = Connector::new(manager);
     let result = async {
         let wait = options.common.wait;
-        let phone = wait::repeat(manager, None, wait, terminal, async || {
-            connector.connect_only().await
+        let phone = options.phone.as_deref();
+        let meant = phone.map_or(Meant::Any, Meant::Phone);
+        let phone = wait::repeat(manager, meant, wait, terminal, async || {
+            connector.connect_only(phone).await
         });
         let phone = phone.await?;
         import(&phone, &history, &into, options, terminal).await
@@ -216,10 +219,24 @@ fn record(
 fn foretell(plan: &ImportPlan, options: &ImportOptions) -> Vec<Record> {
     // Names that earlier files of this import will have.
     let mut taken = HashSet::new();
+    // For each day, whether something that isn't a folder has the name of its folder.
+    let mut blocked = HashMap::new();
     let records = plan.items().iter().map(|item| {
         let mut record = line(item, Outcome::WouldCopy);
         let mut target = options.to.clone();
-        target.extend(item.day.as_deref().filter(|_| options.by_day));
+        if let Some(day) = item.day.as_deref().filter(|_| options.by_day) {
+            target.push(day);
+            // A link counts too: the copy doesn't follow it.
+            let is_blocked = *blocked.entry(day).or_insert_with(|| {
+                let found = target.symlink_metadata();
+                found.is_ok_and(|found| !found.is_dir())
+            });
+            if is_blocked {
+                record.result = Outcome::WouldFail;
+                record.reason = Some(Reason::in_the_way());
+                return record;
+            }
+        }
         target.push(&record.name);
         let is_new = taken.insert(mac_name_key(&target.to_string_lossy()));
         if is_new && target.symlink_metadata().is_err() {

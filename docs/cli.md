@@ -19,7 +19,8 @@ All of them accept these options:
 | `--wait` | Waits for a phone to be connected or unlocked. Without it, commands never wait. |
 
 `tether devices --wait` ends as soon as one phone is ready, and `tether import --wait`
-waits for the phone that it imports from. The other commands wait
+waits for the phone that it imports from: the one named with `--phone`, or else the one
+that is connected. The other commands wait
 for the phone in the path, and leave other phones alone. None of them waits for another
 app to let go of a phone. `pull`, `push` and `import` only wait before they begin: if the
 phone is unplugged during a copy, they end.
@@ -158,11 +159,14 @@ ever deleted or changed on the phone, and no command does that.
 | Option | Does |
 | --- | --- |
 | `--to <Mac folder>` | Where the copies go. The folder must exist. Needed |
+| `--phone <name or ID>` | The phone to import from, as shown by `tether devices` |
 | `--by-day` | Makes a folder in it for each day, such as `2026-07-01` |
 | `--dry-run` | Says what would be copied, and the free space. Nothing is written, not even the history |
 
-- **One phone** must be connected. With more than one, the command ends with code 2, also
-  if only one of them can be used.
+- **Which phone:** if only one is connected, `--phone` isn't needed. With more than one, the
+  command ends with code 2 without it, also if only one of them can be used. Names and IDs
+  match as in [phone paths](#phone-paths), without a storage: the camera folders of all
+  storages are searched.
 - **The camera folder** is `DCIM` with everything in it, on every storage. Hidden files are
   left out. A file that belongs to a photo by its name, such as `IMG_1.xmp`, comes along.
 - **Nothing on the Mac is replaced.** If a name is taken, the copy gets a number, such as
@@ -345,7 +349,7 @@ place of what isn't text. Such a file is never copied.
 | --- | --- |
 | 0 | Everything worked, including skipped files |
 | 1 | Some files failed, or the command failed for a reason not listed here, such as a folder that doesn't exist or an import history that can't be used, also while another app holds it |
-| 2 | Wrong command or option, a phone path that is invalid or matches several phones, or `import` with more than one phone connected |
+| 2 | Wrong command or option, a phone path that is invalid or matches several phones, or `import` with several phones connected and none or several of them meant |
 | 3 | No phone found, or not the one in the path, or it was unplugged |
 | 4 | Phone locked or not ready |
 | 5 | Phone in use by another app or another `tether` command |

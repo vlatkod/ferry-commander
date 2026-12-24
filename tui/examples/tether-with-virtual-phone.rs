@@ -11,6 +11,8 @@
 //! - `unplug` takes away all phones.
 //! - `go` lets the copy continue.
 //!
+//! A phone that is `late` is only connected after a line on the standard input.
+//!
 //! The import history is kept in `TETHER_TEST_SUPPORT`. Without it, `import` fails: these
 //! tests must never write to the history of whoever runs them.
 
@@ -33,6 +35,8 @@ struct Phone {
     /// Files that the phone can't describe, as paths on the storage.
     #[serde(default)]
     undescribable: Vec<String>,
+    #[serde(default)]
+    late: bool,
 }
 
 #[derive(Deserialize)]
@@ -76,7 +80,15 @@ fn main() -> ExitCode {
         }
     };
     let serials: Vec<_> = phones.iter().map(|phone| phone.serial.clone()).collect();
+    let (late, phones): (Vec<_>, Vec<_>) = phones.into_iter().partition(|phone| phone.late);
     let phones: Vec<_> = phones.into_iter().map(Phone::connect).collect();
+    if !late.is_empty() {
+        std::thread::spawn(move || {
+            if std::io::stdin().read_line(&mut String::new()).is_ok() {
+                late.into_iter().map(Phone::connect).for_each(drop);
+            }
+        });
+    }
 
     let mut holds = std::env::var_os("TETHER_TEST_HOLD").is_some();
     let mut on_progress = |progress: Progress| {

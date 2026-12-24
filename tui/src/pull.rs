@@ -19,6 +19,7 @@ use crate::progress::Meter;
 use crate::reason::Reason;
 use crate::report::{Kind, Outcome, Record, Report};
 use crate::text::printable;
+use crate::wait::Meant;
 use crate::{CopyOptions, OnTaken, Terminal, wait};
 
 pub async fn run(
@@ -32,7 +33,7 @@ pub async fn run(
     let mut connector = Connector::new(manager);
     let result = async {
         let wait = options.common.wait;
-        let phone = wait::repeat(manager, Some(sources), wait, terminal, async || {
+        let phone = wait::repeat(manager, Meant::Paths(sources), wait, terminal, async || {
             connector.connect(sources).await
         });
         let phone = phone.await?;

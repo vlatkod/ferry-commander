@@ -30,6 +30,7 @@ use tether_core::{Device, DeviceManager, DeviceStatus, Progress};
 
 use failure::Failure;
 use interrupt::Interrupt;
+use wait::Meant;
 
 /// Move files between Android and Mac over USB.
 #[derive(Parser)]
@@ -93,9 +94,11 @@ Examples:
       Copies the new photos and videos, into a folder for each day
   tether import --to ~/Pictures/Tether --dry-run
       Only says what would be copied
+  tether import --to ~/Pictures/Tether --phone \"Pixel 9 Pro\"
+      Takes them from this phone, if several are connected
 
 Copies what is in the camera folder (DCIM) of the connected phone and wasn't imported
-before. Connect only one phone. Nothing is ever deleted or changed on the phone, and no
+before. With more than one phone connected, name one with --phone. Nothing is ever deleted or changed on the phone, and no
 file on the Mac is replaced: if a name is taken, the copy gets a number.
 
 The terminal app and the Homebrew version of Tether for Mac share one import history, so
@@ -104,7 +107,7 @@ a photo isn't offered twice. The App Store version keeps its own.
 Exit codes:
     0  Everything new was imported, or there was nothing new
     1  Something was not imported, or the import history can't be used
-    2  Wrong command or option, or more than one phone is connected
+    2  Wrong command or option, or it isn't clear which phone is meant
     3  No phone found, or it was disconnected
     4  Phone locked or not ready
     5  Phone in use by another app
@@ -185,6 +188,9 @@ struct ImportOptions {
     /// The folder on the Mac to copy them into. It must exist
     #[arg(long, value_name = "MAC FOLDER")]
     to: PathBuf,
+    /// The phone to import from, by its name or ID. Needed if several are connected
+    #[arg(long, value_name = "NAME OR ID")]
+    phone: Option<String>,
     /// Make one folder per day
     #[arg(long)]
     by_day: bool,
@@ -340,7 +346,7 @@ async fn list_devices(
     options: &Options,
     terminal: &mut Terminal<'_>,
 ) -> Result<(), Failure> {
-    let devices = wait::repeat(manager, None, options.wait, terminal, async || {
+    let devices = wait::repeat(manager, Meant::Any, options.wait, terminal, async || {
         let devices = manager.devices().await;
         let devices = devices.map_err(|error| Failure::from_core(&error, "the phone", None))?;
         let statuses = devices.iter().map(|device| &device.status);
@@ -621,25 +627,21 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         assert_eq!(tether(&["ls", "Late Phone:/"]).0, 3);
 
-        for command in [vec!["ls"], vec!["pull"]] {
-            let mac = tempfile::tempdir().unwrap();
-            let mac = mac.path().to_str().unwrap();
-            let is_pull = command == ["pull"];
-            let target = is_pull.then_some(mac);
-            let args = [
-                command,
-                vec!["--wait", "Late Phone:/"],
-                target.into_iter().collect(),
-            ];
+        let mac = tempfile::tempdir().unwrap();
+        let mac = mac.path().to_str().unwrap();
+        // `import` names the phone here, because other tests have phones too.
+        // `tests/program.rs` waits without a name.
+        for args in [
+            &["ls", "--wait", "Late Phone:/"][..],
+            &["pull", "--wait", "Late Phone:/", mac],
+            &["import", "--wait", "--phone", "Late Phone", "--to", mac],
+        ] {
             let mut phone = None;
-            let (code, _, err) = tether_with(
-                DeviceManager::for_virtual_phones(),
-                &args.concat(),
-                &mut |_| {
+            let (code, _, err) =
+                tether_with(DeviceManager::for_virtual_phones(), args, &mut |_| {
                     let storages: &[(&str, &Path)] = &[("Internal", folder.path())];
                     phone = Some(Phone::connect("Late Phone", "late-1", storages));
-                },
-            );
+                });
             assert_eq!(code, 0, "{err}");
             assert!(err.starts_with(&format!("{}\n", wait::WAITING)), "{err}");
         }
@@ -658,6 +660,7 @@ mod tests {
                 vec!["pull", "--dry-run", "Pixel:/", "/"],
                 vec!["import", "--to", "/"],
                 vec!["import", "--to", "/", "--dry-run"],
+                vec!["import", "--to", "/", "--phone", "Pixel"],
             ] {
                 let phone = DeviceManager::stand_in("Pixel", error.clone());
                 let (found, out, err) = tether_with(phone, &args, &mut |_| panic!("waited"));
@@ -678,6 +681,17 @@ mod tests {
             interrupt.press();
         };
         assert_eq!(tether_with(phone, &args, &mut press).0, 130);
+
+        for args in [
+            &["import", "--wait", "--to", "/"][..],
+            &["import", "--wait", "--to", "/", "--phone", "Pixel"],
+        ] {
+            let phone = DeviceManager::stand_in("Pixel", Error::NotReady);
+            let mut press = |interrupt: &Interrupt| {
+                interrupt.press();
+            };
+            assert_eq!(tether_with(phone, args, &mut press).0, 130);
+        }
     }
 
     #[test]
