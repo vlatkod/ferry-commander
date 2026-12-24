@@ -13,8 +13,22 @@ cd "$(dirname "$0")/../.."
 rm -rf build/release
 for what in homebrew cli app-store; do
   echo
-  echo "== $what"
+  echo "== Build: $what"
   scripts/release/build.sh "$what"
+done
+
+# As on GitHub, where another machine signs.
+echo
+echo "== Pass on"
+temporary=$(mktemp -d "${TMPDIR:-/tmp}/tether.XXXXXX")
+trap 'rm -rf "$temporary"' EXIT
+scripts/release/build.sh pack
+python3 -I scripts/release/release.py unpack build/release/unsigned.tar.gz "$temporary/files"
+export UNSIGNED="$temporary/files/unsigned"
+
+for what in homebrew cli app-store; do
+  echo
+  echo "== Package: $what"
   scripts/release/package.sh "$what"
 done
 

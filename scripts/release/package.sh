@@ -9,14 +9,17 @@
 #   scripts/release/package.sh cli         build/release/downloads/tether-cli-1.2.3.zip
 #   scripts/release/package.sh app-store   build/release/app-store/Tether-1.2.3.pkg
 #
-# Without anything else this is a dry run: signed for this Mac only and not notarised, so
+# UNSIGNED is the absolute path of the folder that "release.py unpack" has made. What is in it
+# comes from code of other projects, so with keys nearby nothing in there is ever started.
+#
+# Without SIGN this is a dry run: signed for this Mac only and not notarised, so
 # that it needs no keys. With SIGN=release it needs the secrets in docs/releasing.md, and
 # runs only on GitHub: it never touches the keychains of a Mac that somebody uses.
 
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-unsigned=build/release/unsigned
+unsigned=${UNSIGNED:-}
 downloads=build/release/downloads
 
 fail() {
@@ -28,18 +31,25 @@ what=${1:-}
 sign=${SIGN:-dry-run}
 [[ $sign == dry-run || $sign == release ]] || fail "SIGN can only be release."
 [[ $sign == dry-run || ${GITHUB_ACTIONS:-} == true ]] || fail "SIGN=release works only on GitHub."
+[[ $unsigned == /* && -d $unsigned ]] || fail "UNSIGNED has to be the folder with the build."
+case "$(cd "$unsigned" && pwd -P)/" in
+  "$(pwd -P)"/*) fail "UNSIGNED must not be in the folder with the scripts." ;;
+esac
 versions=$(python3 -I scripts/release/release.py info)
 read -r version marketing number <<<"$versions"
+bundle=$(sed -n 's/^PRODUCT_BUNDLE_IDENTIFIER = //p' macos/Config/Shared.xcconfig)
 
-temporary=$(mktemp -d)
+# Without a pattern, mktemp ignores TMPDIR.
+temporary=$(mktemp -d "${TMPDIR:-/tmp}/tether.XXXXXX")
 keychain="$temporary/release.keychain-db"
 mounted=
+delete_keychain() {
+  [[ ! -f $keychain ]] || security delete-keychain "$keychain"
+}
 clean_up() {
   local result=$?
   [[ -z $mounted ]] || hdiutil detach -quiet -force "$mounted" || true
-  if [[ -f $keychain ]]; then
-    security delete-keychain "$keychain" || result=1
-  fi
+  delete_keychain || result=1
   rm -rf "$temporary"
   exit "$result"
 }
@@ -134,8 +144,18 @@ check_hardened() {
   [[ $details == *"(adhoc,runtime)"* || $details == *"(runtime)"* ]] || fail "$1 has no hardened runtime."
 }
 
+# copy_app <version> <folder>
 copy_app() {
-  ditto "$unsigned/Tether-$1.xcarchive/Products/Applications/Tether.app" "$2/Tether.app"
+  local key expected
+  ditto "$unsigned/$1/Tether.app" "$2/Tether.app"
+  while read -r key expected; do
+    [[ $(plutil -extract "$key" raw "$2/Tether.app/Contents/Info.plist") == "$expected" ]] ||
+      fail "$key in Info.plist is not $expected."
+  done <<END
+CFBundleIdentifier $bundle
+CFBundleShortVersionString $marketing
+CFBundleVersion $number
+END
 }
 
 homebrew() {
@@ -146,7 +166,7 @@ homebrew() {
     connect_key
   fi
   mkdir -p "$disk" "$downloads"
-  copy_app Homebrew "$disk"
+  copy_app homebrew "$disk"
   sign_code "$certificate" "$disk/Tether.app" --options runtime
   check_hardened "$disk/Tether.app"
   # First the app, so that it carries its own proof after it is copied out of the disk image.
@@ -161,7 +181,7 @@ homebrew() {
     ((try < 3)) || fail "the disk image could not be made."
     sleep 5
   done
-  sign_code "$certificate" "$dmg" --identifier io.github.vlatkod.tether.dmg
+  sign_code "$certificate" "$dmg" --identifier "$bundle.dmg"
   notarise "$dmg"
   staple "$dmg"
 
@@ -171,8 +191,6 @@ homebrew() {
   mounted="$temporary/mounted"
   codesign --verify --strict "$mounted/Tether.app"
   [[ $sign == dry-run ]] || xcrun stapler validate "$mounted/Tether.app"
-  [[ $(plutil -extract CFBundleShortVersionString raw "$mounted/Tether.app/Contents/Info.plist") == "$marketing" ]] ||
-    fail "the disk image has another version."
   hdiutil detach -quiet "$mounted"
   mounted=
   echo "$dmg"
@@ -190,7 +208,7 @@ cli() {
   folder="$temporary/$name"
   mkdir -p "$folder" "$downloads"
   cp "$unsigned/tether" LICENSE "$folder/"
-  sign_code "$certificate" "$folder/tether" --options runtime --identifier io.github.vlatkod.tether-cli
+  sign_code "$certificate" "$folder/tether" --options runtime --identifier "$bundle-cli"
   check_hardened "$folder/tether"
   rm -f "$zip"
   ditto -c -k --norsrc --noextattr --keepParent "$folder" "$zip"
@@ -200,11 +218,11 @@ cli() {
   mkdir "$temporary/unpacked"
   ditto -x -k "$zip" "$temporary/unpacked"
   codesign --verify --strict "$temporary/unpacked/$name/tether"
-  local processor
-  for processor in arm64 x86_64; do
-    [[ $(arch "-$processor" "$temporary/unpacked/$name/tether" --version) == "tether $version" ]] ||
-      fail "the program for $processor doesn't start, or has another version."
-  done
+  # build.sh has started it, for both processors. Here that would be next to the keys.
+  if [[ $sign == dry-run ]]; then
+    [[ $("$temporary/unpacked/$name/tether" --version) == "tether $version" ]] ||
+      fail "the packed program doesn't start, or has another version."
+  fi
   echo "$zip"
 }
 
@@ -213,19 +231,18 @@ app_store() {
   local package="$folder/Tether-$version.pkg" app="$temporary/Tether.app"
   local entitlements="$temporary/app.entitlements" with=()
   cp macos/Config/AppStore.entitlements "$entitlements"
-  copy_app AppStore "$temporary"
+  copy_app app-store "$temporary"
   if [[ $sign == release ]]; then
     import_certificates APP_STORE_CERTIFICATES APP_STORE_CERTIFICATES_PASSWORD
     certificate=$(identity "Apple Distribution")
     installer=$(identity "3rd Party Mac Developer Installer")
     connect_key
     secret APP_STORE_PROVISIONING_PROFILE
-    local profile="$app/Contents/embedded.provisionprofile" facts="$temporary/profile.plist" team bundle
+    local profile="$app/Contents/embedded.provisionprofile" facts="$temporary/profile.plist" team
     base64 --decode <<<"$APP_STORE_PROVISIONING_PROFILE" >"$profile"
     unset APP_STORE_PROVISIONING_PROFILE
     security cms -D -i "$profile" >"$facts"
     team=$(plutil -extract TeamIdentifier.0 raw "$facts")
-    bundle=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")
     [[ $(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$facts") == "$team.$bundle" ]] ||
       fail "the provisioning profile is not for $bundle."
     # Xcode adds these two. TestFlight needs them.
@@ -243,9 +260,13 @@ app_store() {
   local packed
   packed=$(find "$temporary/expanded" -type d -name Tether.app -prune)
   codesign --verify --strict "$packed"
-  macos/check-app-store.sh "$packed" "$unsigned/Tether-Homebrew.xcarchive/Products/Applications/Tether.app"
+  macos/check-app-store.sh "$packed" "$unsigned/homebrew/Tether.app"
   echo "$package (build $number)"
-  if [[ $sign == release ]]; then python3 -I scripts/release/release.py upload "$package"; fi
+  if [[ $sign == release ]]; then
+    # The upload needs only the API key.
+    delete_keychain
+    python3 -I scripts/release/release.py upload "$package"
+  fi
 }
 
 case $what in

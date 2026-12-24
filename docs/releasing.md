@@ -122,6 +122,15 @@ versions keep working.
    usually needs a few minutes for each of the three files, but it can take longer.
 8. **Look at the result:** install both with Homebrew. In App Store Connect, wait until the
    build is processed and submit it for review.
+9. **Keep the crash symbols.** Without them, crash reports of this version can't be read, and
+   they can't be made again. App Store Connect doesn't get them, and GitHub deletes them after
+   90 days. Download the artifact `symbols` of the run, and keep it together with the version
+   for as long as people use it, for example next to your certificates. The number of the run
+   is in its address:
+
+   ```sh
+   gh run download 1234567890 --repo vlatkod/tether-commander --name symbols --dir symbols-1.2.3
+   ```
 
 For the first release, also turn on the commands in `site/config.js`.
 
@@ -173,7 +182,7 @@ ever replaced:
 | While uploading to the GitHub Release | The release was still a draft that only you can see. Its files are replaced, then it is published |
 | After the release was published | It stays as it is, also if everything runs again and the new files differ |
 | While updating the tap | A file that is right already is left alone. The other one is updated |
-| While uploading to the App Store | If App Store Connect has this build, nothing is uploaded. Otherwise it is |
+| While uploading to the App Store | If App Store Connect has this build, nothing is uploaded. Otherwise it is. The job ends only when the build is listed there, which can take half an hour |
 | While starting the website | Run the job again, or the workflow Pages on `main` |
 
 The job for the tap waits for the release and fails together with it. That is normal.
@@ -182,8 +191,9 @@ An old release that is run again after a newer one came out never becomes the la
 never changes the tap or the App Store.
 
 **If the code has to change,** or Apple refuses a build for good, release a new version.
-Don't move a tag: the workflow refuses it once the release has begun. If nothing was
-published, delete the draft.
+Don't move a tag. The workflow stops if the tag no longer points to the commit it began with:
+before it publishes, before it changes the tap and before it uploads to the App Store. If
+nothing was published, delete the draft.
 
 **If a published version is harmful,** release a corrected one as soon as possible. Until
 then, revert the last commits in the tap by hand and mark the older GitHub Release as the
@@ -212,7 +222,9 @@ without secrets. Do that before the first tag.
 - The secrets are in the environment, so no job gets them before you approve, and none that
   was not started by a tag `v…`. Pull requests never get them.
 - The jobs that build run code of many other projects. They have no secrets. The jobs with
-  secrets only run scripts of this repository and Apple's tools, and compile nothing.
+  secrets run only scripts of this repository and tools of the machine. They compile nothing
+  and never start what was built. They unpack the build outside the folder with the scripts,
+  and `release.py unpack` takes only files with expected names, and no links.
 - Each step gets only the secrets it needs. The certificates are in a keychain with a random
   password, which is deleted also after a failure, like the whole machine.
 - The token of the tap can't change this repository, and the job that publishes the release

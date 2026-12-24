@@ -7,6 +7,7 @@
 docs/releasing.md explains the whole release. The jobs in release.yml run these:
 
   release.py info                  prints the version, the version for macOS and the build number
+  release.py unpack ARCHIVE FOLDER takes what build.sh has built, and nothing else, out of ARCHIVE
   release.py check                 stops unless the tag may be released
   release.py publish DIRECTORY     publishes the downloads as a GitHub Release
   release.py wait                  waits until the release is public
@@ -26,8 +27,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.parse
@@ -43,6 +46,14 @@ FORMULA = "Formula/tether-cli.rb"
 SUMS = "SHA256SUMS"
 # The name of the job in release.yml. A test compares them.
 PUBLISH_JOB = "Publish the GitHub Release"
+# All that build.sh passes on. The names of resources can't begin with a dot.
+UNSIGNED = re.compile(
+    r"unsigned/(?:tether|(?:homebrew|app-store)/Tether\.app/Contents/(?:Info\.plist|PkgInfo"
+    r"|MacOS/Tether|_CodeSignature/CodeResources|Resources(?:/[A-Za-z0-9_-][A-Za-z0-9_. -]*)+))"
+)
+PROGRAMS = {"unsigned/tether"} | {
+    f"unsigned/{kind}/Tether.app/Contents/MacOS/Tether" for kind in ("homebrew", "app-store")
+}
 
 
 class Problem(Exception):
@@ -197,6 +208,7 @@ def render_cask(version, sha256):
   app "Tether.app"
 
   zap trash: [
+    "~/Library/Application Support/io.github.vlatkod.tether",
     "~/Library/Preferences/io.github.vlatkod.tether.plist",
     "~/Library/Saved Application State/io.github.vlatkod.tether.savedState",
   ]
@@ -286,6 +298,35 @@ def download(url):
             time.sleep(10)
 
 
+def poll(question, every, limit=None, sleep=time.sleep):
+    """Asks until there is an answer, at most as often as the limit says.
+
+    A connection can break for a moment. Only the sixth failure in a row counts.
+    """
+    failures = asked = 0
+    while limit is None or asked < limit:
+        try:
+            answer = question()
+        except Problem as problem:
+            failures += 1
+            if failures > 5:
+                raise
+            print(f"Trying again, because of this: {problem}")
+        else:
+            if answer:
+                return answer
+            failures = 0
+        asked += 1
+        sleep(every)
+    return None
+
+
+def check_commit(tag, github, commit):
+    """A tag that was moved meanwhile would show other code than what was built."""
+    if github.call(f"commits/tags/{tag}")["sha"] != commit:
+        raise Problem(f"{tag} was moved to another commit since this release began.")
+
+
 def public_checksums(tag, names, fetch=download):
     """The checksums of the public downloads, once they match the published list."""
     base = f"https://github.com/{REPOSITORY}/releases/download/{tag}/"
@@ -331,6 +372,37 @@ def info():
     print(version, version.marketing, build_number())
 
 
+def unpack(archive, folder):
+    """The archive comes from a job that runs code of other projects, so it can hold anything.
+
+    Only expected names and ordinary files are taken. "tar" would also follow links and
+    replace files elsewhere. What the files contain can't be trusted here either.
+    """
+    folder = Path(folder).resolve()
+    if folder == ROOT or ROOT in folder.parents:
+        raise Problem("The files of the build must stay out of the folder with the scripts.")
+    folder.mkdir()
+    found = set()
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar:
+            if member.isdir():
+                continue
+            if not member.isreg() or not UNSIGNED.fullmatch(member.name):
+                raise Problem(f"The build passed on something unexpected: {member.name!r}")
+            target = folder / member.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # "x" refuses a second file with the same name, also in other letters.
+            try:
+                with target.open("xb") as file:
+                    shutil.copyfileobj(tar.extractfile(member), file)
+            except FileExistsError:
+                raise Problem(f"The build passed on {member.name!r} twice.") from None
+            target.chmod(0o755 if member.name in PROGRAMS else 0o644)
+            found.add(member.name)
+    if not PROGRAMS <= found:
+        raise Problem(f"The build didn't pass on {', '.join(sorted(PROGRAMS - found))}.")
+
+
 def check(tag, github):
     version = parse_tag(tag)
     check_versions(version, *project_versions())
@@ -354,9 +426,7 @@ def check(tag, github):
 def publish(tag, directory, github, commit, fetch=download):
     version = parse_tag(tag)
     names = [dmg_name(version), cli_name(version)]
-    # A tag that was moved meanwhile would show other code than what was built.
-    if github.call(f"commits/tags/{tag}")["sha"] != commit:
-        raise Problem(f"{tag} was moved to another commit since this release began.")
+    check_commit(tag, github, commit)
     releases = github.releases()
     step, release = release_step(tag, [*names, SUMS], releases)
     newest = is_newest_stable(version, releases)
@@ -396,26 +466,29 @@ def wait(tag, github, run_id, attempt, sleep=time.sleep):
     This job is approved together with those that sign. If it started after them, the owner
     would have to approve a second time.
     """
-    while True:
+
+    def question():
         # Drafts are not found by their tag.
         if github.find(f"releases/tags/{tag}"):
-            print(f"{tag} is public.")
-            return
+            return "public"
         pages = github.call(
             f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100", pages=True
         )
-        if publish_job_failed([job for page in pages for job in page["jobs"]]):
-            raise Problem("The release was not published, so the tap stays as it is.")
-        sleep(30)
+        return "failed" if publish_job_failed([j for page in pages for j in page["jobs"]]) else None
+
+    if poll(question, 30, sleep=sleep) == "failed":
+        raise Problem("The release was not published, so the tap stays as it is.")
+    print(f"{tag} is public.")
 
 
-def tap(tag, github, tap_github, fetch=download):
+def tap(tag, github, tap_github, commit, fetch=download):
     version = parse_tag(tag)
     if not is_newest_stable(version, github.releases()):
         print(f"{tag} is not the newest stable version, so the tap stays as it is.")
         return
     dmg, cli = dmg_name(version), cli_name(version)
     sums = public_checksums(tag, [dmg, cli], fetch)
+    check_commit(tag, github, commit)
     for path, text in [
         (CASK, render_cask(version, sums[dmg])),
         (FORMULA, render_formula(version, sums[cli])),
@@ -444,16 +517,23 @@ def app_store_get(token, path, **filters):
             return json.load(response)["data"]
     except urllib.error.HTTPError as error:
         raise Problem(f"App Store Connect refused {path}: {error.code} {error.read().decode()}")
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+        raise Problem(f"App Store Connect doesn't answer: {error}") from error
+
+
+def bundle_identifier():
+    settings = (ROOT / "macos/Config/Shared.xcconfig").read_text()
+    return re.search(r"^PRODUCT_BUNDLE_IDENTIFIER = (\S+)$", settings, re.M)[1]
 
 
 def build_states(marketing, build):
+    """The ID of the app, and what App Store Connect says about its builds with this number."""
     # Lasts 20 minutes at most, so each question gets a new one.
     output = altool("--generate-jwt")
     token = re.search(r"eyJ[\w-]+\.[\w-]+\.[\w-]+", output.stdout + output.stderr)
     if not token:
         raise Problem("altool made no token for App Store Connect. Check the key and its two IDs.")
-    settings = (ROOT / "macos/Config/Shared.xcconfig").read_text()
-    bundle = re.search(r"^PRODUCT_BUNDLE_IDENTIFIER = (\S+)$", settings, re.M)[1]
+    bundle = bundle_identifier()
     apps = app_store_get(token[0], "apps", **{"filter[bundleId]": bundle})
     # Apple's filter also finds longer names that begin the same.
     apps = [app for app in apps if app["attributes"]["bundleId"] == bundle]
@@ -465,7 +545,7 @@ def build_states(marketing, build):
         "filter[preReleaseVersion.version]": marketing,
         "filter[preReleaseVersion.platform]": "MAC_OS",
     })  # fmt: skip
-    return [found["attributes"]["processingState"] for found in builds]
+    return apps[0]["id"], [found["attributes"]["processingState"] for found in builds]
 
 
 def altool(*arguments):
@@ -477,19 +557,36 @@ def altool(*arguments):
     )  # fmt: skip
 
 
-def upload(package, version, build, states=build_states, tool=altool):
-    if build_step(states(version.marketing, build)) == "keep":
+def upload(package, version, build, states=build_states, tool=altool, sleep=time.sleep):
+    app, there = states(version.marketing, build)
+    if build_step(there) == "keep":
         print(f"App Store Connect has {version.marketing} ({build}) already.")
         return
-    result = tool("--upload-app", "-f", package, "-t", "macos")
+    result = tool(
+        "--upload-package", package, "--platform", "macos", "--apple-id", app,
+        "--bundle-id", bundle_identifier(), "--bundle-version", build,
+        "--bundle-short-version-string", version.marketing,
+    )  # fmt: skip
     print(result.stdout, result.stderr, sep="\n")
-    if result.returncode == 0:
+    # altool was seen to end without an error although Apple had refused the file.
+    failed = result.returncode != 0 or re.search(
+        r"\bERROR\b|failed to upload|upload failed", result.stdout + result.stderr, re.I
+    )
+    # Only the list proves that the build has arrived. That takes a few minutes. After a
+    # failure it is asked once, because the answer to a good upload can get lost.
+    there = poll(lambda: states(version.marketing, build)[1], 60, 1 if failed else 30, sleep)
+    if there:
+        build_step(there)
         print(f"Uploaded {version.marketing} ({build}). Submit it for review by hand.")
-    # The upload can have arrived although the answer got lost.
-    elif build_step(states(version.marketing, build)) == "upload":
+    elif failed:
         raise Problem(
             "The upload failed. If Apple says that the build number is used, the build has arrived "
             "but isn't listed yet: wait half an hour and run this job again."
+        )
+    else:
+        raise Problem(
+            "altool reported no error, but App Store Connect doesn't list the build after half an "
+            "hour. Look for an email from Apple, then run this job again. That is safe."
         )
 
 
@@ -512,6 +609,8 @@ def main(arguments):
         return info()
     if command == "render" and len(rest) == 1:
         return render(rest[0])
+    if command == "unpack" and len(rest) == 2:
+        return unpack(*rest)
     if command not in ("check", "publish", "wait", "tap", "upload"):
         raise Problem(__doc__)
     if env["GITHUB_REPOSITORY"] != REPOSITORY:
@@ -524,12 +623,13 @@ def main(arguments):
     if command == "wait" and not rest:
         return wait(tag, github, env["GITHUB_RUN_ID"], env["GITHUB_RUN_ATTEMPT"])
     if command == "tap" and not rest:
-        return tap(tag, github, GitHub(TAP, env["HOMEBREW_TAP_TOKEN"]))
+        return tap(tag, github, GitHub(TAP, env["HOMEBREW_TAP_TOKEN"]), env["GITHUB_SHA"])
     if command == "upload" and len(rest) == 1:
         version = parse_tag(tag)
         if not is_newest_stable(version, github.releases()):
             print(f"{tag} is not the newest stable version, so it isn't uploaded.")
             return None
+        check_commit(tag, github, env["GITHUB_SHA"])
         return upload(rest[0], version, build_number())
     raise Problem(__doc__)
 

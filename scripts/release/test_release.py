@@ -15,9 +15,12 @@ import contextlib
 import hashlib
 import io
 import os
+import plistlib
+import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -308,6 +311,24 @@ class Waiting(Quiet):
             with self.subTest(conclusion), self.assertRaisesRegex(Problem, "not published"):
                 release.wait("v1.2.3", github, 1, 1, self.fail)
 
+    def test_a_connection_that_breaks_for_a_moment(self):
+        def wait(failures):
+            github = FakeGitHub([public("v1.2.3")])
+            answers = iter([Problem("the connection broke")] * failures + [github.all[0]])
+
+            def find(_):
+                answer = next(answers)
+                if isinstance(answer, Problem):
+                    raise answer
+                return answer
+
+            github.find = find
+            release.wait("v1.2.3", github, 1, 1, lambda _: None)
+
+        wait(5)
+        with self.assertRaisesRegex(Problem, "connection broke"):
+            wait(6)
+
     def test_knows_the_name_of_the_job(self):
         workflow = (release.ROOT / ".github/workflows/release.yml").read_text()
         self.assertIn(f"\n  publish:\n    name: {release.PUBLISH_JOB}\n", workflow)
@@ -322,7 +343,7 @@ class Tap(Quiet):
         self.github.attached = dict(zip(NAMES, (DMG, CLI, sums.encode())))
 
     def update(self):
-        release.tap("v1.2.3", self.github, self.tap, self.github.fetch)
+        release.tap("v1.2.3", self.github, self.tap, "c1", self.github.fetch)
         return [path.rsplit("/", 1)[1] for _, path, _ in self.tap.changes]
 
     def put(self, version):
@@ -357,57 +378,225 @@ class Tap(Quiet):
             self.update()
         self.assertEqual(self.tap.changes, [])
 
+    def test_leaves_the_tap_alone_if_the_tag_was_moved(self):
+        self.github.commit = "c2"
+        with self.assertRaisesRegex(Problem, "moved to another commit"):
+            self.update()
+        self.assertEqual(self.tap.changes, [])
+
     def test_doesnt_overwrite_what_it_cant_read(self):
         with self.assertRaisesRegex(Problem, "no version"):
             release.tap_step("something", "new", parse_tag("v1.2.3"))
 
 
 class AppStore(Quiet):
-    def upload(self, states, returncode=0):
-        """States: what App Store Connect answers each time. Returns the number of uploads."""
-        answers, uploads = iter(states), []
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(release, "bundle_identifier", lambda: "an.app")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def upload(self, states, returncode=0, said=""):
+        """States: what App Store Connect answers each time, the last one for ever."""
+        answers, self.uploads, self.waited = list(states), [], 0
 
         def tool(*arguments):
-            uploads.append(arguments)
-            return SimpleNamespace(returncode=returncode, stdout="", stderr="")
+            self.uploads.append(arguments)
+            return SimpleNamespace(returncode=returncode, stdout="", stderr=said)
 
-        release.upload("a.pkg", parse_tag("v1.2.3"), "7", lambda *_: next(answers), tool)
-        return len(uploads)
+        def ask(*_):
+            answer = answers.pop(0) if len(answers) > 1 else answers[0]
+            if isinstance(answer, Problem):
+                raise answer
+            return "app 1", answer
+
+        def sleep(_):
+            self.waited += 1
+
+        release.upload("a.pkg", parse_tag("v1.2.3"), "7", ask, tool, sleep)
+        return len(self.uploads)
 
     def test_uploads_once(self):
-        self.assertEqual(self.upload([[]]), 1)
         self.assertEqual(self.upload([["PROCESSING"]]), 0)
         self.assertEqual(self.upload([["VALID"]]), 0)
+        self.assertEqual(self.upload([[], [], [], ["PROCESSING"]]), 1)
+        self.assertEqual(self.waited, 2)
+        self.assertEqual(
+            self.uploads[0],
+            ("--upload-package", "a.pkg", "--platform", "macos", "--apple-id", "app 1", "--bundle-id",
+             "an.app", "--bundle-version", "7", "--bundle-short-version-string", "1.2.3"),
+        )  # fmt: skip
 
     def test_an_answer_that_got_lost(self):
         self.assertEqual(self.upload([[], ["PROCESSING"]], returncode=1), 1)
+        self.assertEqual(self.upload([[], Problem("no connection"), ["PROCESSING"]]), 1)
 
     def test_failures(self):
         with self.assertRaisesRegex(Problem, "upload failed"):
-            self.upload([[], []], returncode=1)
+            self.upload([[]], returncode=1)
         with self.assertRaisesRegex(Problem, "used up"):
             self.upload([["INVALID"]])
+        with self.assertRaisesRegex(Problem, "used up"):
+            self.upload([[], ["INVALID"]])
+        self.assertNotIn("Uploaded", self.output.getvalue())
+
+    def test_a_failure_that_altool_doesnt_admit(self):
+        with self.assertRaisesRegex(Problem, "upload failed"):
+            self.upload([[]], said="ERROR: Failed to upload package. (409)")
+        self.assertEqual(self.waited, 1)
+        # Without a word about it, only the list shows it.
+        with self.assertRaisesRegex(Problem, "doesn't list the build"):
+            self.upload([[]])
+        self.assertNotIn("Uploaded", self.output.getvalue())
 
 
-# What package.sh calls. Each notes its arguments and does as little as possible.
+GOOD = ["unsigned/tether"] + [
+    f"unsigned/{kind}/Tether.app/Contents/{name}"
+    for kind in ("homebrew", "app-store")
+    for name in ("MacOS/Tether", "Info.plist", "PkgInfo", "_CodeSignature/CodeResources",
+                 "Resources/Assets.car", "Resources/zh-Hans.lproj/Localizable.strings")
+]  # fmt: skip
+
+
+class Unpacking(Quiet):
+    def setUp(self):
+        super().setUp()
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder)
+
+    def unpack(self, names=GOOD, folder="files", **special):
+        archive = self.folder / "a.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            for name in names:
+                tar.addfile(self.member(name), io.BytesIO(b"data"))
+            if special:
+                member = self.member(special.pop("name"))
+                member.size = 0
+                for key, value in special.items():
+                    setattr(member, key, value)
+                tar.addfile(member)
+        release.unpack(archive, self.folder / folder)
+
+    @staticmethod
+    def member(name):
+        member = tarfile.TarInfo(name)
+        member.size, member.mode = 4, 0o4777
+        return member
+
+    def test_takes_what_is_expected(self):
+        self.unpack()
+        files = self.folder / "files"
+        found = [str(path.relative_to(files)) for path in files.rglob("*") if path.is_file()]
+        self.assertEqual(sorted(found), sorted(GOOD))
+        for name, mode in (("tether", 0o755), ("homebrew/Tether.app/Contents/Info.plist", 0o644)):
+            self.assertEqual((files / "unsigned" / name).stat().st_mode & 0o7777, mode)
+
+    def test_refuses_other_names(self):
+        app = "unsigned/homebrew/Tether.app/Contents/"
+        for number, name in enumerate([
+            "scripts/release/package.sh", "unsigned/../scripts/release/release.py", "/tmp/x",
+            "../x", "./unsigned/tether", "json.py", ".git/config", ".git/hooks/post-checkout",
+            "unsigned/json.py", "unsigned/tether\n", app + "Resources/../../../x",
+            app + "Resources/.x", app + "Frameworks/x.dylib", app + "MacOS/other",
+            app + "embedded.provisionprofile", "unsigned/other/Tether.app/Contents/Info.plist",
+        ]):  # fmt: skip
+            with self.subTest(name), self.assertRaisesRegex(Problem, "unexpected"):
+                self.unpack([*GOOD, name], str(number))
+        self.assertFalse((self.folder / "x").exists())
+
+    def test_refuses_links_and_devices(self):
+        for number, kind in enumerate(
+            [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE, tarfile.CHRTYPE]
+        ):
+            for place, link in enumerate(("/etc/hosts", "../../x", "unsigned/tether")):
+                name = "unsigned/homebrew/Tether.app/Contents/Resources/x"
+                with self.subTest(kind=kind, link=link), self.assertRaisesRegex(Problem, "unexpected"):
+                    self.unpack(GOOD[:2], f"{number}{place}", name=name, type=kind,
+                                linkname=link)  # fmt: skip
+
+    def test_refuses_a_second_or_missing_file(self):
+        with self.assertRaisesRegex(Problem, "twice"):
+            self.unpack([*GOOD, GOOD[1]], "1")
+        with self.assertRaisesRegex(Problem, "didn't pass on unsigned/tether"):
+            self.unpack(GOOD[1:], "2")
+
+    def test_never_into_the_scripts(self):
+        for folder in (release.ROOT, release.ROOT / "build/x"):
+            with self.subTest(folder), self.assertRaisesRegex(Problem, "stay out"):
+                release.unpack("missing", folder)
+
+
+class Workflow(unittest.TestCase):
+    """Reads release.yml as text, because Python has no reader for YAML."""
+
+    def setUp(self):
+        text = (release.ROOT / ".github/workflows/release.yml").read_text()
+        self.text = re.sub(r"(?m)^ *#.*\n", "", text)
+        parts = re.split(r"(?m)^  ([a-z-]+):\n", self.text.split("\njobs:\n")[1])
+        self.jobs = dict(zip(parts[1::2], parts[2::2]))
+
+    def test_nothing_is_unpacked_into_the_checkout(self):
+        steps = re.split(r"(?m)^      - ", self.text)
+        downloads = [step for step in steps if "download-artifact@" in step]
+        self.assertEqual(len(downloads), 3)
+        for step in downloads:
+            self.assertRegex(step, r"\n          path: \$\{\{ runner\.temp \}\}/\w+\n")
+        self.assertNotRegex(self.text, r"\b(tar|unzip|ditto|bsdtar|cpio)\s")
+        for line in re.findall(r"release\.py unpack(?: \\\n)?.*\n.*", self.text):
+            self.assertIn('"$RUNNER_TEMP/files"', line)
+
+    def test_jobs_with_secrets_build_nothing(self):
+        self.assertEqual(sorted(name for name, job in self.jobs.items() if "secrets." in job),
+                         ["app-store", "sign", "tap"])  # fmt: skip
+        for name, job in self.jobs.items():
+            with self.subTest(name):
+                self.assertEqual("secrets." in job, "environment: release" in job)
+                if "secrets." in job:
+                    self.assertNotRegex(job, r"cargo|rustup|xcodebuild|build\.sh")
+
+    def test_no_expression_in_a_command(self):
+        for step in re.split(r"(?m)^(?:      - |  [a-z-]+:$)", self.text):
+            command = re.search(r"(?ms)^ *(?:- )?run: (.*?)(?=^        \w|\Z)", step)
+            if command:
+                self.assertNotIn("${{", command[1])
+
+
+# What package.sh calls. Each notes its arguments and does as little as possible. "arch"
+# starts what it gets, so that a program from the build would leave its mark.
 STUBS = {
     "security": """case $1 in
   create-keychain) for last; do :; done; touch "$last" ;;
   delete-keychain) rm "$2" ;;
-  find-identity) echo '  1) ABCDEF "Developer ID Application: Somebody (TEAM)"' ;;
+  find-identity) printf '  %s) A%s "%s: Somebody (TEAM)"\\n' 1 1 "Developer ID Application" \\
+    2 2 "Apple Distribution" 3 3 "3rd Party Mac Developer Installer" ;;
+  cms) cat "$HOME/profile.plist" ;;
 esac""",
     "codesign": """[[ $FAIL != codesign || $1 != --force ]] || exit 1
 [[ $1 != --display ]] || echo 'flags=0x10000(runtime)'""",
     "xcrun": """[[ $2 != submit ]] || echo "{\\"id\\": \\"n1\\", \\"status\\": \\"$NOTARY\\"}" """,
-    "arch": "echo 'tether 1.2.3'",
+    "arch": 'shift; exec "$@"',
+    # A folder takes the place of the disk image.
+    "hdiutil": """for last; do :; done
+case $1 in
+  create) while [[ $1 != -srcfolder ]]; do shift; done; cp -R "$2" "$last" ;;
+  attach) cp -R "$last/" "${@: -2:1}" ;;
+esac""",
+    "productbuild": 'for last; do :; done; cp -R "${@: -3:1}" "$last"',
+    "pkgutil": 'mkdir "$3"; cp -R "$2" "$3/Tether.app"',
+    # The upload would reach the network.
+    "python3": '[[ $3 == upload ]] || exec /usr/bin/python3 "$@"',
 }
 SECRETS = {
     "DEVELOPER_ID_CERTIFICATE": base64.b64encode(b"secret certificate").decode(),
     "DEVELOPER_ID_CERTIFICATE_PASSWORD": "secret-password",
+    "APP_STORE_CERTIFICATES": base64.b64encode(b"secret certificates").decode(),
+    "APP_STORE_CERTIFICATES_PASSWORD": "secret-password-2",
+    "APP_STORE_PROVISIONING_PROFILE": base64.b64encode(b"profile").decode(),
     "APP_STORE_CONNECT_KEY": "secret-key",
     "APP_STORE_CONNECT_KEY_ID": "KEYID",
     "APP_STORE_CONNECT_ISSUER_ID": "ISSUER",
 }
+INFO = {"CFBundleIdentifier": "an.app", "CFBundleShortVersionString": "1.2.3", "CFBundleVersion": "1"}
 
 
 @unittest.skipUnless(sys.platform == "darwin", "needs the tools of macOS")
@@ -417,16 +606,32 @@ class Signing(Quiet):
         self.folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.folder)
         project, stubs = self.folder / "project", self.folder / "stubs"
-        scripts = project / "scripts/release"
-        for path in (scripts, project / "macos/Config", project / "build/release/unsigned", stubs,
-                     self.folder / "tmp"):  # fmt: skip
+        scripts, unsigned = project / "scripts/release", self.folder / "unsigned"
+        for path in (scripts, project / "macos/Config", unsigned, stubs, self.folder / "tmp"):
             path.mkdir(parents=True)
         for name in ("package.sh", "release.py"):
             shutil.copy(release.ROOT / "scripts/release" / name, scripts)
+        shutil.copy(release.ROOT / "macos/Config/AppStore.entitlements", project / "macos/Config")
         (project / "Cargo.toml").write_text('[workspace.package]\nversion = "1.2.3"\n')
-        (project / "macos/Config/Shared.xcconfig").write_text("MARKETING_VERSION = 1.2.3\n")
+        (project / "macos/Config/Shared.xcconfig").write_text(
+            "PRODUCT_BUNDLE_IDENTIFIER = an.app\nMARKETING_VERSION = 1.2.3\n"
+        )
         (project / "LICENSE").write_text("MPL")
-        (project / "build/release/unsigned/tether").write_text("program")
+        self.script(project / "macos/check-app-store.sh", "")
+        # Everything from the build leaves a mark if it is ever started.
+        self.mark = self.folder / "started"
+        self.script(unsigned / "tether", f"touch '{self.mark}'; echo tether 1.2.3")
+        for kind in ("homebrew", "app-store"):
+            contents = unsigned / kind / "Tether.app/Contents"
+            (contents / "MacOS").mkdir(parents=True)
+            (contents / "Resources").mkdir()
+            self.script(contents / "MacOS/Tether", f"touch '{self.mark}'")
+            self.script(contents / "Resources/tool", f"touch '{self.mark}'")
+            (contents / "Info.plist").write_bytes(plistlib.dumps(INFO))
+        (self.folder / "profile.plist").write_bytes(plistlib.dumps({
+            "TeamIdentifier": ["TEAM"],
+            "Entitlements": {"com.apple.application-identifier": "TEAM.an.app"},
+        }))  # fmt: skip
         subprocess.run(
             "git init -q && git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false"
             " -c core.hooksPath=/dev/null commit -q --allow-empty -m 1",
@@ -434,34 +639,52 @@ class Signing(Quiet):
         )  # fmt: skip
         self.log = self.folder / "log"
         for name, body in STUBS.items():
-            stub = stubs / name
-            stub.write_text(f'#!/bin/bash\necho "{name} $*" >>"{self.log}"\n{body}\n')
-            stub.chmod(0o755)
+            self.script(stubs / name, f'echo "{name} $*" >>"{self.log}"\n{body}')
         self.project = project
         self.env = {
             "PATH": f"{stubs}:/usr/bin:/bin", "HOME": str(self.folder),
             "TMPDIR": str(self.folder / "tmp"), "SIGN": "release", "GITHUB_ACTIONS": "true",
-            "FAIL": "", "NOTARY": "Accepted", **SECRETS,
+            "UNSIGNED": str(unsigned), "FAIL": "", "NOTARY": "Accepted", **SECRETS,
         }  # fmt: skip
 
-    def package(self, **changes):
+    @staticmethod
+    def script(path, body):
+        path.write_text(f"#!/bin/bash\n{body}\n")
+        path.chmod(0o755)
+
+    def package(self, what="cli", **changes):
+        self.log.write_text("")
         result = subprocess.run(
-            [str(self.project / "scripts/release/package.sh"), "cli"],
+            [str(self.project / "scripts/release/package.sh"), what],
             env={**self.env, **changes}, capture_output=True, text=True,
         )  # fmt: skip
-        self.calls = self.log.read_text() if self.log.exists() else ""
+        self.calls = self.log.read_text()
         # Whatever happened, no key is left and none was shown.
         self.assertEqual(os.listdir(self.folder / "tmp"), [])
         self.assertEqual("create-keychain" in self.calls, "delete-keychain" in self.calls)
         self.assertNotIn("secret-", result.stdout + result.stderr)
         return result
 
-    def test_success(self):
-        result = self.package()
+    def test_success_without_starting_what_was_built(self):
+        for what, identity, output in [
+            ("homebrew", "A1", "downloads/Tether-1.2.3.dmg"),
+            ("cli", "A1", "downloads/tether-cli-1.2.3.zip"),
+            ("app-store", "A2", "app-store/Tether-1.2.3.pkg"),
+        ]:
+            with self.subTest(what):
+                result = self.package(what)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertRegex(self.calls, f"--sign {identity} .*--options runtime")
+                self.assertTrue((self.project / "build/release" / output).exists())
+                self.assertFalse(self.mark.exists(), "something from the build was started")
+        # The keychain is gone before the upload.
+        self.assertRegex(self.calls, r"(?s)delete-keychain.*release\.py upload")
+
+    def test_the_mark_works(self):
+        result = self.package(SIGN="dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("create-keychain", self.calls)
-        self.assertIn("--sign ABCDEF --options runtime", self.calls)
-        self.assertTrue((self.project / "build/release/downloads/tether-cli-1.2.3.zip").exists())
+        self.assertTrue(self.mark.exists())
+        self.assertNotIn("security", self.calls)
 
     def test_cleans_up_after_failures(self):
         for changes, message in [
@@ -475,12 +698,26 @@ class Signing(Quiet):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(message, result.stderr)
                 self.assertIn("create-keychain", self.calls)
-                self.log.unlink()
 
     def test_never_uses_the_keychain_of_a_person(self):
         result = self.package(GITHUB_ACTIONS="")
         self.assertIn("only on GitHub", result.stderr)
-        self.assertEqual(self.calls, "")
+        self.assertNotIn("security", self.calls)
+
+    def test_refuses_a_build_among_the_scripts(self):
+        inside = self.project / "build/files"
+        shutil.copytree(self.env["UNSIGNED"], inside)
+        for unsigned in (str(inside), "build/files", ""):
+            with self.subTest(unsigned):
+                self.assertIn("UNSIGNED", self.package(UNSIGNED=unsigned).stderr)
+                self.assertNotIn("security", self.calls)
+
+    def test_refuses_an_app_with_another_name_or_version(self):
+        info = Path(self.env["UNSIGNED"], "app-store/Tether.app/Contents/Info.plist")
+        for key in INFO:
+            info.write_bytes(plistlib.dumps({**INFO, key: "other"}))
+            with self.subTest(key):
+                self.assertIn(f"{key} in Info.plist", self.package("app-store").stderr)
 
 
 if __name__ == "__main__":

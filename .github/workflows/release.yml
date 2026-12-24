@@ -11,8 +11,9 @@
 # Started by hand, it only checks, tests and builds, without any secret.
 #
 # The secrets are in the environment "release", which needs a person's approval (CI-2).
-# The jobs that use them never compile anything: a crate or a tool of a build could read
-# them. Each step gets only the secrets it needs. The tag is text that somebody typed, so
+# The jobs that use them never compile or start anything that was built: a crate or a tool
+# of a build could read them. They get the build as files, unpacked outside the checkout by
+# a script that takes only what it expects. Each step gets only the secrets it needs. The tag is text that somebody typed, so
 # scripts read it from the environment and it is never put into a command.
 #
 # Every job can be run again after a failure. What is public is never replaced.
@@ -29,6 +30,8 @@ permissions: {}
 concurrency:
   group: release
   cancel-in-progress: false
+  # Otherwise a newer run would cancel one that waits.
+  queue: max
 
 defaults:
   run:
@@ -88,16 +91,21 @@ jobs:
       - run: scripts/release/build.sh homebrew
       - run: scripts/release/build.sh cli
       - run: scripts/release/build.sh app-store
-      # Artifacts lose the permissions of files, so this packs them. The archives also hold
-      # the symbols that make crash reports readable.
-      - run: tar -czf unsigned.tar.gz build/release/unsigned
+      - run: scripts/release/build.sh pack
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned
-          path: unsigned.tar.gz
+          path: build/release/unsigned.tar.gz
+          if-no-files-found: error
+          # When all jobs are run again.
+          overwrite: true
+      # Makes crash reports readable. docs/releasing.md says how to keep it for longer.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols
+          path: build/release/symbols.tar.gz
           if-no-files-found: error
           retention-days: 90
-          # When all jobs are run again.
           overwrite: true
 
   # The next three wait for the same approval. A job that began later would need its own.
@@ -122,7 +130,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned
-      - run: tar -xzf unsigned.tar.gz
+          # Not into the checkout: it could replace the scripts that get the secrets.
+          path: ${{ runner.temp }}/artifact
+      - name: Take the expected files out of the build
+        run: |
+          python3 -I scripts/release/release.py unpack \
+            "$RUNNER_TEMP/artifact/unsigned.tar.gz" "$RUNNER_TEMP/files"
+          echo "UNSIGNED=$RUNNER_TEMP/files/unsigned" >> "$GITHUB_ENV"
       - name: Sign, notarise and pack the Mac app
         env:
           DEVELOPER_ID_CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
@@ -152,7 +166,7 @@ jobs:
     needs: [test, build]
     if: github.event_name == 'push' && !contains(github.ref_name, '-')
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     environment: release
     permissions:
       contents: read
@@ -167,7 +181,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned
-      - run: tar -xzf unsigned.tar.gz
+          # Not into the checkout: it could replace the scripts that get the secrets.
+          path: ${{ runner.temp }}/artifact
+      - name: Take the expected files out of the build
+        run: |
+          python3 -I scripts/release/release.py unpack \
+            "$RUNNER_TEMP/artifact/unsigned.tar.gz" "$RUNNER_TEMP/files"
+          echo "UNSIGNED=$RUNNER_TEMP/files/unsigned" >> "$GITHUB_ENV"
       - name: Sign, pack and upload the App Store version
         env:
           APP_STORE_CERTIFICATES: ${{ secrets.APP_STORE_CERTIFICATES }}
@@ -219,10 +239,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: downloads
-          path: downloads
+          path: ${{ runner.temp }}/downloads
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I scripts/release/release.py publish downloads
+        run: python3 -I scripts/release/release.py publish "$RUNNER_TEMP/downloads"
 
   # A release that is published with GITHUB_TOKEN starts no other workflow. The website
   # shows the version of the latest release.
