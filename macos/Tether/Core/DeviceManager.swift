@@ -50,8 +50,8 @@ final class DeviceManager: Sendable {
     }
 
     /// See `CoreDevices.openQueue`.
-    func openCoreQueue(in folder: String, folders: any MacFolders) async throws -> CoreQueue {
-        try await core.openQueue(folder: folder, folders: folders)
+    func openCoreQueue(in folder: String, folders: any MacFolders, passage: String) async throws -> CoreQueue {
+        try await core.openQueue(folder: folder, folders: folders, passage: passage)
     }
 
     /// Call this before the app quits, and quit when it returns. Copies stop where they

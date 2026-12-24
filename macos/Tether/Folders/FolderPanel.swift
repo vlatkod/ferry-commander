@@ -40,8 +40,16 @@ struct FolderPanel: FolderChooser {
         return await run(panel) ? panel.urls : []
     }
 
+    /// The window that a dialog belongs to. A popover, such as the list of transfers, closes as
+    /// soon as something else is clicked, and would take the dialog with it.
+    static func window(_ window: NSWindow?) -> NSWindow? {
+        var window = window
+        while let current = window, !current.isSheet, let parent = current.parent { window = parent }
+        return window
+    }
+
     private func run(_ panel: NSOpenPanel) async -> Bool {
-        let response = if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+        let response = if let window = Self.window(NSApp.keyWindow ?? NSApp.mainWindow) {
             await panel.beginSheetModal(for: window)
         } else {
             await panel.begin()

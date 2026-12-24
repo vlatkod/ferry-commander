@@ -39,7 +39,7 @@ struct Conflict: Equatable {
 final class TransferQuestions {
     private(set) var current: Conflict?
 
-    /// How long a new question ignores clicks and keys. They could have been meant for the
+    /// How long a new question ignores clicks and keys, from the moment when it can be seen. They could have been meant for the
     /// one before it, or for what the dialog has covered.
     static let pause = Duration.milliseconds(700)
 
@@ -92,7 +92,7 @@ final class TransferQuestions {
         guard next != current else { return nil }
         let isNew = next != nil && next?.first.question != current?.first.question
         current = next
-        if isNew { shownSince = now() }
+        if isNew { shownSince = nil }
         return isNew ? next : nil
     }
 
@@ -117,6 +117,15 @@ final class TransferQuestions {
             isEarlierCopyMissing: transfer.state == .earlierCopyMissing
         )
     }
+
+    /// Call this when a question is on the screen. Until then, nothing can be an answer to it:
+    /// it may have to wait behind another dialog.
+    func shown(_ conflict: Conflict) {
+        guard shownSince == nil, conflict.first.question == current?.first.question else { return }
+        shownSince = now()
+    }
+
+    var isShown: Bool { shownSince != nil }
 
     /// Whether what the user just did can be about this question.
     func accepts(_ conflict: Conflict) -> Bool {

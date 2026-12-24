@@ -39,7 +39,12 @@ struct TransferViewTests {
     }
 
     /// Draws a view and returns its size.
+    @discardableResult
     private func draw(_ view: some View, _ name: String, dark: Bool = false) throws -> NSSize {
+        try drawn(view, name, dark: dark).frame.size
+    }
+
+    private func drawn(_ view: some View, _ name: String, dark: Bool = false) throws -> NSView {
         let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
@@ -51,7 +56,7 @@ struct TransferViewTests {
         if let folder = ProcessInfo.processInfo.environment["TETHER_PICTURES"] {
             try picture.representation(using: .png, properties: [:])?.write(to: URL(filePath: "\(folder)/\(name).png"))
         }
-        return host.frame.size
+        return host
     }
 
     @Test("The list is drawn in light and dark, from right to left, and with large text")
@@ -64,13 +69,83 @@ struct TransferViewTests {
             transfer(4, .interrupted, isToDevice: true, bytes: 1),
         ])
         let view = TransfersView(actions: actions())
-        #expect(try draw(view, "transfers") == NSSize(width: 460, height: 420))
-        _ = try draw(view, "transfers-dark", dark: true)
-        _ = try draw(view.environment(\.layoutDirection, .rightToLeft), "transfers-rtl")
-        _ = try draw(view.dynamicTypeSize(.accessibility1), "transfers-large")
-        for item in list.items {
-            _ = try draw(TransferRow(item: item, actions: actions()).frame(width: 430), "row-\(item.id)")
+        try check(view, "transfers")
+        try check(view, "transfers-dark", dark: true)
+        try check(view.environment(\.layoutDirection, .rightToLeft), "transfers-rtl")
+        try check(view.dynamicTypeSize(.accessibility1), "transfers-large")
+        // Only what has more to say is higher, and a long name doesn't make its row wider.
+        let heights = try list.items.map { item in
+            let row = TransferRow(item: item, actions: actions()).frame(width: 430)
+            return (item.id, try draw(row, "row-\(item.id)").height)
         }
+        let height = Dictionary(uniqueKeysWithValues: heights)
+        #expect(try #require(height[3]) > #require(height[1]))
+    }
+
+    /// Whether the list has every row, and none is cut off or wider than the popover.
+    private func check(_ view: some View, _ name: String, dark: Bool = false) throws {
+        let host = try drawn(view, name, dark: dark)
+        func tables(_ view: NSView) -> [NSTableView] {
+            (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
+        }
+        let table = try #require(tables(host).first)
+        #expect(table.numberOfRows == list.items.count)
+        // The title and the damaged file are above it.
+        #expect(table.convert(table.bounds, to: host).width <= host.bounds.width)
+        for row in 0..<table.numberOfRows {
+            let cell = try #require(table.view(atColumn: 0, row: row, makeIfNecessary: true))
+            cell.layoutSubtreeIfNeeded()
+            #expect(cell.fittingSize.height <= table.rect(ofRow: row).height + 1)
+            #expect(table.rect(ofRow: row).height > 40)
+        }
+    }
+
+    /// A window that says it is on the screen, or not.
+    private final class Window: NSWindow {
+        var isShown = false
+        override var isVisible: Bool { isShown }
+    }
+
+    @Test("A question counts as shown only when its window is, and never keeps the app from quitting")
+    func watching() {
+        let window = Window(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.preventsApplicationTerminationWhenModal = true
+        let view = SheetWatcherView()
+        var shown = 0
+        view.onShown = { shown += 1 }
+        window.contentView = view
+        view.look()
+        NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: window)
+        #expect(shown == 0 && !window.preventsApplicationTerminationWhenModal)
+        window.isShown = true
+        NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: window)
+        #expect(shown == 1)
+    }
+
+    @Test("The question itself says when it is shown")
+    func watchingQuestion() async throws {
+        try await open([transfer(1, .asking, question: 1)])
+        let conflict = try #require(list.questions.current)
+        let host = NSHostingView(rootView: ConflictView(conflict: conflict, transfers: list))
+        let window = Window(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        #expect(!list.questions.isShown)
+        window.isShown = true
+        NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: window)
+        #expect(list.questions.isShown)
+    }
+
+    @Test("A dialog belongs to the window, and not to the popover that it was opened from")
+    func panels() {
+        let (main, popover, sheet) = (Window(), Window(), Window())
+        [main, popover, sheet].forEach { $0.isReleasedWhenClosed = false }
+        popover.parent = main
+        #expect(FolderPanel.window(popover) === main && FolderPanel.window(main) === main)
+        #expect(FolderPanel.window(sheet) === sheet && FolderPanel.window(nil) == nil)
+        popover.parent = nil
     }
 
     @Test("The question has all of its buttons, also with long names")
@@ -90,28 +165,39 @@ struct TransferViewTests {
         #expect(one.width == 520 && other.width == 520 && other.height > one.height * 0.8 && other.height < 480)
     }
 
-    @Test("10,000 transfers: adding them, and each change of one, take no noticeable time")
-    func many() async throws {
-        let count: UInt64 = 10_000
-        let clock = ContinuousClock()
-        let all = (1...count).map { transfer($0, operation: 1) }
-        let add = clock.measure { list.receive(QueueChange(transfers: all, removed: [], isUnsaved: false)) }
-        #expect(list.items.count == 10_000)
-        let first = list.items
-        let step = clock.measure {
-            for bytes in 1...100 {
-                list.receive(QueueChange(
-                    transfers: [transfer(1, .running, operation: 1, bytes: UInt64(bytes))], removed: [], isUnsaved: false
-                ))
-            }
-        } / 100
-        #expect(zip(first, list.items).allSatisfy { $0 === $1 })
-        let asking = all.map { transfer($0.id, .asking, operation: 1, question: $0.id) }
-        let ask = clock.measure { list.receive(QueueChange(transfers: asking, removed: [], isUnsaved: false)) }
-        #expect(list.questions.current?.others.count == 9_999)
-        print("10,000 transfers: added in \(add), one change \(step), all ask \(ask)")
-        // Five changes in a second must leave the main thread nearly all of its time. This is
-        // the slow version of the app, and other tests run at the same time.
-        #expect(step < .milliseconds(20) && add < .seconds(2) && ask < .seconds(2))
+    /// The time that this thread has worked. Other programs and tests don't count.
+    private func work(_ action: () -> Void) -> Double {
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        action()
+        return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+    }
+
+    @Test("With 10,000 transfers, one change is little work, and all together only as much more as there are more")
+    func many() throws {
+        func change(_ transfers: [Transfer]) -> QueueChange { QueueChange(transfers: transfers, removed: [], isUnsaved: false) }
+        /// Adds this many, and then all of them ask.
+        func fill(_ count: UInt64) -> (list: TransferList, work: Double) {
+            let list = TransferList { [queue] in queue }
+            let all = change((1...count).map { transfer($0, operation: 1) })
+            let asking = change((1...count).map { transfer($0, .asking, operation: 1, question: $0) })
+            let work = work { list.receive(all) } + work { list.receive(asking) }
+            #expect(list.items.count == Int(count) && list.questions.current?.others.count == Int(count) - 1)
+            return (list, work)
+        }
+        // The best of a few, because the first time is always slower.
+        let few = (0..<5).map { _ in fill(1_000).work }.min() ?? 0
+        let (list, all) = fill(10_000)
+        // Ten times as much, with room for memory that is slower. If each one looked at all
+        // others, it would be a hundred times as much.
+        #expect(all < few * 40)
+
+        list.receive(change((1...10_000).map { transfer($0, operation: 1) }))
+        let before = list.items
+        let steps = (1...50).map { bytes in
+            let new = change([transfer(1, .running, operation: 1, bytes: UInt64(bytes))])
+            return work { list.receive(new) }
+        }
+        #expect((steps.min() ?? .infinity) < all / 50)
+        #expect(zip(before, list.items).allSatisfy { $0 === $1 })
     }
 }

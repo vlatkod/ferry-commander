@@ -50,6 +50,10 @@ final class TransferList {
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     /// Devices that are being ejected.
     @ObservationIgnored private var leaving: Set<DeviceId> = []
+    /// The folders of dragged files that somebody waits for, and how to stop their last step.
+    @ObservationIgnored private var expected: [String: @Sendable () -> Void] = [:]
+    /// The group of what was dragged last.
+    @ObservationIgnored private var dragGroup: UInt64?
     /// Dragged to the Finder before the app was opened.
     @ObservationIgnored private var abandoned: Set<UInt64> = []
 
@@ -128,7 +132,10 @@ final class TransferList {
         wake()
     }
 
-    func receive(_ change: QueueChange) {
+    func receive(_ change: QueueChange) { receive(change, deliveries: [:]) }
+
+    /// `deliveries` has what else is new.
+    private func receive(_ change: QueueChange, deliveries: [UInt64: TransferItem.Delivery]) {
         let isFirst = stage != .open
         let wasWorking = totals.working > 0
         var totals = totals
@@ -136,23 +143,27 @@ final class TransferList {
         var new: [TransferItem] = []
         var news: [News] = []
 
-        for transfer in change.transfers {
-            let id = transfer.operation
+        for reported in change.transfers {
+            let known = byID[reported.id]
+            let delivery = deliveries[reported.id] ?? known?.delivery ?? firstDelivery(reported)
+            let id = known?.group ?? group(reported)
             var operation = operations[id] ?? Operation()
             let hadUnfinished = operation.unfinished > 0 || operation.count == 0
             let item: TransferItem
-            if let known = byID[transfer.id] {
+            if let known {
                 item = known
-                totals.replace(known.transfer, with: transfer)
-                operation.count(known.transfer, -1)
-                known.update(transfer)
+                let old = known.transfer
+                known.update(reported, delivery)
+                totals.replace(old, with: known.transfer)
+                operation.count(old, -1)
             } else {
-                item = TransferItem(transfer)
-                byID[transfer.id] = item
+                item = TransferItem(reported, delivery, group: id)
+                byID[reported.id] = item
                 new.append(item)
-                totals.add(transfer)
-                if isFirst, transfer.isDragged { abandoned.insert(transfer.id) }
+                totals.add(item.transfer)
+                if isFirst, reported.isDragged { abandoned.insert(reported.id) }
             }
+            let transfer = item.transfer
             operation.count(transfer, 1)
             operations[id] = operation
             touched[id, default: Touched(item: item, hadUnfinished: hadUnfinished)].isWorking = transfer.isWorking
@@ -186,12 +197,21 @@ final class TransferList {
         wake()
     }
 
+    /// Each dragged file is an operation of its own, because the Finder asks for one after the
+    /// other. Those that overlap count as one, or VoiceOver would name each of them.
+    private func group(_ transfer: Transfer) -> UInt64 {
+        guard transfer.isDragged else { return transfer.operation }
+        if let dragGroup, let operation = operations[dragGroup], operation.unfinished > 0 { return dragGroup }
+        dragGroup = transfer.operation
+        return transfer.operation
+    }
+
     private func remove(_ ids: [UInt64], _ totals: inout TransferTotals) {
         for id in ids {
             guard let item = byID.removeValue(forKey: id) else { continue }
             totals.remove(item.transfer)
-            operations[item.operation]?.count(item.transfer, -1)
-            if operations[item.operation]?.count == 0 { operations[item.operation] = nil }
+            operations[item.group]?.count(item.transfer, -1)
+            if operations[item.group]?.count == 0 { operations[item.group] = nil }
             questions.removed(id)
             abandoned.remove(id)
         }
@@ -215,16 +235,36 @@ final class TransferList {
         try await queue.add(transfers: new)
     }
 
-    /// Waits until a transfer to this folder has ended, or is gone. For one folder that only
-    /// one transfer goes to.
+    /// Announces a transfer that isn't over when the queue is done with it, but only with
+    /// `arrived`. `stop` ends what comes after the queue.
+    func expect(in macFolder: String, stop: @escaping @Sendable () -> Void) {
+        expected[macFolder] = stop
+    }
+
+    private func firstDelivery(_ transfer: Transfer) -> TransferItem.Delivery? {
+        guard transfer.isFinished, transfer.state != .canceled, expected[transfer.macFolder] != nil else { return nil }
+        return .arriving
+    }
+
+    /// Says what became of a transfer that was announced with `expect`.
+    func arrived(in macFolder: String, _ delivery: TransferItem.Delivery) {
+        expected[macFolder] = nil
+        guard stage == .open, let item = items.first(where: { $0.transfer.macFolder == macFolder }),
+              item.delivery == .arriving
+        else { return }
+        receive(QueueChange(transfers: [item.reported], removed: [], isUnsaved: isUnsaved), deliveries: [item.id: delivery])
+    }
+
+    /// Waits until the queue is done with a transfer to this folder, or it is gone. For one
+    /// folder that only one transfer goes to.
     func result(in macFolder: String) async -> Transfer? {
         while stage == .open {
             guard let item = items.first(where: { $0.transfer.macFolder == macFolder }) else {
                 await change()
                 continue
             }
-            while byID[item.id] != nil, !item.transfer.isFinished { await change() }
-            return byID[item.id]?.transfer
+            while byID[item.id] != nil, !item.reported.isFinished { await change() }
+            return byID[item.id]?.reported
         }
         return nil
     }
@@ -250,7 +290,8 @@ final class TransferList {
     }
 
     func cancel(_ items: [TransferItem]) {
-        queue?.cancel(transfers: items.filter { !$0.transfer.isFinished }.map(\.id))
+        for item in items where item.delivery == .arriving { expected[item.transfer.macFolder]?() }
+        queue?.cancel(transfers: items.filter { !$0.transfer.isFinished && $0.delivery != .arriving }.map(\.id))
     }
 
     func retry(_ items: [TransferItem]) {
@@ -307,8 +348,9 @@ final class TransferList {
 
     // MARK: Ejecting
 
+    /// Without those that have left the phone already.
     func unfinished(on device: DeviceId) -> [TransferItem] {
-        items.filter { !$0.transfer.isFinished && $0.transfer.device == device }
+        items.filter { !$0.transfer.isFinished && $0.transfer.device == device && $0.delivery != .arriving }
     }
 
     /// Cancels everything on a device, and returns once nothing uses it any more. Nothing new
@@ -316,7 +358,7 @@ final class TransferList {
     func letGo(of device: DeviceId) async {
         leaving.insert(device)
         while stage == .open {
-            let items = items.filter { $0.transfer.device == device }
+            let items = items.filter { $0.transfer.device == device && $0.delivery != .arriving }
             guard items.contains(where: { !$0.transfer.isFinished || $0.transfer.isStopping }) else { return }
             // Again each time, because one may just have been added.
             cancel(items)

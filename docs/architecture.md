@@ -282,7 +282,8 @@ up to date only when AppKit asks for it.
 
 **Quitting** waits for `DeviceManager.shutDown()`. After three seconds, a message offers
 "Quit Anyway". There is no way back, because nothing can begin after `shutDown()`. If a
-transfer runs, waits for its turn or asks something, the app asks before all that. The app
+transfer runs, waits for its turn, asks something or goes to the Finder, the app asks before
+all that. The app
 has one main window, and quits when it is closed, unless there is such a transfer.
 
 ### Transfers in the Mac app
@@ -300,8 +301,9 @@ is never used instead.
 
 **Questions** are shown one at a time. "Apply to all" covers the transfers of the same
 operation that ask the same at that moment, and says how many files those are. It doesn't
-answer later questions. A new question ignores clicks and keys for 0.7 seconds. "Keep Both"
-is the default, and Escape is "Cancel All".
+answer later questions. A new question ignores clicks and keys until it has been on the screen
+for 0.7 seconds: it may have to wait behind another dialog. "Keep Both" is the default, and
+Escape is "Cancel All". The app can be quit without an answer.
 
 **Ejecting** asks if the phone has unfinished transfers. They are canceled, nothing new is
 accepted, and the phone is closed once none of them uses it any more.
@@ -313,9 +315,27 @@ accepted, and the phone is closed once none of them uses it any more.
   for it. Promised files from other apps, such as Photos, aren't accepted yet.
 - To the Finder: each item is a promised file. The Finder names a place only after the drop
   and gives access to nothing else, so the queue copies to a temporary folder of the app, and
-  the app moves the checked copy. On another disk that needs the space twice for a moment.
-  Canceling tells the Finder. A folder arrives even if some of its files couldn't be
-  copied, and the list says which. These transfers don't survive quitting.
+  the app moves the checked copy (`Delivery`). A folder arrives even if some of its files
+  couldn't be copied, and the list says which. Canceling tells the Finder.
+
+The last step of a dragged file is only a new name if the place is on the same disk. On another
+disk, the app has to copy once more, which needs the space twice for a moment. The sandbox
+doesn't allow a temporary file next to the place, but it does allow the folder that macOS has
+for this on each disk (`.TemporaryItems`). The copy grows there, is written to the disk, and
+gets its final name in one step. So no part of a file ever has that name, not even after a
+crash. On exFAT, an empty file or folder reserves the name first, as in the core. If a disk has
+no such folder, nothing is copied, and the user hears why. A crash can leave a part in the
+hidden folder.
+
+Until that step is over, the transfer counts as unfinished: it keeps the Mac awake and the app
+open, and only then the row and VoiceOver say that it was copied. If it fails, the row and a
+message say why. Quitting asks, because the Finder doesn't wait for the next start: "Quit
+Anyway" stops the step and removes what was copied. Dragged files that overlap are announced
+as one.
+
+The queue knows the temporary folder of the app as its `passage`. It would look for copies
+there for ever, so they only count inside of it (`Copies::matters`). Nothing can be
+moved into it, only copied, so the original of such a copy is always still on the phone.
 
 ## The transfer queue
 

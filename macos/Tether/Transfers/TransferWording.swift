@@ -10,6 +10,24 @@ struct TransferWording {
 
     // MARK: A row in the list
 
+    /// See the other one.
+    @MainActor
+    func status(_ item: TransferItem, device: String, status: DeviceStatus?) -> String {
+        switch item.delivery {
+        case .arriving:
+            String(localized: "Putting it where you dropped it…", bundle: #bundle, comment: "State of a file that was dragged to the Finder. It was copied from the phone already.")
+        case .failed(let problem): text(problem)
+        case nil, .over, .canceled: self.status(item.transfer, device: device, status: status)
+        }
+    }
+
+    func text(_ problem: DeliveryProblem) -> String {
+        problem.known.map(text) ?? String(
+            localized: "The copy couldn’t be saved where you dropped it. Check the drive, and try again.",
+            bundle: #bundle, comment: "Why a file that was dragged to the Finder isn’t there."
+        )
+    }
+
     /// `device` is the name of the phone, and `status` what is known about it now.
     func status(_ transfer: Transfer, device: String, status: DeviceStatus?) -> String {
         if transfer.isStopping {
@@ -253,6 +271,8 @@ struct TransferWording {
 
     static func notCopied(_ error: any Error) -> CopyStarter.Problem {
         let text = switch error {
+        case let problem as DeliveryProblem:
+            TransferWording().text(problem)
         case let problem as FolderProblem:
             problem.explanation
         case QueueAddError.NotConnected:

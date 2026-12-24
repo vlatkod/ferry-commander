@@ -106,9 +106,10 @@ final class DeviceList {
         return isShared ? "\(name) (\(device.id.short()))" : name
     }
 
-    /// The name to show for a device that was connected since the app was opened.
-    func lastName(of id: DeviceId) -> String {
-        names[id] ?? DeviceWording.unnamed
+    /// The name to show for a device that doesn't have to be connected. `saved` is what it was
+    /// called before the app was opened.
+    func lastName(of id: DeviceId, saved: String? = nil) -> String {
+        names[id] ?? DeviceWording.name(saved)
     }
 
     // MARK: Actions

@@ -21,8 +21,12 @@ final class CopyStarter {
     @ObservationIgnored private let transfers: TransferList
     @ObservationIgnored private let access: FolderAccess
     @ObservationIgnored private let chooser: any FolderChooser
+    @ObservationIgnored let deliveries: Deliveries
 
-    init(transfers: TransferList, access: FolderAccess, chooser: any FolderChooser) {
+    init(
+        transfers: TransferList, access: FolderAccess, chooser: any FolderChooser, deliveries: Deliveries = Deliveries()
+    ) {
+        self.deliveries = deliveries
         self.transfers = transfers
         self.access = access
         self.chooser = chooser
@@ -124,7 +128,7 @@ final class CopyStarter {
     ///
     /// The queue can only write to folders that Tether may use, also after a restart. The
     /// Finder gives access to this one file, and only now. So the copy goes to a folder of the
-    /// app first, and is moved from there once it is checked.
+    /// app first, and is moved from there once it is checked. See `Delivery`.
     func deliver(_ item: PhoneItem, from folder: PhoneFolder, to place: URL) async throws {
         let staging = "\(FolderGate.ownFolder)/\(Self.launch)/\(UUID().uuidString)"
         try await offMain {
@@ -134,6 +138,11 @@ final class CopyStarter {
             // Whatever is left was not wanted, or is on the phone as well.
             Task.detached { try? FileManager.default.removeItem(atPath: staging) }
         }
+        let target = PathNames.join(PathNames.split(place.path(percentEncoded: false)))
+        let delivery = Delivery()
+        transfers.expect(in: staging) { delivery.stop() }
+        // Changes nothing if that was said already.
+        defer { transfers.arrived(in: staging, .over) }
         do {
             try await transfers.add(new([item], from: folder, into: staging, moves: false))
         } catch {
@@ -143,14 +152,28 @@ final class CopyStarter {
         let result = await transfers.result(in: staging)
         guard let result, result.state != .canceled else { throw CocoaError(.userCancelled) }
         // Parts of a folder are better than nothing. The list says what is missing.
-        let copied = try await offMain {
-            let names = try FileManager.default.contentsOfDirectory(atPath: staging)
-            // A hidden file could be an unfinished copy.
-            guard let name = names.first(where: { result.state == .done || !$0.hasPrefix(".") }) else { return false }
-            try FileManager.default.moveItem(at: URL(filePath: "\(staging)/\(name)"), to: place)
-            return true
+        do {
+            let copied = try await offMain { [deliveries] in
+                let names = try FileManager.default.contentsOfDirectory(atPath: staging)
+                // A hidden file could be an unfinished copy.
+                let name = names.first { result.state == .done || !$0.hasPrefix(".") }
+                guard let name else { return false }
+                try deliveries.run(delivery, from: "\(staging)/\(name)", to: target)
+                return true
+            }
+            // The list says why there is nothing.
+            guard copied else { throw CocoaError(.fileReadUnknown) }
+        } catch let error as CocoaError where error.code == .userCancelled {
+            transfers.arrived(in: staging, .canceled)
+            throw error
+        } catch let error as CocoaError where error.code == .fileReadUnknown && result.state == .failed {
+            throw error
+        } catch {
+            let reason = DeliveryProblem(error)
+            transfers.arrived(in: staging, .failed(reason))
+            problem = Self.problem(reason)
+            throw error
         }
-        guard copied else { throw CocoaError(.fileReadUnknown) }
     }
 
     /// Each time the app is opened, it uses another folder in its own one.

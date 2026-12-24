@@ -132,6 +132,21 @@ final class TransferListTests {
         #expect(browser.mayQuit())
     }
 
+    @Test("Before quitting, the user hears that dragged files don't continue next time")
+    func quittingDragged() async throws {
+        try await open()
+        let own = "\(FolderGate.ownFolder)/x"
+        // It only waits, but the Finder doesn't.
+        try await send([transfer(1, .interrupted, macFolder: own)])
+        #expect(!browser.mayQuit())
+        let first = try #require(asked.last).informativeText
+        #expect(!first.contains("next time") && first.contains("(1)"))
+        try await send([transfer(2, .paused), transfer(3, .paused)])
+        #expect(!browser.mayQuit())
+        let both = try #require(asked.last).informativeText
+        #expect(both.contains("will stop (2)") && both.contains("canceled (1)"))
+    }
+
     @Test("Ejecting asks first, and changes nothing if the user keeps transferring")
     func ejectingKeeps() async throws {
         try await open([transfer(1, .running), transfer(2, device: "other")])
@@ -190,6 +205,23 @@ final class TransferListTests {
         #expect(spoken.last == "“\(SafeText.quoted("y"))” already exists in “\(SafeText.quoted("Pictures"))”")
     }
 
+    @Test("VoiceOver hears about 50 dragged files once at the start and once at the end")
+    func draggedAnnouncements() async throws {
+        try await open()
+        spoken = []
+        func dragged(_ id: UInt64, _ state: TransferState) -> Transfer {
+            transfer(id, state, macFolder: "\(FolderGate.ownFolder)/\(id)")
+        }
+        try await send((1...50).map { dragged($0, $0 == 1 ? .running : .queued) })
+        for id in 1..<UInt64(50) { try await send([dragged(id, .done), dragged(id + 1, .running)]) }
+        try await send([dragged(50, .done)])
+        #expect(spoken == ["Copying 50 items", "50 items were copied"])
+        // What comes later is something else.
+        try await send([dragged(51, .running)])
+        try await send([dragged(51, .done)])
+        #expect(spoken.count == 4 && spoken.last?.contains("was copied") == true)
+    }
+
     @Test("The folder on the phone is read again once files have come into it")
     func refresh() async throws {
         core.set(folder("/"), ["a"])
@@ -221,6 +253,10 @@ final class TransferListTests {
         let clock = Clock()
         let list = try await asking(clock, [transfer(1, .asking, question: 1)])
         let first = try #require(list.questions.current)
+        // It waits behind another dialog, so no key can be meant for it.
+        clock.now += .seconds(9)
+        list.cancelOperation(first)
+        list.questions.shown(first)
         list.answer(first, .replace, all: false)
         list.cancelOperation(first)
         #expect(queue.calls.isEmpty)
@@ -231,6 +267,9 @@ final class TransferListTests {
         try await waitUntil { list.questions.current != first }
         list.answer(first, .replace, all: false)
         let second = try #require(list.questions.current)
+        list.questions.shown(first)
+        clock.now += .seconds(1)
+        list.questions.shown(second)
         list.answer(second, .replace, all: false)
         #expect(queue.calls.isEmpty)
         clock.now += .seconds(1)
@@ -260,6 +299,7 @@ final class TransferListTests {
         #expect(conflict.files(all: false) == 3 && conflict.files(all: true) == 4)
         #expect(TransferWording.title(conflict, all: true).hasPrefix("4 files"))
         #expect(TransferWording.text(conflict, all: false).contains(SafeText.quoted("a")))
+        list.questions.shown(conflict)
         clock.now += .seconds(1)
         list.answer(conflict, .keepBoth, all: true)
         #expect(queue.calls == [
@@ -273,6 +313,7 @@ final class TransferListTests {
         let clock = Clock()
         let list = try await asking(clock, [transfer(1, .earlierCopyMissing, question: 1)])
         let conflict = try #require(list.questions.current)
+        list.questions.shown(conflict)
         clock.now += .seconds(1)
         list.answer(conflict, .replace, all: false)
         #expect(queue.calls.isEmpty && conflict.isEarlierCopyMissing)
@@ -289,6 +330,7 @@ final class TransferListTests {
             transfer(1, .done, operation: 1), transfer(2, .asking, operation: 1, question: 1),
             transfer(3, operation: 1), transfer(4, operation: 4),
         ])
+        list.questions.shown(try #require(list.questions.current))
         clock.now += .seconds(1)
         list.cancelOperation(try #require(list.questions.current))
         #expect(queue.calls == [.cancel([3, 2])] && list.questions.current == nil)
@@ -311,6 +353,18 @@ final class TransferListTests {
         #expect(status(transfer(1, .interrupted, bytes: 5)).contains("resume"))
         #expect(status(transfer(1, .failed, failed: 1)) == "1 item couldn’t be copied")
         #expect(wording.notes(transfer(1, .done, moves: true, copied: 2, kept: 2)) == ["Copied. 2 originals stayed where they are."])
+    }
+
+    @Test("A phone that isn't connected has the name that it had")
+    func deviceNames() async throws {
+        try await open()
+        let actions = browser.transferActions
+        let evil = "Pixel\u{202E}"
+        #expect(actions.name(of: transfer(1, device: "gone", deviceName: "Anna’s phone")) == "Anna’s phone")
+        #expect(actions.name(of: transfer(1, device: "gone")) == DeviceWording.unnamed)
+        #expect(!actions.name(of: transfer(1, device: "gone", deviceName: evil)).contains("\u{202E}"))
+        // What it is called now counts more.
+        #expect(actions.name(of: transfer(1, deviceName: "Old name")) != "Old name")
     }
 
     @Test("Names in transfers can't disturb the text around them")

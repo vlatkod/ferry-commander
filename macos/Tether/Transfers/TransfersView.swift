@@ -11,7 +11,9 @@ struct TransferActions {
     let devices: DeviceList
     let copies: CopyStarter
 
-    func name(of device: DeviceId) -> String { devices.lastName(of: device) }
+    func name(of transfer: Transfer) -> String {
+        devices.lastName(of: transfer.device, saved: transfer.deviceName)
+    }
 }
 
 /// The button in the toolbar. It shows how far everything is, and whether something is wrong.
@@ -168,7 +170,7 @@ struct TransferRow: View {
     var body: some View {
         let transfer = item.transfer
         let wording = TransferWording()
-        let device = actions.name(of: transfer.device)
+        let device = actions.name(of: transfer)
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: symbol(transfer))
@@ -185,7 +187,7 @@ struct TransferRow: View {
                             .controlSize(.small)
                             .accessibilityHidden(true)
                     }
-                    Text(verbatim: wording.status(transfer, device: device, status: actions.devices.status(of: transfer.device)))
+                    Text(verbatim: wording.status(item, device: device, status: actions.devices.status(of: transfer.device)))
                         .monospacedDigit()
                         .font(.callout)
                         .foregroundStyle(transfer.state == .failed ? .primary : .secondary)

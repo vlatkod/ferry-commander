@@ -7,7 +7,11 @@ import Foundation
 /// The words for devices and storages. Names come from the phone and are untrusted.
 enum DeviceWording {
     static func name(_ device: Device) -> String {
-        guard let name = device.name, isReadable(name) else { return unnamed }
+        name(device.name)
+    }
+
+    static func name(_ name: String?) -> String {
+        guard let name, isReadable(name) else { return unnamed }
         return SafeText.shown(name)
     }
 

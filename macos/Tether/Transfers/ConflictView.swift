@@ -53,6 +53,7 @@ struct ConflictView: View {
         }
         .padding(20)
         .frame(width: 520)
+        .background(SheetWatcher { transfers.questions.shown(conflict) })
         // An answer to one question must not be ready for the next one.
         .onChange(of: conflict.first.question) { coversAll = false }
     }

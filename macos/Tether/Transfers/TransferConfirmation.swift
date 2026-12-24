@@ -8,13 +8,19 @@ import AppKit
 /// the default.
 @MainActor
 enum TransferConfirmation {
-    static func quit(_ count: Int) -> NSAlert {
-        alert(
+    /// `dragged` of the `count` transfers go to the Finder, which doesn't wait for the next time.
+    static func quit(_ count: Int, dragged: Int) -> NSAlert {
+        let others = String(
+            localized: "Unfinished transfers will stop (\(count - dragged)). Tether saves the list and continues next time you open it.",
+            bundle: #bundle, comment: "Text of a message before the app quits. “Tether” is the app’s name. The variable is the number of transfers."
+        )
+        let ends = String(
+            localized: "Items you dragged to the Finder will be canceled (\(dragged)). The originals stay on the phone.",
+            bundle: #bundle, comment: "Text of a message before the app quits. The variable is the number of files and folders."
+        )
+        return alert(
             title: String(localized: "Quit Tether during a transfer?", bundle: #bundle, comment: "Title of a message. “Tether” is the app’s name."),
-            text: String(
-                localized: "Unfinished transfers will stop (\(count)). Tether saves the list and continues next time you open it.",
-                bundle: #bundle, comment: "Text of a message before the app quits. “Tether” is the app’s name. The variable is the number of transfers."
-            ),
+            text: [count > dragged ? others : nil, dragged > 0 ? ends : nil].compactMap(\.self).joined(separator: "\n\n"),
             action: String(localized: "Quit Anyway", bundle: #bundle, comment: "Button that quits the app although it is still busy with a phone.")
         )
     }

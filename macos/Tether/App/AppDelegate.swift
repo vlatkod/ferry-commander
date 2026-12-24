@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { text in
             AccessibilityNotification.Announcement(text).post()
         }
-        quitting = Quitting { try await core.shutDown() }
+        quitting = Quitting(shutDown: browser.shutDown)
     }
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// There is nothing left to do then, unless something is copied. This changes with the
     /// menu bar item.
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
-        browser.transfers.totals.active == 0
+        !browser.transfers.totals.needsApp
     }
 
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {

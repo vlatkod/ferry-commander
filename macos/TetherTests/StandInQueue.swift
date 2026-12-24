@@ -62,10 +62,10 @@ func transfer(
     isStopping: Bool = false, bytes: UInt64 = 0, totalBytes: UInt64 = 100, totalFiles: UInt64 = 1,
     speed: UInt64? = nil, secondsLeft: UInt64? = nil, copied: UInt64 = 0, skipped: UInt64 = 0,
     failed: UInt64 = 0, kept: UInt64 = 0, conflicts: UInt64 = 0, firstConflict: String? = nil,
-    leftovers: UInt64 = 0, error: TransferError? = nil
+    leftovers: UInt64 = 0, error: TransferError? = nil, deviceName: String? = nil
 ) -> Transfer {
     Transfer(
-        id: id, operation: operation ?? id, device: standInDevice(key: device), name: name, isToDevice: isToDevice,
+        id: id, operation: operation ?? id, device: standInDevice(key: device), deviceName: deviceName, name: name, isToDevice: isToDevice,
         deviceFolder: folder(deviceFolder).path, macFolder: macFolder, moves: moves, state: state,
         question: question.map { standInQuestion(transfer: id, number: $0) }, isStopping: isStopping,
         bytes: bytes, totalBytes: totalBytes, files: 0, totalFiles: totalFiles, speed: speed,
@@ -79,14 +79,14 @@ extension BrowserModel {
     /// with the safe button.
     convenience init(
         core: any PhoneCore, defaults: UserDefaults, chooser: any FolderChooser = FakeChooser(),
-        system: any FolderSystem = FakeFolderSystem(),
+        system: any FolderSystem = FakeFolderSystem(), deliveries: Deliveries = Deliveries(),
         confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { _ in .alertFirstButtonReturn },
         announce: @escaping @MainActor (String) -> Void
     ) {
         self.init(
             core: core, access: FolderAccess(store: FolderStore(defaults: defaults), chooser: chooser, system: system),
             chooser: chooser, defaults: defaults,
-            queueFolder: "\(NSTemporaryDirectory())/TetherTests-queue-\(UUID().uuidString)",
+            queueFolder: "\(NSTemporaryDirectory())/TetherTests-queue-\(UUID().uuidString)", deliveries: deliveries,
             confirm: confirm, announce: announce
         )
     }

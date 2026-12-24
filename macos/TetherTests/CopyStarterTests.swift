@@ -4,6 +4,7 @@
 
 import AppKit
 import Foundation
+import os
 import Testing
 
 /// Starting copies, and the access to folders that they need.
@@ -18,6 +19,31 @@ final class CopyStarterTests {
     let access: FolderAccess
     let transfers: TransferList
     let copies: CopyStarter
+    let step = Step()
+
+    /// The last step of a dragged file. It can wait, and it can fail.
+    final class Step: Sendable {
+        private struct State {
+            var isHeld = false
+            var isWaiting = false
+            var error: POSIXError?
+        }
+
+        private let state = OSAllocatedUnfairLock(initialState: State())
+        var isWaiting: Bool { state.withLock { $0.isWaiting } }
+
+        func hold() { state.withLock { $0.isHeld = true } }
+        func letGo(_ error: POSIXError? = nil) { state.withLock { ($0.isHeld, $0.error) = (false, error) } }
+
+        func run(_ delivery: Delivery, _ source: String, _ place: String) throws {
+            while state.withLock({ $0.isWaiting = $0.isHeld; return $0.isHeld }), !delivery.isStopped { usleep(100) }
+            if let error = state.withLock({ $0.error }) { throw error }
+            try delivery.move(source, to: place)
+        }
+    }
+
+    private var news: [TransferList.News] = []
+    private var working: [Bool] = []
 
     init() throws {
         files = try TemporaryFolder()
@@ -25,7 +51,10 @@ final class CopyStarterTests {
         try files.makeFolder("Photos/Album")
         access = FolderAccess(store: FolderStore(defaults: files.defaults), chooser: chooser, system: system)
         transfers = TransferList { [queue] in queue }
-        copies = CopyStarter(transfers: transfers, access: access, chooser: chooser)
+        copies = CopyStarter(
+            transfers: transfers, access: access, chooser: chooser,
+            deliveries: Deliveries { [step] in try step.run($0, $1, $2) }
+        )
     }
 
     private func open(_ first: [Transfer] = []) async throws {
@@ -204,6 +233,100 @@ final class CopyStarterTests {
         try await open()
         let result = try await drag(.failed, writes: [".tether-part"])
         #expect(throws: CocoaError(.fileReadUnknown)) { try result.get() }
+    }
+
+    /// Drags a file up to the last step, which waits.
+    private func dragUntilLastStep() async throws -> (Task<Void, any Error>, URL, staging: String) {
+        try await open()
+        transfers.onNews = { [weak self] in self?.news.append($0) }
+        transfers.onWorking = { [weak self] in self?.working.append($0) }
+        step.hold()
+        let place = URL(filePath: "\(files.path)/dropped")
+        let item = items([file("a.jpg")])[0]
+        let dragging = Task { try await copies.deliver(item, from: folder("/"), to: place) }
+        try await waitUntil { !queue.added.isEmpty }
+        guard case .toMac(_, _, _, let staging) = queue.added[0].items[0] else { throw CancellationError() }
+        try Data("a".utf8).write(to: URL(filePath: "\(staging)/a.jpg"))
+        queue.send([transfer(1, .running, macFolder: staging)])
+        queue.send([transfer(1, .done, macFolder: staging, copied: 1)])
+        try await waitUntil { step.isWaiting }
+        return (dragging, place, staging)
+    }
+
+    @Test("Until a dragged file is in its place, it counts as unfinished and the Mac stays awake")
+    func lastStep() async throws {
+        let (dragging, place, staging) = try await dragUntilLastStep()
+        let item = try #require(transfers.items.first)
+        #expect(transfers.totals.needsApp && transfers.totals.working == 1 && working == [true])
+        #expect(!item.transfer.isFinished && !item.transfer.canPause)
+        #expect(TransferWording().status(item, device: "Pixel", status: nil).contains("dropped"))
+        #expect(news.map(TransferWording.announcement) == ["Copying “\(SafeText.quoted("a.jpg"))”"])
+        // It has left the phone, which can go.
+        #expect(transfers.unfinished(on: standInDevice(key: "pixel")).isEmpty)
+        // The queue has nothing new to say, but says it again.
+        queue.send([transfer(1, .done, macFolder: staging, copied: 1)])
+        queue.send([transfer(2, .paused)])
+        try await waitUntil { transfers.items.count == 2 }
+        #expect(!item.transfer.isFinished)
+
+        step.letGo()
+        try await dragging.value
+        #expect(FileManager.default.fileExists(atPath: place.path(percentEncoded: false)))
+        #expect(item.transfer.state == .done && !transfers.totals.needsApp && working == [true, false])
+        #expect(news.last.flatMap(TransferWording.announcement) == "“\(SafeText.quoted("a.jpg"))” was copied")
+        #expect(news.count == 2 && copies.problem == nil)
+    }
+
+    @Test("If a dragged file can't be saved in its place, the user hears that it failed, and why")
+    func lastStepFails() async throws {
+        let (dragging, _, _) = try await dragUntilLastStep()
+        step.letGo(POSIXError(.ENOSPC))
+        await #expect(throws: POSIXError(.ENOSPC)) { try await dragging.value }
+        let item = try #require(transfers.items.first)
+        #expect(item.transfer.state == .failed && !item.transfer.canRetry && transfers.totals.failed == 1)
+        #expect(TransferWording().status(item, device: "Pixel", status: nil).contains("no space"))
+        #expect(copies.problem?.text.contains("no space") == true)
+        #expect(news.last.flatMap(TransferWording.announcement)?.contains("couldn’t be copied") == true && news.count == 2)
+        #expect(DeliveryProblem(CocoaError(.fileNoSuchFile)).known == nil)
+    }
+
+    @Test("Canceling also stops the last step of a dragged file")
+    func lastStepCanceled() async throws {
+        let (dragging, place, _) = try await dragUntilLastStep()
+        let item = try #require(transfers.items.first)
+        transfers.cancel([item])
+        await #expect(throws: CocoaError(.userCancelled)) { try await dragging.value }
+        #expect(item.transfer.state == .canceled && copies.problem == nil)
+        #expect(!FileManager.default.fileExists(atPath: place.path(percentEncoded: false)))
+    }
+
+    @Test("Quitting asks because of the last step, and then stops it before anything else ends")
+    func lastStepQuitting() async throws {
+        let core = StandInCore()
+        let step = step
+        var asked: [NSAlert] = []
+        let browser = BrowserModel(
+            core: core, defaults: files.defaults, deliveries: Deliveries { try step.run($0, $1, $2) },
+            confirm: { asked.append($0); return .alertSecondButtonReturn }, announce: { _ in }
+        )
+        browser.start()
+        core.queue.send([])
+        try await waitUntil { browser.transfers.stage == .open }
+        step.hold()
+        let place = URL(filePath: "\(files.path)/dropped")
+        let item = items([file("a.jpg")])[0]
+        let dragging = Task { try await browser.copies.deliver(item, from: folder("/"), to: place) }
+        try await waitUntil { !core.queue.added.isEmpty }
+        guard case .toMac(_, _, _, let staging) = core.queue.added[0].items[0] else { throw CancellationError() }
+        try Data("a".utf8).write(to: URL(filePath: "\(staging)/a.jpg"))
+        core.queue.send([transfer(1, .done, macFolder: staging)])
+        try await waitUntil { step.isWaiting }
+        #expect(browser.mayQuit() && asked.count == 1)
+        let text = try #require(asked.first).informativeText
+        #expect(text.contains("canceled (1)") && !text.contains("next time"))
+        try await browser.shutDown()
+        await #expect(throws: CocoaError(.userCancelled)) { try await dragging.value }
+        #expect(!FileManager.default.fileExists(atPath: place.path(percentEncoded: false)))
     }
 
     @Test("What was dragged before the app quit is canceled, and never tried again")

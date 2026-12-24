@@ -43,6 +43,6 @@ extension DeviceManager: PhoneCore {
     }
 
     func openQueue(in folder: String, folders: any MacFolders) async throws -> any TransferQueue {
-        try await openCoreQueue(in: folder, folders: folders)
+        try await openCoreQueue(in: folder, folders: folders, passage: FolderGate.ownFolder)
     }
 }

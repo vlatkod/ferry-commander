@@ -30,11 +30,13 @@ final class BrowserModel {
     @ObservationIgnored private var announced: [Device] = []
     @ObservationIgnored private let confirm: @MainActor (NSAlert) -> NSApplication.ModalResponse
     @ObservationIgnored private let keepAwake = KeepAwake()
+    /// What has to end before the app quits. Needs no turn of the main actor.
+    @ObservationIgnored let shutDown: @Sendable () async throws -> Void
 
     /// `confirm` shows a question and returns its answer.
     init(
         core: any PhoneCore, access: FolderAccess, chooser: any FolderChooser, defaults: UserDefaults,
-        queueFolder: String, confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() },
+        queueFolder: String, deliveries: Deliveries = Deliveries(), confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() },
         announce: @escaping @MainActor (String) -> Void
     ) {
         devices = DeviceList(core: core)
@@ -46,7 +48,11 @@ final class BrowserModel {
             await offMain { CopyStarter.removeAbandonedFiles() }
             return queue
         }
-        copies = CopyStarter(transfers: transfers, access: access, chooser: chooser)
+        copies = CopyStarter(transfers: transfers, access: access, chooser: chooser, deliveries: deliveries)
+        shutDown = {
+            await deliveries.end()
+            try await core.shutDown()
+        }
         preferences = BrowsePreferences(defaults: defaults)
         shortcuts = ShortcutFinder(devices: devices)
         pane = PaneModel(devices: devices, preferences: preferences)
@@ -99,9 +105,9 @@ final class BrowserModel {
 
     /// Whether the app may quit. Asks if that would stop a transfer (TRF-9).
     func mayQuit() -> Bool {
-        let count = transfers.totals.unfinished
-        guard transfers.totals.active > 0 else { return true }
-        return TransferConfirmation.isConfirmed(confirm(TransferConfirmation.quit(count)))
+        let totals = transfers.totals
+        guard totals.needsApp else { return true }
+        return TransferConfirmation.isConfirmed(confirm(TransferConfirmation.quit(totals.unfinished, dragged: totals.dragged)))
     }
 
     /// Whether the device may be ejected. Nothing uses it any more then.

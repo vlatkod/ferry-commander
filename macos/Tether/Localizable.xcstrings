@@ -555,6 +555,9 @@
     "It has hidden files. To see them, choose “Show Hidden Files” in the View menu." : {
       "comment" : "Below “This folder is empty”. Use the same words as the menu command."
     },
+    "Items you dragged to the Finder will be canceled (%lld). The originals stay on the phone." : {
+      "comment" : "Text of a message before the app quits. The variable is the number of files and folders."
+    },
     "Its contents changed while Tether was reading them." : {
       "comment" : "Below “The folder couldn’t be loaded”. “Tether” is the app’s name."
     },
@@ -680,6 +683,9 @@
     },
     "Put it back, or choose another place in the sidebar." : {
       "comment" : "Below “This storage was removed”. “It” is an SD card."
+    },
+    "Putting it where you dropped it…" : {
+      "comment" : "State of a file that was dragged to the Finder. It was copied from the phone already."
     },
     "Quit Anyway" : {
       "comment" : "Button that quits the app although it is still busy with a phone."
@@ -812,6 +818,9 @@
     },
     "The connection to the phone ended each time. Try another cable or USB port." : {
       "comment" : "Why something wasn’t copied."
+    },
+    "The copy couldn’t be saved where you dropped it. Check the drive, and try again." : {
+      "comment" : "Why a file that was dragged to the Finder isn’t there."
     },
     "The copy is complete. The phone didn’t say whether it deleted the original." : {
       "comment" : "Why a moved file may still be in its old place."
