@@ -23,11 +23,29 @@ struct FolderPanel: FolderChooser {
             panel.directoryURL = URL(filePath: path, directoryHint: .isDirectory)
         }
 
+        return await run(panel) ? panel.url : nil
+    }
+
+    func chooseFiles() async -> [URL] {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        // A link is copied as what it is, or not at all, but never as something else.
+        panel.resolvesAliases = false
+        panel.prompt = String(
+            localized: "Copy", bundle: #bundle,
+            comment: "Button in the macOS dialog for choosing files. It copies them to the phone."
+        )
+        return await run(panel) ? panel.urls : []
+    }
+
+    private func run(_ panel: NSOpenPanel) async -> Bool {
         let response = if let window = NSApp.keyWindow ?? NSApp.mainWindow {
             await panel.beginSheetModal(for: window)
         } else {
             await panel.begin()
         }
-        return response == .OK ? panel.url : nil
+        return response == .OK
     }
 }

@@ -75,7 +75,7 @@ final class FileGridItem: NSCollectionViewItem {
     override var highlightState: NSCollectionViewItem.HighlightState { didSet { updateSelection() } }
 
     func updateSelection() {
-        let isShown = highlightState == .forSelection || (isSelected && highlightState != .forDeselection)
+        let isShown = highlightState == .forSelection || highlightState == .asDropTarget || (isSelected && highlightState != .forDeselection)
         let isFocused = (collectionView as? FileGridView)?.isFocused ?? false
         iconBackground.color = isShown ? .quaternaryLabelColor : nil
         labelBackground.color = !isShown ? nil : isFocused ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor

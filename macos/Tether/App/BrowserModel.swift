@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import Foundation
+import AppKit
 import Observation
 
 /// Everything behind the main window. There is one for the app, because the app has one
@@ -14,6 +14,11 @@ final class BrowserModel {
     let preferences: BrowsePreferences
     let shortcuts: ShortcutFinder
     let pane: PaneModel
+    let access: FolderAccess
+    let transfers: TransferList
+    let copies: CopyStarter
+    /// The list of transfers is open.
+    var isShowingTransfers = false
     #if HOMEBREW
         let fix: FixConnection
     #endif
@@ -23,9 +28,25 @@ final class BrowserModel {
     /// Speaks a text to people who use VoiceOver.
     @ObservationIgnored private let announce: @MainActor (String) -> Void
     @ObservationIgnored private var announced: [Device] = []
+    @ObservationIgnored private let confirm: @MainActor (NSAlert) -> NSApplication.ModalResponse
+    @ObservationIgnored private let keepAwake = KeepAwake()
 
-    init(core: any PhoneCore, defaults: UserDefaults, announce: @escaping @MainActor (String) -> Void) {
+    /// `confirm` shows a question and returns its answer.
+    init(
+        core: any PhoneCore, access: FolderAccess, chooser: any FolderChooser, defaults: UserDefaults,
+        queueFolder: String, confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() },
+        announce: @escaping @MainActor (String) -> Void
+    ) {
         devices = DeviceList(core: core)
+        self.access = access
+        self.confirm = confirm
+        transfers = TransferList { [gate = access.gate] in
+            let queue = try await core.openQueue(in: queueFolder, folders: gate)
+            // Only now, because another copy of the app could be using them otherwise.
+            await offMain { CopyStarter.removeAbandonedFiles() }
+            return queue
+        }
+        copies = CopyStarter(transfers: transfers, access: access, chooser: chooser)
         preferences = BrowsePreferences(defaults: defaults)
         shortcuts = ShortcutFinder(devices: devices)
         pane = PaneModel(devices: devices, preferences: preferences)
@@ -40,10 +61,69 @@ final class BrowserModel {
         devices.onChange { [pane] in pane.devicesChanged() }
         devices.onChange { [shortcuts] in shortcuts.devicesChanged() }
         devices.onChange { [weak self] in self?.tellNews() }
+        devices.beforeEject = { [weak self] in await self?.endTransfers(on: $0) ?? true }
+        devices.afterEject = { [transfers] in transfers.letBack($0) }
+        transfers.onNews = { [weak self] in self?.tell($0) }
+        transfers.onWorking = { [keepAwake] in keepAwake.set($0) }
     }
 
     func start() {
         devices.start()
+        transfers.start()
+    }
+
+    // MARK: Transfers
+
+    var transferActions: TransferActions {
+        TransferActions(transfers: transfers, devices: devices, copies: copies)
+    }
+
+    private func tell(_ news: TransferList.News) {
+        if let text = TransferWording.announcement(news) { announce(text) }
+        switch news {
+        case .started:
+            break
+        case .asks:
+            // Copying waits for the user, who may be somewhere else by now.
+            NSApp?.requestUserAttention(.informationalRequest)
+        case .finished(let item, _, _), .canceled(let item):
+            // Something has come or gone, but only these transfers can say where.
+            let changed = transfers.items.contains {
+                $0.operation == item.operation && ($0.transfer.isToDevice || $0.transfer.moves)
+                    && $0.transfer.device == pane.device
+                    && $0.transfer.deviceFolder == pane.contents?.folder.path
+            }
+            if changed { pane.refresh() }
+        }
+    }
+
+    /// Whether the app may quit. Asks if that would stop a transfer (TRF-9).
+    func mayQuit() -> Bool {
+        let count = transfers.totals.unfinished
+        guard transfers.totals.active > 0 else { return true }
+        return TransferConfirmation.isConfirmed(confirm(TransferConfirmation.quit(count)))
+    }
+
+    /// Whether the device may be ejected. Nothing uses it any more then.
+    private func endTransfers(on device: DeviceId) async -> Bool {
+        let count = transfers.unfinished(on: device).count
+        if count > 0 {
+            let alert = TransferConfirmation.eject(devices.lastName(of: device), count)
+            guard TransferConfirmation.isConfirmed(confirm(alert)) else { return false }
+        }
+        await transfers.letGo(of: device)
+        return true
+    }
+
+    func copySelection(moves: Bool) {
+        guard let folder = pane.folderForCopies else { return }
+        let items = pane.itemsToCopy
+        Task { await copies.copyToMac(items, from: folder, moves: moves) }
+    }
+
+    func copyFromMac() {
+        guard let folder = pane.folderForCopies else { return }
+        Task { await copies.copyFromMac(into: folder) }
     }
 
     private func tellNews() {

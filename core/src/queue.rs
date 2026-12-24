@@ -138,9 +138,27 @@ pub enum AddError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TransferId(u64);
 
+#[cfg(feature = "stand-ins")]
+impl TransferId {
+    /// The number of a transfer that doesn't exist.
+    #[must_use]
+    pub fn stand_in(number: u64) -> Self {
+        Self(number)
+    }
+}
+
 /// Identifies a question to the user. Each has another number, also after a restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct QuestionId(u64);
+
+#[cfg(feature = "stand-ins")]
+impl QuestionId {
+    /// The number of a question that nobody has asked.
+    #[must_use]
+    pub fn stand_in(number: u64) -> Self {
+        Self(number)
+    }
+}
 
 /// Identifies the transfers that were added together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

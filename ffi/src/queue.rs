@@ -57,7 +57,7 @@ impl Drop for Access {
 /// if there is a newer question by then, nothing happens.
 #[derive(Debug, PartialEq, Eq, Hash, uniffi::Object)]
 #[uniffi::export(Eq, Hash)]
-pub struct TransferQuestion(TransferId, QuestionId);
+pub struct TransferQuestion(pub(crate) TransferId, pub(crate) QuestionId);
 
 /// What the threads and the objects for Swift share.
 pub(crate) struct Inner {

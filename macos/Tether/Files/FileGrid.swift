@@ -17,6 +17,9 @@ final class FileGrid: FileListController {
         grid.allowsEmptySelection = true
         grid.dataSource = self
         grid.delegate = self
+        grid.registerForDraggedTypes([.fileURL])
+        grid.setDraggingSourceOperationMask(.copy, forLocal: false)
+        grid.setDraggingSourceOperationMask([], forLocal: true)
         grid.openSelected = { [weak self] in self?.openSelected() }
         grid.openItem = { [weak self] in self?.open(row: $0) }
         grid.menuItems = { [weak self] index in
@@ -68,6 +71,37 @@ extension FileGrid: NSCollectionViewDataSource, NSCollectionViewDelegate {
 
     func collectionView(_: NSCollectionView, didDeselectItemsAt _: Set<IndexPath>) {
         selectionChanged(to: IndexSet(grid.selectionIndexPaths.map(\.item)))
+    }
+
+    func collectionView(_: NSCollectionView, pasteboardWriterForItemAt path: IndexPath) -> (any NSPasteboardWriting)? {
+        promise(row: path.item)
+    }
+
+    func collectionView(
+        _: NSCollectionView, validateDrop info: any NSDraggingInfo,
+        proposedIndexPath path: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
+        dropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>
+    ) -> NSDragOperation {
+        guard canDrop(info) else { return [] }
+        if let row = row(below: info), folder(at: row) != nil {
+            path.pointee = NSIndexPath(forItem: row, inSection: 0)
+            dropOperation.pointee = .on
+        } else {
+            dropOperation.pointee = .before
+        }
+        return .copy
+    }
+
+    func collectionView(
+        _: NSCollectionView, acceptDrop info: any NSDraggingInfo, indexPath _: IndexPath,
+        dropOperation _: NSCollectionView.DropOperation
+    ) -> Bool {
+        drop(info, onto: row(below: info))
+    }
+
+    /// The collection view proposes places between the items, which mean nothing here.
+    private func row(below info: any NSDraggingInfo) -> Int? {
+        grid.indexPathForItem(at: grid.convert(info.draggingLocation, from: nil))?.item
     }
 }
 

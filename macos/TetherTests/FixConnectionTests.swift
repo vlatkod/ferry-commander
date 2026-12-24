@@ -145,7 +145,7 @@ struct FixConnectionTests {
         let pane = PaneModel(devices: list, preferences: preferences)
         list.onChange(pane.devicesChanged)
         try await connect(service(1))
-        let view = PaneView(pane: pane, devices: list, preferences: preferences, fix: fix)
+        let view = PaneView(pane: pane, devices: list, preferences: preferences, copies: browser.copies, fix: fix)
         let action = try #require(view.message(pane.screen)?.action)
         #expect(action == .fixConnection)
         view.act(action)

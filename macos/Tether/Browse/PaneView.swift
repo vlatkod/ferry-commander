@@ -9,6 +9,7 @@ struct PaneView: View {
     let pane: PaneModel
     let devices: DeviceList
     let preferences: BrowsePreferences
+    let copies: CopyStarter
     #if HOMEBREW
         let fix: FixConnection
     #endif
@@ -39,12 +40,18 @@ struct PaneView: View {
     private func content(_ screen: PaneModel.Screen) -> some View {
         if let message = message(screen) {
             PaneMessageView(message: message, isWaiting: isChecking) { act(message.action) }
+                .contentShape(.rect)
+                .dropDestination(for: URL.self) { files, _ in
+                    guard let folder = pane.folderForCopies else { return false }
+                    Task { await copies.copy(files, into: folder) }
+                    return true
+                }
         } else if let contents = pane.contents {
             FileView(
                 contents: contents,
                 title: pane.pathNames.last ?? "",
                 viewMode: preferences.viewMode,
-                actions: FileActions(open: { pane.open($0) }, sort: { pane.sort = $0 })
+                actions: actions(contents.folder)
             )
             .overlay {
                 if contents.shown.isEmpty, !contents.isSettled { LoadingView() }
@@ -52,6 +59,18 @@ struct PaneView: View {
         } else {
             LoadingView()
         }
+    }
+
+    private func actions(_ folder: PhoneFolder) -> FileActions {
+        FileActions(
+            open: { pane.open($0) }, sort: { pane.sort = $0 },
+            copyToMac: { items, moves in Task { await copies.copyToMac(items, from: folder, moves: moves) } },
+            copyHere: { files, item in
+                guard let target = item.map({ folder.folder($0) }) ?? folder else { return }
+                Task { await copies.copy(files, into: target) }
+            },
+            deliver: { item, place in try await copies.deliver(item, from: folder, to: place) }
+        )
     }
 
     func message(_ screen: PaneModel.Screen) -> PaneMessage? {

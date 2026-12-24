@@ -19,7 +19,12 @@ protocol PhoneCore: Sendable {
     /// The folder is complete only if this returns and `receive` got the last page.
     func read(_ folder: PhoneFolder, _ receive: @Sendable (FolderPage) async -> Bool) async throws
 
+    /// Opens the transfer queue, whose files are in `folder`. Whatever was unfinished when
+    /// the app quit goes on. Throws `QueueOpenError`.
+    func openQueue(in folder: String, folders: any MacFolders) async throws -> any TransferQueue
+
     func close(_ id: DeviceId) async throws
+    /// Stops the queue first, and then the phones.
     func shutDown() async throws
 }
 
@@ -35,5 +40,9 @@ extension DeviceManager: PhoneCore {
         for try await page in session.pages(of: folder.path, on: folder.storage) {
             guard await receive(page) else { return }
         }
+    }
+
+    func openQueue(in folder: String, folders: any MacFolders) async throws -> any TransferQueue {
+        try await openCoreQueue(in: folder, folders: folders)
     }
 }

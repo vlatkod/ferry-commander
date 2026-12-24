@@ -1,0 +1,93 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import Foundation
+
+/// Stands in for the transfer queue. It only notes what it is asked, and the tests say what
+/// has become of the transfers.
+@MainActor
+final class StandInQueue: TransferQueue {
+    enum Call: Equatable {
+        case pause([UInt64]), resume([UInt64]), cancel([UInt64]), retry([UInt64]), clear([UInt64])
+        case decide([TransferQuestion], Answer)
+    }
+
+    var calls: [Call] = []
+    private(set) var added: [NewTransfers] = []
+    var addError: QueueAddError?
+    var damaged: String?
+    var knownDetails: TransferDetails?
+    private var changes = AsyncThrowingStream.makeStream(of: QueueChange.self)
+
+    func send(_ transfers: [Transfer], removed: [UInt64] = [], isUnsaved: Bool = false) {
+        changes.continuation.yield(QueueChange(transfers: transfers, removed: removed, isUnsaved: isUnsaved))
+    }
+
+    func fail() {
+        changes.continuation.finish(throwing: DeviceError.Internal)
+        changes = AsyncThrowingStream.makeStream(of: QueueChange.self)
+    }
+
+    nonisolated func follow(_ receive: @MainActor @Sendable (QueueChange) -> Void) async throws {
+        for try await change in await changes.stream { await receive(change) }
+        try Task.checkCancellation()
+    }
+
+    nonisolated func add(transfers: NewTransfers) async throws { try await note(transfers) }
+
+    private func note(_ transfers: NewTransfers) throws {
+        if let addError { throw addError }
+        added.append(transfers)
+    }
+
+    nonisolated func pause(transfers: [UInt64]) { note(.pause(transfers)) }
+    nonisolated func resume(transfers: [UInt64]) { note(.resume(transfers)) }
+    nonisolated func cancel(transfers: [UInt64]) { note(.cancel(transfers)) }
+    nonisolated func retry(transfers: [UInt64]) { note(.retry(transfers)) }
+    nonisolated func clear(transfers: [UInt64]) { note(.clear(transfers)) }
+    nonisolated func decide(questions: [TransferQuestion], answer: Answer) { note(.decide(questions, answer)) }
+    nonisolated func details(transfer _: UInt64) -> TransferDetails? { MainActor.assumeIsolated { knownDetails } }
+    nonisolated func damagedFile() -> String? { MainActor.assumeIsolated { damaged } }
+
+    private nonisolated func note(_ call: Call) { MainActor.assumeIsolated { calls.append(call) } }
+}
+
+/// A transfer from the phone to a folder on the Mac, unless something else is asked for.
+func transfer(
+    _ id: UInt64, _ state: TransferState = .queued, operation: UInt64? = nil, name: String = "a.jpg",
+    device: String = "pixel", isToDevice: Bool = false, deviceFolder: String = "/DCIM",
+    macFolder: String = "/Users/me/Pictures", moves: Bool = false, question: UInt64? = nil,
+    isStopping: Bool = false, bytes: UInt64 = 0, totalBytes: UInt64 = 100, totalFiles: UInt64 = 1,
+    speed: UInt64? = nil, secondsLeft: UInt64? = nil, copied: UInt64 = 0, skipped: UInt64 = 0,
+    failed: UInt64 = 0, kept: UInt64 = 0, conflicts: UInt64 = 0, firstConflict: String? = nil,
+    leftovers: UInt64 = 0, error: TransferError? = nil
+) -> Transfer {
+    Transfer(
+        id: id, operation: operation ?? id, device: standInDevice(key: device), name: name, isToDevice: isToDevice,
+        deviceFolder: folder(deviceFolder).path, macFolder: macFolder, moves: moves, state: state,
+        question: question.map { standInQuestion(transfer: id, number: $0) }, isStopping: isStopping,
+        bytes: bytes, totalBytes: totalBytes, files: 0, totalFiles: totalFiles, speed: speed,
+        secondsLeft: secondsLeft, copied: copied, skipped: skipped, failed: failed, leftOut: 0, kept: kept,
+        conflicts: conflicts, firstConflict: firstConflict, leftovers: leftovers, error: error
+    )
+}
+
+extension BrowserModel {
+    /// With a queue in a folder of its own, and without any dialogs. A question is answered
+    /// with the safe button.
+    convenience init(
+        core: any PhoneCore, defaults: UserDefaults, chooser: any FolderChooser = FakeChooser(),
+        system: any FolderSystem = FakeFolderSystem(),
+        confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { _ in .alertFirstButtonReturn },
+        announce: @escaping @MainActor (String) -> Void
+    ) {
+        self.init(
+            core: core, access: FolderAccess(store: FolderStore(defaults: defaults), chooser: chooser, system: system),
+            chooser: chooser, defaults: defaults,
+            queueFolder: "\(NSTemporaryDirectory())/TetherTests-queue-\(UUID().uuidString)",
+            confirm: confirm, announce: announce
+        )
+    }
+}

@@ -9,13 +9,42 @@ import AppKit
 struct FileActions {
     var open: (PhoneItem) -> Void
     var sort: (ItemSort) -> Void
+    /// Asks for a folder on the Mac. `moves` deletes the originals afterwards.
+    var copyToMac: ((_ items: [PhoneItem], _ moves: Bool) -> Void)?
+    /// Copies files from the Mac to a folder in the list, or to the one that is shown.
+    var copyHere: ((_ files: [URL], _ into: PhoneItem?) -> Void)?
+    /// Copies an item to a place that the Finder has chosen.
+    var deliver: ((PhoneItem, URL) async throws -> Void)?
 
     /// The menu for a click with the right button. Empty if nothing can be done.
     func menuItems(for items: [PhoneItem]) -> [NSMenuItem] {
-        guard items.count == 1, items[0].isFolder else { return [] }
-        return [ActionMenuItem(title: String(
-            localized: "Open", bundle: #bundle, comment: "Command that opens a folder."
-        )) { open(items[0]) }]
+        var menu: [NSMenuItem] = []
+        if items.count == 1, items[0].isFolder {
+            menu.append(ActionMenuItem(title: String(
+                localized: "Open", bundle: #bundle, comment: "Command that opens a folder."
+            )) { open(items[0]) })
+        }
+        if let copyToMac, !items.isEmpty {
+            if !menu.isEmpty { menu.append(.separator()) }
+            menu.append(ActionMenuItem(title: CopyText.copyToMac) { copyToMac(items, false) })
+            menu.append(ActionMenuItem(title: CopyText.moveToMac) { copyToMac(items, true) })
+        }
+        return menu
+    }
+}
+
+/// The names of the commands, which are in several menus.
+enum CopyText {
+    static var copyToMac: String {
+        String(localized: "Copy to Mac…", bundle: #bundle, comment: "Menu command. It asks for a folder and copies the selected files from the phone.")
+    }
+
+    static var moveToMac: String {
+        String(localized: "Move to Mac…", bundle: #bundle, comment: "Menu command. It asks for a folder, copies the selected files from the phone, and then deletes them there.")
+    }
+
+    static var copyFromMac: String {
+        String(localized: "Copy from Mac…", bundle: #bundle, comment: "Menu command. It asks for files and copies them to the folder of the phone that is shown.")
     }
 }
 

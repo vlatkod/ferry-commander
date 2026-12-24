@@ -11,6 +11,7 @@ use mtp_rs::virtual_device::{
 };
 
 use crate::error::{Detail, detail};
+use crate::queue::TransferQuestion;
 use crate::types::{DeviceId, StorageId};
 
 /// The ID of a phone that doesn't exist, for tests without the core. The same key
@@ -27,6 +28,15 @@ pub fn stand_in_device(key: String) -> Arc<DeviceId> {
 #[must_use]
 pub fn stand_in_storage(number: u64) -> Arc<StorageId> {
     Arc::new(StorageId(tether_core::StorageId::stand_in(number)))
+}
+
+/// A question about a transfer. Two with the same numbers are equal.
+#[uniffi::export]
+#[must_use]
+pub fn stand_in_question(transfer: u64, number: u64) -> Arc<TransferQuestion> {
+    let transfer = tether_core::TransferId::stand_in(transfer);
+    let question = tether_core::QuestionId::stand_in(number);
+    Arc::new(TransferQuestion(transfer, question))
 }
 
 /// What a phone says about a problem.

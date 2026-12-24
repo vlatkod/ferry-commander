@@ -13,8 +13,8 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# Devices and storages that don't exist, and a way to leave USB alone, for tests of the
-# apps.
+# Devices, transfers and so on that don't exist, and a way to leave USB alone, for tests of
+# the apps.
 stand-ins = []
 
 [dependencies]

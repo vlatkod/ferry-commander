@@ -73,7 +73,7 @@ private struct DeviceRows: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(Text(verbatim: name))
-                    if let status = DeviceWording.shortStatus(device.status) {
+                    if let status = status {
                         Text(verbatim: status)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -105,6 +105,12 @@ private struct DeviceRows: View {
                     .padding(.leading, 16)
             }
         }
+    }
+
+    private var status: String? {
+        browser.devices.isEjecting(device.id)
+            ? String(localized: "Ejecting…", bundle: #bundle, comment: "State of a phone, below its name in the sidebar.")
+            : DeviceWording.shortStatus(device.status)
     }
 
     private func place(_ storage: DeviceStorage) -> BrowserModel.Place {

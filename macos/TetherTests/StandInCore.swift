@@ -30,6 +30,10 @@ final class StandInCore: PhoneCore {
     private(set) var closed: [DeviceId] = []
     private(set) var checks: UInt64 = 0
     var closeError: DeviceError?
+    let queue = StandInQueue()
+    /// Thrown when the queue is opened.
+    var queueError: QueueOpenError?
+    private(set) var queueFolders: [String] = []
     private var held: [PhoneFolder: (stream: AsyncStream<Void>, continuation: AsyncStream<Void>.Continuation)] = [:]
     private let snapshots = AsyncThrowingStream.makeStream(of: DeviceSnapshot.self)
 
@@ -112,6 +116,16 @@ final class StandInCore: PhoneCore {
     }
 
     nonisolated func shutDown() async throws {}
+
+    nonisolated func openQueue(in folder: String, folders _: any MacFolders) async throws -> any TransferQueue {
+        try await openStandIn(folder)
+    }
+
+    private func openStandIn(_ folder: String) throws -> any TransferQueue {
+        queueFolders.append(folder)
+        if let queueError { throw queueError }
+        return queue
+    }
 }
 
 // MARK: Making phones and files

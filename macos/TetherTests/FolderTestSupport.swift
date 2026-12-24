@@ -155,6 +155,8 @@ final class Gate: Sendable {
 final class FakeChooser: FolderChooser {
     var answers: [String?]
     private(set) var requests: [FolderChoiceRequest] = []
+    /// What the user chooses to copy.
+    var files: [URL] = []
     /// Runs while the dialog is open.
     var whileOpen: () -> Void = {}
 
@@ -167,4 +169,6 @@ final class FakeChooser: FolderChooser {
         whileOpen()
         return answers.isEmpty ? nil : answers.removeFirst().map { URL(filePath: $0, directoryHint: .isDirectory) }
     }
+
+    func chooseFiles() async -> [URL] { files }
 }

@@ -1,0 +1,330 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+import Observation
+
+/// All transfers of the app. Everything here comes from the queue: a button only asks for
+/// something, and the list shows it once it has happened.
+@MainActor
+@Observable
+final class TransferList {
+    enum Stage: Equatable {
+        case opening
+        case open
+        /// The file of the queue can't be used. Its transfers aren't lost.
+        case unavailable(QueueOpenError)
+        /// The queue has stopped because of a mistake in Tether.
+        case failed
+    }
+
+    private(set) var stage = Stage.opening
+    /// The newest first.
+    private(set) var items: [TransferItem] = []
+    private(set) var totals = TransferTotals()
+    /// The queue can't be saved, for example because the disk is full.
+    private(set) var isUnsaved = false
+    /// The file of the queue was damaged, and is here now.
+    private(set) var damagedFile: String?
+    let questions: TransferQuestions
+
+    /// Something that is worth a word to people who use VoiceOver (A11Y-2).
+    enum News {
+        case started(TransferItem, count: Int)
+        case asks(Conflict)
+        case finished(TransferItem, count: Int, failed: Int)
+        /// The user has canceled at least a part, and knows.
+        case canceled(TransferItem)
+    }
+
+    @ObservationIgnored var onNews: (@MainActor (News) -> Void)?
+    /// Called when copying starts and when nothing is copied any more.
+    @ObservationIgnored var onWorking: (@MainActor (Bool) -> Void)?
+
+    @ObservationIgnored private let open: @Sendable () async throws -> any TransferQueue
+    @ObservationIgnored private var queue: (any TransferQueue)?
+    @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var byID: [UInt64: TransferItem] = [:]
+    @ObservationIgnored private var operations: [UInt64: Operation] = [:]
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
+    /// Devices that are being ejected.
+    @ObservationIgnored private var leaving: Set<DeviceId> = []
+    /// Dragged to the Finder before the app was opened.
+    @ObservationIgnored private var abandoned: Set<UInt64> = []
+
+    private struct Operation {
+        var count = 0
+        var unfinished = 0
+        var failed = 0
+        var canceled = 0
+        var isStarted = false
+
+        mutating func count(_ transfer: Transfer, _ sign: Int) {
+            count += sign
+            if !transfer.isFinished { unfinished += sign }
+            if transfer.state == .failed { failed += sign }
+            if transfer.state == .canceled { canceled += sign }
+        }
+    }
+
+    /// An operation that a change is about.
+    private struct Touched {
+        let item: TransferItem
+        let hadUnfinished: Bool
+        var isWorking = false
+    }
+
+    init(
+        now: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
+        open: @escaping @Sendable () async throws -> any TransferQueue
+    ) {
+        questions = TransferQuestions(now: now)
+        self.open = open
+    }
+
+    deinit {
+        following?.cancel()
+    }
+
+    // MARK: Following the queue
+
+    /// Opens the queue, also again after a problem. Does nothing while it is open.
+    func start() {
+        guard following == nil else { return }
+        stage = .opening
+        following = Task { [weak self, open] in
+            do {
+                let queue = try await open()
+                self?.opened(queue)
+                try await queue.follow { self?.receive($0) }
+                // The app quits.
+            } catch is CancellationError {
+            } catch let error as QueueOpenError {
+                self?.end(.unavailable(error))
+            } catch {
+                self?.end(.failed)
+            }
+        }
+    }
+
+    private func opened(_ queue: any TransferQueue) {
+        self.queue = queue
+        damagedFile = queue.damagedFile()
+    }
+
+    private func end(_ stage: Stage) {
+        following = nil
+        queue = nil
+        self.stage = stage
+        // A new queue has new numbers.
+        items = []
+        byID = [:]
+        operations = [:]
+        totals = TransferTotals()
+        isUnsaved = false
+        questions.removeAll()
+        onWorking?(false)
+        wake()
+    }
+
+    func receive(_ change: QueueChange) {
+        let isFirst = stage != .open
+        let wasWorking = totals.working > 0
+        var totals = totals
+        var touched: [UInt64: Touched] = [:]
+        var new: [TransferItem] = []
+        var news: [News] = []
+
+        for transfer in change.transfers {
+            let id = transfer.operation
+            var operation = operations[id] ?? Operation()
+            let hadUnfinished = operation.unfinished > 0 || operation.count == 0
+            let item: TransferItem
+            if let known = byID[transfer.id] {
+                item = known
+                totals.replace(known.transfer, with: transfer)
+                operation.count(known.transfer, -1)
+                known.update(transfer)
+            } else {
+                item = TransferItem(transfer)
+                byID[transfer.id] = item
+                new.append(item)
+                totals.add(transfer)
+                if isFirst, transfer.isDragged { abandoned.insert(transfer.id) }
+            }
+            operation.count(transfer, 1)
+            operations[id] = operation
+            touched[id, default: Touched(item: item, hadUnfinished: hadUnfinished)].isWorking = transfer.isWorking
+                || touched[id]?.isWorking == true
+            questions.changed(item)
+        }
+        if !change.removed.isEmpty { remove(change.removed, &totals) }
+        if !new.isEmpty { items.insert(contentsOf: new.reversed(), at: 0) }
+        if totals != self.totals { self.totals = totals }
+        if change.isUnsaved != isUnsaved { isUnsaved = change.isUnsaved }
+        if isFirst { stage = .open }
+        dropAbandoned()
+
+        // The first ones aren't news: the user started them before the app was opened.
+        for (id, touched) in touched.sorted(by: { $0.key < $1.key }) {
+            guard let operation = operations[id] else { continue }
+            if operation.unfinished == 0 {
+                operations[id]?.isStarted = false
+                guard touched.hadUnfinished, !isFirst else { continue }
+                news.append(operation.canceled > 0
+                    ? .canceled(touched.item)
+                    : .finished(touched.item, count: operation.count, failed: operation.failed))
+            } else if touched.isWorking, !operation.isStarted {
+                operations[id]?.isStarted = true
+                if !isFirst { news.append(.started(touched.item, count: operation.count)) }
+            }
+        }
+        if let conflict = questions.choose() { news.append(.asks(conflict)) }
+        news.forEach { onNews?($0) }
+        if wasWorking != (totals.working > 0) { onWorking?(totals.working > 0) }
+        wake()
+    }
+
+    private func remove(_ ids: [UInt64], _ totals: inout TransferTotals) {
+        for id in ids {
+            guard let item = byID.removeValue(forKey: id) else { continue }
+            totals.remove(item.transfer)
+            operations[item.operation]?.count(item.transfer, -1)
+            if operations[item.operation]?.count == 0 { operations[item.operation] = nil }
+            questions.removed(id)
+            abandoned.remove(id)
+        }
+        items.removeAll { byID[$0.id] == nil }
+    }
+
+    /// The Finder doesn't wait for these any more.
+    private func dropAbandoned() {
+        guard !abandoned.isEmpty else { return }
+        let items = abandoned.compactMap { byID[$0] }
+        queue?.cancel(transfers: items.filter { !$0.transfer.isFinished }.map(\.id))
+        queue?.clear(transfers: items.filter(\.transfer.isFinished).map(\.id))
+    }
+
+    // MARK: Adding
+
+    /// Adds transfers. They are saved when this returns. Throws `QueueAddError`.
+    func add(_ new: NewTransfers) async throws {
+        guard let queue else { throw QueueAddError.Stopped }
+        guard !leaving.contains(new.device) else { throw QueueAddError.NotConnected }
+        try await queue.add(transfers: new)
+    }
+
+    /// Waits until a transfer to this folder has ended, or is gone. For one folder that only
+    /// one transfer goes to.
+    func result(in macFolder: String) async -> Transfer? {
+        while stage == .open {
+            guard let item = items.first(where: { $0.transfer.macFolder == macFolder }) else {
+                await change()
+                continue
+            }
+            while byID[item.id] != nil, !item.transfer.isFinished { await change() }
+            return byID[item.id]?.transfer
+        }
+        return nil
+    }
+
+    private func change() async {
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    private func wake() {
+        let waiting = waiting
+        self.waiting = []
+        waiting.forEach { $0.resume() }
+    }
+
+    // MARK: Buttons
+
+    func pause(_ items: [TransferItem]) {
+        queue?.pause(transfers: items.filter(\.transfer.canPause).map(\.id))
+    }
+
+    func resume(_ items: [TransferItem]) {
+        queue?.resume(transfers: items.filter { $0.transfer.state == .paused }.map(\.id))
+    }
+
+    func cancel(_ items: [TransferItem]) {
+        queue?.cancel(transfers: items.filter { !$0.transfer.isFinished }.map(\.id))
+    }
+
+    func retry(_ items: [TransferItem]) {
+        queue?.retry(transfers: items.filter(\.transfer.canRetry).map(\.id))
+    }
+
+    func clear(_ items: [TransferItem]) {
+        queue?.clear(transfers: items.filter(\.transfer.isFinished).map(\.id))
+    }
+
+    func pauseAll() { pause(items) }
+    func resumeAll() { resume(items) }
+
+    /// Failed transfers stay, because they still need a decision.
+    func clearCompleted() {
+        clear(items.filter { $0.transfer.state == .done || $0.transfer.state == .canceled })
+    }
+
+    /// Once the folder can be used again, everything that failed for the same reason goes on.
+    func retryAll(like item: TransferItem) {
+        let transfer = item.transfer
+        retry(items.filter { $0.transfer.macFolder == transfer.macFolder && $0.transfer.error == transfer.error })
+    }
+
+    func details(_ item: TransferItem) -> TransferDetails? {
+        queue?.details(transfer: item.id)
+    }
+
+    // MARK: Conflicts
+
+    /// Does nothing if the question has only just appeared, or isn't there any more.
+    func answer(_ conflict: Conflict, _ answer: Answer, all: Bool) {
+        guard questions.accepts(conflict), !(conflict.isEarlierCopyMissing && answer == .replace) else { return }
+        let parts = conflict.parts(all: all)
+        queue?.decide(questions: parts.map(\.question), answer: answer)
+        questions.answer(parts)
+    }
+
+    /// Looks again for a drive or folder with an earlier copy.
+    func tryAgain(_ conflict: Conflict, all: Bool) {
+        guard questions.accepts(conflict) else { return }
+        let parts = conflict.parts(all: all)
+        queue?.retry(transfers: parts.map(\.transfer))
+        questions.retry(parts)
+    }
+
+    /// Ends everything that was started together with this one (SCR-9).
+    func cancelOperation(_ conflict: Conflict) {
+        guard questions.accepts(conflict) else { return }
+        let together = items.filter { $0.operation == conflict.operation }
+        cancel(together)
+        questions.answer(conflict.parts(all: true))
+    }
+
+    // MARK: Ejecting
+
+    func unfinished(on device: DeviceId) -> [TransferItem] {
+        items.filter { !$0.transfer.isFinished && $0.transfer.device == device }
+    }
+
+    /// Cancels everything on a device, and returns once nothing uses it any more. Nothing new
+    /// can be added for it until `letBack`.
+    func letGo(of device: DeviceId) async {
+        leaving.insert(device)
+        while stage == .open {
+            let items = items.filter { $0.transfer.device == device }
+            guard items.contains(where: { !$0.transfer.isFinished || $0.transfer.isStopping }) else { return }
+            // Again each time, because one may just have been added.
+            cancel(items)
+            await change()
+        }
+    }
+
+    func letBack(_ device: DeviceId) {
+        leaving.remove(device)
+    }
+}
