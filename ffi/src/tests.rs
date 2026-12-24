@@ -16,7 +16,7 @@ use futures_util::{FutureExt, join};
 
 use crate::requests::Lost;
 use crate::{
-    Answer, CoreCancellation, CoreDevices, CoreImportStop, CorePreviews, CoreQueue,
+    Answer, CoreCancellation, CoreDevices, CoreImportPlan, CoreImportStop, CorePreviews, CoreQueue,
     CoreQueueUpdates, CoreSession, CoreUpdates, Device, DeviceError, DeviceId, DevicePath,
     DeviceStatus, EntryKind, ImportFindError, MacFolders, NewTransfer, NewTransfers,
     PreviewContent, PreviewSource, PreviewState, PreviewWanted, QueueAddError, QueueOpenError,
@@ -498,6 +498,7 @@ fn an_import_copies_what_was_counted_and_remembers_it() {
         let summary = plan.summary();
         assert_eq!((summary.files, summary.photos, summary.videos), (2, 1, 1));
         assert_eq!((summary.waiting, summary.incomplete_folders), (0, 0));
+        assert_eq!((summary.imported, summary.other_files), (0, 0));
         let space = queue.import_space(Arc::clone(&plan), into.clone(), false);
         assert!(space.await.unwrap().available > 0);
 
@@ -525,7 +526,45 @@ fn an_import_copies_what_was_counted_and_remembers_it() {
                 .join("io.github.vlatkod.tether-import-history")
                 .exists()
         );
-        assert_eq!(find().await.unwrap().summary().files, 1);
+        let left = find().await.unwrap().summary();
+        assert_eq!((left.files, left.imported), (1, 0));
+    });
+}
+
+/// The app must not say that everything is imported when nothing ever was.
+#[test]
+fn a_search_tells_nothing_found_from_nothing_new() {
+    with_phone("nothing", &["outside.jpg"], 0, async |phone| {
+        let mac = tempfile::tempdir().unwrap();
+        let into = mac.path().to_str().unwrap().to_owned();
+        let queue = phone
+            .queue(&mac.path().join("queue"), &Arc::default())
+            .await;
+        let find = async || {
+            let device = Arc::clone(&phone.device);
+            let stop = Arc::new(CoreImportStop::new());
+            queue.find_new_photos(device, stop).await.unwrap()
+        };
+        let counts = |plan: CoreImportPlan| {
+            let summary = plan.summary();
+            (summary.files, summary.imported, summary.other_files)
+        };
+        // No camera folder, then an empty one.
+        assert_eq!(counts(find().await), (0, 0, 0));
+        std::fs::create_dir(phone.folder.join("DCIM")).unwrap();
+        assert_eq!(counts(find().await), (0, 0, 0));
+        std::fs::write(phone.folder.join("DCIM/notes.abc"), "").unwrap();
+        assert_eq!(counts(find().await), (0, 0, 1));
+
+        std::fs::write(phone.folder.join("DCIM/a.jpg"), "").unwrap();
+        let plan = Arc::new(find().await);
+        let updates = queue.updates();
+        queue.import_photos(plan, into, false, false).await.unwrap();
+        until(&updates, |t| t.state == TransferState::Done).await;
+        // Once the queue has remembered it.
+        while counts(find().await) != (0, 1, 1) {
+            std::thread::yield_now();
+        }
     });
 }
 

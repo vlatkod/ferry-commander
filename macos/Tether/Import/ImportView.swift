@@ -58,7 +58,7 @@ struct ImportView: View {
             .accessibilityElement(children: .combine)
         case .found(_, let found):
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: found.files > 0 ? ImportWording.count(found) : ImportWording.nothing(found))
+                Text(verbatim: found.files > 0 ? ImportWording.count(found) : ImportWording.nothing(found, name: model.name))
                     .fontWeight(.semibold)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(ImportWording.notes(found), id: \.self, content: warning)
@@ -66,7 +66,7 @@ struct ImportView: View {
         case .unusable(let status):
             warning(ImportWording.unusable(status, name: model.name))
         case .failed(let text):
-            warning(text)
+            if let text { warning(text) }
         case .over:
             EmptyView()
         }

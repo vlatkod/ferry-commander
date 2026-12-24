@@ -18,7 +18,8 @@ final class SmartImport: Identifiable {
         case found(any FoundPhotos, ImportSummary)
         /// The phone can't be used. `nil` if it isn't connected.
         case unusable(DeviceStatus?)
-        case failed(String)
+        /// With nothing to say if the search was just stopped.
+        case failed(String?)
         /// Closed, or everything is in the queue.
         case over
     }
@@ -37,8 +38,14 @@ final class SmartImport: Identifiable {
         didSet { if deletesOriginals, !oldValue { announce(ImportWording.deleteWarning) } }
     }
     var destination: ChosenFolder.ID? {
-        didSet { if destination != oldValue { problem = nil } }
+        // It can be removed in Settings while the sheet is open.
+        get { access.folders.contains { $0.id == picked } ? picked : nil }
+        set {
+            if newValue != picked { problem = nil }
+            picked = newValue
+        }
     }
+    private var picked: ChosenFolder.ID?
     /// Why nothing was started.
     private(set) var problem: String? {
         didSet { if let problem { announce(problem) } }
@@ -52,13 +59,16 @@ final class SmartImport: Identifiable {
     @ObservationIgnored private let access: FolderAccess
     @ObservationIgnored private let preferences: BrowsePreferences
     @ObservationIgnored private let announce: @MainActor (String) -> Void
+    /// Told when everything is in the queue, to close the sheet.
+    @ObservationIgnored private let done: @MainActor (SmartImport) -> Void
     @ObservationIgnored private var search: Task<Void, Never>?
     /// The phone as it was when the search began.
     @ObservationIgnored private var searched: Phone?
 
     init(
         device: DeviceId, devices: DeviceList, transfers: TransferList, access: FolderAccess,
-        preferences: BrowsePreferences, announce: @escaping @MainActor (String) -> Void
+        preferences: BrowsePreferences, announce: @escaping @MainActor (String) -> Void,
+        done: @escaping @MainActor (SmartImport) -> Void
     ) {
         self.device = device
         self.devices = devices
@@ -66,8 +76,9 @@ final class SmartImport: Identifiable {
         self.access = access
         self.preferences = preferences
         self.announce = announce
+        self.done = done
         // A folder that was removed is not quietly replaced by another one (ACC-3).
-        destination = access.folders.first { $0.id == preferences.importFolder }?.id
+        picked = access.folders.first { $0.id == preferences.importFolder }?.id
     }
 
     deinit {
@@ -112,8 +123,8 @@ final class SmartImport: Identifiable {
         guard !Task.isCancelled else { return }
         stage = result
         switch result {
-        case .found(_, let summary): announce(ImportWording.spoken(summary))
-        case .failed(let text): announce(text)
+        case .found(_, let summary): announce(ImportWording.spoken(summary, name: name))
+        case .failed(let text): if let text { announce(text) }
         case .finding, .unusable, .over: break
         }
     }
@@ -163,11 +174,14 @@ final class SmartImport: Identifiable {
     func start() async {
         guard canStart, case .found(let photos, _) = stage, let folder = destination else { return }
         let (searched, byDay, deletes) = (searched, byDay, deletesOriginals)
-        /// Whether the sheet still shows the same, and the phone is the same.
-        func isUnchanged() -> Bool {
+        /// Whether the sheet is still open with the same count, and the phone is the same.
+        func isCurrent() -> Bool {
             guard case .found(let current, _) = stage else { return false }
-            return current === photos && phone == searched && destination == folder
-                && self.byDay == byDay && deletesOriginals == deletes
+            return current === photos && phone == searched
+        }
+        /// And whether the folder and the options are the same, too.
+        func isUnchanged() -> Bool {
+            isCurrent() && destination == folder && self.byDay == byDay && deletesOriginals == deletes
         }
         isStarting = true
         problem = nil
@@ -176,7 +190,7 @@ final class SmartImport: Identifiable {
             isAdding = false
         }
         do {
-            guard let location = try await open(folder) else { return }
+            guard let location = try await open(folder, isCurrent: isCurrent, isUnchanged: isUnchanged) else { return }
             // In the App Store version, the access lasts as long as `location`.
             defer { withExtendedLifetime(location) {} }
             let path = location.withPath { $0 }
@@ -195,21 +209,28 @@ final class SmartImport: Identifiable {
             )
             preferences.importFolder = folder
             close()
+            done(self)
         } catch {
-            problem = ImportWording.problem(error, name: name)
+            // Otherwise nobody waits for this one any more.
+            if isCurrent() { problem = ImportWording.problem(error, name: name) }
         }
     }
 
     /// Opens the destination, and asks for it if Tether can't use it (ACC-5). `nil` if the
     /// user cancels, or chooses another folder, which is shown first.
-    private func open(_ id: ChosenFolder.ID) async throws -> FolderLocation? {
+    private func open(
+        _ id: ChosenFolder.ID, isCurrent: () -> Bool, isUnchanged: () -> Bool
+    ) async throws -> FolderLocation? {
         let root = MacFolder(root: id, names: [])
         do {
             return try await access.location(of: root, forWriting: true)
         } catch FolderProblem.readOnly {
             throw FolderProblem.readOnly
         } catch {
-            guard let chosen = try await access.chooseFolder(replacing: id) else { return nil }
+            // A slow drive can fail long after the sheet was closed. No dialog may open then.
+            guard isUnchanged() else { return nil }
+            // The dialog can replace the old folder in the list, so `destination` isn't compared.
+            guard let chosen = try await access.chooseFolder(replacing: id), isCurrent() else { return nil }
             guard chosen == id else {
                 destination = chosen
                 problem = ImportWording.otherFolder

@@ -59,14 +59,18 @@ final class StandInQueue: TransferQueue {
     var found: Result<StandInPhotos, ImportFindError> = .success(StandInPhotos())
     /// Searches answer only when the test calls `answerSearches`.
     var holdsSearches = false
+    /// Held searches answer also when they were cancelled meanwhile, as if too late.
+    var ignoresCancellation = false
+    private(set) var returnedSearches = 0
     private(set) var searches: [DeviceId] = []
     private(set) var cancelledSearches = 0
     var free: UInt64 = 1_000_000_000
     /// Happens while the space is looked up.
     var whileAskingForSpace: (@MainActor () -> Void)?
     var importError: QueueAddError?
+    var spaceError: ImportFindError?
     private(set) var imports: [Import] = []
-    private var held = AsyncStream.makeStream(of: Void.self)
+    private var held: [AsyncStream<Void>.Continuation] = []
 
     struct Import: Equatable {
         let photos: ObjectIdentifier
@@ -75,34 +79,43 @@ final class StandInQueue: TransferQueue {
         let deleteOriginals: Bool
     }
 
-    func answerSearches() {
-        held.continuation.finish()
-        held = AsyncStream.makeStream(of: Void.self)
+    /// Lets one held search answer, counted from 0 in the order in which they began.
+    func answerSearch(_ number: Int) {
+        held[number].finish()
     }
 
     nonisolated func findNewPhotos(on device: DeviceId) async throws -> any FoundPhotos {
-        let (found, wait) = await begin(device)
-        if let wait { for await _ in wait {} }
-        if Task.isCancelled {
+        let (found, wait, isLate) = await begin(device)
+        if let wait {
+            // A task of its own isn't cancelled with this one.
+            if isLate { await Task { for await _ in wait {} }.value } else { for await _ in wait {} }
+        }
+        if Task.isCancelled, !isLate {
             await noteCancelled()
             throw ImportFindError.Stopped
         }
+        await noteReturned()
         return try found.get()
     }
 
-    private func begin(_ device: DeviceId) -> (Result<StandInPhotos, ImportFindError>, AsyncStream<Void>?) {
+    private func begin(_ device: DeviceId) -> (Result<StandInPhotos, ImportFindError>, AsyncStream<Void>?, Bool) {
         searches.append(device)
-        return (found, holdsSearches ? held.stream : nil)
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+        held.append(continuation)
+        return (found, holdsSearches ? stream : nil, ignoresCancellation)
     }
+
+    private func noteReturned() { returnedSearches += 1 }
 
     private func noteCancelled() { cancelledSearches += 1 }
 
     nonisolated func space(for photos: any FoundPhotos, in _: String, byDay _: Bool) async throws -> ImportSpace {
-        await space(photos.summary().bytes)
+        try await space(photos.summary().bytes)
     }
 
-    private func space(_ needed: UInt64) -> ImportSpace {
+    private func space(_ needed: UInt64) throws -> ImportSpace {
         whileAskingForSpace?()
+        if let spaceError { throw spaceError }
         return ImportSpace(needed: needed, available: free)
     }
 
@@ -123,11 +136,13 @@ final class StandInPhotos: FoundPhotos {
 
     init(
         files: UInt64 = 3, photos: UInt64 = 2, videos: UInt64 = 1, bytes: UInt64 = 1000,
-        incompleteFolders: UInt64 = 0, waiting: UInt64 = 0, isHistoryDamaged: Bool = false
+        incompleteFolders: UInt64 = 0, waiting: UInt64 = 0, imported: UInt64 = 0, otherFiles: UInt64 = 0,
+        isHistoryDamaged: Bool = false
     ) {
         value = ImportSummary(
             files: files, photos: photos, videos: videos, bytes: bytes,
-            incompleteFolders: incompleteFolders, waiting: waiting, isHistoryDamaged: isHistoryDamaged
+            incompleteFolders: incompleteFolders, waiting: waiting, imported: imported, otherFiles: otherFiles,
+            isHistoryDamaged: isHistoryDamaged
         )
     }
 

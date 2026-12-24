@@ -42,9 +42,9 @@ enum ImportWording {
         return parts.joined(separator: " · ")
     }
 
-    /// What there is to say when there is nothing to import. Never that everything is
-    /// imported if that may not be so.
-    static func nothing(_ summary: ImportSummary) -> String {
+    /// What there is to say when there is nothing to import. Someone may wipe the phone after
+    /// reading it, so “everything” is only said if nothing at all was left out.
+    static func nothing(_ summary: ImportSummary, name: String) -> String {
         if summary.incompleteFolders > 0 {
             return String(
                 localized: "No new photos or videos in the folders that could be read.", bundle: #bundle,
@@ -53,6 +53,12 @@ enum ImportWording {
         }
         if summary.waiting > 0 {
             return String(localized: "Nothing else to import.", bundle: #bundle, comment: "In the import dialog, when all new files are in the list of transfers already.")
+        }
+        if summary.imported == 0 {
+            return String(localized: "No photos or videos found on \(SafeText.quoted(name)).", bundle: #bundle, comment: "In the import dialog. The variable is the name of a phone.")
+        }
+        if summary.otherFiles > 0 {
+            return String(localized: "Nothing new since the last import.", bundle: #bundle, comment: "In the import dialog, when there is nothing new, but some files were never imported.")
         }
         return String(localized: "Everything on this device is already imported.", bundle: #bundle, comment: "In the import dialog, when there is nothing new.")
     }
@@ -72,6 +78,12 @@ enum ImportWording {
                 bundle: #bundle, comment: "In the import dialog."
             ))
         }
+        if summary.otherFiles > 0 {
+            notes.append(String(
+                localized: "\(Int(clamping: summary.otherFiles)) other files in the camera folder aren’t recognized as photos or videos, and stay on the device.",
+                bundle: #bundle, comment: "In the import dialog, about files that are not imported."
+            ))
+        }
         if summary.isHistoryDamaged {
             notes.append(String(
                 localized: "Part of the list of imported files is damaged. Some files may be imported again.", bundle: #bundle,
@@ -82,8 +94,8 @@ enum ImportWording {
     }
 
     /// What VoiceOver says when the search has ended.
-    static func spoken(_ summary: ImportSummary) -> String {
-        ([summary.files > 0 ? count(summary) : nothing(summary)] + notes(summary)).joined(separator: " ")
+    static func spoken(_ summary: ImportSummary, name: String) -> String {
+        ([summary.files > 0 ? count(summary) : nothing(summary, name: name)] + notes(summary)).joined(separator: " ")
     }
 
     static func unusable(_ status: DeviceStatus?, name: String) -> String {
@@ -97,44 +109,60 @@ enum ImportWording {
         }
     }
 
-    /// Why nothing was counted or started.
-    static func problem(_ error: any Error, name: String) -> String {
+    /// Why nothing was counted or started. `nil` if there is nothing to say: the search was
+    /// stopped, for example because the app quits.
+    static func problem(_ error: any Error, name: String) -> String? {
         switch error {
-        case ImportFindError.Device(let reason):
-            switch reason {
-            case .NotReady: DeviceWording.unlock(name)
-            case .Disconnected: DeviceWording.disconnected(name)
-            case .InUse: DeviceWording.inUse(name)
-            case .Device(let detail): TransferWording().text(TransferError.device(detail: detail))
-            default:
-                String(
-                    localized: "The photos on the phone couldn’t be read. Try again.", bundle: #bundle,
-                    comment: "In the import dialog."
-                )
-            }
-        case ImportFindError.HistoryInUse:
-            String(
-                localized: "Another app is using the list of imported files. Try again in a moment.", bundle: #bundle,
-                comment: "In the import dialog."
-            )
-        case ImportFindError.HistoryNewer:
-            String(
-                localized: "A newer version of Tether has saved the list of imported files. Update Tether to import.",
-                bundle: #bundle, comment: "In the import dialog. “Tether” is the app’s name."
-            )
-        case ImportFindError.HistoryDisk(let detail):
-            String(
-                localized: "Tether can’t read or save the list of imported files: \(SafeText.quoted(detail.text()))",
-                bundle: #bundle, comment: "In the import dialog. “Tether” is the app’s name. The variable is a technical text."
-            )
-        case ImportFindError.Folder:
-            FolderProblem.notReadable.explanation
+        case let error as ImportFindError:
+            problem(error, name: name)
         case let problem as FolderProblem:
             problem.explanation
         case is QueueAddError:
             TransferWording.notCopied(error).text
         default:
             TransferWording().text(TransferError.internal)
+        }
+    }
+
+    private static func problem(_ error: ImportFindError, name: String) -> String? {
+        switch error {
+        case .Stopped:
+            nil
+        case .Device(let reason):
+            problem(reason, name: name)
+        case .HistoryInUse:
+            String(
+                localized: "Another app is using the list of imported files. Try again in a moment.", bundle: #bundle,
+                comment: "In the import dialog."
+            )
+        case .HistoryNewer:
+            String(
+                localized: "A newer version of Tether has saved the list of imported files. Update Tether to import.",
+                bundle: #bundle, comment: "In the import dialog. “Tether” is the app’s name."
+            )
+        case .HistoryDisk(let detail):
+            String(
+                localized: "Tether can’t read or save the list of imported files: \(SafeText.quoted(detail.text()))",
+                bundle: #bundle, comment: "In the import dialog. “Tether” is the app’s name. The variable is a technical text."
+            )
+        case .Folder:
+            FolderProblem.notReadable.explanation
+        case .Internal:
+            TransferWording().text(TransferError.internal)
+        }
+    }
+
+    private static func problem(_ reason: DeviceError, name: String) -> String {
+        switch reason {
+        case .NotReady: DeviceWording.unlock(name)
+        case .Disconnected: DeviceWording.disconnected(name)
+        case .InUse: DeviceWording.inUse(name)
+        case .Device(let detail): TransferWording().text(TransferError.device(detail: detail))
+        case .Discovery, .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .Changed, .Internal:
+            String(
+                localized: "The photos on the phone couldn’t be read. Try again.", bundle: #bundle,
+                comment: "In the import dialog."
+            )
         }
     }
 }

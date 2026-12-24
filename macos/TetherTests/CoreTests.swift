@@ -374,8 +374,7 @@ struct CoreTests {
             // What arrives after counting stays.
             #expect(FileManager.default.createFile(atPath: "\(phone.folder)/DCIM/Camera/late.jpg", contents: Data([0])))
             await model.start()
-            #expect(model.problem == nil)
-            browser.closeImport()
+            #expect(model.problem == nil && browser.smartImport == nil)
             try await TetherTests.waitUntil { browser.transfers.totals.clearable == 2 }
             #expect(!phone.has("DCIM/Camera/a.jpg") && !phone.has("DCIM/Camera/b.mp4"))
             #expect(phone.has("DCIM/Camera/late.jpg") && phone.has("other.jpg"))

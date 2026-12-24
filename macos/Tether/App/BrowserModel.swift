@@ -212,7 +212,10 @@ final class BrowserModel {
         guard smartImport == nil, let device = importSource else { return }
         let model = SmartImport(
             device: device, devices: devices, transfers: transfers, access: access,
-            preferences: preferences, announce: announce
+            preferences: preferences, announce: announce,
+            done: { [weak self] model in
+                if self?.smartImport === model { self?.closeImport() }
+            }
         )
         smartImport = model
         model.find()

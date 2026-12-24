@@ -80,6 +80,10 @@ pub struct ImportSummary {
     pub incomplete_folders: u64,
     /// New files that were left out because they are waiting in the queue.
     pub waiting: u64,
+    /// Files that were found and are imported already.
+    pub imported: u64,
+    /// Files that were left out, because nothing shows that they are photos or videos.
+    pub other_files: u64,
     /// Parts of the history couldn't be read, so photos may be imported again.
     pub is_history_damaged: bool,
 }
@@ -97,6 +101,8 @@ impl CoreImportPlan {
             bytes: plan.bytes(),
             incomplete_folders: plan.incomplete_folders().len() as u64,
             waiting: plan.waiting() as u64,
+            imported: plan.imported() as u64,
+            other_files: plan.other_files() as u64,
             is_history_damaged: plan.is_history_damaged(),
         }
     }

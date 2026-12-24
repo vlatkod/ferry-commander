@@ -6,12 +6,20 @@ import AppKit
 import SwiftUI
 import Testing
 
+/// What VoiceOver was told.
+@MainActor
+private final class Spoken {
+    var texts: [String] = []
+}
+
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct ImportTests {
     private let core = StandInCore()
     private let files: TemporaryFolder
     private let chooser = FakeChooser()
+    private let system = FakeFolderSystem()
+    private let spoken = Spoken()
     private let browser: BrowserModel
     private let window: StandInWindow
     private let destination: String
@@ -22,7 +30,9 @@ struct ImportTests {
     init() throws {
         files = try TemporaryFolder()
         destination = try files.makeFolder("Photos")
-        browser = BrowserModel(core: core, defaults: files.defaults, chooser: chooser, system: FakeFolderSystem()) { _ in }
+        browser = BrowserModel(core: core, defaults: files.defaults, chooser: chooser, system: system) { [spoken] in
+            spoken.texts.append($0)
+        }
         window = StandInWindow(browser)
     }
 
@@ -105,8 +115,8 @@ struct ImportTests {
         model.deletesOriginals = true
         await model.start()
         #expect(queue.imports.map(\.deleteOriginals) == [true])
-        #expect(browser.smartImport == nil || { if case .over = model.stage { true } else { false } }())
-        browser.closeImport()
+        // The sheet closes by itself.
+        #expect(browser.smartImport == nil)
         model = try await open()
         #expect(!model.deletesOriginals && !model.byDay)
         // Neither under this name nor under any other one.
@@ -126,8 +136,8 @@ struct ImportTests {
         model.byDay = true
         await model.start()
         #expect(queue.imports == [.init(photos: ObjectIdentifier(photos), folder: destination, byDay: true, deleteOriginals: false)])
+        #expect(browser.smartImport == nil)
         #expect(browser.preferences.importFolder == model.destination)
-        browser.closeImport()
         #expect(try await open().destination == model.destination)
 
         // A folder that was removed isn't replaced by another one.
@@ -233,7 +243,7 @@ struct ImportTests {
         #expect(queue.imports.isEmpty && model.problem != nil)
         queue.free = 1060
         await model.start()
-        #expect(queue.imports.count == 1)
+        #expect(queue.imports.count == 1 && browser.smartImport == nil)
     }
 
     @Test("A folder that is gone is asked for, and another one is shown before anything goes there")
@@ -251,7 +261,7 @@ struct ImportTests {
         #expect(queue.imports.isEmpty && model.destination != old && model.problem == ImportWording.otherFolder)
         #expect(browser.access.folders.first { $0.id == model.destination }?.path == other)
         await model.start()
-        #expect(queue.imports.map(\.folder) == [other])
+        #expect(queue.imports.map(\.folder) == [other] && browser.smartImport == nil)
     }
 
     @Test("A failed search says why, and can be tried again")
@@ -261,7 +271,7 @@ struct ImportTests {
             queue.found = .failure(error)
             let model = try await open()
             guard case .failed(let text) = model.stage else { Issue.record("No problem"); return }
-            #expect(!text.isEmpty && !model.canStart)
+            #expect(text?.isEmpty == false && !model.canStart)
             queue.found = .success(StandInPhotos())
             model.lookAgain()
             try await waitUntil { found(model) != nil }
@@ -269,16 +279,100 @@ struct ImportTests {
         }
     }
 
-    @Test("Nobody is told that everything is imported while folders couldn’t be read, or files wait")
-    func nothingNew() {
-        func summary(incomplete: UInt64 = 0, waiting: UInt64 = 0) -> ImportSummary {
-            StandInPhotos(files: 0, photos: 0, videos: 0, bytes: 0, incompleteFolders: incomplete, waiting: waiting).summary()
+    @Test("No folder dialog opens when a slow drive fails after the sheet was closed")
+    func slowDriveAfterClosing() async throws {
+        try await start()
+        let model = try await ready()
+        let gate = Gate()
+        system.change { [destination] state in
+            state.gates[destination] = gate
+            state.error = .fileNoSuchFile
         }
-        let all = ImportWording.nothing(summary())
-        #expect(all.contains("already imported"))
-        for other in [summary(incomplete: 1), summary(waiting: 2), summary(incomplete: 1, waiting: 1)] {
-            #expect(ImportWording.nothing(other) != all)
-            #expect(!ImportWording.spoken(other).contains("imported."))
+        let asked = system.now.resolved.count
+        let starting = Task { await model.start() }
+        try await waitUntil { system.now.resolved.count > asked }
+        browser.closeImport()
+        gate.open()
+        await starting.value
+        #expect(chooser.requests.count == 1 && queue.imports.isEmpty && model.problem == nil)
+    }
+
+    @Test("A problem of a start that nobody waits for is not told")
+    func lateProblem() async throws {
+        try await start()
+        let folder = try await choose()
+        let changes: [@MainActor (SmartImport) -> Void] = [{ $0.find() }, { _ in browser.closeImport() }]
+        for change in changes {
+            let model = try await open()
+            model.destination = folder
+            queue.spaceError = .Folder(detail: standInDetail(text: "gone"))
+            queue.whileAskingForSpace = { change(model) }
+            let before = spoken.texts.count
+            await model.start()
+            #expect(model.problem == nil)
+            #expect(!spoken.texts.dropFirst(before).contains(FolderProblem.notReadable.explanation))
+            browser.closeImport()
+        }
+    }
+
+    @Test("A search that was stopped, as when the app quits, says nothing")
+    func stopped() async throws {
+        try await start()
+        queue.found = .failure(.Stopped)
+        let before = spoken.texts.count
+        let model = try await open()
+        guard case .failed(nil) = model.stage else { Issue.record("Something is said"); return }
+        #expect(spoken.texts.count == before)
+        #expect(ImportWording.problem(ImportFindError.Stopped, name: "Pixel") == nil)
+        #expect(ImportWording.problem(ImportFindError.Internal, name: "Pixel") != nil)
+    }
+
+    @Test("A folder that is removed while the sheet is open is no destination any more")
+    func removed() async throws {
+        try await start()
+        let model = try await ready()
+        browser.access.remove(try #require(model.destination))
+        #expect(model.destination == nil && !model.canStart)
+    }
+
+    @Test("A search that answers too late doesn’t replace a newer one")
+    func lateSearch() async throws {
+        try await start()
+        queue.holdsSearches = true
+        queue.ignoresCancellation = true
+        queue.found = .success(StandInPhotos(files: 1))
+        browser.showImport()
+        let model = try #require(browser.smartImport)
+        try await waitUntil { queue.searches.count == 1 }
+        queue.found = .success(StandInPhotos(files: 2))
+        try await send([phone(connections: 2)])
+        try await waitUntil { queue.searches.count == 2 }
+        queue.answerSearch(1)
+        try await waitUntil { found(model)?.files == 2 }
+        queue.answerSearch(0)
+        try await waitUntil { queue.returnedSearches == 2 }
+        // Everything that the answer passes through runs on this actor.
+        for _ in 0..<100 { await Task.yield() }
+        #expect(found(model)?.files == 2)
+    }
+
+    @Test("Nobody is told that everything is imported if nothing was, or something was left out")
+    func nothingNew() {
+        func summary(
+            incomplete: UInt64 = 0, waiting: UInt64 = 0, imported: UInt64 = 5, other: UInt64 = 0
+        ) -> ImportSummary {
+            StandInPhotos(
+                files: 0, photos: 0, videos: 0, bytes: 0, incompleteFolders: incomplete, waiting: waiting,
+                imported: imported, otherFiles: other
+            ).summary()
+        }
+        func text(_ summary: ImportSummary) -> String { ImportWording.nothing(summary, name: "Pixel") }
+        #expect(text(summary()).contains("Everything"))
+        // Nothing was ever imported: no camera folder, or an empty one.
+        #expect(text(summary(imported: 0)).contains("No photos or videos found on"))
+        #expect(text(summary(imported: 0)).contains("Pixel"))
+        for other in [summary(incomplete: 1), summary(waiting: 2), summary(other: 3), summary(imported: 0, other: 3)] {
+            #expect(!ImportWording.spoken(other, name: "Pixel").contains("Everything"))
             #expect(!ImportWording.notes(other).isEmpty)
         }
     }
