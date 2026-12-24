@@ -93,7 +93,8 @@ pub(super) fn look_up(shared: &Arc<Shared>, slot: Arc<Slot>) {
             loop {
                 let slot = {
                     let mut state = shared.state();
-                    let Some(slot) = state.new.pop_front() else {
+                    state.looking_for = state.new.pop_front();
+                    let Some(slot) = state.looking_for.clone() else {
                         state.is_looking = false;
                         return;
                     };
@@ -118,6 +119,7 @@ fn look_for(shared: &Arc<Shared>, slot: &Arc<Slot>) {
     if slot.is_cancelled() {
         return;
     }
+    shared.cache.tidy();
     if slot.source.size == 0 {
         slot.end(PreviewState::Unavailable(PreviewLack::Nothing));
         return;
@@ -170,6 +172,7 @@ fn ask(shared: &Arc<Shared>, slot: &Arc<Slot>, key: Key, stage: Stage) {
     all.devices.push(Device {
         session: Arc::clone(&slot.session),
         board,
+        current: None,
         alarm: Arc::clone(&alarm),
     });
     let session = Arc::clone(&slot.session);
@@ -209,8 +212,9 @@ fn improve(shared: &Shared, slot: &Slot, has_preview: bool) -> Option<Stage> {
 /// Takes care of one device until there is nothing left to do.
 fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
     let waker = Waker::from(Arc::clone(alarm));
+    let mut listener = session.traffic.listen();
     loop {
-        session.traffic.wake_later(&waker);
+        listener.wake_later(&waker);
         let (is_copying, is_held) = (session.traffic.is_copying(), session.traffic.is_held());
         let (next, part) = {
             let mut state = shared.state();
@@ -218,6 +222,8 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
             let Some(device) = state.device(session) else {
                 return;
             };
+            // Whoever has got a preview decides how long it is kept.
+            device.current = None;
             if is_stopped {
                 let slots = device.board.take();
                 state.end(session);
@@ -230,6 +236,9 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
             let now = Instant::now();
             let next = device.board.next(now, is_copying, is_held);
             let part = device.board.part(now, is_copying);
+            if let Next::Run(job) = &next {
+                device.current = Some(Arc::clone(&job.slot));
+            }
             if matches!(next, Next::End) {
                 // Under the same lock, so that a new request can't get lost.
                 state.end(session);
@@ -248,26 +257,29 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
                 continue;
             }
         };
-        if !is_copying {
-            let_others_in(session);
-        }
         let slot = Arc::clone(&job.slot);
+        if !is_copying {
+            let_others_in(session, &slot);
+        }
         guarded(&slot, || {
             let mut step = Step {
                 shared,
                 session,
+                began: None,
                 first: None,
                 part,
                 speed: None,
             };
             let next = block_on(step.take(&mut job));
-            let (first, speed) = (step.first, step.speed);
+            let (began, first, speed) = (step.began, step.first, step.speed);
             let mut state = shared.state();
             let Some(device) = state.device(session) else {
                 return;
             };
             let now = Instant::now();
-            device.board.ran(first.unwrap_or(now), now);
+            if let Some(began) = began {
+                device.board.ran(began, first.unwrap_or(now), now);
+            }
             if let Some((bytes, time)) = speed {
                 device.board.learn(bytes, time);
             }
@@ -285,11 +297,12 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
 
 /// Waits until nobody else uses the device, but not for ever. The lock in `mtp-rs` isn't
 /// fair, so one preview after another could keep a listing waiting.
-fn let_others_in(session: &Session) {
+fn let_others_in(session: &Session, slot: &Slot) {
     let start = Instant::now();
     let mut quiet = session.is_asked().then_some(None);
     while let Some(since) = &mut quiet
         && start.elapsed() < OTHERS_FIRST
+        && !slot.is_cancelled()
     {
         if session.is_asked() {
             *since = None;
@@ -304,7 +317,9 @@ fn let_others_in(session: &Session) {
 struct Step<'a> {
     shared: &'a Shared,
     session: &'a Arc<Session>,
-    /// When the device answered first.
+    /// When it asked the device first, if it did.
+    began: Option<Instant>,
+    /// When the device had answered where the file is.
     first: Option<Instant>,
     /// The most bytes to read.
     part: u32,
@@ -319,6 +334,11 @@ impl Step<'_> {
             return Err(Error::Disconnected.into());
         }
         let slot = Arc::clone(&job.slot);
+        // It was taken from the board, but others were let in first.
+        if slot.is_cancelled() {
+            return Ok(None);
+        }
+        self.began = Some(Instant::now());
         let file = match self.find(&slot).await {
             Ok(None) => return Ok(None),
             Ok(Some(file)) => file,
@@ -434,7 +454,7 @@ impl Step<'_> {
                 detail: "the device sent a wrong number of bytes".into(),
             }));
         }
-        self.speed = Some((part.bytes.len() as u64, part.time));
+        self.speed = part.timed;
         Ok(Some(part.bytes))
     }
 

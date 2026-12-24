@@ -132,17 +132,25 @@ impl Board {
         self.jobs.iter().map(|job| job.due).min()
     }
 
-    /// Notes when the device answered a job for the first and for the last time.
-    pub(super) fn ran(&mut self, first: Instant, last: Instant) {
+    /// Notes when a job began, and when the device answered it for the first and for the last
+    /// time.
+    pub(super) fn ran(&mut self, began: Instant, first: Instant, last: Instant) {
+        let waited = first.saturating_duration_since(began);
         self.turn = match self.turn {
-            Some((start, _)) if first < start + self.pace.turn => Some((start, last)),
+            // Also if finding the file took longer than the rest of the turn.
+            Some((start, _)) if began < start + self.pace.turn && waited < self.pace.rest => {
+                Some((start, last))
+            }
             // It had to wait for the next pause, or it is the first one.
             _ => Some((first, last)),
         };
     }
 
-    /// Notes how long a part took.
+    /// Notes how long some bytes took. Too few of them say nothing.
     pub(super) fn learn(&mut self, bytes: u64, time: Duration) {
+        if bytes < LEAST_PART / 2 {
+            return;
+        }
         let millis = u64::try_from(time.as_millis()).unwrap_or(u64::MAX).max(1);
         let speed = bytes.saturating_mul(1000) / millis;
         self.speed = Some(self.speed.map_or(speed, |old| u64::midpoint(old, speed)));

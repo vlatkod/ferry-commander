@@ -521,13 +521,12 @@ fn a_preview_arrives_and_is_kept_until_the_cache_is_cleared() {
         let source = listed(phone, "/a.txt").await;
         let session = phone.devices.open(Arc::clone(&phone.device)).await.unwrap();
         let request = previews.request(Arc::new(session), source, PreviewWanted::Best);
-        let first = request.next().await.unwrap();
-        assert!(matches!(first.state, PreviewState::Loading { .. }));
-        let last = request.next().await.unwrap();
-        // There is one more if showing it and being ready were seen separately.
-        let last = request.next().await.unwrap_or(last);
+        // How many changes are seen depends on who is faster.
+        let mut last = request.next().await.unwrap();
+        while let Some(next) = request.next().await {
+            last = next;
+        }
         assert_eq!(last.state, PreviewState::Ready);
-        assert!(request.next().await.is_none());
         let Some(PreviewContent::File { file }) = last.preview else {
             panic!("{last:?}");
         };

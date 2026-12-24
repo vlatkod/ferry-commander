@@ -10,7 +10,6 @@ use std::future::poll_fn;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
-use std::time::Duration;
 
 use futures_util::Stream;
 
@@ -75,6 +74,8 @@ pub(crate) struct State {
     /// Runs before each answer with a thumbnail or part.
     pub(crate) on_look: Option<OnLook>,
     pub(crate) is_fast: bool,
+    /// How often it was asked about a single object.
+    pub(crate) children: usize,
     /// The date that a file has only while it is being opened.
     pub(crate) date_when_read: Option<DateTime>,
     /// Reading a file fails like this.
@@ -399,6 +400,7 @@ impl Connection for FakeConnection {
     ) -> BoxFuture<'_, Result<Option<Entry>, Error>> {
         Box::pin(async move {
             let mut state = self.state()?;
+            state.children += 1;
             let (parent, entry) = state.entry(object).ok_or(Error::Changed)?;
             let is_there = parent == folder.map(|folder| folder.0);
             let answer = is_there.then(|| entry.clone());
@@ -482,7 +484,7 @@ impl Connection for FakeConnection {
                     EntryKind::Folder => 0,
                 },
                 modified: state.date_when_read.or(entry.modified),
-                time: Duration::from_millis(1),
+                timed: None,
             }))
         })
     }

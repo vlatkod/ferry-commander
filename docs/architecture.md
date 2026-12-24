@@ -283,16 +283,17 @@ It is in `Previews.noindex` in the app's folder for caches, with 200 MB for smal
 |---|---|
 | The preview of another file | An entry has the device, the storage, path, size and date, and all have to be the same. IDs of objects aren't used, because phones give them to other files. After reading, the core asks again whether the ID still has this name, size and date |
 | Another phone | The device is known by its serial number, of which only a hash is saved. Without one, an entry is only good until the phone is disconnected |
-| A changed file with the same size | The date. Without one, nothing is kept |
+| A changed file with the same size | The date. Without one, nothing is kept. A whole file is there only while it is shown |
 | A crash | Files get their names when they are complete. Leftovers aren't locked by anyone, and are removed |
 | Damage | A checksum, checked each time |
 | Two apps with one folder | A file is locked while it is written or shown, so nobody removes it |
+| A link in the place of its folders | Nothing is written or removed there |
 | Someone else reads it | Only the user can. It is left out of Time Machine and Spotlight |
 
 A phone can change a file and keep its size and date. Then the old preview is shown.
 
-`mtp-rs` reads a thumbnail into memory completely before the core can look at its size. A
-broken phone could use a lot of memory like this.
+`mtp-rs` 0.43.1 reads a whole thumbnail into memory before the core can check its size. A broken
+phone could use a lot of memory like this. A limit has to come from `mtp-rs`.
 
 ### Measuring
 

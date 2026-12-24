@@ -13,6 +13,7 @@ use super::board::{Job, Next, Stage};
 use super::cache::Key;
 use super::*;
 use crate::fake::{FakePhone, STORAGE, folder as fake_folder};
+use crate::session::lock;
 use crate::transport::{Item, ObjectId};
 use crate::{DeviceId, DeviceManager, MacFolder, OnConflict, Progress, PushRequest, Stop};
 
@@ -348,7 +349,7 @@ fn previews_take_less_than_a_tenth_of_a_copy() {
         // Whoever has asked by the end of the window gets a turn then.
         while let Next::Run(_) = board.next(now.max(end), true, false) {
             let last = now.max(end) + thumbnail;
-            board.ran(now.max(end) + ms(5), last);
+            board.ran(now.max(end), now.max(end) + ms(5), last);
             used += thumbnail;
             served += 1;
             now = last;
@@ -361,6 +362,75 @@ fn previews_take_less_than_a_tenth_of_a_copy() {
     assert!(served >= 30, "{served}");
 }
 
+/// A turn must not begin again and again, however long it takes to find a file.
+#[test]
+fn a_turn_ends_whatever_a_request_consists_of() {
+    let setup = setup();
+    let ms = Duration::from_millis;
+    for (find, rest) in [
+        (1, 5),
+        (5, 35),
+        (10, 30),
+        (15, 25),
+        (20, 20),
+        (25, 15),
+        (10, 15),
+        (100, 5),
+    ] {
+        let (find, rest) = (ms(find), ms(rest));
+        let mut board = Board::new(Pace::default());
+        let start = Instant::now();
+        for id in 0..400 {
+            board.add(job(&setup, id, Wanted::Thumbnail, Stage::Thumbnail, start));
+        }
+        let mut now = start;
+        for pause in 0..5 {
+            let begin = now;
+            let wait = loop {
+                match board.next(now, true, false) {
+                    Next::Run(_) => {}
+                    Next::Wait(time) => break time,
+                    Next::Sleep | Next::End => panic!("{find:?} {rest:?}"),
+                }
+                // The first one waits for the pause.
+                let wait = if now == begin { ms(400 * pause) } else { ms(0) };
+                let first = now + wait + find;
+                board.ran(now, first, first + rest);
+                now = first + rest;
+            };
+            assert_eq!(wait, Pace::default().rest);
+            // The last one may begin at the very end of the turn.
+            let most = ms(400 * pause) + Pace::default().turn + (find + rest) * 2;
+            assert!(now <= begin + most, "{find:?} {rest:?}");
+            now += wait;
+        }
+    }
+}
+
+#[test]
+fn a_request_that_waited_for_the_next_pause_begins_a_new_turn() {
+    let setup = setup();
+    let ms = Duration::from_millis;
+    let mut board = Board::new(Pace::default());
+    let now = Instant::now();
+    board.add(job(&setup, 1, Wanted::Thumbnail, Stage::Thumbnail, now));
+    board.ran(now, now, now + ms(40));
+    board.ran(now + ms(40), now + ms(2040), now + ms(2050));
+    assert!(matches!(
+        board.next(now + ms(2060), true, false),
+        Next::Run(_)
+    ));
+}
+
+#[test]
+fn too_few_bytes_say_nothing_about_the_speed() {
+    let mut board = Board::new(Pace::default());
+    let now = Instant::now();
+    board.learn(40_000_000, Duration::from_secs(1));
+    board.learn(1, Duration::from_millis(1));
+    assert_eq!(board.part(now, true), 3_000_000);
+}
+
 #[test]
 fn a_part_of_a_file_is_never_long() {
     let mut board = Board::new(Pace::default());
@@ -370,7 +440,7 @@ fn a_part_of_a_file_is_never_long() {
     board.learn(40_000_000, Duration::from_secs(1));
     assert_eq!(board.part(now, false), 8 * 1024 * 1024);
     assert_eq!(board.part(now, true), 3_000_000);
-    board.ran(now, now);
+    board.ran(now, now, now);
     assert_eq!(board.part(now + Duration::from_millis(50), true), 1_000_000);
 }
 
@@ -727,10 +797,28 @@ fn a_file_without_a_date_is_not_kept() {
     };
     assert_thumbnail(&setup.get(&source, Wanted::Thumbnail), &picture(5));
     assert_eq!(setup.files().len(), 0);
-    assert_file(&setup.get(&source, Wanted::File), &bytes(1000));
+    let shown = setup.get(&source, Wanted::File);
+    assert_file(&shown, &bytes(1000));
     // The same size, but nobody could tell.
     setup.phone.state().put(DCIM, 5, "5.jpg", None, &[1; 1000]);
-    assert_file(&setup.get(&source, Wanted::File), &[1; 1000]);
+    let other = setup.get(&source, Wanted::File);
+    assert_file(&other, &[1; 1000]);
+    assert_file(&shown, &bytes(1000));
+    until(|| setup.files().len() == 2);
+    drop((shown, other));
+    // The thread may hold it a moment longer.
+    until(|| setup.files().is_empty());
+}
+
+#[test]
+fn what_a_crash_has_left_is_removed_by_the_first_request() {
+    let setup = setup();
+    let folder = setup.mac.path().join("Previews.noindex/files");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("0123.file.jpg"), "left").unwrap();
+    let source = setup.put_photo(5);
+    setup.get(&source, Wanted::Thumbnail);
+    assert!(!folder.join("0123.file.jpg").exists());
 }
 
 #[test]
@@ -833,6 +921,74 @@ fn quitting_waits_for_the_running_request_and_no_longer() {
 }
 
 #[test]
+fn quitting_ends_a_listing_that_only_a_preview_needs() {
+    let setup = setup();
+    let items = (100..5000).map(|id| crate::fake::file(id, &id.to_string()));
+    setup.phone.state().folders.insert(DCIM, items.collect());
+    setup.phone.state().stuck_after = Some(150);
+    let request = setup.ask(&source("4999", 1), Wanted::Best);
+    until(|| setup.phone.state().lists == 2);
+    setup.previews.stop();
+    assert!(wait_for(request.next(0)).is_none());
+    // The page that is on its way still arrives, and then nothing more.
+    setup.phone.state().stuck_after = Some(450);
+    wait_for(setup.previews.stopped());
+    assert_eq!(setup.asked(), 0);
+}
+
+#[test]
+fn a_request_that_is_canceled_while_others_go_first_never_reaches_the_phone() {
+    for is_quitting in [false, true] {
+        let setup = setup();
+        let source = setup.put_photo(5);
+        setup.list();
+        let _listing = crate::session::Running::new(&setup.session.requests);
+        let looks = Arc::new(Mutex::new(0));
+        let seen = Arc::clone(&looks);
+        setup.phone.state().on_look = Some(Box::new(move |_| *lock(&seen) += 1));
+        let request = setup.ask(&source, Wanted::Best);
+        // It has left the board, and waits for the listing.
+        until(|| {
+            let mut state = setup.previews.0.state();
+            let device = state.device(&setup.session);
+            device.is_some_and(|device| device.current.is_some())
+        });
+        let start = Instant::now();
+        if is_quitting {
+            setup.previews.stop();
+        } else {
+            request.cancel();
+        }
+        wait_for(setup.previews.stopped());
+        assert!(start.elapsed() < Duration::from_millis(400));
+        let requests = setup.phone.state().children;
+        assert_eq!((*lock(&looks), setup.asked(), requests), (0, 0, 0));
+    }
+}
+
+#[test]
+fn nothing_is_left_of_whoever_has_waited() {
+    let setup = setup();
+    let source = setup.put_photo(5);
+    for _ in 0..50 {
+        setup.get(&source, Wanted::Thumbnail);
+    }
+    setup.phone.state().stuck = true;
+    let other = setup.put_photo(6);
+    let request = setup.ask(&other, Wanted::Thumbnail);
+    let revision = request.snapshot().revision;
+    for _ in 0..50 {
+        let mut next = Box::pin(request.next(revision));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(next.as_mut().poll(&mut context).is_pending());
+    }
+    setup.phone.state().stuck = false;
+    last(&request);
+    until(|| setup.previews.0.state().threads == 0);
+    assert_eq!(setup.session.traffic.listeners(), 0);
+}
+
+#[test]
 fn ejecting_ends_a_large_preview_after_the_running_part() {
     let setup = setup();
     let source = setup.put(5, "a.mp4", &bytes(20_000_000));
@@ -897,6 +1053,22 @@ fn printing_shows_nothing_private() {
     for private in ["DCIM", ".jpg", "Previews.noindex", "255"] {
         assert!(!text.contains(private), "{text}");
     }
+}
+
+/// The checksum is wrong, so an entry that is left shows that not all of it was read.
+#[test]
+fn quitting_does_not_wait_for_the_check_of_a_large_cached_file() {
+    let setup = setup();
+    let source = source("a.mp4", 4_000_000_000);
+    let key = Key::new(&setup.session, &source);
+    setup.previews.0.cache.put_damaged(&key, "mp4");
+    assert_eq!(setup.files().len(), 2);
+    let request = setup.ask(&source, Wanted::File);
+    until(|| setup.previews.0.state().looking_for.is_some());
+    setup.previews.stop();
+    wait_for(setup.previews.stopped());
+    assert!(wait_for(request.next(0)).is_none());
+    assert_eq!(setup.files().len(), 2);
 }
 
 mod measure;

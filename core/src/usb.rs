@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use mtp_rs::mtp::HotplugEvent;
@@ -157,6 +157,29 @@ fn identify(found: &[MtpDeviceInfo], last: &mut HashMap<u64, Identity>) -> Vec<D
 
 /// Empty once the device has been released.
 struct UsbConnection(Mutex<Option<Opened>>);
+
+/// Measures how fast bytes arrive. The first ones only start the clock: before them, `mtp-rs`
+/// waits until the device is free.
+#[derive(Default)]
+struct Stopwatch {
+    start: Option<Instant>,
+    timed: Option<(u64, Duration)>,
+}
+
+impl Stopwatch {
+    fn arrived(&mut self, bytes: usize, now: Instant) {
+        if let Some(start) = self.start {
+            let before = self.timed.map_or(0, |(bytes, _)| bytes);
+            self.timed = Some((before + bytes as u64, now.saturating_duration_since(start)));
+        } else {
+            self.start = Some(now);
+        }
+    }
+
+    fn timed(&self) -> Option<(u64, Duration)> {
+        self.timed
+    }
+}
 
 struct Opened {
     device: MtpDevice,
@@ -335,16 +358,18 @@ impl Connection for UsbConnection {
                 Err(mtp_rs::Error::InvalidData { .. }) => return Err(Error::Changed),
                 download => download.map_err(from_mtp)?,
             };
-            let start = Instant::now();
             let mut bytes = Vec::new();
+            let mut watch = Stopwatch::default();
             while let Some(chunk) = download.next_chunk().await {
-                bytes.extend_from_slice(&chunk.map_err(from_mtp)?);
+                let chunk = chunk.map_err(from_mtp)?;
+                watch.arrived(chunk.len(), Instant::now());
+                bytes.extend_from_slice(&chunk);
             }
             Ok(Some(Part {
                 bytes,
                 size: download.size(),
                 modified: download.modified().map(date),
-                time: start.elapsed(),
+                timed: watch.timed(),
             }))
         })
     }
@@ -528,6 +553,20 @@ mod tests {
     use super::virtual_bus::{register_virtual_device, unregister_virtual_device};
     use super::*;
     use crate::{DevicePath, MacFolder, OnConflict, Progress, PullRequest, Session, Stop};
+
+    #[test]
+    fn waiting_for_others_does_not_count_as_slow() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let mut watch = Stopwatch::default();
+        assert_eq!(watch.timed(), None);
+        // Two seconds of a copy, which nobody can tell from a slow device.
+        watch.arrived(1000, start + ms(2000));
+        assert_eq!(watch.timed(), None);
+        watch.arrived(2000, start + ms(2010));
+        watch.arrived(3000, start + ms(2030));
+        assert_eq!(watch.timed(), Some((5000, ms(30))));
+    }
 
     #[test]
     fn device_problems_keep_their_meaning() {

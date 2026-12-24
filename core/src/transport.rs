@@ -183,8 +183,9 @@ pub(crate) struct Part {
     /// The size of the whole file.
     pub(crate) size: u64,
     pub(crate) modified: Option<DateTime>,
-    /// How long the bytes took, without waiting for others.
-    pub(crate) time: Duration,
+    /// How many of the bytes were timed and how long they took, without waiting for others.
+    /// `None` if there were too few to tell.
+    pub(crate) timed: Option<(u64, Duration)>,
 }
 
 /// A file on its way to the device.

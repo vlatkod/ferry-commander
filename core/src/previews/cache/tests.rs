@@ -68,6 +68,18 @@ fn age(cache: &Cache) {
     }
 }
 
+impl Cache {
+    /// A whole file full of zeros that needs no space, with a wrong checksum.
+    pub(in crate::previews) fn put_damaged(&self, key: &Key, extension: &str) {
+        self.prepare().unwrap();
+        let file = create(&self.files.folder.join(file_name(key, extension))).unwrap();
+        file.set_len(key.size).unwrap();
+        let entry = entry(key, Kind::File, key.size, 1, &[]).unwrap();
+        let name = key.name() + ENTRY;
+        self.files.write_entry(&name, &entry).unwrap();
+    }
+}
+
 #[test]
 fn what_is_kept_is_found_again_and_only_for_its_file() {
     let folder = tempfile::tempdir().unwrap();
@@ -320,6 +332,68 @@ fn a_link_in_the_place_of_the_cache_is_refused() {
         Err(CacheError::Disk(_))
     ));
     assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn nothing_behind_a_link_is_ever_removed() {
+    for link in ["", "small", "files"] {
+        let folder = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let root = folder.path().join(FOLDER);
+        for name in ["", "small", "files"] {
+            fs::create_dir_all(elsewhere.path().join(name)).unwrap();
+            fs::write(elsewhere.path().join(name).join("holiday.jpg"), "mine").unwrap();
+        }
+        let place = if link.is_empty() {
+            root
+        } else {
+            fs::create_dir(&root).unwrap();
+            root.join(link)
+        };
+        std::os::unix::fs::symlink(elsewhere.path(), place).unwrap();
+        let cache = cache(folder.path());
+        cache.tidy();
+        assert!(cache.clear().is_err(), "{link}");
+        for shelf in [&cache.small, &cache.files] {
+            let is_behind = shelf.folder.ends_with(link) || link.is_empty();
+            // What eviction does.
+            assert_eq!(
+                shelf.make_room(1).is_err(),
+                is_behind || !shelf.folder.exists()
+            );
+        }
+        for name in ["", "small", "files"] {
+            assert!(
+                elsewhere.path().join(name).join("holiday.jpg").exists(),
+                "{link}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_file_that_cannot_be_found_again_is_only_there_while_it_is_shown() {
+    let folder = tempfile::tempdir().unwrap();
+    let cache = cache(folder.path());
+    let once = Key {
+        once: Some(1),
+        ..key(1)
+    };
+    let show = || {
+        let mut incoming = cache.start_file(once.clone(), "jpg").unwrap();
+        incoming.write(&contents(1)).unwrap();
+        incoming.finish(&cache).unwrap()
+    };
+    let shown = show();
+    // Tidying up leaves it alone.
+    super::Cache::new(folder.path(), (20_000, 20_000), 0).tidy();
+    assert_eq!(files(&cache), [shown.path()]);
+    drop(shown);
+    assert_eq!(files(&cache).len(), 0);
+
+    let shown = show();
+    cache.clear().unwrap();
+    assert!(!shown.path().exists());
 }
 
 #[test]

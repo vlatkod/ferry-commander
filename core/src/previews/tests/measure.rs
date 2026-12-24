@@ -25,6 +25,9 @@ const MS: Duration = Duration::from_millis(1);
 /// how long things take, and a part of a file takes as long as it may at any speed.
 const SPEED: u64 = 10_000_000;
 const PHOTO: u64 = 5_000_000;
+/// See `look` and `picture` of [`Slow`].
+const USUAL: (Duration, Duration) = (Duration::from_millis(5), Duration::from_millis(30));
+const SLUGGISH: (Duration, Duration) = (Duration::from_millis(20), Duration::from_millis(40));
 
 #[derive(Default)]
 struct Slow {
@@ -33,6 +36,9 @@ struct Slow {
     waiting: AtomicUsize,
     thumbnails: AtomicUsize,
     video: u64,
+    /// How long it takes to say what is known about a file, and to send its thumbnail.
+    look: Duration,
+    picture: Duration,
 }
 
 /// macOS sleeps longer than asked to, by a different amount each time.
@@ -176,7 +182,7 @@ impl Connection for SlowPhone {
         object: ObjectId,
     ) -> BoxFuture<'_, Result<Option<Entry>, Error>> {
         Box::pin(async move {
-            self.0.work(5 * MS).await;
+            self.0.work(self.0.look).await;
             Ok(Some(self.0.entry(object)))
         })
     }
@@ -203,7 +209,7 @@ impl Connection for SlowPhone {
         file: ObjectId,
     ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>> {
         Box::pin(async move {
-            self.0.work(30 * MS).await;
+            self.0.work(self.0.picture).await;
             self.0.thumbnails.fetch_add(1, Ordering::SeqCst);
             Ok(Some(picture(file.0)))
         })
@@ -219,19 +225,14 @@ impl Connection for SlowPhone {
         Box::pin(async move {
             self.0.work(5 * MS).await;
             let len = u64::from(len).min(PHOTO - from);
-            let start = Instant::now();
-            self.0
-                .work(
-                    15 * MS
-                        + Duration::from_secs(1) * u32::try_from(len / 1000).unwrap()
-                            / u32::try_from(SPEED / 1000).unwrap(),
-                )
-                .await;
+            let time = Duration::from_secs(1) * u32::try_from(len / 1000).unwrap()
+                / u32::try_from(SPEED / 1000).unwrap();
+            self.0.work(15 * MS + time).await;
             Ok(Some(Part {
                 bytes: vec![1; usize::try_from(len).unwrap()],
                 size: PHOTO,
                 modified: Some(DATE),
-                time: start.elapsed(),
+                timed: Some((len, time)),
             }))
         })
     }
@@ -295,9 +296,11 @@ impl Modify for SlowPhone {
     }
 }
 
-fn slow_phone(video: u64) -> (Arc<Slow>, Arc<Session>) {
+fn slow_phone(video: u64, (look, picture): (Duration, Duration)) -> (Arc<Slow>, Arc<Session>) {
     let slow = Arc::new(Slow {
         video,
+        look,
+        picture,
         ..Slow::default()
     });
     let phone = SlowPhone(Arc::clone(&slow));
@@ -322,8 +325,8 @@ fn photo(id: u64) -> PreviewSource {
 type Look<'a> = dyn Fn(&Arc<Session>, &AtomicBool) + Sync + 'a;
 
 /// Copies the video while `look` runs again and again, and returns how long the copy took.
-fn copy(look: Option<&Look<'_>>) -> (Duration, usize) {
-    let (slow, session) = slow_phone(SPEED * 20);
+fn copy(times: (Duration, Duration), look: Option<&Look<'_>>) -> (Duration, usize) {
+    let (slow, session) = slow_phone(SPEED * 20, times);
     let mac = tempfile::tempdir().unwrap();
     let is_over = AtomicBool::new(false);
     let time = std::thread::scope(|scope| {
@@ -361,7 +364,7 @@ fn what_previews_cost_a_copy() {
             },
         )
     };
-    let (alone, _) = copy(None);
+    let (alone, _) = copy(USUAL, None);
     println!("alone: {alone:.2?}");
     let report = |name: &str, (time, thumbnails): (Duration, usize), first: &[Duration]| {
         let share = 100.0 * (time.as_secs_f64() / alone.as_secs_f64() - 1.0);
@@ -372,7 +375,7 @@ fn what_previews_cost_a_copy() {
     };
 
     // A list with 300 photos on the screen.
-    let grid = copy(Some(&|session, is_over| {
+    let list: &Look<'_> = &|session, is_over| {
         let cache = tempfile::tempdir().unwrap();
         let previews = new(cache.path());
         let requests: Vec<_> = (1..=300)
@@ -382,33 +385,39 @@ fn what_previews_cost_a_copy() {
             std::thread::sleep(10 * MS);
         }
         drop(requests);
-    }));
-    assert!(report("300 photos in a list", grid, &[]) < 10.0);
+    };
+    let share = report("300 photos in a list", copy(USUAL, Some(list)), &[]);
+    let sluggish = copy(SLUGGISH, Some(list));
+    let slow = report("the same with a phone that takes longer", sluggish, &[]);
+    assert!(share < 10.0 && slow < 10.0);
 
     // The user stops at one photo after another until it is there, thumbnail and whole file.
     let waits = Mutex::new(Vec::new());
-    let one = copy(Some(&|session, is_over| {
-        let cache = tempfile::tempdir().unwrap();
-        let previews = new(cache.path());
-        for id in 1.. {
-            let start = Instant::now();
-            let request = previews.request(session, photo(id), Wanted::Best);
-            while !is_over.load(Ordering::SeqCst) && request.snapshot().preview.is_none() {
-                std::thread::sleep(MS);
+    let one = copy(
+        USUAL,
+        Some(&|session, is_over| {
+            let cache = tempfile::tempdir().unwrap();
+            let previews = new(cache.path());
+            for id in 1.. {
+                let start = Instant::now();
+                let request = previews.request(session, photo(id), Wanted::Best);
+                while !is_over.load(Ordering::SeqCst) && request.snapshot().preview.is_none() {
+                    std::thread::sleep(MS);
+                }
+                if is_over.load(Ordering::SeqCst) {
+                    return;
+                }
+                lock(&waits).push(start.elapsed());
+                while !is_over.load(Ordering::SeqCst) && !request.snapshot().state.is_final() {
+                    std::thread::sleep(MS);
+                }
             }
-            if is_over.load(Ordering::SeqCst) {
-                return;
-            }
-            lock(&waits).push(start.elapsed());
-            while !is_over.load(Ordering::SeqCst) && !request.snapshot().state.is_final() {
-                std::thread::sleep(MS);
-            }
-        }
-    }));
+        }),
+    );
     assert!(report("one photo after another", one, &lock(&waits)) < 10.0);
 
     // Without a copy: a folder that is opened while a large preview is loaded.
-    let (_, session) = slow_phone(1);
+    let (_, session) = slow_phone(1, USUAL);
     let cache = tempfile::tempdir().unwrap();
     let previews = new(cache.path());
     let list = || {

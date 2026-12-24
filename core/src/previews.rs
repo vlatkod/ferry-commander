@@ -310,9 +310,10 @@ impl PreviewRequest {
     ///
     /// Returns `None` if nothing will change any more, or after [`cancel`](Self::cancel).
     pub async fn next(&self, after: u64) -> Option<PreviewSnapshot> {
+        let mut listener = self.slot.session.traffic.listen();
         poll_fn(|context| {
             let waker = context.waker();
-            self.slot.session.traffic.wake_later(waker);
+            listener.wake_later(waker);
             {
                 let mut news = self.slot.news();
                 if !news.readers.iter().any(|known| known.will_wake(waker)) {
@@ -451,6 +452,8 @@ struct State {
     new: VecDeque<Arc<Slot>>,
     /// Whether a thread takes care of these.
     is_looking: bool,
+    /// The one that is looked for right now.
+    looking_for: Option<Arc<Slot>>,
     /// The devices with something to do. Each has a thread.
     devices: Vec<Device>,
     threads: usize,
@@ -461,6 +464,8 @@ struct State {
 struct Device {
     session: Arc<Session>,
     board: Board,
+    /// The one that is with the device, or was a moment ago. It isn't on the board.
+    current: Option<Arc<Slot>>,
     alarm: Arc<Alarm>,
 }
 
@@ -480,9 +485,10 @@ impl Shared {
         let mut state = self.state();
         state.is_stopped = true;
         let mut slots: Vec<_> = state.new.drain(..).collect();
+        slots.extend(state.looking_for.clone());
         for device in &mut state.devices {
             slots.extend(device.board.take());
-            // It may have one that isn't on the board right now.
+            slots.extend(device.current.clone());
             device.alarm.ring();
         }
         drop(state);

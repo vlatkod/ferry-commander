@@ -25,7 +25,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, Once, PoisonError};
 use std::time::SystemTime;
 
 use rustix::fs::OFlags;
@@ -61,8 +61,8 @@ pub(super) struct Key {
     modified: Option<DateTime>,
     /// If the rest is only good for one connection, its number.
     visit: Option<u64>,
-    /// If even that isn't enough, the number of the request. Nothing read from the disk has
-    /// this, so what is kept with it is never found again.
+    /// If even that isn't enough, the number of the request. Nothing is kept with this. A
+    /// whole file is there only for as long as it is shown.
     #[serde(skip_deserializing)]
     once: Option<u64>,
 }
@@ -135,6 +135,7 @@ pub(super) struct Cache {
     files: Shelf,
     /// Bytes that have to stay free on the disk after a whole file was loaded.
     reserve: u64,
+    tidied: Once,
 }
 
 impl Cache {
@@ -146,7 +147,16 @@ impl Cache {
             files: Shelf::new(root.join("files"), files),
             root,
             reserve,
+            tidied: Once::new(),
         }
+    }
+
+    /// Removes whole files that a crash has left. Only the first time does something.
+    pub(super) fn tidy(&self) {
+        self.tidied.call_once(|| {
+            // Usually there is no folder yet, and otherwise the next file reports it.
+            let _ = self.files.read();
+        });
     }
 
     /// The largest file that fits.
@@ -208,7 +218,11 @@ impl Cache {
                     len => sum.add(&piece[..len]),
                 }
             }
-            (sum.finish() == header.sum).then_some(PreviewFile { path, _file: file })
+            (sum.finish() == header.sum).then_some(PreviewFile {
+                path,
+                is_kept: true,
+                _file: file,
+            })
         };
         let file = open();
         if file.is_some() {
@@ -255,8 +269,9 @@ impl Cache {
     /// Removes everything except files that are arriving right now, also in another app. Files
     /// that are being shown go too: whoever has one open can still read it.
     pub(super) fn clear(&self) -> Result<(), CacheError> {
-        self.small.clear()?;
-        self.files.clear()
+        let small = self.small.clear();
+        self.files.clear()?;
+        small
     }
 
     /// Creates the folders, also again if macOS has removed them.
@@ -269,7 +284,7 @@ impl Cache {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     let metadata = fs::symlink_metadata(folder)?;
                     if !metadata.is_dir() {
-                        return Err(CacheError::Disk("a cache folder is something else".into()));
+                        return Err(not_a_folder());
                     }
                     if metadata.mode() & 0o777 != 0o700 {
                         fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
@@ -364,7 +379,15 @@ impl Shelf {
     }
 
     /// Everything in the folder. Removes what a crash has left.
+    ///
+    /// Everything that is ever removed was found here. So this makes sure that it is the
+    /// folder of the cache, and not a link to one of the user's.
     fn read(&self) -> Result<Vec<Group>, CacheError> {
+        for folder in self.folder.ancestors().take(2) {
+            if !fs::symlink_metadata(folder)?.is_dir() {
+                return Err(not_a_folder());
+            }
+        }
         let mut groups: HashMap<String, Group> = HashMap::new();
         for found in fs::read_dir(&self.folder)? {
             let found = found?;
@@ -396,12 +419,14 @@ impl Shelf {
         let groups = match self.read() {
             Ok(groups) => groups,
             // There never was anything, or macOS was faster.
-            Err(_) if !self.folder.exists() => return Ok(()),
-            Err(error) => return Err(error),
+            Err(error) => {
+                let is_gone = fs::symlink_metadata(&self.folder)
+                    .is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+                return if is_gone { Ok(()) } else { Err(error) };
+            }
         };
         for group in groups {
-            let is_new = group.entry.is_none();
-            if !group.remove(!is_new) && !is_new {
+            if !group.is_arriving() && !group.remove(true) {
                 return Err(CacheError::Disk("a preview can't be removed".into()));
             }
         }
@@ -427,6 +452,15 @@ impl Shelf {
 }
 
 impl Group {
+    /// Whether somebody is still writing it. Whoever only shows it shares the lock.
+    fn is_arriving(&self) -> bool {
+        self.entry.is_none()
+            && self.others.iter().any(|path| {
+                let lock = open(path).map(|file| file.try_lock_shared());
+                matches!(lock, Ok(Err(TryLockError::WouldBlock)))
+            })
+    }
+
     /// Removes it, unless somebody needs it. Returns whether it is gone.
     fn remove(&self, even_if_shown: bool) -> bool {
         let mut locks = Vec::new();
@@ -482,19 +516,27 @@ impl Incoming {
             fs::rename(new, &path)?;
             self.path = None;
         }
-        let sum = std::mem::take(&mut self.sum).finish();
-        let entry = entry(&self.key, Kind::File, self.len, sum, &[])?;
-        let name = self.key.name() + ENTRY;
-        if let Err(error) = cache.files.write_entry(&name, &entry) {
-            let _ = fs::remove_file(&path);
-            return Err(error);
+        // Without an entry, it counts as a leftover as soon as nobody shows it any more.
+        let is_kept = self.key.once.is_none();
+        if is_kept {
+            let sum = std::mem::take(&mut self.sum).finish();
+            let entry = entry(&self.key, Kind::File, self.len, sum, &[])?;
+            let name = self.key.name() + ENTRY;
+            if let Err(error) = cache.files.write_entry(&name, &entry) {
+                let _ = fs::remove_file(&path);
+                return Err(error);
+            }
         }
         let file = self.file.try_clone()?;
         // The clone shares the lock. For a moment nobody has it.
         if file.try_lock_shared().is_err() || file.metadata()?.nlink() == 0 {
             return Err(CacheError::Disk("a new file disappeared".into()));
         }
-        Ok(PreviewFile { path, _file: file })
+        Ok(PreviewFile {
+            path,
+            is_kept,
+            _file: file,
+        })
     }
 }
 
@@ -513,8 +555,18 @@ impl Drop for Incoming {
 /// before that, it goes if the user clears the cache, or if macOS needs the space.
 pub struct PreviewFile {
     path: PathBuf,
+    /// Whether it can be found again.
+    is_kept: bool,
     /// Holds the lock.
     _file: File,
+}
+
+impl Drop for PreviewFile {
+    fn drop(&mut self) {
+        if !self.is_kept {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
 }
 
 impl PreviewFile {
@@ -540,6 +592,10 @@ pub(super) fn extension(name: &str) -> String {
     } else {
         String::new()
     }
+}
+
+fn not_a_folder() -> CacheError {
+    CacheError::Disk("a cache folder is something else".into())
 }
 
 fn small_name(key: &Key, kind: Kind) -> String {
