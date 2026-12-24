@@ -392,6 +392,31 @@ struct CoreTests {
         }
     }
 
+    @Test("A folder is made, renamed and deleted on a phone, and a refused name changes nothing")
+    func changing() async throws {
+        try await withPhone(files: ["a.jpg", "Trip/b.jpg"]) { phone in
+            let top = PhoneFolder(device: phone.device.id, storage: phone.storage, path: try DevicePath(text: "/"))
+            let core: any PhoneCore = phone.devices
+            try await core.createFolder(named: "New", in: top)
+            try await core.rename("New", in: top, to: "Old")
+            #expect(phone.has("Old") && !phone.has("New"))
+            await #expect(throws: ChangeError.Name(reason: .Taken)) { try await core.rename("a.jpg", in: top, to: "OLD") }
+            await #expect(throws: ChangeError.Name(reason: .Taken)) { try await core.createFolder(named: "trip", in: top) }
+            let entries = try await phone.entries(of: "/")
+            let (trip, file) = (try #require(entries.first { $0.name == "Trip" }), try #require(entries.first { $0.name == "a.jpg" }))
+            let delete = try await core.deleter(in: top)
+            try await delete(trip)
+            #expect(phone.has("a.jpg") && !phone.has("Trip"))
+            // The list is older than the file.
+            let old = FolderEntry(name: file.name, kind: .file(size: 5), modified: file.modified)
+            await #expect(throws: ChangeError.Failed(reason: .Changed)) { try await delete(old) }
+            // Ejecting ends it for good.
+            try await phone.devices.close(phone.device.id)
+            await #expect(throws: (any Error).self) { try await delete(file) }
+            #expect(phone.has("a.jpg"))
+        }
+    }
+
     @Test("F6 moves a file from the phone to the other pane, and F5 copies it back")
     func otherPane() async throws {
         try await withPhone(files: ["a.jpg", "b.jpg"]) { @MainActor phone in

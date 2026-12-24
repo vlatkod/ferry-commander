@@ -123,6 +123,8 @@ final class FileGridView: NSCollectionView {
         if focus?.handles(event, in: self) == true { return }
         if event.isOpenShortcut {
             openSelected?()
+        } else if event.isRenameShortcut {
+            focus?.rename()
         } else {
             super.keyDown(with: event)
         }

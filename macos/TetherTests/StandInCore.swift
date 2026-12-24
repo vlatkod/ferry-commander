@@ -107,6 +107,40 @@ final class StandInCore: PhoneCore {
         throw CancellationError()
     }
 
+    /// Everything that was asked for, such as “delete /DCIM a.jpg”.
+    private(set) var changes: [String] = []
+    /// Thrown for the change of the item or new name.
+    var changeErrors: [String: any Error] = [:]
+    /// Runs while the phone makes a change.
+    var whileChanging: @MainActor (String) -> Void = { _ in }
+    /// How long a change takes after that.
+    var changeDelay: Duration?
+
+    private func change(_ change: String, _ name: String) async throws {
+        changes.append(change)
+        whileChanging(name)
+        if let changeDelay { try await Task.sleep(for: changeDelay) }
+        if let error = changeErrors[name] { throw error }
+    }
+
+    nonisolated func createFolder(named name: String, in folder: PhoneFolder) async throws {
+        try await change("create \(folder.path.text()) \(name)", name)
+    }
+
+    nonisolated func rename(_ item: String, in folder: PhoneFolder, to name: String) async throws {
+        try await change("rename \(folder.path.text()) \(item) \(name)", name)
+    }
+
+    /// How often a connection for deleting was asked for.
+    private(set) var deleters = 0
+
+    nonisolated func deleter(in folder: PhoneFolder) async throws -> Deleter {
+        await noteDeleter()
+        return { [weak self] entry in try await self?.change("delete \(folder.path.text()) \(entry.name)", entry.name) }
+    }
+
+    private func noteDeleter() { deleters += 1 }
+
     nonisolated func close(_ id: DeviceId) async throws {
         try await noteClosed(id)
     }

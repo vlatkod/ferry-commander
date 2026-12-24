@@ -25,6 +25,7 @@ struct PaneView: View {
     let devices: DeviceList
     let preferences: BrowsePreferences
     let copies: CopyStarter
+    let changes: FileChanges
     #if HOMEBREW
         let fix: FixConnection
     #endif
@@ -118,6 +119,10 @@ struct PaneView: View {
             guard let target = target(item) else { return }
             Task { await copies.copy(items, from: source, to: target, moves: false) }
         }
+        actions.isOnMac = pane.isOnMac
+        actions.makeFolder = { changes.askForFolder(in: pane) }
+        actions.rename = { changes.askForName(of: $0, in: pane) }
+        actions.delete = { changes.askToDelete($0, in: pane) }
         switch place {
         case .phone(let folder):
             actions.copyToMac = { items, moves in Task { await copies.copyToMac(items, from: folder, moves: moves) } }

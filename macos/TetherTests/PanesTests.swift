@@ -216,7 +216,7 @@ struct PanesTests {
         #expect(toMac.copyHere == nil && toMac.copyToMac == nil && toPhone.copyHere != nil)
         #expect(toMac.fileOnMac?(picture)?.path(percentEncoded: false) == "\(photos)/x.jpg")
         #expect(toPhone.fileOnMac == nil && toMac.deliver == nil)
-        #expect(toMac.menuItems(for: [picture]).map(\.title) == [CopyText.copyToOther, CopyText.moveToOther])
+        #expect(toMac.menuItems(for: [picture]).map(\.title).prefix(2) == [CopyText.copyToOther, CopyText.moveToOther])
     }
 
     @Test("Nothing is copied without two panes, between two phones, or while something else is in front")

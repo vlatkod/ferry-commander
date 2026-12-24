@@ -103,6 +103,7 @@ struct BrowserView: View {
         }
         .modifier(ConflictSheet(transfers: browser.transfers))
         .modifier(ImportSheet(browser: browser))
+        .modifier(ChangeSheet(changes: browser.changes))
         .background(WindowReader { browser.window = $0 })
         .task { browser.start() }
     }
@@ -139,12 +140,12 @@ struct BrowserView: View {
         #if HOMEBREW
             PaneView(
                 pane: browser.pane(side), devices: browser.devices, preferences: browser.preferences,
-                copies: browser.copies, fix: browser.fix, neighbor: neighbor(of: side), focus: browser.focus(of: side)
+                copies: browser.copies, changes: browser.changes, fix: browser.fix, neighbor: neighbor(of: side), focus: browser.focus(of: side)
             )
         #else
             PaneView(
                 pane: browser.pane(side), devices: browser.devices, preferences: browser.preferences,
-                copies: browser.copies, neighbor: neighbor(of: side), focus: browser.focus(of: side)
+                copies: browser.copies, changes: browser.changes, neighbor: neighbor(of: side), focus: browser.focus(of: side)
             )
         #endif
     }
@@ -181,6 +182,15 @@ struct FunctionBar: View {
             }
             .disabled(!browser.canCopySelectionToOther)
             .help(Text(verbatim: CopyText.moveToOther))
+            button("F7", Text("New Folder", bundle: #bundle, comment: "Name of a new folder at first, title of the dialog for it, and command that opens it.")) {
+                browser.makeFolder()
+            }
+            .disabled(!browser.canMakeFolder)
+            button("F8", Text("Delete", bundle: #bundle, comment: "Button that deletes files on a phone. They can’t be recovered.")) {
+                browser.deleteSelection()
+            }
+            .disabled(!browser.canDeleteSelection)
+            .help(Text(verbatim: ChangeText.delete(onMac: browser.pane.isOnMac)))
             button("⇥", BrowserText.switchPane) { browser.switchPane() }
         }
         .padding(.horizontal, 8)

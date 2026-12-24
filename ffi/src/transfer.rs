@@ -85,10 +85,7 @@ impl From<NewTransfer> for Route {
                 folder,
             } => Self::ToMac {
                 original: original.0.clone(),
-                kind: match kind {
-                    EntryKind::File { size } => tether_core::EntryKind::File { size },
-                    EntryKind::Folder => tether_core::EntryKind::Folder,
-                },
+                kind: kind.into(),
                 modified: modified.map(Into::into),
                 into: folder.into(),
             },

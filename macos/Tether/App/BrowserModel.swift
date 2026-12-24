@@ -32,6 +32,7 @@ final class BrowserModel {
     let access: FolderAccess
     let transfers: TransferList
     let copies: CopyStarter
+    let changes: FileChanges
     /// The list of transfers is open.
     var isShowingTransfers = false
     /// The sheet for importing, while it is open.
@@ -68,6 +69,7 @@ final class BrowserModel {
             return queue
         }
         copies = CopyStarter(transfers: transfers, access: access, chooser: chooser, deliveries: deliveries)
+        changes = FileChanges(core: core, access: access, announce: announce)
         shutDown = {
             // At the same time: a slow drive must not keep the phone from being told to stop.
             async let ended: Void = deliveries.end()
@@ -97,6 +99,9 @@ final class BrowserModel {
             focus.isActive = { [weak self] in self?.active == side }
             focus.gained = { [weak self] in self?.activate(side) }
             focus.switchPane = { [weak self] in self?.switchPane() ?? false }
+            focus.makeFolder = { [weak self] in self?.makeFolder() }
+            focus.rename = { [weak self] in self?.renameSelection() }
+            focus.delete = { [weak self] in self?.deleteSelection() }
         }
         devices.onChange { [shortcuts] in shortcuts.devicesChanged() }
         devices.onChange { [weak self] in self?.tellNews() }
@@ -104,6 +109,8 @@ final class BrowserModel {
         devices.beforeEject = { [weak self] in await self?.endTransfers(on: $0) ?? true }
         devices.afterEject = { [transfers] in transfers.letBack($0) }
         transfers.onNews = { [weak self] in self?.tell($0) }
+        changes.changed = { [weak self] in self?.changed($0) }
+        changes.isEjecting = { [devices] in devices.isEjecting($0) }
         transfers.onWorking = { [keepAwake] in keepAwake.set($0) }
     }
 
@@ -191,6 +198,47 @@ final class BrowserModel {
     /// Other apps may have changed the folders on the Mac. Nothing tells Tether.
     func becameActive() {
         for side in sides where pane(side).isOnMac { pane(side).refresh() }
+    }
+
+    // MARK: Changing files
+
+    var canMakeFolder: Bool { pane.placeForCopies != nil }
+    var canRenameSelection: Bool { pane.itemsToCopy.count == 1 }
+    var canDeleteSelection: Bool { !pane.itemsToCopy.isEmpty }
+
+    /// These three are for commands with a shortcut, which also work while the window is
+    /// behind something.
+    func makeFolder() {
+        guard canMakeFolder else { return }
+        ifInFront { changes.askForFolder(in: pane) }
+    }
+
+    func renameSelection() {
+        guard canRenameSelection else { return }
+        ifInFront { changes.askForName(of: pane.itemsToCopy[0], in: pane) }
+    }
+
+    func deleteSelection() {
+        guard canDeleteSelection else { return }
+        ifInFront { changes.askToDelete(pane.itemsToCopy, in: pane) }
+    }
+
+    private func ifInFront(_ act: () -> Void) {
+        guard let window = focus(of: active).newest?.window, isInFront(window) else {
+            NSSound.beep()
+            return
+        }
+        act()
+    }
+
+    /// Reads the folder again in every pane that shows it, or something in it.
+    private func changed(_ place: FolderPlace) {
+        for side in sides {
+            guard var shown = pane(side).contents?.place else { continue }
+            while shown != place, let parent = shown.parent { shown = parent }
+            if shown == place { pane(side).refresh() }
+        }
+        if let device = place.phone?.device { shortcuts.refresh(device) }
     }
 
     // MARK: Importing
@@ -282,6 +330,7 @@ final class BrowserModel {
             let alert = TransferConfirmation.eject(devices.lastName(of: device), count)
             guard TransferConfirmation.isConfirmed(confirm(alert)) else { return false }
         }
+        await changes.letGo(of: device)
         await transfers.letGo(of: device)
         return true
     }

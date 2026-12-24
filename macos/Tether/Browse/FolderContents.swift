@@ -106,6 +106,11 @@ final class FolderContents {
     /// Nothing from this reading or an earlier one may be selected any more.
     @ObservationIgnored private var lastDropped = 0
     @ObservationIgnored private var remembered: RememberedSelection?
+    /// Selected and shown as soon as the folder is read again. See `selectOnceRead`.
+    @ObservationIgnored private var expected: ExactText?
+    /// Goes up when the items are dropped. Whatever is here afterwards may be from another
+    /// phone or card.
+    private(set) var timesForgotten = 0
     @ObservationIgnored private var reader: Task<Void, Never>?
     /// A reading of a folder on the Mac hasn't come back from the drive yet, and whether to
     /// read once more afterwards.
@@ -221,6 +226,8 @@ final class FolderContents {
     /// memory. The selection and position stay, unless it may be another phone next time.
     func forget(keepingPlace: Bool) {
         stop()
+        timesForgotten += 1
+        expected = nil
         if keepingPlace {
             if reading == .notRead, current.items.isEmpty { return }
             pendingPosition = position ?? pendingPosition
@@ -250,6 +257,7 @@ final class FolderContents {
         if page.isLast {
             reading = .complete
             replace(with: Listing(reading: readings, isComplete: true, items: next))
+            selectExpected()
             onEnd?(nil)
         } else {
             // A list that was complete is only replaced by one that is.
@@ -298,6 +306,7 @@ final class FolderContents {
         // Dropped because it may be from another phone or card.
         guard list.reading == 0 || list.reading > lastDropped else { return }
         remembered = nil
+        expected = nil
         if list.reading == current.reading, ids.allSatisfy({ rows[$0] != nil }) {
             guard ids != selection else { return }
             selection = ids
@@ -308,6 +317,19 @@ final class FolderContents {
             restoreSelection()
         }
         updateSelectedItems()
+    }
+
+    /// For an item that was just made or renamed. Call `read` afterwards. What the user selects
+    /// until then counts more.
+    func selectOnceRead(_ name: String) {
+        expected = ExactText(name)
+    }
+
+    private func selectExpected() {
+        guard let expected else { return }
+        let id = ItemID(place: place, name: expected, occurrence: 0)
+        select([id])
+        if selection.contains(id) { pendingPosition = .visible(id) }
     }
 
     /// Within one reading, items are only added at the end, and their IDs stay right. Another
