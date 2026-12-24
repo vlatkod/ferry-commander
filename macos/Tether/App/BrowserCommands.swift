@@ -46,6 +46,18 @@ struct BrowserToolbar: ToolbarContent {
             .help(BrowserText.twoPanes)
         }
         ToolbarItem(placement: .primaryAction) {
+            Button(action: browser.showImport) {
+                Label {
+                    Text("Import", bundle: #bundle, comment: "Button in the toolbar that opens the dialog for importing photos and videos.")
+                } icon: {
+                    Image(systemName: "square.and.arrow.down")
+                }
+            }
+            .labelStyle(.titleAndIcon)
+            .disabled(browser.importSource == nil)
+            .help(BrowserText.importPhotos)
+        }
+        ToolbarItem(placement: .primaryAction) {
             TransfersButton(actions: browser.transferActions, isOpen: $browser.isShowingTransfers)
         }
     }
@@ -63,6 +75,9 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut("o")
             .disabled(!pane.canOpenSelection)
+            Button(action: browser.showImportIfInFront) { BrowserText.importPhotos }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+                .disabled(browser.importSource == nil)
             Divider()
             // A function key alone never acts while text is edited or a dialog is open, see
             // `MenuRefresh` and `copySelectionToOther`.
@@ -173,6 +188,7 @@ extension KeyEquivalent {
 
 @MainActor
 enum BrowserText {
+    static var importPhotos: Text { Text("Import Photos & Videos…", bundle: #bundle, comment: "Menu command that opens the dialog for importing from the phone.") }
     static var twoPanes: Text { Text("Two panes", bundle: #bundle, comment: "Button in the toolbar that shows two folders side by side, or only one.") }
     static var switchPane: Text { Text("Switch Pane", bundle: #bundle, comment: "Menu command and button that go to the other half of the window.") }
     static var back: Text { Text("Back", bundle: #bundle, comment: "Button and menu command that returns to the folder before.") }

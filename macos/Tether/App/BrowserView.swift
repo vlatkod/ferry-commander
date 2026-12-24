@@ -18,6 +18,41 @@ private struct ConflictSheet: ViewModifier {
     }
 }
 
+private struct ImportSheet: ViewModifier {
+    let browser: BrowserModel
+
+    func body(content: Content) -> some View {
+        content.sheet(item: Binding(get: { browser.smartImport }, set: { if $0 == nil { browser.closeImport() } })) { model in
+            ImportView(model: model, access: browser.access, close: browser.closeImport)
+        }
+    }
+}
+
+/// Says which window a view is in.
+private struct WindowReader: NSViewRepresentable {
+    let found: @MainActor (NSWindow) -> Void
+
+    func makeNSView(context _: Context) -> Reader { Reader(found: found) }
+    func updateNSView(_: Reader, context _: Context) {}
+
+    final class Reader: NSView {
+        private let found: @MainActor (NSWindow) -> Void
+
+        init(found: @escaping @MainActor (NSWindow) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) { fatalError() }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { found(window) }
+        }
+    }
+}
+
 /// The main window.
 struct BrowserView: View {
     @Bindable var browser: BrowserModel
@@ -67,6 +102,8 @@ struct BrowserView: View {
             Text(verbatim: browser.copies.problem?.text ?? "")
         }
         .modifier(ConflictSheet(transfers: browser.transfers))
+        .modifier(ImportSheet(browser: browser))
+        .background(WindowReader { browser.window = $0 })
         .task { browser.start() }
     }
 

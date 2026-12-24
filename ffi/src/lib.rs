@@ -30,6 +30,7 @@ compile_error!("the virtual phone is for tests only and must not be in a release
 mod convert;
 mod devices;
 mod error;
+mod import;
 mod preview;
 mod queue;
 mod requests;
@@ -43,6 +44,7 @@ mod virtual_phone;
 
 pub use devices::{CoreDevices, CoreUpdates};
 pub use error::{ChangeError, Detail, DeviceError, NameError, check_name};
+pub use import::{CoreImportPlan, CoreImportStop, ImportFindError, ImportSpace, ImportSummary};
 pub use preview::{
     CorePreviewRequest, CorePreviews, PreviewContent, PreviewError, PreviewFile, PreviewLack,
     PreviewSnapshot, PreviewSource, PreviewState, PreviewWanted,

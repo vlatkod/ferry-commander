@@ -18,9 +18,9 @@ tables below say which parts exist. The behaviour each part must have is in
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
-| `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes, the transfer queue and previews. The Mac app doesn't use the previews yet |
+| `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes, the transfer queue, previews and imports. The Mac app doesn't use the previews yet |
 | `hardware-kit/` | Rust: runs the [hardware tests](hardware-kit.md) on real phones. For development only, never released | Exists. No results from real phones yet |
-| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones and chosen folders on the Mac in one or two panes, copies and moves between them, and has folder access in Settings. No other changes to files yet |
+| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones and chosen folders on the Mac in one or two panes, copies and moves between them, imports new photos, and has folder access in Settings. No other changes to files yet |
 | `.github/` | Workflows, website link check, issue and pull request templates | Started. Switched off until the repository is public. The release workflow has never run |
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
@@ -714,6 +714,26 @@ makes no folder.
 In the queue, each photo is a transfer of its own, so one that fails holds up nothing else.
 Before its turn, the history is asked once more: if another app has imported the photo
 meanwhile, it is skipped and its original stays.
+
+### In the Mac app
+
+The sheet (`macos/Tether/Import/`, ⇧⌘I) is for one phone: that of the active pane, or else of
+the other pane, or else any. It searches, shows the count and size, and starts only what it
+has shown:
+
+- The plan stays in the core (`CoreImportPlan`), so Swift can only import what was counted.
+  Files that arrive on the phone afterwards are neither copied nor deleted.
+- If the phone is connected again, gets another storage, or comes back from being locked, it is
+  searched again. After every new search, "Delete from device after import" is off, as it is
+  whenever the sheet opens (IMP-4). That choice is stored nowhere. While it is on, Return
+  doesn't start the import.
+- The destination is one of the [chosen folders](#access-to-mac-folders). The last one is
+  remembered (`importFolder`). If it can't be used, the app asks for it, and another choice is
+  shown before anything goes there.
+- Before anything is added, the space is checked, counting what the queue still has to write
+  to that drive. The queue checks again for each file.
+- A search takes no turn on the phone, so the panes can be used meanwhile. It ends with the
+  sheet, when the phone is gone or locked, and when the app quits.
 
 ### The history file
 

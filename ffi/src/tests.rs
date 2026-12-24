@@ -16,10 +16,11 @@ use futures_util::{FutureExt, join};
 
 use crate::requests::Lost;
 use crate::{
-    Answer, CoreCancellation, CoreDevices, CorePreviews, CoreQueue, CoreQueueUpdates, CoreSession,
-    CoreUpdates, Device, DeviceError, DeviceId, DevicePath, DeviceStatus, EntryKind, MacFolders,
-    NewTransfer, NewTransfers, PreviewContent, PreviewSource, PreviewState, PreviewWanted,
-    QueueAddError, QueueOpenError, StorageId, Transfer, TransferError, TransferState, VirtualPhone,
+    Answer, CoreCancellation, CoreDevices, CoreImportPlan, CoreImportStop, CorePreviews, CoreQueue,
+    CoreQueueUpdates, CoreSession, CoreUpdates, Device, DeviceError, DeviceId, DevicePath,
+    DeviceStatus, EntryKind, ImportFindError, MacFolders, NewTransfer, NewTransfers,
+    PreviewContent, PreviewSource, PreviewState, PreviewWanted, QueueAddError, QueueOpenError,
+    StorageId, Transfer, TransferError, TransferState, VirtualPhone,
 };
 
 /// Every manager opens all phones, so there can be only one at a time.
@@ -48,7 +49,9 @@ fn with_phone(name: &str, files: &[&str], delay: u64, test: impl AsyncFnOnce(&Ph
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let folder = tempfile::tempdir().unwrap();
     for file in files {
-        std::fs::write(folder.path().join(file), "").unwrap();
+        let file = folder.path().join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "").unwrap();
     }
     let backing = folder.path().to_str().unwrap().to_owned();
     let _phone = VirtualPhone::new(name.into(), backing, false, delay);
@@ -472,6 +475,124 @@ fn a_queue_is_used_by_one_app_and_can_be_opened_again() {
         let failed = until(&shown, |t| t.state == TransferState::Failed).await;
         again.retry(vec![failed.id]);
         until(&shown, |t| t.state == TransferState::Done).await;
+    });
+}
+
+#[test]
+fn an_import_copies_what_was_counted_and_remembers_it() {
+    let files = ["DCIM/Camera/a.jpg", "DCIM/Camera/b.mp4", "outside.jpg"];
+    with_phone("import", &files, 0, async |phone| {
+        let mac = tempfile::tempdir().unwrap();
+        let photos = mac.path().join("photos");
+        std::fs::create_dir(&photos).unwrap();
+        let into = photos.to_str().unwrap().to_owned();
+        // The history is next to the folder of the queue.
+        let queue = phone
+            .queue(&mac.path().join("queue"), &Arc::default())
+            .await;
+        let find = || {
+            let device = Arc::clone(&phone.device);
+            queue.find_new_photos(device, Arc::new(CoreImportStop::new()))
+        };
+        let plan = Arc::new(find().await.unwrap());
+        let summary = plan.summary();
+        assert_eq!((summary.files, summary.photos, summary.videos), (2, 1, 1));
+        assert_eq!((summary.waiting, summary.incomplete_folders), (0, 0));
+        assert_eq!((summary.imported, summary.other_files), (0, 0));
+        let space = queue.import_space(Arc::clone(&plan), into.clone(), false);
+        assert!(space.await.unwrap().available > 0);
+
+        // What arrives after counting is neither copied nor deleted.
+        let late = phone.folder.join("DCIM/Camera/late.jpg");
+        std::fs::write(&late, "").unwrap();
+        let updates = queue.updates();
+        queue
+            .import_photos(Arc::clone(&plan), into, false, true)
+            .await
+            .unwrap();
+        let mut done = HashSet::new();
+        while done.len() < 2 {
+            let change = updates.next().await.unwrap().unwrap();
+            let finished = change.transfers.into_iter();
+            let finished = finished.filter(|t| t.state == TransferState::Done);
+            done.extend(finished.map(|t| t.name));
+        }
+        assert!(photos.join("a.jpg").exists() && photos.join("b.mp4").exists());
+        assert!(!phone.folder.join("DCIM/Camera/a.jpg").exists());
+        assert!(late.exists() && !photos.join("late.jpg").exists());
+        assert!(phone.folder.join("outside.jpg").exists());
+        assert!(
+            mac.path()
+                .join("io.github.vlatkod.tether-import-history")
+                .exists()
+        );
+        let left = find().await.unwrap().summary();
+        assert_eq!((left.files, left.imported), (1, 0));
+    });
+}
+
+/// The app must not say that everything is imported when nothing ever was.
+#[test]
+fn a_search_tells_nothing_found_from_nothing_new() {
+    with_phone("nothing", &["outside.jpg"], 0, async |phone| {
+        let mac = tempfile::tempdir().unwrap();
+        let into = mac.path().to_str().unwrap().to_owned();
+        let queue = phone
+            .queue(&mac.path().join("queue"), &Arc::default())
+            .await;
+        let find = async || {
+            let device = Arc::clone(&phone.device);
+            let stop = Arc::new(CoreImportStop::new());
+            queue.find_new_photos(device, stop).await.unwrap()
+        };
+        let counts = |plan: CoreImportPlan| {
+            let summary = plan.summary();
+            (summary.files, summary.imported, summary.other_files)
+        };
+        // No camera folder, then an empty one.
+        assert_eq!(counts(find().await), (0, 0, 0));
+        std::fs::create_dir(phone.folder.join("DCIM")).unwrap();
+        assert_eq!(counts(find().await), (0, 0, 0));
+        std::fs::write(phone.folder.join("DCIM/notes.abc"), "").unwrap();
+        assert_eq!(counts(find().await), (0, 0, 1));
+
+        std::fs::write(phone.folder.join("DCIM/a.jpg"), "").unwrap();
+        let plan = Arc::new(find().await);
+        let updates = queue.updates();
+        queue.import_photos(plan, into, false, false).await.unwrap();
+        until(&updates, |t| t.state == TransferState::Done).await;
+        // Once the queue has remembered it.
+        while counts(find().await) != (0, 1, 1) {
+            std::thread::yield_now();
+        }
+    });
+}
+
+#[test]
+fn a_search_for_new_photos_can_be_stopped_and_ends_when_the_app_quits() {
+    with_phone("search", &["DCIM/a.jpg", "b"], 1000, async |phone| {
+        let mac = tempfile::tempdir().unwrap();
+        let queue = phone
+            .queue(&mac.path().join("queue"), &Arc::default())
+            .await;
+        let stop = Arc::new(CoreImportStop::new());
+        stop.stop();
+        let stopped = queue.find_new_photos(Arc::clone(&phone.device), stop);
+        assert_eq!(stopped.await.err(), Some(ImportFindError::Stopped));
+
+        // The phone does nothing else while it deletes, so the search is still running
+        // when the app quits.
+        let mut deletion = Box::pin(phone.session.delete(Arc::clone(&phone.storage), path("/b")));
+        assert!((&mut deletion).now_or_never().is_none());
+        while phone.folder.join("b").exists() {
+            std::thread::yield_now();
+        }
+        let stop = Arc::new(CoreImportStop::new());
+        let mut search = Box::pin(queue.find_new_photos(Arc::clone(&phone.device), stop));
+        assert!((&mut search).now_or_never().is_none());
+        let (found, deleted, ()) = join!(search, deletion, phone.devices.shut_down());
+        assert_eq!(found.err(), Some(ImportFindError::Stopped));
+        deleted.unwrap();
     });
 }
 

@@ -24,7 +24,8 @@ use tether_core::{
 };
 
 use crate::error::DeviceError;
-use crate::requests::DropElsewhere;
+use crate::import::Searches;
+use crate::requests::{DropElsewhere, Requests};
 use crate::transfer::{
     Answer, NewTransfers, QueueAddError, QueueChange, QueueOpenError, Transfer, TransferDetails,
 };
@@ -61,8 +62,12 @@ pub struct TransferQuestion(pub(crate) TransferId, pub(crate) QuestionId);
 
 /// What the threads and the objects for Swift share.
 pub(crate) struct Inner {
-    queue: Queue,
-    watch: Arc<DeviceWatch>,
+    pub(crate) queue: Queue,
+    pub(crate) watch: Arc<DeviceWatch>,
+    pub(crate) manager: Arc<DeviceManager>,
+    /// Quitting waits for what runs through these.
+    pub(crate) requests: Arc<Requests>,
+    pub(crate) searches: Searches,
     numbers: Mutex<Numbers>,
     latest: Mutex<Arc<QueueSnapshot>>,
 }
@@ -111,6 +116,7 @@ impl Inner {
         passage: &Path,
         devices: &Arc<DeviceManager>,
         watch: Arc<DeviceWatch>,
+        requests: Arc<Requests>,
         is_again: bool,
     ) -> Result<Arc<Self>, QueueOpenError> {
         let mut attempts = if is_again { 50 } else { 1 };
@@ -141,6 +147,9 @@ impl Inner {
         Ok(Arc::new(Self {
             queue,
             watch,
+            manager: Arc::clone(devices),
+            requests,
+            searches: Searches::default(),
             numbers: Mutex::default(),
             latest: Mutex::default(),
         }))
@@ -148,7 +157,7 @@ impl Inner {
 
     /// Stops all transfers for now and waits until no device is used any more.
     pub(crate) async fn finish(&self) {
-        self.queue.stop();
+        self.stop();
         let mut last = 0;
         while let Some(snapshot) = self.queue.next(last).await {
             last = snapshot.revision;
@@ -156,6 +165,7 @@ impl Inner {
     }
 
     pub(crate) fn stop(&self) {
+        self.searches.stop_all();
         self.queue.stop();
     }
 
@@ -237,7 +247,11 @@ impl CoreQueue {
         })
     }
 
-    fn command(&self, command: impl FnOnce(&Queue) + Send + 'static) {
+    pub(crate) fn inner(&self) -> &Arc<Inner> {
+        &self.inner
+    }
+
+    pub(crate) fn command(&self, command: impl FnOnce(&Queue) + Send + 'static) {
         // The thread ends only after this object.
         let _ = self.commands.send(Box::new(command));
     }

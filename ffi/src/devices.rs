@@ -132,6 +132,7 @@ impl CoreDevices {
         let watch = watch.ok_or(QueueOpenError::Internal)?;
         let manager = Arc::clone(&self.manager);
         let slot = Arc::clone(&self.queue);
+        let requests = Arc::clone(&self.requests);
         let opened = self.requests.run(async move {
             // Lets go of the file, unless something still copies.
             let old = queue::lock(&slot).take();
@@ -145,6 +146,7 @@ impl CoreDevices {
                 passage.as_ref(),
                 &manager,
                 watch,
+                requests,
                 is_again,
             )?;
             *queue::lock(&slot) = Some(Arc::clone(&queue));
