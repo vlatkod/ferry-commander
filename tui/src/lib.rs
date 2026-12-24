@@ -6,6 +6,7 @@
 
 mod copy;
 mod failure;
+mod import;
 mod interrupt;
 mod json;
 mod ls;
@@ -20,7 +21,7 @@ mod text;
 mod wait;
 
 use std::io::{self, IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -86,6 +87,29 @@ Exit codes:
     5  Phone in use by another app
   130  Stopped with Control-C";
 
+const IMPORT_HELP: &str = "\
+Examples:
+  tether import --to ~/Pictures/Tether --by-day
+      Copies the new photos and videos, into a folder for each day
+  tether import --to ~/Pictures/Tether --dry-run
+      Only says what would be copied
+
+Copies what is in the camera folder (DCIM) of the connected phone and wasn't imported
+before. Connect only one phone. Nothing is ever deleted or changed on the phone, and no
+file on the Mac is replaced: if a name is taken, the copy gets a number.
+
+The terminal app and the Homebrew version of Tether for Mac share one import history, so
+a photo isn't offered twice. The App Store version keeps its own.
+
+Exit codes:
+    0  Everything new was imported, or there was nothing new
+    1  Something was not imported, or the import history can't be used
+    2  Wrong command or option, or more than one phone is connected
+    3  No phone found, or it was disconnected
+    4  Phone locked or not ready
+    5  Phone in use by another app
+  130  Stopped with Control-C";
+
 #[derive(Subcommand)]
 enum Command {
     /// List connected phones with their storages and free space
@@ -126,6 +150,12 @@ enum Command {
         #[command(flatten)]
         options: CopyOptions,
     },
+    /// Copy photos and videos that haven't been imported yet
+    #[command(after_help = IMPORT_HELP)]
+    Import {
+        #[command(flatten)]
+        options: ImportOptions,
+    },
 }
 
 #[derive(Args)]
@@ -144,6 +174,21 @@ struct CopyOptions {
     #[arg(long, value_enum, value_name = "CHOICE", default_value_t = OnTaken::Skip)]
     on_conflict: OnTaken,
     /// Only say what would happen, and change nothing
+    #[arg(long)]
+    dry_run: bool,
+    #[command(flatten)]
+    common: Options,
+}
+
+#[derive(Args)]
+struct ImportOptions {
+    /// The folder on the Mac to copy them into. It must exist
+    #[arg(long, value_name = "MAC FOLDER")]
+    to: PathBuf,
+    /// Make one folder per day
+    #[arg(long)]
+    by_day: bool,
+    /// Only say what would be copied, and change nothing
     #[arg(long)]
     dry_run: bool,
     #[command(flatten)]
@@ -197,14 +242,22 @@ impl Terminal<'_> {
 
 /// Runs the command that the program was started with.
 pub fn main() -> ExitCode {
-    main_with(DeviceManager::new(), &mut |_| {})
+    let support = application_support();
+    main_with(DeviceManager::new(), support.as_deref(), &mut |_| {})
 }
 
-/// For tests: the whole program, with other phones, and with something to do for each
-/// progress of a copy.
+/// The folder "Application Support" of the user, which Tether for Mac uses too.
+fn application_support() -> Option<PathBuf> {
+    let home = std::env::home_dir().filter(|home| home.is_absolute());
+    home.map(|home| home.join("Library/Application Support"))
+}
+
+/// For tests: the whole program, with other phones, another place for the import history,
+/// and with something to do for each progress of a copy.
 #[doc(hidden)]
 pub fn main_with(
     manager: DeviceManager,
+    application_support: Option<&Path>,
     on_progress: &mut (dyn FnMut(Progress) + Send),
 ) -> ExitCode {
     let mut err = io::stderr();
@@ -218,6 +271,7 @@ pub fn main_with(
     let is_dumb = std::env::var_os("TERM").is_none_or(|term| term == "dumb");
     ExitCode::from(run(
         manager,
+        application_support,
         cli.command,
         &mut Terminal {
             out: &mut io::stdout().lock(),
@@ -243,7 +297,12 @@ fn wrong_use(error: &clap::Error) -> ExitCode {
 }
 
 /// Runs a command and returns its exit code.
-fn run(manager: DeviceManager, command: Command, terminal: &mut Terminal) -> u8 {
+fn run(
+    manager: DeviceManager,
+    support: Option<&Path>,
+    command: Command,
+    terminal: &mut Terminal,
+) -> u8 {
     let manager = Arc::new(manager);
     let result = futures_executor::block_on(async {
         match command {
@@ -259,6 +318,7 @@ fn run(manager: DeviceManager, command: Command, terminal: &mut Terminal) -> u8 
                 target,
                 options,
             } => push::run(&manager, &sources, &target, &options, terminal).await,
+            Command::Import { options } => import::run(&manager, support, &options, terminal).await,
         }
     });
     match result {
@@ -443,8 +503,11 @@ mod tests {
             on_waiting: Some(on_waiting),
             interrupt: interrupt.clone(),
         };
+        // Never the history of whoever runs the tests.
+        let support = tempfile::tempdir().unwrap();
         let code = run(
             manager,
+            Some(support.path()),
             cli.command,
             &mut Terminal {
                 out: &mut out,
@@ -593,6 +656,8 @@ mod tests {
                 vec!["pull", "Pixel:/", "/"],
                 vec!["push", "/etc/hosts", "Pixel:/"],
                 vec!["pull", "--dry-run", "Pixel:/", "/"],
+                vec!["import", "--to", "/"],
+                vec!["import", "--to", "/", "--dry-run"],
             ] {
                 let phone = DeviceManager::stand_in("Pixel", error.clone());
                 let (found, out, err) = tether_with(phone, &args, &mut |_| panic!("waited"));

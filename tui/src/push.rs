@@ -85,6 +85,7 @@ impl Source {
             target: None,
             result,
             reason: Some(reason),
+            remembered: None,
         }
     }
 }
@@ -310,6 +311,7 @@ fn foretell(
             target: copy,
             result,
             reason,
+            remembered: None,
         });
     }
     for folder in &preview.incomplete_folders {
@@ -361,6 +363,7 @@ fn done(source: &Source, into: &DevicePath, result: Result<PushReport, PushError
             target: copy,
             result,
             reason,
+            remembered: None,
         });
         records.extend(file.leftovers.iter().map(leftover));
     }
@@ -385,6 +388,7 @@ fn incomplete(source: &Source, folder: &Path, reason: &PushError, result: Outcom
         target: None,
         result,
         reason: Some(reason.into()),
+        remembered: None,
     }
 }
 
@@ -413,5 +417,6 @@ fn leftover(left: &Leftover) -> Record {
         target: Some(left.path.to_string()),
         result: Outcome::LeftBehind,
         reason: Some(Reason::new(code, text)),
+        remembered: None,
     }
 }

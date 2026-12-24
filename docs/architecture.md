@@ -14,7 +14,7 @@ tables below say which parts exist. The behaviour each part must have is in
 |---|---|---|
 | `Cargo.toml` | Rust workspace root | Exists |
 | `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Loads previews and keeps them in a cache. Finds new photos, imports them and remembers them |
-| `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. The commands `devices`, `ls`, `pull` and `push`. No import and no full-screen interface yet |
+| `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. The commands `devices`, `ls`, `pull`, `push` and `import`. No full-screen interface yet |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
@@ -224,6 +224,12 @@ process at a time, so a second command for another phone could not run.
 
 A dry run uses the same previews. They decide with the functions that the copy itself
 uses, and tests compare the two.
+
+`tether import` calls `ImportHistory::find_new` and `Session::import`, see
+[Importing photos](#importing-photos). It names no phone, so it takes the only one that is
+connected and refuses to guess between two. `main` alone knows where the history is, and
+passes the folder in: the example below takes it from a variable and has no default, so no
+test can touch the history of whoever runs it.
 
 `--wait` follows the phones with `DeviceManager::watch_only`, which reacts to changes on
 USB and never opens a phone that the command isn't about: another command may want it. The

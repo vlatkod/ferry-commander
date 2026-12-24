@@ -21,6 +21,8 @@ pub struct Place {
 pub struct Connected {
     /// To show, without control characters.
     pub name: String,
+    /// The same name as the phone gives it, for the import history.
+    pub model: Option<String>,
     pub session: Arc<Session>,
     /// One for each path.
     pub places: Vec<Place>,
@@ -83,8 +85,40 @@ impl Connector {
         }
         Ok(Connected {
             name,
+            model: phone.name.clone(),
             session,
             places,
+        })
+    }
+
+    /// Opens the phone that is connected, for a command that names none. It has no places.
+    pub async fn connect_only(&mut self) -> Result<Connected, Failure> {
+        let phones = self.manager.discover().await;
+        let phones = phones.map_err(|error| Failure::from_core(&error, "the phone", None))?;
+        let phone = match phones.as_slice() {
+            [] => return Err(Failure::no_phone()),
+            [phone] => phone,
+            // Guessing could fill the folder with the photos of another phone.
+            _ => {
+                return Err(Failure::new(
+                    WRONG_USE,
+                    "more than one phone is connected. Unplug all but the one to import from.",
+                ));
+            }
+        };
+        let name = crate::name(phone.name.as_deref());
+        let failure = |error| Failure::from_core(&error, &name, None);
+        if self.opened.as_ref().is_some_and(|id| *id != phone.id) {
+            self.close().await;
+        }
+        let session = self.manager.open(&phone.id).await.map_err(failure)?;
+        self.opened = Some(phone.id.clone());
+        session.storages().await.map_err(failure)?;
+        Ok(Connected {
+            name,
+            model: phone.name.clone(),
+            session,
+            places: Vec::new(),
         })
     }
 

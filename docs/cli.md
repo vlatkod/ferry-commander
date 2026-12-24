@@ -9,6 +9,7 @@ output. Messages and errors go to the error output.
 | `tether ls "Pixel 9 Pro:/Download"` | Lists a folder, newest first |
 | `tether pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures` | [Copies to the Mac](#copying) |
 | `tether push ~/Music/Album "Pixel 9 Pro:/Music"` | [Copies to the phone](#copying) |
+| `tether import --to ~/Pictures/Tether` | [Copies the photos and videos that haven't been imported yet](#importing) |
 
 All of them accept these options:
 
@@ -17,10 +18,11 @@ All of them accept these options:
 | `--json` | Prints one JSON object per line, described [below](#json-output) |
 | `--wait` | Waits for a phone to be connected or unlocked. Without it, commands never wait. |
 
-`tether devices --wait` ends as soon as one phone is ready. The other commands wait
+`tether devices --wait` ends as soon as one phone is ready, and `tether import --wait`
+waits for the phone that it imports from. The other commands wait
 for the phone in the path, and leave other phones alone. None of them waits for another
-app to let go of a phone. `pull` and `push` only wait before they begin: if the phone is
-unplugged during a copy, they end.
+app to let go of a phone. `pull`, `push` and `import` only wait before they begin: if the
+phone is unplugged during a copy, they end.
 
 ## Phone paths
 
@@ -142,6 +144,54 @@ one.
 
 If the reader of the output goes away, as in `tether pull … | head`, the copy goes on.
 
+## Importing
+
+```sh
+tether import --to ~/Pictures/Tether
+tether import --to ~/Pictures/Tether --by-day --dry-run
+```
+
+`import` copies the photos and videos in the camera folder of the phone that weren't
+imported before. Running it again copies only what is new. **It only copies:** nothing is
+ever deleted or changed on the phone, and no command does that.
+
+| Option | Does |
+| --- | --- |
+| `--to <Mac folder>` | Where the copies go. The folder must exist. Needed |
+| `--by-day` | Makes a folder in it for each day, such as `2026-07-01` |
+| `--dry-run` | Says what would be copied, and the free space. Nothing is written, not even the history |
+
+- **One phone** must be connected. With more than one, the command ends with code 2, also
+  if only one of them can be used.
+- **The camera folder** is `DCIM` with everything in it, on every storage. Hidden files are
+  left out. A file that belongs to a photo by its name, such as `IMG_1.xmp`, comes along.
+- **Nothing on the Mac is replaced.** If a name is taken, the copy gets a number, such as
+  `photo 2.jpg`. A dry run says `would_keep_both` for that.
+- **A photo counts as imported** only if its copy is complete and checked, and the history
+  has noted it. A file that failed or was stopped is offered again next time. So is a file
+  for which the phone gives no date: the command says so.
+- **The same photo** is one with the same path, size and date on the same phone and storage.
+  A photo that was renamed, moved or edited on the phone is copied again.
+
+The command first says how many new items there are and their size. If there isn't enough
+space for all of them, nothing is copied. If a file fails, the others are still copied, and
+the exit code is 1. If a folder of the camera folder couldn't be read, the exit code is 1
+too: there may be more photos in it.
+
+Lines, messages, [interruptions](#interruptions) and Control-C are like those of
+[`pull`](#copying). The lines are written when the import has ended.
+
+### The import history
+
+The terminal app and the Homebrew version of Tether for Mac share one history, so a photo
+isn't offered twice. The App Store version keeps its own. It is the file
+`~/Library/Application Support/io.github.vlatkod.tether-import-history/imported.jsonl`.
+To forget all imports, delete that folder. The next import then copies everything again.
+
+If parts of the file are damaged, the command says so, and may copy some photos again. If
+a newer version of Tether has written something that this one can't understand, nothing is
+imported until `tether` is updated.
+
 ## Folder listings
 
 ```
@@ -239,6 +289,7 @@ One object for each file, also with `--dry-run`:
 | `unsupported` | The phone can't rename files, so copies wouldn't be safe |
 | `too_deep` | Too many folders inside each other |
 | `disconnected`, `not_ready`, `in_use` | The phone couldn't be used any more |
+| `history_unavailable` | Only `import`: not copied, because the history couldn't be written |
 | `stopped` | Control-C |
 | `device_error`, `disk_error` | Any other problem with the phone or the Mac |
 | `link`, `special_file`, `mac_only` | Left out because of what it is |
@@ -248,7 +299,29 @@ One object for each file, also with `--dry-run`:
 
 More results and reasons may be added within 1.x. Treat an unknown result as failed.
 
-The last line sums up. If it is missing, the output is incomplete:
+### `tether import --json`
+
+One object for each file, in the same form as for `pull`, also with `--dry-run`. `source`
+is the path on the phone, without the name of the storage. In a dry run, `target` is `null`
+for `would_keep_both`. After an import, each file has one more field:
+
+| Field | Meaning |
+| --- | --- |
+| `remembered` | `true` if the file won't be offered again. `false` if it will be: it wasn't copied, the phone gives no date for it, or the history couldn't be written. Not there in a dry run, or for a folder |
+
+A folder that couldn't be read has a line with the type `folder`. The summary has the
+fields of [`pull`](#tether-pull---json-and-tether-push---json), and these:
+
+| Field | Meaning |
+| --- | --- |
+| `photos`, `videos` | How many new photos and videos were found. Related files are in neither, so the lines can be more |
+| `already_imported` | Files that were found and are imported already |
+| `other_files` | Files that were left out because nothing shows that they are photos or videos |
+| `history_damaged` | `true` if parts of the history couldn't be read |
+
+The summary is also there if nothing is new.
+
+The last line of `pull`, `push` and `import` sums up. If it is missing, the output is incomplete:
 
 ```json
 {"type":"summary","dry_run":false,"copied":1,"skipped":0,"left_out":0,"failed":0,"bytes":4200000,"needed":null,"free":null}
@@ -271,8 +344,8 @@ place of what isn't text. Such a file is never copied.
 | Code | Meaning |
 | --- | --- |
 | 0 | Everything worked, including skipped files |
-| 1 | Some files failed, or the command failed for a reason not listed here, such as a folder that doesn't exist |
-| 2 | Wrong command or option, or a phone path that is invalid or matches several phones |
+| 1 | Some files failed, or the command failed for a reason not listed here, such as a folder that doesn't exist or an import history that can't be used, also while another app holds it |
+| 2 | Wrong command or option, a phone path that is invalid or matches several phones, or `import` with more than one phone connected |
 | 3 | No phone found, or not the one in the path, or it was unplugged |
 | 4 | Phone locked or not ready |
 | 5 | Phone in use by another app or another `tether` command |

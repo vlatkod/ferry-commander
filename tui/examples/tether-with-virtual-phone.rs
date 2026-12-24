@@ -10,6 +10,9 @@
 //!
 //! - `unplug` takes away all phones.
 //! - `go` lets the copy continue.
+//!
+//! The import history is kept in `TETHER_TEST_SUPPORT`. Without it, `import` fails: these
+//! tests must never write to the history of whoever runs them.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -27,6 +30,9 @@ struct Phone {
     storages: Vec<Storage>,
     /// Without this ability, copies to the phone are refused.
     can_rename: bool,
+    /// Files that the phone can't describe, as paths on the storage.
+    #[serde(default)]
+    undescribable: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -52,6 +58,7 @@ impl Phone {
             serial: self.serial,
             storages: storages.collect(),
             supports_rename: self.can_rename,
+            undescribable_objects: self.undescribable,
             watch_backing_dirs: false,
             ..Default::default()
         };
@@ -96,5 +103,6 @@ fn main() -> ExitCode {
         Ok("in use") => DeviceManager::stand_in("Pixel", Error::InUse),
         _ => DeviceManager::for_virtual_phones(),
     };
-    tether_cli::main_with(manager, &mut on_progress)
+    let support = std::env::var_os("TETHER_TEST_SUPPORT").map(PathBuf::from);
+    tether_cli::main_with(manager, support.as_deref(), &mut on_progress)
 }

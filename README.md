@@ -17,9 +17,10 @@ tether devices                                       # connected phones and free
 tether ls "Pixel 9 Pro:/Download"                    # a folder on a phone
 tether pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures    # copy to the Mac
 tether push ~/Music/Album "Pixel 9 Pro:/Music"       # copy to the phone
+tether import --to ~/Pictures/Tether                 # copy new photos and videos
 ```
 
-`pull` and `push` only copy. They never delete, move or change the originals. A file
+`pull`, `push` and `import` only copy. They never delete, move or change the originals. A file
 gets its name once it is complete, so after unplugging the phone or Control-C, just run
 the same command again.
 

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Runs `tether pull` and `tether push` as a script does: as a program of its own, with
+//! Runs `tether pull`, `push` and `import` as a script does: as a program of its own, with
 //! virtual phones, real signals and real pipes.
 
 #![expect(
@@ -20,7 +20,7 @@ use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
@@ -53,22 +53,28 @@ struct Setup {
     phone: TempDir,
     card: TempDir,
     mac: TempDir,
+    /// Instead of "Application Support" of whoever runs the tests, for the import history.
+    support: TempDir,
     capacity: u64,
     can_rename: bool,
     has_twin: bool,
+    /// Files that the phone can't describe, as paths on the storage.
+    undescribable: &'static [&'static str],
 }
 
 const MIB: u64 = 1024 * 1024;
 
 fn setup() -> Setup {
-    let [phone, card, mac] = [(); 3].map(|()| tempfile::tempdir().unwrap());
+    let [phone, card, mac, support] = [(); 4].map(|()| tempfile::tempdir().unwrap());
     Setup {
         phone,
         card,
         mac,
+        support,
         capacity: 1024 * MIB,
         can_rename: true,
         has_twin: false,
+        undescribable: &[],
     }
 }
 
@@ -88,6 +94,7 @@ impl Setup {
                 "name": "Pixel",
                 "serial": serial,
                 "can_rename": self.can_rename,
+                "undescribable": self.undescribable,
                 "storages": [
                     { "name": "Internal", "folder": self.phone.path(), "capacity": self.capacity },
                     { "name": "SD card", "folder": self.card.path(), "capacity": self.capacity },
@@ -103,6 +110,9 @@ impl Setup {
             .args(args)
             .current_dir(self.mac.path())
             .env("TETHER_TEST_PHONES", Value::from(phones).to_string())
+            .env("TETHER_TEST_SUPPORT", self.support.path())
+            // Nothing of the user's, even if the program looked for it.
+            .env("HOME", self.support.path())
             .env("TERM", "xterm")
             .stdin(Stdio::null());
         command
@@ -799,6 +809,7 @@ fn the_documentation_names_every_result_and_reason() {
         "src/report.rs",
         "src/push.rs",
         "src/copy.rs",
+        "src/import.rs",
     ] {
         let source = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
         // These are the words for scripts. The other files have some for people too.
@@ -1005,4 +1016,271 @@ fn progress_appears_only_in_a_terminal() {
     assert_eq!(shown, "");
     let ran = setup.run(args).expect(0);
     assert_eq!(ran.err, "");
+}
+
+/// Noon on the given day of July 2026, so that the day is the same in every time zone.
+fn july(day: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(1_782_907_200 + (day - 1) * 86_400)
+}
+
+fn photo(path: &Path, contents: impl AsRef<[u8]>, day: u64) {
+    write(path, contents);
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(july(day)).unwrap();
+}
+
+/// The lines of an import without the summary, ordered by the source, and the summary.
+fn imported(ran: &Ran) -> (Vec<Value>, Value) {
+    let mut lines = ran.lines();
+    let summary = lines.pop().unwrap();
+    assert_eq!(summary["type"], "summary", "{ran:?}");
+    lines.sort_by_key(|line| line["source"].to_string());
+    (lines, summary)
+}
+
+fn history(setup: &Setup) -> PathBuf {
+    let folder = "io.github.vlatkod.tether-import-history";
+    setup.support.path().join(folder).join("imported.jsonl")
+}
+
+#[test]
+fn import_copies_what_is_new_and_nothing_the_second_time() {
+    let setup = setup();
+    photo(&setup.phone("DCIM/Camera/IMG_1.jpg"), "one", 1);
+    photo(&setup.phone("DCIM/Camera/IMG_1.xmp"), "x", 1);
+    photo(&setup.phone("DCIM/Camera/VID_2.mp4"), "video", 2);
+    photo(&setup.phone("DCIM/Camera/notes.txt"), "no", 2);
+    photo(&setup.phone("Download/other.jpg"), "no", 2);
+    photo(&setup.card.path().join("DCIM/card.jpg"), "card", 3);
+    fs::create_dir(setup.mac("to")).unwrap();
+    let before = || (tree(setup.phone.path()), tree(setup.card.path()));
+    let on_phone = before();
+
+    let args = ["import", "--to", "to", "--by-day"];
+    let ran = setup.run(args).expect(0);
+    let mut lines: Vec<_> = ran.out.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        [
+            "copied  /DCIM/Camera/IMG_1.jpg -> to/2026-07-01/IMG_1.jpg",
+            "copied  /DCIM/Camera/IMG_1.xmp -> to/2026-07-01/IMG_1.xmp",
+            "copied  /DCIM/Camera/VID_2.mp4 -> to/2026-07-02/VID_2.mp4",
+            "copied  /DCIM/card.jpg -> to/2026-07-03/card.jpg",
+        ]
+    );
+    assert_eq!(ran.err, "4 new items (13B) on Pixel.\n4 copied (13B).\n");
+    assert!(history(&setup).is_file());
+    assert_eq!(before(), on_phone);
+
+    let on_mac = tree(setup.mac.path());
+    let ran = setup.run(args).expect(0);
+    assert_eq!(ran.out, "");
+    assert_eq!(ran.err, "Nothing new since the last import.\n");
+    let ran = setup.run([&args[..], &["--json"]].concat()).expect(0);
+    assert_eq!(
+        ran.lines(),
+        [json!({
+            "type": "summary", "dry_run": false, "copied": 0, "skipped": 0, "left_out": 0,
+            "failed": 0, "bytes": 0, "needed": null, "free": null, "photos": 0, "videos": 0,
+            "already_imported": 4, "other_files": 1, "history_damaged": false,
+        })]
+    );
+    assert_eq!(tree(setup.mac.path()), on_mac);
+}
+
+#[test]
+fn a_dry_run_of_an_import_writes_nothing() {
+    let setup = setup();
+    let name = "a\u{1b}[2J\u{202e}.jpg";
+    photo(&setup.phone(&format!("DCIM/{name}")), "new", 1);
+    photo(&setup.phone("DCIM/A/same.jpg"), "a", 1);
+    photo(&setup.phone("DCIM/B/same.jpg"), "bb", 1);
+    photo(&setup.phone("DCIM/taken.jpg"), "new", 1);
+    write(&setup.mac("to/taken.jpg"), "old");
+    let before = || (tree(setup.phone.path()), tree(setup.mac.path()));
+    let state = before();
+
+    let args = ["import", "--to", "to", "--dry-run"];
+    let ran = setup.run(args).expect(0);
+    assert!(
+        ran.out
+            .contains("would copy  /DCIM/a␛[2J\u{fffd}.jpg -> to/")
+    );
+    assert!(ran.out.contains("would keep both  /DCIM/taken.jpg\n"));
+    assert!(
+        ran.err.starts_with("4 new items (9B) on Pixel.\n"),
+        "{ran:?}"
+    );
+    assert!(
+        ran.err
+            .contains("Dry run, nothing was changed. 4 to copy (9B). 9B needed, ")
+    );
+
+    let ran = setup.run([&args[..], &["--json"]].concat()).expect(0);
+    let (lines, summary) = imported(&ran);
+    assert_eq!(ran.err, "");
+    let results: Vec<_> = lines.iter().map(|line| &line["result"]).collect();
+    assert_eq!(
+        results,
+        [
+            "would_copy",
+            "would_keep_both",
+            "would_copy",
+            "would_keep_both"
+        ]
+    );
+    assert_eq!(lines[2]["name"], name);
+    assert!(lines.iter().all(|line| line.get("remembered").is_none()));
+    assert_eq!(
+        (&summary["dry_run"], &summary["needed"], &summary["photos"]),
+        (&json!(true), &json!(9), &json!(4))
+    );
+    assert_eq!(before(), state);
+    assert_eq!(names(setup.support.path()), [""; 0]);
+}
+
+/// The key test of the import.
+#[test]
+fn a_file_that_fails_is_the_only_one_offered_again() {
+    let setup = setup();
+    for day in 1..=10 {
+        photo(&setup.phone(&format!("DCIM/{day:02}.jpg")), "photo", day);
+    }
+    // Something that has the name of the folder for the fifth day.
+    write(&setup.mac("to/2026-07-05"), "in the way");
+
+    let args = ["import", "--to", "to", "--by-day", "--json"];
+    let ran = setup.run(args).expect(1);
+    let (lines, summary) = imported(&ran);
+    assert_eq!(
+        (&summary["copied"], &summary["failed"]),
+        (&json!(9), &json!(1))
+    );
+    assert_eq!(
+        (
+            &lines[4]["result"],
+            &lines[4]["remembered"],
+            &lines[4]["target"]
+        ),
+        (&json!("failed"), &json!(false), &Value::Null)
+    );
+    assert_eq!(
+        lines[3],
+        json!({
+            "name": "04.jpg", "type": "file", "bytes": 5, "source": "/DCIM/04.jpg",
+            "target": "to/2026-07-04/04.jpg", "result": "copied", "reason": null,
+            "message": null, "remembered": true,
+        })
+    );
+    assert!(ran.err.starts_with("error: /DCIM/05.jpg: "), "{ran:?}");
+
+    fs::remove_file(setup.mac("to/2026-07-05")).unwrap();
+    let (lines, summary) = imported(&setup.run(args).expect(0));
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["source"], "/DCIM/05.jpg");
+    assert_eq!(summary["already_imported"], 9);
+}
+
+#[test]
+fn a_stopped_or_unplugged_import_offers_the_rest_again() {
+    for (unplug, code, reason) in [(false, 130, "stopped"), (true, 3, "disconnected")] {
+        let setup = setup();
+        photo(&setup.phone("DCIM/a.mp4"), video(), 1);
+        photo(&setup.phone("DCIM/b.jpg"), "later", 2);
+        fs::create_dir(setup.mac("to")).unwrap();
+        let args = ["import", "--to", "to", "--json"];
+
+        let mut held = setup.hold(&args);
+        if unplug {
+            held.say("unplug");
+        } else {
+            held.press_control_c();
+            held.wait_for("Press Control-C again");
+        }
+        held.say("go");
+        let ran = held.finish().expect(code);
+        let (lines, summary) = imported(&ran);
+        assert_eq!(summary["failed"], 2, "{ran:?}");
+        for line in &lines {
+            assert_eq!(
+                (&line["reason"], &line["remembered"]),
+                (&json!(reason), &json!(false))
+            );
+        }
+        assert!(ran.err.contains("Run the same command again"), "{ran:?}");
+        assert!(!setup.mac("to/a.mp4").exists());
+        assert!(!setup.mac("to/b.jpg").exists());
+
+        let (_, summary) = imported(&setup.run(args).expect(0));
+        assert_eq!(summary["copied"], 2);
+        assert_eq!(fs::read(setup.mac("to/a.mp4")).unwrap(), video());
+    }
+}
+
+#[test]
+fn import_stops_before_copying_if_it_cannot_work() {
+    let mut small = Setup {
+        capacity: 1000,
+        ..setup()
+    };
+    photo(&small.phone("DCIM/a.jpg"), [0; 600], 1);
+    fs::create_dir(small.mac("to")).unwrap();
+    let args = ["import", "--to", "to"];
+
+    let ran = small.run(["import", "--to", "gone"]).expect(1);
+    assert!(ran.err.contains("Create the folder first"), "{ran:?}");
+    small.run(["import"]).expect(2);
+
+    // The folder of the history can't be made.
+    write(history(&small).parent().unwrap(), "in the way");
+    let ran = small.run(args).expect(1);
+    assert!(
+        ran.err.contains("the import history can't be used"),
+        "{ran:?}"
+    );
+    fs::remove_file(history(&small).parent().unwrap()).unwrap();
+
+    small.has_twin = true;
+    let ran = small.run(args).expect(2);
+    assert!(ran.err.contains("more than one phone"), "{ran:?}");
+    assert_eq!(names(&small.mac("to")), [""; 0]);
+}
+
+#[test]
+fn import_says_if_the_history_is_damaged() {
+    let setup = setup();
+    photo(&setup.phone("DCIM/a.jpg"), "a", 1);
+    fs::create_dir(setup.mac("to")).unwrap();
+    write(&history(&setup), "not a line\nnor this\n");
+
+    let ran = setup.run(["import", "--to", "to"]).expect(0);
+    assert!(
+        ran.err
+            .starts_with("note: parts of the import history are damaged.")
+    );
+    assert_eq!(names(&setup.mac("to")), ["a.jpg"]);
+}
+
+#[test]
+fn an_import_never_says_that_it_got_everything_from_a_folder_it_could_not_read() {
+    let setup = Setup {
+        undescribable: &["DCIM/bad.jpg"],
+        ..setup()
+    };
+    photo(&setup.phone("DCIM/bad.jpg"), "a", 1);
+    photo(&setup.phone("DCIM/good.jpg"), "b", 1);
+    fs::create_dir(setup.mac("to")).unwrap();
+    for extra in [&["--dry-run"][..], &[]] {
+        let args = [&["import", "--to", "to"][..], extra].concat();
+        let ran = setup.run(args).expect(1);
+        let problem = if extra.is_empty() { &ran.err } else { &ran.out };
+        assert!(problem.contains("/DCIM: the phone"), "{ran:?}");
+        assert!(!ran.err.contains("Nothing new"), "{ran:?}");
+    }
+    assert_eq!(names(&setup.mac("to")), ["good.jpg"]);
+
+    // Also if nothing is new in what could be read.
+    let ran = setup.run(["import", "--to", "to"]).expect(1);
+    assert!(!ran.err.contains("Nothing new"), "{ran:?}");
 }
