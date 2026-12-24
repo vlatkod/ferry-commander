@@ -34,6 +34,7 @@ mod manager;
 mod moving;
 mod name;
 mod path;
+mod preview;
 mod pull;
 mod push;
 mod queue;
@@ -50,8 +51,9 @@ pub use error::Error;
 pub use mac_folder::MacFolder;
 pub use manager::DeviceManager;
 pub use moving::KeptReason;
-pub use name::{NameError, check_name};
+pub use name::{NameError, check_name, could_be_same_name};
 pub use path::DevicePath;
+pub use preview::{Planned, PreviewedPull, PreviewedPush, PullPreview, PushPreview, SpaceNeeded};
 pub use pull::{
     FileResult, IncompleteFolder, OnConflict, Progress, PullError, PullReport, PullRequest,
     PulledFile, Stop, VerifiedCopy,

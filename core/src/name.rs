@@ -120,8 +120,20 @@ pub(crate) fn fold(name: &str) -> String {
 /// written. [`fold`] finds more names equal, which is right for refusing one but not
 /// for choosing what to replace: "kız" and "kiz" are two people's names.
 pub(crate) fn is_same_name(a: &str, b: &str) -> bool {
-    let normal = |name: &str| name.nfc().collect::<String>().to_lowercase();
-    normal(a) == normal(b)
+    same_key(a) == same_key(b)
+}
+
+/// The same for two names that [`is_same_name`] finds equal.
+pub(crate) fn same_key(name: &str) -> String {
+    name.nfc().collect::<String>().to_lowercase()
+}
+
+/// Whether a disk or a device could take one name for the other. Two copies with such
+/// names shouldn't go into the same folder. Some storage would keep them apart, so this
+/// is sometimes true needlessly.
+#[must_use]
+pub fn could_be_same_name(a: &str, b: &str) -> bool {
+    fold(a) == fold(b)
 }
 
 /// `Default_Ignorable_Code_Point` from `DerivedCoreProperties.txt` of Unicode

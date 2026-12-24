@@ -19,6 +19,8 @@
 //! sent. In between, the unfinished file needs no protection: its temporary name is
 //! random, and whether the final name is free is only decided at the end.
 
+mod preview;
+
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Component, Path, PathBuf};
@@ -466,7 +468,17 @@ impl Session {
         guard: &Guard<'_>,
         cache: Option<&mut Option<Known>>,
     ) -> Result<(Survey, bool), PushError> {
-        let abilities = self.abilities(request.storage).await;
+        let can_delete = self.check_target(request.storage).await?;
+        let survey = self
+            .survey_device(request, &plan.0, can_delete, (is_done, guard), cache)
+            .await?;
+        Ok((survey, can_delete))
+    }
+
+    /// Makes sure that a storage can receive files. Returns whether replaced files can be
+    /// deleted.
+    async fn check_target(self: &Arc<Self>, storage: StorageId) -> Result<bool, PushError> {
+        let abilities = self.abilities(storage).await;
         let abilities = match abilities {
             Err(Error::NotFound | Error::AccessDenied) => {
                 // A phone that was locked in the meantime may answer like this too.
@@ -482,10 +494,7 @@ impl Session {
         if !abilities.create_folder || !abilities.rename {
             return Err(PushError::Unsupported);
         }
-        let survey = self
-            .survey_device(request, &plan.0, abilities.delete, (is_done, guard), cache)
-            .await?;
-        Ok((survey, abilities.delete))
+        Ok(abilities.delete)
     }
 
     /// Copies what the plan holds. With a `cache`, the names in the target folder are

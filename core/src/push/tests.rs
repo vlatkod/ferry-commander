@@ -18,7 +18,7 @@ use super::*;
 use crate::fake::{FakePhone, Fault, STORAGE, State, folder as fake_folder};
 use crate::mac_folder::faults;
 use crate::transport::Item;
-use crate::{Abilities, DeviceManager};
+use crate::{Abilities, DeviceManager, Planned};
 
 const DCIM: Option<u64> = Some(1);
 const OLD: u64 = 2;
@@ -1685,5 +1685,109 @@ fn an_original_that_was_just_changed_is_never_deleted() {
         faults::CLOCK.set(None);
         let is_there = copy.has_original(&setup.from, "a.jpg".as_ref());
         assert_eq!(is_there, Ok(is_settled), "{clock_ahead} {date_ahead}");
+    }
+}
+
+#[test]
+fn a_preview_says_what_the_copy_then_does() {
+    for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth, OnConflict::Replace] {
+        let setup = Setup {
+            on_conflict,
+            ..setup()
+        };
+        let mac = setup.mac.path().join("All");
+        fs::create_dir_all(mac.join("deep")).unwrap();
+        for folder in ["taken", "a:b", "new folder", "strasse"] {
+            fs::create_dir(mac.join(folder)).unwrap();
+            fs::write(mac.join(folder).join("inside.jpg"), "new").unwrap();
+        }
+        for file in [
+            "a.jpg",
+            "new.jpg",
+            "B.JPG",
+            "folder.jpg",
+            "a?.jpg",
+            ".DS_Store",
+            "strasse.jpg",
+            "deep/a.jpg",
+            "deep/new.jpg",
+        ] {
+            fs::write(mac.join(file), "new").unwrap();
+        }
+        symlink("a.jpg", mac.join("link")).unwrap();
+        {
+            let mut state = setup.phone.state();
+            let all = vec![
+                fake_folder(20, "folder.jpg"),
+                fake_folder(21, "DEEP"),
+                fake_folder(22, "straße"),
+            ];
+            state
+                .folders
+                .get_mut(&DCIM)
+                .unwrap()
+                .push(fake_folder(10, "All"));
+            state.folders.insert(Some(10), all);
+            for id in 20..23 {
+                state.folders.insert(Some(id), Vec::new());
+            }
+            for (folder, id, name) in [
+                (10, 30, "a.jpg"),
+                (10, 31, "b.jpg"),
+                (10, 32, "taken"),
+                (10, 33, "straße.jpg"),
+                (21, 34, "a.jpg"),
+            ] {
+                state.put(Some(folder), id, name, None, OLD_PHOTO);
+            }
+        }
+
+        let into = DevicePath::new("/DCIM").unwrap();
+        let request = setup.request("All", &into);
+        let preview = block_on(setup.session.preview_push(request, &Stop::new())).unwrap();
+        assert!(setup.phone.state().changes.is_empty());
+        assert_eq!(setup.files_in(Some(10)).len(), 4);
+        // The same as the copy itself works out.
+        let plan = PushPlan::new(&setup.from, "All", &Stop::new()).unwrap();
+        let ledger = Ledger::default();
+        let guard = Guard::alone(&ledger);
+        let survey = setup
+            .session
+            .survey_push(request, &plan, &|_| false, &guard, None);
+        let (survey, _) = block_on(survey).unwrap();
+        assert_eq!(preview.space.space, survey.space);
+
+        let report = setup.push("All").unwrap();
+        assert_eq!(preview.files.len(), report.files.len());
+        for (preview, file) in preview.files.iter().zip(&report.files) {
+            assert_eq!(preview.original, file.original);
+            let name = file.original.file_name().unwrap().to_str().unwrap();
+            let plan = match &preview.plan {
+                Planned::Copy | Planned::Replace => format!("complete {name}"),
+                Planned::KeepBoth => "complete with a number".into(),
+                Planned::Skip => "skipped".into(),
+                Planned::LeftOut(reason) => format!("{reason:?}"),
+                Planned::Fail(error) => format!("{error:?}"),
+            };
+            let result = match &file.result {
+                PushResult::Complete(copy) => match copy.path.split().unwrap().1 {
+                    copy if copy == name => format!("complete {name}"),
+                    _ => "complete with a number".into(),
+                },
+                PushResult::Skipped => "skipped".into(),
+                PushResult::LeftOut(reason) => format!("{reason:?}"),
+                PushResult::NotCopied(error) => format!("{error:?}"),
+            };
+            assert_eq!(plan, result, "{on_conflict:?} {}", file.original.display());
+        }
+        let folders = |folders: &[IncompleteMacFolder]| {
+            let folders = folders.iter();
+            let folders = folders.map(|folder| format!("{:?} {:?}", folder.folder, folder.reason));
+            folders.collect::<Vec<_>>()
+        };
+        assert_eq!(
+            folders(&preview.incomplete_folders),
+            folders(&report.incomplete_folders)
+        );
     }
 }

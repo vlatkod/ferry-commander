@@ -13,6 +13,7 @@ use futures_util::FutureExt;
 
 use super::*;
 use crate::DeviceManager;
+use crate::Planned;
 use crate::fake::{FakePhone, PIECE, STORAGE, State, folder as fake_folder};
 use crate::mac_folder::faults::{self, Moment};
 use crate::transport::Item;
@@ -1365,4 +1366,128 @@ fn a_replacement_is_private_from_the_moment_it_is_created() {
     faults::AT.set(Some((Moment::Created, Box::new(action))));
     copy(setup.pull_photo());
     assert_eq!(seen.load(Ordering::Relaxed), 1);
+}
+
+/// What a preview says, in the words of the copy itself.
+fn foretold(plan: &Planned<PullError>, name: &str) -> String {
+    match plan {
+        Planned::Copy | Planned::Replace => format!("complete {name}"),
+        Planned::KeepBoth => "complete with a number".into(),
+        Planned::Skip => "skipped".into(),
+        Planned::Fail(error) => format!("{error:?}"),
+        Planned::LeftOut(_) => unreachable!(),
+    }
+}
+
+#[test]
+fn a_preview_says_what_the_copy_then_does() {
+    for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth, OnConflict::Replace] {
+        let setup = Setup {
+            on_conflict,
+            ..setup()
+        };
+        {
+            let mut state = setup.phone.state();
+            let folders = [
+                "Sub", "sub", "taken", "b.JPG", "bad/name", "twins", "deep", "link",
+            ];
+            let folders = (100..).zip(folders).map(|(id, name)| fake_folder(id, name));
+            state.folders.get_mut(&DCIM).unwrap().extend(folders);
+            for (folder, id, name) in [
+                (1, 10, "new.jpg"),
+                (1, 11, "NEW.jpg"),
+                (1, 12, "folder.jpg"),
+                (1, 13, "b.jpg"),
+                (1, 14, "twin.jpg"),
+                (1, 15, "twin.jpg"),
+                (1, 16, ".."),
+                (1, 17, "link.jpg"),
+                (100, 20, "in Sub.jpg"),
+                (101, 21, "in sub.jpg"),
+                (102, 22, "in taken.jpg"),
+                (103, 23, "in b.jpg"),
+                (106, 24, "a.jpg"),
+                (107, 25, "behind the link.jpg"),
+            ] {
+                state.put(Some(folder), id, name, Some(DATE), b"new");
+            }
+            for id in 100..108 {
+                state.folders.entry(Some(id)).or_default();
+            }
+        }
+        let elsewhere = tempfile::tempdir().unwrap();
+        let mac = setup.mac.path().join("DCIM");
+        fs::create_dir_all(mac.join("deep")).unwrap();
+        fs::create_dir(mac.join("folder.jpg")).unwrap();
+        for file in ["a.jpg", "taken", "deep/a.jpg", "twin.jpg"] {
+            fs::write(mac.join(file), "old").unwrap();
+        }
+        for link in ["link", "link.jpg"] {
+            std::os::unix::fs::symlink(elsewhere.path(), mac.join(link)).unwrap();
+        }
+
+        let before = all_names(setup.mac.path());
+        let path = DevicePath::new("/DCIM").unwrap();
+        let request = setup.request(&path);
+        let preview = block_on(setup.session.preview_pull(request, &Stop::new())).unwrap();
+        assert_eq!(all_names(setup.mac.path()), before);
+        assert!(setup.phone.state().reads.is_empty());
+        assert!(preview.space.is_enough());
+
+        let report = setup.pull("/DCIM").unwrap();
+        assert_eq!(preview.files.len(), report.files.len());
+        for (preview, file) in preview.files.iter().zip(&report.files) {
+            assert_eq!((&preview.folder, &preview.name), (&file.folder, &file.name));
+            let result = match &file.result {
+                FileResult::Complete(copy) if copy.name() != file.name => {
+                    "complete with a number".into()
+                }
+                FileResult::Complete(copy) => format!("complete {}", copy.name()),
+                FileResult::Skipped => "skipped".into(),
+                FileResult::NotCopied(error) => format!("{error:?}"),
+            };
+            let plan = foretold(&preview.plan, &file.name);
+            assert_eq!(
+                plan, result,
+                "{on_conflict:?} {}/{}",
+                file.folder, file.name
+            );
+        }
+        let folders = |folders: &[IncompleteFolder]| {
+            let folders = folders.iter();
+            let folders = folders.map(|folder| format!("{} {:?}", folder.folder, folder.reason));
+            folders.collect::<Vec<_>>()
+        };
+        assert_eq!(
+            folders(&preview.incomplete_folders),
+            folders(&report.incomplete_folders)
+        );
+        assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn a_preview_adds_up_the_space_of_several_copies() {
+    let setup = setup();
+    let size = photo().len() as u64;
+    let path = DevicePath::new("/DCIM/a.jpg").unwrap();
+    let preview = |on_conflict| {
+        let request = PullRequest {
+            on_conflict,
+            ..setup.request(&path)
+        };
+        block_on(setup.session.preview_pull(request, &Stop::new()))
+            .unwrap()
+            .space
+    };
+    faults::FREE.set(Some(2 * size - 1));
+    let first = preview(OnConflict::Skip);
+    assert_eq!((first.needed(), first.is_enough()), (size, true));
+    let both = first.followed_by(first);
+    assert_eq!((both.needed(), both.is_enough()), (2 * size, false));
+    // A replaced file makes room for the next one.
+    fs::write(setup.mac.path().join("a.jpg"), photo()).unwrap();
+    let first = preview(OnConflict::Replace);
+    assert!(first.followed_by(first).is_enough());
+    faults::FREE.set(None);
 }
