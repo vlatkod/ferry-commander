@@ -16,31 +16,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Exactly one, because a phone can be opened only once.
         let core = DeviceManager()
         let panel = FolderPanel()
+        let notifications = UserNotifications()
         access = FolderAccess(store: FolderStore(defaults: .standard), chooser: panel)
         // In the App Store version, macOS puts this into the container of the app.
         let folder = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "Tether")
         browser = BrowserModel(
             core: core, access: access, chooser: panel, defaults: .standard,
-            queueFolder: folder.path(percentEncoded: false)
+            queueFolder: folder.path(percentEncoded: false), notifications: notifications
         ) { text in
             AccessibilityNotification.Announcement(text).post()
         }
         quitting = Quitting(shutDown: browser.shutDown)
+        notifications.onOpen = { [browser] in browser.showTransfers() }
     }
 
     func applicationDidFinishLaunching(_: Notification) {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { MenuRefresh.before($0) }
+        // The menu bar item needs it, even if macOS doesn't open the window again.
+        browser.start()
     }
 
     func applicationDidBecomeActive(_: Notification) {
         browser.becameActive()
     }
 
-    /// There is nothing left to do then, unless something is copied. This changes with the
-    /// menu bar item.
-    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
-        !browser.transfers.totals.needsApp
-    }
+    /// The menu bar item stays.
+    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         switch quitting.stage {

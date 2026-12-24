@@ -376,8 +376,8 @@ the same.
 **Quitting** waits for `DeviceManager.shutDown()`. After three seconds, a message offers
 "Quit Anyway". There is no way back, because nothing can begin after `shutDown()`. If a
 transfer runs, waits for its turn, asks something or goes to the Finder, the app asks before
-all that. The app
-has one main window, and quits when it is closed, unless there is such a transfer.
+all that. The app has one main window. When it is closed, the menu bar item and the transfers
+go on. Commands about files then do nothing, and a problem opens the window again.
 
 ### Changing files in the Mac app
 
@@ -423,6 +423,21 @@ Escape is "Cancel All". The app can be quit without an answer.
 
 **Ejecting** asks if the phone has unfinished transfers. They are canceled, nothing new is
 accepted, and the phone is closed once none of them uses it any more.
+
+**Notices** (`macos/Tether/Notices/`) tell how an operation went: one for everything that was
+started together, when it is over or its phone is gone (SCR-13). An operation that hadn't begun
+yet, or that the user has canceled, leads to none. All notices of an operation have the same
+identifier, so a newer one takes the place of the older one, and "Transfer interrupted" goes
+when the phone is back. It appears only after five seconds, because the queue goes on by
+itself after a short problem with the connection. What the user canceled or skipped isn't
+counted, but a failure is always told. macOS asks for permission when the first transfer starts. Until it is
+given, the notices appear in the main window.
+
+**The menu bar item** (`macos/Tether/MenuBar/`) works without the main window. So closing the
+window doesn't quit the app any more, and the devices and the queue are followed from the start.
+What needs the window opens it: the list of transfers, importing, and a phone that couldn't be
+ejected. If a question waits there, only that is shown. `BrowserCommands` hands SwiftUI's
+action for opening the window to the rest of the app.
 
 **Between panes**, F5 copies and F6 moves the selection to the folder of the other pane. The
 queue copies between a phone and the Mac and nothing else, so with two phones or two folders on

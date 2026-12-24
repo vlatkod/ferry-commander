@@ -72,8 +72,14 @@ struct BrowserToolbar: ToolbarContent {
 
 struct BrowserCommands: Commands {
     let browser: BrowserModel
+    @Environment(\.openWindow) private var openWindow
+
+    static let mainWindow = "main"
 
     var body: some Commands {
+        // For the parts of the app that aren't views. The menus also exist while no window is
+        // open. It has to be here: SwiftUI never looks at commands without any menu items.
+        let _ = browser.openWindow = { [openWindow] in openWindow(id: Self.mainWindow) }
         let pane = browser.pane
         SidebarCommands()
         CommandGroup(replacing: .newItem) {
@@ -105,15 +111,15 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(.f6, modifiers: [])
                 .disabled(!browser.canCopySelectionToOther)
             Divider()
-            Button { browser.copySelection(moves: false) } label: { Text(verbatim: CopyText.copyToMac) }
+            Button { browser.ifWindowInFront { browser.copySelection(moves: false) } } label: { Text(verbatim: CopyText.copyToMac) }
                 .disabled(pane.isOnMac || pane.itemsToCopy.isEmpty)
-            Button { browser.copySelection(moves: true) } label: { Text(verbatim: CopyText.moveToMac) }
+            Button { browser.ifWindowInFront { browser.copySelection(moves: true) } } label: { Text(verbatim: CopyText.moveToMac) }
                 .disabled(pane.isOnMac || pane.itemsToCopy.isEmpty)
-            Button(action: browser.copyFromMac) { Text(verbatim: CopyText.copyFromMac) }
+            Button { browser.ifWindowInFront(browser.copyFromMac) } label: { Text(verbatim: CopyText.copyFromMac) }
                 .disabled(pane.placeForCopies?.phone == nil)
             Divider()
             Button {
-                if let device = browser.ejectable { browser.eject(device) }
+                if let device = browser.ejectable { browser.ifWindowInFront { browser.eject(device) } }
             } label: {
                 if browser.ejectable != nil, let name = pane.deviceName {
                     EjectText.text(name)
@@ -132,7 +138,7 @@ struct BrowserCommands: Commands {
             .disabled(pane.contents == nil)
         }
         CommandGroup(before: .toolbar) {
-            Button { browser.isShowingTransfers = true } label: { TransfersText.title }
+            Button(action: browser.showTransfers) { TransfersText.title }
                 .keyboardShortcut("l", modifiers: [.command, .option])
             ViewCommands(browser: browser, preferences: browser.preferences, pane: pane)
         }

@@ -16,7 +16,9 @@ final class CopyStarter {
         let text: String
     }
 
-    var problem: Problem?
+    var problem: Problem? { didSet { if problem != nil { onProblem?() } } }
+    /// Told when there is something to show in the window.
+    @ObservationIgnored var onProblem: (@MainActor () -> Void)?
 
     @ObservationIgnored private let transfers: TransferList
     @ObservationIgnored private let access: FolderAccess

@@ -104,6 +104,7 @@ struct BrowserView: View {
         .modifier(ConflictSheet(transfers: browser.transfers))
         .modifier(ImportSheet(browser: browser))
         .modifier(ChangeSheet(changes: browser.changes))
+        .overlay(alignment: .topTrailing) { NoticeBanners(notices: browser.notices, showTransfers: browser.showTransfers) }
         .background(WindowReader { browser.window = $0 })
         .task { browser.start() }
     }

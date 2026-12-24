@@ -9,7 +9,7 @@ struct TetherApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        Window(Text(verbatim: "Tether"), id: "main") {
+        Window(Text(verbatim: "Tether"), id: BrowserCommands.mainWindow) {
             BrowserView(browser: delegate.browser)
                 .disabled(delegate.quitting.stage != .notAsked)
                 .frame(minWidth: 640, minHeight: 480)
@@ -17,6 +17,14 @@ struct TetherApp: App {
         .defaultSize(width: 960, height: 640)
         .windowResizability(.contentMinSize)
         .commands { BrowserCommands(browser: delegate.browser) }
+
+        MenuBarExtra {
+            MenuBarView(browser: delegate.browser)
+                .disabled(delegate.quitting.stage != .notAsked)
+        } label: {
+            MenuBarLabel(transfers: delegate.browser.transfers)
+        }
+        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView(access: delegate.access)
