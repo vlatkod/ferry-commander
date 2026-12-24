@@ -18,6 +18,8 @@ pub const NO_PHONE: u8 = 3;
 pub const NOT_READY: u8 = 4;
 /// Another app is using the phone.
 pub const IN_USE: u8 = 5;
+/// Stopped with Control-C.
+pub const STOPPED: u8 = 130;
 
 /// Why a command stopped.
 #[derive(Debug, PartialEq, Eq)]
@@ -40,6 +42,10 @@ impl Failure {
             NO_PHONE,
             "no phone found. Connect the cable, unlock the phone and choose File transfer.",
         )
+    }
+
+    pub fn stopped() -> Self {
+        Self::new(STOPPED, "Stopped.")
     }
 
     /// Whether `--wait` can help: the phone has to be connected or unlocked.
@@ -67,7 +73,7 @@ impl Failure {
             Error::InUse => Self::new(
                 IN_USE,
                 format!(
-                    "{phone} is in use by another app. Quit Tether for Mac, Photos or Image Capture, then try again."
+                    "{phone} is in use by another app. Quit Tether for Mac, Photos or Image Capture, or wait for another tether command to finish. Then try again."
                 ),
             ),
             Error::NotFound => Self::new(FAILED, format!("{folder} doesn't exist on {phone}.")),

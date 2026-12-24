@@ -1431,7 +1431,7 @@ fn a_preview_says_what_the_copy_then_does() {
         let request = setup.request(&path);
         let preview = block_on(setup.session.preview_pull(request, &Stop::new())).unwrap();
         assert_eq!(all_names(setup.mac.path()), before);
-        assert!(setup.phone.state().reads.is_empty());
+        assert_eq!(setup.phone.state().reads, [] as [u64; 0]);
         assert!(preview.space.is_enough());
 
         let report = setup.pull("/DCIM").unwrap();

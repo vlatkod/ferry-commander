@@ -1688,6 +1688,12 @@ fn an_original_that_was_just_changed_is_never_deleted() {
     }
 }
 
+fn folders(folders: &[IncompleteMacFolder]) -> Vec<String> {
+    let folders = folders.iter();
+    let folders = folders.map(|folder| format!("{:?} {:?}", folder.folder, folder.reason));
+    folders.collect()
+}
+
 #[test]
 fn a_preview_says_what_the_copy_then_does() {
     for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth, OnConflict::Replace] {
@@ -1709,6 +1715,9 @@ fn a_preview_says_what_the_copy_then_does() {
             "a?.jpg",
             ".DS_Store",
             "strasse.jpg",
+            "kiz.jpg",
+            // A device could take this one for the other.
+            "kız.jpg",
             "deep/a.jpg",
             "deep/new.jpg",
         ] {
@@ -1747,7 +1756,7 @@ fn a_preview_says_what_the_copy_then_does() {
         let (mut batch, stop) = (PushBatch::default(), Stop::new());
         let preview = setup.session.preview_push(&mut batch, request, &stop);
         let preview = block_on(preview).unwrap();
-        assert!(setup.phone.state().changes.is_empty());
+        assert_eq!(setup.phone.state().changes, [""; 0]);
         assert_eq!(setup.files_in(Some(10)).len(), 4);
         // The same as the copy itself works out.
         let plan = PushPlan::new(&setup.from, "All", &Stop::new()).unwrap();
@@ -1782,11 +1791,6 @@ fn a_preview_says_what_the_copy_then_does() {
             };
             assert_eq!(plan, result, "{on_conflict:?} {}", file.original.display());
         }
-        let folders = |folders: &[IncompleteMacFolder]| {
-            let folders = folders.iter();
-            let folders = folders.map(|folder| format!("{:?} {:?}", folder.folder, folder.reason));
-            folders.collect::<Vec<_>>()
-        };
         assert_eq!(
             folders(&preview.incomplete_folders),
             folders(&report.incomplete_folders)

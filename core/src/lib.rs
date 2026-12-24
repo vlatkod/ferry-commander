@@ -39,6 +39,8 @@ mod pull;
 mod push;
 mod queue;
 mod session;
+#[cfg(feature = "stand-ins")]
+mod stand_in;
 mod steps;
 mod transport;
 mod usb;

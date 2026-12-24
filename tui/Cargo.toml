@@ -12,6 +12,11 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# Not a library for others: it lets the tests run the whole program with a virtual phone.
+[lib]
+name = "tether_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "tether"
 path = "src/main.rs"
@@ -21,12 +26,15 @@ clap.workspace = true
 futures-executor.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+signal-hook.workspace = true
 tether-core.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
 mtp-rs = { workspace = true, features = ["virtual-device"] }
+rustix = { workspace = true, features = ["process", "pty", "termios"] }
 tempfile.workspace = true
+tether-core = { workspace = true, features = ["stand-ins"] }
 
 [lints]
 workspace = true

@@ -4,16 +4,34 @@ Tether moves files between a Mac and Android devices over USB, using MTP (Media
 Transfer Protocol). The plan is a native Mac app and a terminal app, both built
 on one Rust core.
 
-**Tether is in development. There is nothing to download yet**, and it cannot
-copy files yet.
+**Tether is in development. There is nothing to download yet.** It has not been
+tested with enough real phones to trust it with your only copy of a file.
 
 ## What works today
 
-Two commands, described in [docs/cli.md](docs/cli.md). You have to build them
-yourself.
+The commands of `tether`, described in [docs/cli.md](docs/cli.md). You have to
+[build it](#build-and-run) yourself.
 
-- `tether devices` lists the connected phones with their storages and free space.
-- `tether ls "Pixel 9 Pro:/Download"` lists a folder on a phone.
+```sh
+tether devices                                       # connected phones and free space
+tether ls "Pixel 9 Pro:/Download"                    # a folder on a phone
+tether pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures    # copy to the Mac
+tether push ~/Music/Album "Pixel 9 Pro:/Music"       # copy to the phone
+```
+
+`pull` and `push` only copy. They never delete, move or change the originals. A file
+gets its name once it is complete, so after unplugging the phone or Control-C, just run
+the same command again.
+
+```sh
+tether pull --dry-run "4f2a:/DCIM" ~/Pictures        # only say what would happen
+tether pull --on-conflict keep-both "4f2a:/DCIM" .   # number files whose name is taken
+tether push --wait *.jpg "4f2a:/Pictures"            # wait until the phone is unlocked
+tether pull --json "4f2a:/DCIM" . | jq .result       # one JSON object for each file
+```
+
+Files whose name is taken are skipped, unless you say otherwise. The exit code tells a
+script [what went wrong](docs/cli.md#exit-codes).
 
 The Mac app has only its first screen, which explains how to connect a phone. It
 does not look for phones yet: it contains the Rust core, but no screen uses it. To see the plan for the rest, open the prototype

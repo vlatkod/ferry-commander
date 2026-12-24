@@ -7,17 +7,20 @@ output. Messages and errors go to the error output.
 | --- | --- |
 | `tether devices` | Lists connected phones with a short ID, status, storages and free space |
 | `tether ls "Pixel 9 Pro:/Download"` | Lists a folder, newest first |
+| `tether pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures` | [Copies to the Mac](#copying) |
+| `tether push ~/Music/Album "Pixel 9 Pro:/Music"` | [Copies to the phone](#copying) |
 
-Both accept these options:
+All of them accept these options:
 
 | Option | Does |
 | --- | --- |
 | `--json` | Prints one JSON object per line, described [below](#json-output) |
 | `--wait` | Waits for a phone to be connected or unlocked. Without it, commands never wait. |
 
-`tether devices --wait` ends as soon as one phone is ready. `tether ls --wait`
-waits for the phone in the path. Neither waits for another app to let go of a
-phone.
+`tether devices --wait` ends as soon as one phone is ready. The other commands wait
+for the phone in the path, and leave other phones alone. None of them waits for another
+app to let go of a phone. `pull` and `push` only wait before they begin: if the phone is
+unplugged during a copy, they end.
 
 ## Phone paths
 
@@ -43,6 +46,94 @@ tether ls "b81c/SD card:/Movies"
 - Folder names may contain `:`. The first `:/` after the name of a connected phone
   separates the phone from the path.
 - `.` and `..` are not allowed in a path.
+
+## Copying
+
+```sh
+tether pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures
+tether push *.jpg "4f2a:/Pictures"
+```
+
+`pull` and `push` take one or more files and folders, and last the folder to copy them
+into. **They only copy.** Nothing is ever deleted, moved or changed where it comes from.
+
+| Option | Does |
+| --- | --- |
+| `--on-conflict skip` | Leaves a file out if its name is taken at the target. This is what happens without the option |
+| `--on-conflict replace` | Replaces the file there once the new one is complete. The old one is gone then |
+| `--on-conflict keep-both` | Gives the copy a number, such as `photo 2.jpg` |
+| `--dry-run` | Says what would happen, with taken names, names that can't be used and free space. Nothing is written, on the Mac or on the phone |
+
+- **The target folder** must exist. A folder is copied with everything in it, under its
+  own name, with or without a slash at the end. So the first example makes or fills
+  `~/Pictures/Camera`. If a folder is there already, the files go into it.
+- **`"4f2a:/"`** copies everything on the storage straight into the target folder.
+- **Taken names** are never asked about. The name alone counts: a file with the same name
+  is skipped even if it is a different one. Only a file is ever replaced, never a folder
+  or a link.
+- **Sources with the same name**, such as `A/x.jpg` and `B/x.jpg`, are refused, except
+  with `keep-both`. So are names that differ only in upper and lower case.
+- **All phone paths** of one command must be on the same phone.
+- **Names that begin with `-`** go after `--`, or are written like `./-photo.jpg`.
+- **Links** on the Mac are never followed. Inside a folder they are left out. If you name
+  one yourself, the command fails with code 1, because the link wasn't copied.
+- **`.DS_Store` and files starting with `._`** are left out on the way to the phone.
+
+If there isn't enough space for all sources together, nothing is copied. If a file fails,
+the others are still copied, and the exit code is 1. A dry run ends with the same code as
+the copy would, but some problems only show while copying.
+
+To keep the Mac awake during a long copy, use `caffeinate -i tether pull …`.
+
+### Interruptions
+
+A file only gets its name when it is complete. Until then it has a hidden name that
+starts with `.tether-`. So whatever happens, no incomplete file looks complete.
+
+After an interruption, run the same command again. It skips the files that are finished.
+A file that was cut off continues on the Mac, and starts from the beginning on the phone.
+With `replace`, finished files are copied once more. With `keep-both`, they would be
+copied a second time, so name only what is missing.
+
+**Control-C** lets the phone finish its current request, which takes about two seconds,
+then cleans up. The exit code is 130. A second Control-C leaves at once. An unfinished
+copy may then stay on the phone, and some phones have to be unplugged before they answer
+again. A shell script goes on with its next command after code 130, so check for it:
+
+```sh
+for folder in DCIM Download; do
+  tether pull "4f2a:/$folder" ~/Phone || exit
+done
+```
+
+If something may be left on the phone, the command says what it is. It never deletes that
+by itself, not even later.
+
+### Several commands at once
+
+Each command copies by itself. Nothing goes on in the background when it has ended, and
+no list of unfinished copies is kept for the next one.
+
+- **For the same phone**, the second command ends with code 5, because only one program
+  can use a phone at a time. Give all files to one command, or run one after the other.
+- **For different phones**, both run. If they copy to the same Mac folder, each name is
+  still only given once. Only with `replace` can one replace what the other has just
+  copied, as it would if they ran one after the other.
+
+### Results
+
+Each file has one line on the standard output:
+
+```
+copied  /DCIM/Camera/a.jpg -> /Users/me/Pictures/Camera/a.jpg
+skipped  /DCIM/Camera/b.jpg: the name is taken
+```
+
+Failed files, the summary and the progress go to the error output. The progress appears
+only in a terminal. The lines of a source are written when all of it is done, not one by
+one.
+
+If the reader of the output goes away, as in `tether pull … | head`, the copy goes on.
 
 ## Folder listings
 
@@ -98,15 +189,86 @@ One object for each file or folder:
 | `bytes` | Size in bytes, or `null` for a folder |
 | `modified` | Date in ISO 8601, or `null` if unknown. Most phones report their local time without a UTC offset. |
 
+### `tether pull --json` and `tether push --json`
+
+One object for each file, also with `--dry-run`:
+
+```json
+{"name":"a.jpg","type":"file","bytes":4200000,"source":"/DCIM/a.jpg","target":"/Users/me/Pictures/a.jpg","result":"copied","reason":null,"message":null}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Name of the original without the path, as in `tether ls` |
+| `type` | `file`, `folder`, `leftover` or `null` if nobody could look at it. More types may be added. A folder is only listed if something in it is missing |
+| `bytes` | Size in bytes, or `null` if it wasn't looked at. That includes skipped files, except in a dry run |
+| `source` | The original: a path on the phone without the name of the phone, or a path on the Mac as it was given. `null` for a `leftover` |
+| `target` | The copy, or the file that has its name. `null` if there is none or its name isn't known yet |
+| `result` | See below |
+| `reason` | Why it wasn't copied, as a word from the list below, or `null` |
+| `message` | The same as an English sentence for people. The wording can change |
+
+| `result` | In a dry run | Meaning |
+| --- | --- | --- |
+| `copied` | `would_copy` | Copied, and the size was checked |
+| `copied` | `would_replace` | The same, in place of another file |
+| `copied` | `would_keep_both` | The same, with a number in its name |
+| `skipped` | `would_skip` | The name is taken |
+| `left_out` | `would_leave_out` | Never copied because of what it is |
+| `failed` | `would_fail` | Not copied, or a folder that wasn't copied completely |
+| `left_behind` | | Not a result, but a file that may still be on the phone. It has the type `leftover` |
+
+| `reason` | Meaning |
+| --- | --- |
+| `name_taken` | Something at the target has the name |
+| `name_not_allowed` | The target can't store the name, or it isn't valid text |
+| `duplicate_name` | Several items on the phone have the same name |
+| `not_found`, `not_a_folder` | It doesn't exist, or its path leads through a file |
+| `changed` | It changed while it was copied |
+| `wrong_size` | Not all of it arrived |
+| `not_enough_space`, `disk_full` | There was too little space at the start, or it ran out |
+| `access_denied`, `read_only` | The phone or macOS refuses |
+| `unreadable` | The phone couldn't describe everything in a folder |
+| `unsupported` | The phone can't rename files, so copies wouldn't be safe |
+| `too_deep` | Too many folders inside each other |
+| `disconnected`, `not_ready`, `in_use` | The phone couldn't be used any more |
+| `stopped` | Control-C |
+| `device_error`, `disk_error` | Any other problem with the phone or the Mac |
+| `link`, `special_file`, `mac_only` | Left out because of what it is |
+| `unfinished_copy` | An unfinished copy: left out, or left behind |
+| `new_file`, `old_file` | Left behind: a complete new file without its name, or the complete old file that was to be replaced |
+| `unknown` | None of these |
+
+More results and reasons may be added within 1.x. Treat an unknown result as failed.
+
+The last line sums up. If it is missing, the output is incomplete:
+
+```json
+{"type":"summary","dry_run":false,"copied":1,"skipped":0,"left_out":0,"failed":0,"bytes":4200000,"needed":null,"free":null}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `copied`, `skipped`, `left_out`, `failed` | Number of lines with these results. In a dry run, what would happen |
+| `bytes` | Size of the copied files |
+| `needed`, `free` | In a dry run, the space needed and free at the target, in bytes. `null` otherwise |
+
+If the command can't begin, for example because there is no phone, the standard output
+stays empty. The error output and the exit code say why.
+
+Only a Mac path that isn't valid text can't be read back exactly. It has `\ufffd` in
+place of what isn't text. Such a file is never copied.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Everything worked |
+| 0 | Everything worked, including skipped files |
 | 1 | Some files failed, or the command failed for a reason not listed here, such as a folder that doesn't exist |
 | 2 | Wrong command or option, or a phone path that is invalid or matches several phones |
-| 3 | No phone found, or not the one in the path |
+| 3 | No phone found, or not the one in the path, or it was unplugged |
 | 4 | Phone locked or not ready |
-| 5 | Phone in use by another app |
+| 5 | Phone in use by another app or another `tether` command |
+| 130 | Stopped with Control-C |
 
 `tether devices` succeeds if any phone is connected, even one that isn't ready.

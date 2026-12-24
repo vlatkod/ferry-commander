@@ -1,0 +1,869 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Runs `tether pull` and `tether push` as a script does: as a program of its own, with
+//! virtual phones, real signals and real pipes.
+
+#![expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "a test may panic, also in its helpers"
+)]
+
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::{MetadataExt, symlink};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStderr, Command, Output, Stdio};
+use std::sync::LazyLock;
+
+use rustix::process::{Pid, Signal, kill_process};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+/// The example with the same name, which is built together with this test.
+fn program() -> PathBuf {
+    let this = std::env::current_exe().unwrap();
+    let mut places = this
+        .ancestors()
+        .map(|folder| folder.join("examples/tether-with-virtual-phone"));
+    places
+        .find(|path| path.is_file())
+        .expect("run `cargo test -p tether-cli`, which also builds the examples")
+}
+
+/// A phone called "Pixel" and a folder on the Mac, both empty.
+struct Setup {
+    phone: TempDir,
+    card: TempDir,
+    mac: TempDir,
+    capacity: u64,
+    can_rename: bool,
+    has_twin: bool,
+}
+
+const MIB: u64 = 1024 * 1024;
+
+fn setup() -> Setup {
+    let [phone, card, mac] = [(); 3].map(|()| tempfile::tempdir().unwrap());
+    Setup {
+        phone,
+        card,
+        mac,
+        capacity: 1024 * MIB,
+        can_rename: true,
+        has_twin: false,
+    }
+}
+
+impl Setup {
+    fn phone(&self, name: &str) -> PathBuf {
+        self.phone.path().join(name)
+    }
+
+    fn mac(&self, name: &str) -> PathBuf {
+        self.mac.path().join(name)
+    }
+
+    /// Runs in the folder on the Mac.
+    fn command<S: AsRef<OsStr>>(&self, args: impl IntoIterator<Item = S>) -> Command {
+        let phone = |serial: &str| {
+            json!({
+                "name": "Pixel",
+                "serial": serial,
+                "can_rename": self.can_rename,
+                "storages": [
+                    { "name": "Internal", "folder": self.phone.path(), "capacity": self.capacity },
+                    { "name": "SD card", "folder": self.card.path(), "capacity": self.capacity },
+                ],
+            })
+        };
+        let mut phones = vec![phone("one")];
+        if self.has_twin {
+            phones.push(phone("two"));
+        }
+        let mut command = Command::new(program());
+        command
+            .args(args)
+            .current_dir(self.mac.path())
+            .env("TETHER_TEST_PHONES", Value::from(phones).to_string())
+            .env("TERM", "xterm")
+            .stdin(Stdio::null());
+        command
+    }
+
+    fn run<S: AsRef<OsStr>>(&self, args: impl IntoIterator<Item = S>) -> Ran {
+        Ran::new(self.command(args).output().unwrap())
+    }
+
+    /// Starts a copy, which stops in the middle of the first file.
+    fn hold(&self, args: &[&str]) -> Held {
+        let mut command = self.command(args);
+        command
+            .env("TETHER_TEST_HOLD", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        let mut held = Held {
+            err: BufReader::new(child.stderr.take().unwrap()),
+            child,
+        };
+        held.wait_for("holding");
+        held
+    }
+}
+
+#[derive(Debug)]
+struct Ran {
+    code: Option<i32>,
+    out: String,
+    err: String,
+}
+
+impl Ran {
+    fn new(output: Output) -> Self {
+        let ran = Self {
+            code: output.status.code(),
+            out: String::from_utf8(output.stdout).unwrap(),
+            err: String::from_utf8(output.stderr).unwrap(),
+        };
+        // True for everything that these tests run.
+        for text in [&ran.out, &ran.err] {
+            let raw = text.chars().find(|c| c.is_control() && *c != '\n');
+            assert_eq!(raw, None, "{ran:?}");
+        }
+        ran
+    }
+
+    /// Fails with everything that was said.
+    fn expect(self, code: i32) -> Self {
+        assert_eq!(self.code, Some(code), "{self:#?}");
+        self
+    }
+
+    fn lines(&self) -> Vec<Value> {
+        let lines = self.out.lines();
+        lines
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+}
+
+/// A program that is in the middle of a file.
+struct Held {
+    child: Child,
+    err: BufReader<ChildStderr>,
+}
+
+impl Held {
+    fn wait_for(&mut self, text: &str) {
+        let mut all = String::new();
+        while !all.contains(text) {
+            let more = self.err.read_line(&mut all).unwrap();
+            assert_ne!(more, 0, "ended without “{text}”: {all}");
+        }
+    }
+
+    fn say(&mut self, text: &str) {
+        let input = self.child.stdin.as_mut().unwrap();
+        writeln!(input, "{text}").unwrap();
+    }
+
+    fn press_control_c(&self) {
+        kill_process(Pid::from_child(&self.child), Signal::INT).unwrap();
+    }
+
+    fn finish(mut self) -> Ran {
+        drop(self.child.stdin.take());
+        let mut err = String::new();
+        self.err.read_to_string(&mut err).unwrap();
+        let mut output = self.child.wait_with_output().unwrap();
+        output.stderr = err.into_bytes();
+        Ran::new(output)
+    }
+}
+
+fn write(path: &Path, contents: impl AsRef<[u8]>) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, contents).unwrap();
+}
+
+/// Large enough to be stopped in the middle.
+fn video() -> &'static [u8] {
+    static VIDEO: LazyLock<Vec<u8>> =
+        LazyLock::new(|| (0..1_500_000_u32).flat_map(u32::to_le_bytes).collect());
+    &VIDEO
+}
+
+/// Everything about the files in a folder that a copy could change.
+fn tree(folder: &Path) -> BTreeMap<PathBuf, (u32, i64, i64, Vec<u8>)> {
+    let mut found = BTreeMap::new();
+    let mut waiting = vec![folder.to_owned()];
+    while let Some(path) = waiting.pop() {
+        let metadata = fs::symlink_metadata(&path).unwrap();
+        let mut contents = Vec::new();
+        if metadata.is_dir() {
+            waiting.extend(
+                fs::read_dir(&path)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            );
+        } else if metadata.is_file() {
+            contents = fs::read(&path).unwrap();
+        }
+        let state = (
+            metadata.mode(),
+            metadata.mtime(),
+            metadata.mtime_nsec(),
+            contents,
+        );
+        found.insert(path, state);
+    }
+    found
+}
+
+fn names(folder: &Path) -> Vec<String> {
+    let names = fs::read_dir(folder).unwrap();
+    let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<_> = names.collect();
+    names.sort();
+    names
+}
+
+fn partials(folder: &Path) -> usize {
+    let names = names(folder);
+    names
+        .iter()
+        .filter(|name| name.contains(".tether-"))
+        .count()
+}
+
+#[test]
+fn pull_copies_a_folder_and_says_so_for_each_file() {
+    let setup = setup();
+    write(&setup.phone("DCIM/Trip/one.jpg"), "one");
+    write(&setup.phone("DCIM/two words.jpg"), "two");
+    let before = tree(setup.phone.path());
+
+    let ran = setup.run(["pull", "Pixel:/DCIM/", "."]).expect(0);
+    let mut lines: Vec<_> = ran.out.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        [
+            "copied  /DCIM/Trip/one.jpg -> ./DCIM/Trip/one.jpg",
+            "copied  /DCIM/two words.jpg -> ./DCIM/two words.jpg",
+        ]
+    );
+    assert_eq!(ran.err, "2 copied (6B).\n");
+    assert_eq!(fs::read(setup.mac("DCIM/Trip/one.jpg")).unwrap(), b"one");
+    assert_eq!(tree(setup.phone.path()), before);
+
+    let ran = setup.run(["pull", "Pixel:/DCIM", "."]).expect(0);
+    assert!(ran.out.lines().all(|line| line.starts_with("skipped  ")));
+    assert_eq!(
+        ran.err,
+        "0 copied (0B), 2 skipped because the name is taken.\n"
+    );
+}
+
+#[test]
+fn push_copies_files_and_folders_and_leaves_links_out() {
+    let setup = setup();
+    fs::create_dir(setup.phone("Music")).unwrap();
+    write(&setup.mac("Album/one.mp3"), "one");
+    write(&setup.mac("Album/.DS_Store"), "mac");
+    write(&setup.mac("two.mp3"), "two");
+    symlink("/etc/hosts", setup.mac("Album/link")).unwrap();
+    let before = tree(setup.mac.path());
+
+    let args = ["push", "Album/", "./two.mp3", "Pixel:/Music"];
+    let ran = setup.run(args).expect(0);
+    assert_eq!(
+        ran.out,
+        "left out  Album/link: it is a link, and links aren't followed\n\
+         copied  Album/one.mp3 -> /Music/Album/one.mp3\n\
+         copied  ./two.mp3 -> /Music/two.mp3\n"
+    );
+    assert_eq!(ran.err, "2 copied (6B), 1 left out.\n");
+    assert_eq!(names(&setup.phone("Music/Album")), ["one.mp3"]);
+    assert_eq!(tree(setup.mac.path()), before);
+
+    // But a link that was asked for is missing afterwards.
+    let ran = setup.run(["push", "Album/link", "Pixel:/Music"]).expect(1);
+    assert!(ran.err.contains("Album/link: it is a link"), "{ran:?}");
+}
+
+#[test]
+fn json_has_the_documented_fields_and_exact_names() {
+    let setup = setup();
+    let name = "-a\u{1b}[2J\n\u{202e}\"\\ 写真.jpg";
+    write(&setup.phone(&format!("Down\u{7}load/{name}")), "new");
+    write(&setup.phone("Down\u{7}load/b.jpg"), "new");
+    write(&setup.mac("Down\u{7}load/b.jpg"), "old");
+
+    let source = "Pixel:/Down\u{7}load";
+    let text = setup.run(["pull", "--dry-run", source, "."]).expect(0);
+    assert!(
+        text.out.contains("-a␛[2J␊\u{fffd}\"\\ 写真.jpg"),
+        "{text:?}"
+    );
+
+    let ran = setup.run(["pull", "--json", source, "."]).expect(0);
+    let mut lines = ran.lines();
+    let summary = lines.pop().unwrap();
+    lines.sort_by_key(|line| line["name"].to_string());
+    assert_eq!(
+        lines,
+        [
+            json!({
+                "name": name, "type": "file", "bytes": 3, "result": "copied",
+                "source": format!("/Down\u{7}load/{name}"),
+                "target": format!("./Down\u{7}load/{name}"),
+                "reason": null, "message": null,
+            }),
+            json!({
+                "name": "b.jpg", "type": "file", "bytes": null, "result": "skipped",
+                "source": "/Down\u{7}load/b.jpg",
+                "target": "./Down\u{7}load/b.jpg",
+                "reason": "name_taken", "message": "the name is taken",
+            }),
+        ]
+    );
+    assert_eq!(
+        summary,
+        json!({
+            "type": "summary", "dry_run": false, "copied": 1, "skipped": 1, "left_out": 0,
+            "failed": 0, "bytes": 3, "needed": null, "free": null,
+        })
+    );
+    // The same words as for `ls`, and nothing else in between.
+    assert_eq!(ran.err, "");
+    let listed = setup.run(["ls", "--json", source]).expect(0).lines();
+    let listed = listed.iter().find(|line| line["name"] == name).unwrap();
+    for field in ["name", "type", "bytes"] {
+        assert_eq!(listed[field], lines[0][field]);
+    }
+}
+
+#[test]
+fn error_messages_have_no_terminal_commands_either() {
+    let setup = setup();
+    let bad = "\u{1b}]0;x\u{7}\u{9b}2J";
+    write(&setup.phone("a"), "a");
+    // `Ran` checks the output.
+    for (args, code) in [
+        (vec!["pull", bad], 2),
+        (vec!["pull", "Pixel:/a", ".", &format!("--{bad}")], 2),
+        (vec!["pull", "Pixel:/a", ".", "--on-conflict", bad], 2),
+        (vec!["pull", bad, "."], 2),
+        (vec!["pull", &format!("{bad}:/a"), "."], 3),
+        (vec!["pull", &format!("Pixel/{bad}:/a"), "."], 1),
+        (vec!["pull", &format!("Pixel:/{bad}"), "."], 1),
+        (vec!["pull", "Pixel:/a", bad], 1),
+        (vec!["push", bad, "Pixel:/"], 1),
+        (vec!["push", "/etc/hosts", &format!("Pixel:/{bad}")], 1),
+    ] {
+        setup.run(args).expect(code);
+    }
+}
+
+#[test]
+fn a_taken_name_is_only_replaced_if_asked_to() {
+    for (choice, copied, a) in [
+        ("skip", 0, "old"),
+        ("keep-both", 1, "old"),
+        ("replace", 1, "new"),
+    ] {
+        let setup = setup();
+        write(&setup.phone("P/a.txt"), "new");
+        write(&setup.mac("P/a.txt"), "old");
+        fs::create_dir_all(setup.mac("Q")).unwrap();
+        write(&setup.mac("Q/a.txt"), "new");
+        write(&setup.phone("Q/a.txt"), "old");
+        for (args, target) in [
+            (["pull", "Pixel:/P/a.txt", "P"], setup.mac("P")),
+            (["push", "Q/a.txt", "Pixel:/Q"], setup.phone("Q")),
+        ] {
+            let mut args = args.to_vec();
+            if choice != "skip" {
+                args.extend(["--on-conflict", choice]);
+            }
+            let ran = setup.run(args).expect(0);
+            assert!(ran.err.starts_with(&format!("{copied} copied")), "{ran:?}");
+            assert_eq!(fs::read_to_string(target.join("a.txt")).unwrap(), a);
+            let count = if choice == "keep-both" { 2 } else { 1 };
+            assert_eq!(names(&target).len(), count);
+        }
+    }
+}
+
+#[test]
+fn sources_with_equal_names_are_refused_before_anything_is_copied() {
+    let setup = setup();
+    write(&setup.phone("A/x.jpg"), "a");
+    write(&setup.phone("B/X.jpg"), "b");
+    write(&setup.mac("A/x.jpg"), "a");
+    write(&setup.mac("B/X.jpg"), "b");
+    fs::create_dir(setup.mac("to")).unwrap();
+    fs::create_dir(setup.phone("to")).unwrap();
+    let pull = ["pull", "Pixel:/A/x.jpg", "Pixel:/B/X.jpg", "to"];
+    let push = ["push", "A/x.jpg", "B/X.jpg", "Pixel:/to"];
+    for (args, target) in [(pull, setup.mac("to")), (push, setup.phone("to"))] {
+        for choice in ["skip", "replace"] {
+            let ran = setup.run([&args[..], &["--on-conflict", choice]].concat());
+            assert!(ran.expect(2).err.contains("called “X.jpg”"));
+            assert_eq!(names(&target), [""; 0]);
+        }
+        setup
+            .run([&args[..], &["--on-conflict", "keep-both"]].concat())
+            .expect(0);
+        assert_eq!(names(&target).len(), 2);
+    }
+    // The contents of the storage could have the name of the other source.
+    let args = ["pull", "Pixel:/", "Pixel:/A/x.jpg", "to"];
+    assert!(setup.run(args).expect(2).err.contains("whole storage"));
+}
+
+#[test]
+fn a_dry_run_changes_nothing_and_foretells_the_problems() {
+    let setup = setup();
+    write(&setup.phone("P/new.txt"), "new");
+    write(&setup.phone("P/taken.txt"), "new");
+    write(&setup.mac("P/taken.txt"), "old");
+    write(&setup.mac("Q/a:b.txt"), "new");
+    write(&setup.mac("Q/new.txt"), "new");
+    let before = || (tree(setup.phone.path()), tree(setup.mac.path()));
+    let state = before();
+
+    let ran = setup
+        .run(["pull", "--dry-run", "--json", "Pixel:/P", "."])
+        .expect(0);
+    let results = |ran: &Ran| {
+        let lines = ran.lines().into_iter();
+        let lines = lines.map(|line| (line["name"].to_string(), line["result"].to_string()));
+        lines.collect::<BTreeMap<_, _>>()
+    };
+    let expected = |lines: &[(&str, &str)]| {
+        let quoted = |text: &str| Value::from(text).to_string();
+        let lines = lines.iter().map(|(a, b)| (quoted(a), quoted(b)));
+        let summary = ("null".to_owned(), "null".to_owned());
+        lines.chain([summary]).collect::<BTreeMap<_, _>>()
+    };
+    let files = [("new.txt", "would_copy"), ("taken.txt", "would_skip")];
+    assert_eq!(results(&ran), expected(&files));
+    let summary = ran.lines().pop().unwrap();
+    assert_eq!(
+        (&summary["dry_run"], &summary["needed"]),
+        (&json!(true), &json!(3))
+    );
+    assert!(summary["free"].as_u64().unwrap() > 0);
+
+    let choice = "--on-conflict=replace";
+    let ran = setup
+        .run(["pull", "--dry-run", choice, "Pixel:/P", "."])
+        .expect(0);
+    assert!(
+        ran.out
+            .contains("would replace  /P/taken.txt -> ./P/taken.txt\n")
+    );
+
+    let ran = setup
+        .run(["push", "--dry-run", "--json", "Q", "gone", "Pixel:/"])
+        .expect(1);
+    let files = [
+        ("a:b.txt", "would_fail"),
+        ("new.txt", "would_copy"),
+        ("gone", "would_fail"),
+    ];
+    assert_eq!(results(&ran), expected(&files));
+    assert_eq!(before(), state);
+}
+
+#[test]
+fn too_little_space_is_noticed_before_anything_is_copied() {
+    let setup = Setup {
+        capacity: 1000,
+        ..setup()
+    };
+    write(&setup.mac("a"), [0; 600]);
+    write(&setup.mac("b"), [0; 600]);
+    for extra in [&[][..], &["--dry-run"]] {
+        let args = [&["push", "a", "b", "Pixel:/"][..], extra].concat();
+        let ran = setup.run(args).expect(1);
+        assert!(
+            ran.err.contains("not enough space: 1.2K needed, 1.0K free"),
+            "{ran:?}"
+        );
+        assert_eq!(names(setup.phone.path()), [""; 0]);
+    }
+    let ran = setup.run(["push", "--json", "a", "Pixel:/"]).expect(0);
+    assert_eq!(ran.lines().len(), 2);
+    let ran = setup.run(["push", "--json", "b", "Pixel:/"]).expect(1);
+    assert_eq!(ran.lines()[0]["reason"], "not_enough_space");
+}
+
+/// The video on its way, in both directions: the arguments, the original and the copy.
+fn on_the_way(setup: &Setup) -> [(&'static [&'static str], PathBuf, PathBuf); 2] {
+    write(&setup.phone("Movies/pull.mp4"), video());
+    write(&setup.mac("push.mp4"), video());
+    fs::create_dir_all(setup.mac("to")).unwrap();
+    [
+        (
+            &["pull", "Pixel:/Movies", "to"],
+            setup.phone("Movies/pull.mp4"),
+            setup.mac("to/Movies/pull.mp4"),
+        ),
+        (
+            &["push", "push.mp4", "Pixel:/Movies"],
+            setup.mac("push.mp4"),
+            setup.phone("Movies/push.mp4"),
+        ),
+    ]
+}
+
+#[test]
+fn control_c_ends_a_copy_safely_and_the_same_command_continues() {
+    let setup = setup();
+    for (args, original, copy) in on_the_way(&setup) {
+        let mut held = setup.hold(args);
+        held.press_control_c();
+        held.wait_for("Press Control-C again");
+        held.say("go");
+        let ran = held.finish().expect(130);
+        assert!(
+            ran.err.contains("Stopped. Run the same command again"),
+            "{ran:?}"
+        );
+        assert!(!copy.exists());
+        assert_eq!(fs::read(&original).unwrap(), video());
+        // On the Mac it can be continued. On the phone it would only be in the way.
+        let left = usize::from(args[0] == "pull");
+        assert_eq!(partials(copy.parent().unwrap()), left);
+
+        setup.run(args).expect(0);
+        assert_eq!(fs::read(&copy).unwrap(), video());
+        assert_eq!(partials(copy.parent().unwrap()), 0);
+    }
+}
+
+#[test]
+fn a_second_control_c_leaves_at_once() {
+    let setup = setup();
+    for (args, original, copy) in on_the_way(&setup) {
+        let mut held = setup.hold(args);
+        held.press_control_c();
+        held.wait_for("Press Control-C again");
+        // The copy is still held, so nothing else could end the program.
+        held.press_control_c();
+        held.wait_for("Left at once");
+        assert_eq!(held.child.wait().unwrap().code(), Some(130));
+        assert!(!copy.exists());
+        assert_eq!(fs::read(&original).unwrap(), video());
+        setup.run(args).expect(0);
+        assert_eq!(fs::read(&copy).unwrap(), video());
+    }
+}
+
+#[test]
+fn unplugging_ends_a_copy_with_code_3_and_loses_nothing() {
+    let setup = setup();
+    for (args, original, copy) in on_the_way(&setup) {
+        for choice in ["skip", "replace"] {
+            let _ = fs::remove_file(&copy);
+            if choice == "replace" {
+                write(&copy, "old");
+            }
+            let args = [args, &["--on-conflict", choice]].concat();
+            let mut held = setup.hold(&args);
+            held.say("unplug");
+            held.say("go");
+            let ran = held.finish().expect(3);
+            assert!(ran.err.contains("Pixel was disconnected"), "{ran:?}");
+            assert!(ran.err.contains("Run the same command again"), "{ran:?}");
+            match choice {
+                "replace" => assert_eq!(fs::read(&copy).unwrap(), b"old"),
+                _ => assert!(!copy.exists()),
+            }
+            assert_eq!(fs::read(&original).unwrap(), video());
+
+            setup.run(&args).expect(0);
+            assert_eq!(fs::read(&copy).unwrap(), video());
+        }
+    }
+}
+
+#[test]
+fn after_unplugging_every_source_still_has_a_result() {
+    let setup = setup();
+    write(&setup.phone("a.mp4"), video());
+    write(&setup.phone("b.mp4"), "b");
+    let mut held = setup.hold(&["pull", "--json", "Pixel:/a.mp4", "Pixel:/b.mp4", "."]);
+    held.say("unplug");
+    held.say("go");
+    let lines = held.finish().expect(3).lines();
+    let results: Vec<_> = lines
+        .iter()
+        .map(|line| (line["source"].as_str(), line["reason"].as_str()))
+        .collect();
+    assert_eq!(
+        results,
+        [
+            (Some("/a.mp4"), Some("disconnected")),
+            (Some("/b.mp4"), Some("disconnected")),
+            (None, None),
+        ]
+    );
+    assert_eq!(lines[2]["failed"], 2);
+}
+
+#[test]
+fn every_exit_code_is_the_documented_one() {
+    let setup = setup();
+    write(&setup.phone("a.txt"), "a");
+    let code = |args: &[&str], refusal: &str| {
+        let mut command = setup.command(args);
+        command.env("TETHER_TEST_REFUSAL", refusal);
+        Ran::new(command.output().unwrap()).code.unwrap()
+    };
+    let pull = ["pull", "Pixel:/a.txt", "."];
+    let push = ["push", "a.txt", "Pixel:/"];
+    // 130 has tests of its own.
+    assert_eq!(code(&pull, ""), 0);
+    assert_eq!(code(&push, ""), 0);
+    assert_eq!(code(&["pull", "Pixel:/gone.txt", "."], ""), 1);
+    assert_eq!(code(&["push", "gone.txt", "Pixel:/"], ""), 1);
+    assert_eq!(code(&["pull", "--move", "Pixel:/a.txt", "."], ""), 2);
+    assert_eq!(code(&["pull", "a.txt", "."], ""), 2);
+    assert_eq!(
+        code(&["push", "a.txt", "--on-conflict", "ask", "Pixel:/"], ""),
+        2
+    );
+    assert_eq!(code(&["pull", "Nokia:/a.txt", "."], ""), 3);
+    assert_eq!(code(&["push", "a.txt", "Nokia:/"], ""), 3);
+    for args in [pull, push] {
+        assert_eq!(code(&args, "not ready"), 4);
+        assert_eq!(code(&args, "in use"), 5);
+    }
+}
+
+#[test]
+fn the_documentation_names_every_result_and_reason() {
+    let document = include_str!("../../docs/cli.md");
+    for file in [
+        "src/reason.rs",
+        "src/report.rs",
+        "src/push.rs",
+        "src/copy.rs",
+    ] {
+        let source = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
+        // These are the words for scripts. The other files have some for people too.
+        for (at, _) in source.match_indices('"') {
+            let word: String = source[at + 1..]
+                .chars()
+                .take_while(|c| c.is_ascii_lowercase() || *c == '_')
+                .collect();
+            let is_whole = source[at + 1 + word.len()..].starts_with('"');
+            if is_whole && (word.contains('_') || file == "src/reason.rs" && !word.is_empty()) {
+                assert!(
+                    document.contains(&format!("`{word}`")),
+                    "{word} isn't explained"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_reader_that_goes_away_does_not_stop_the_copy() {
+    let setup = setup();
+    for name in 0..50 {
+        write(&setup.phone(&format!("P/{name}")), "x");
+    }
+    let mut command = setup.command(["pull", "Pixel:/P", "."]);
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    drop(child.stderr.take());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert_eq!(names(&setup.mac("P")).len(), 50);
+}
+
+#[test]
+fn paths_mean_what_they_say() {
+    let mut setup = setup();
+    write(&setup.phone("-x"), "x");
+    write(&setup.phone("P/a b"), "a b");
+    write(&setup.card.path().join("Movies/m"), "m");
+    fs::create_dir(setup.mac("-to")).unwrap();
+
+    // Several sources, from two storages.
+    let args = [
+        "pull",
+        "Pixel:/-x",
+        "Pixel:/P/a b",
+        "Pixel/SD card:/Movies",
+        "--",
+        "-to",
+    ];
+    setup.run(args).expect(0);
+    assert_eq!(names(&setup.mac("-to")), ["-x", "Movies", "a b"]);
+    // Everything on a storage.
+    fs::create_dir(setup.mac("all")).unwrap();
+    setup.run(["pull", "Pixel:/", "all"]).expect(0);
+    assert_eq!(names(&setup.mac("all")), ["-x", "P"]);
+
+    write(&setup.mac("-y"), "y");
+    setup
+        .run(["push", "--", "-y", "Pixel/SD card:/Movies/"])
+        .expect(0);
+    assert_eq!(names(&setup.card.path().join("Movies")), ["-y", "m"]);
+    // The current folder has a name too.
+    let mut command = setup.command(["push", ".", "Pixel:/P"]);
+    let output = command.current_dir(setup.mac("all")).output().unwrap();
+    Ran::new(output).expect(0);
+    assert_eq!(names(&setup.phone("P")), ["a b", "all"]);
+
+    for (args, code, text) in [
+        (["pull", "Pixel:/-x", "new"], 1, "Create the folder first"),
+        (["pull", "Pixel:/-x", "-y"], 2, "unexpected argument"),
+        (["pull", "Pixel:/-x", "./-y"], 1, "it isn't a folder"),
+        (
+            ["push", "all", "Pixel:/new"],
+            1,
+            "“/new” doesn't exist on Pixel",
+        ),
+        (
+            ["push", "all", "Pixel:/-x"],
+            1,
+            "“/-x” on Pixel is not a folder",
+        ),
+        (["push", "/", "Pixel:/"], 1, "a whole disk can't be copied"),
+        (["push", "", "Pixel:/"], 2, "a value is required"),
+        (["pull", "Pixel:/../etc", "."], 2, "not a phone path"),
+        (
+            ["pull", "Pixel/USB:/x", "."],
+            1,
+            "It has: Internal, SD card.",
+        ),
+    ] {
+        let before = (tree(setup.phone.path()), tree(setup.mac.path()));
+        let ran = setup.run(args).expect(code);
+        assert!(ran.err.contains(text), "{args:?}: {ran:?}");
+        assert_eq!((tree(setup.phone.path()), tree(setup.mac.path())), before);
+    }
+
+    let not_text = OsString::from_vec(b"bad\xff".to_vec());
+    let args: [&OsStr; 3] = ["push".as_ref(), &not_text, "Pixel:/".as_ref()];
+    setup.run(args).expect(1);
+
+    setup.has_twin = true;
+    let ran = setup.run(["pull", "Pixel:/-x", "all"]).expect(2);
+    assert!(ran.err.contains("Use the ID"), "{ran:?}");
+    let devices = setup.run(["devices", "--json"]).expect(0).lines();
+    let twins = devices.iter().filter(|line| line["name"] == "Pixel");
+    let ids: Vec<_> = twins
+        .map(|line| format!("{}:/-x", line["id"].as_str().unwrap()))
+        .collect();
+    setup.run(["pull", &ids[1], "all"]).expect(0);
+    let ran = setup.run(["pull", &ids[0], &ids[1], "all"]).expect(2);
+    assert!(ran.err.contains("different phones"), "{ran:?}");
+}
+
+#[test]
+fn a_link_in_the_target_is_not_followed() {
+    let setup = setup();
+    let elsewhere = tempfile::tempdir().unwrap();
+    write(&setup.phone("P/a.txt"), "a");
+    symlink(elsewhere.path(), setup.mac("P")).unwrap();
+    let ran = setup
+        .run(["pull", "--on-conflict", "replace", "Pixel:/P", "."])
+        .expect(1);
+    assert!(
+        ran.err.contains("/P/a.txt: something else has its name"),
+        "{ran:?}"
+    );
+    assert_eq!(names(elsewhere.path()), [""; 0]);
+    // The target itself can be one, because the user has named it.
+    setup.run(["pull", "Pixel:/P/a.txt", "P"]).expect(0);
+    assert_eq!(names(elsewhere.path()), ["a.txt"]);
+}
+
+#[test]
+fn a_phone_that_cannot_rename_gets_no_files() {
+    let setup = Setup {
+        can_rename: false,
+        ..setup()
+    };
+    write(&setup.mac("a"), "a");
+    let ran = setup.run(["push", "--json", "a", "Pixel:/"]).expect(1);
+    assert_eq!(ran.lines()[0]["reason"], "unsupported");
+    assert_eq!(names(setup.phone.path()), [""; 0]);
+}
+
+/// Runs a copy whose error output is a terminal, and returns what appears there.
+fn in_a_terminal(setup: &Setup, args: &[&str], term: &str) -> (Output, String) {
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+
+    const END: &str = "the end";
+    let terminal = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&terminal).unwrap();
+    unlockpt(&terminal).unwrap();
+    let path = ptsname(&terminal, Vec::new()).unwrap();
+    let mut other_end = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(path.to_str().unwrap())
+        .unwrap();
+    let mut command = setup.command(args);
+    command
+        .env("TERM", term)
+        .stderr(other_end.try_clone().unwrap());
+    let output = command.output().unwrap();
+    // It stays open until everything is read, or macOS could throw some of it away.
+    write!(other_end, "{END}").unwrap();
+    let mut shown = Vec::new();
+    let mut terminal = fs::File::from(terminal);
+    while !shown.ends_with(END.as_bytes()) {
+        let mut more = [0; 1024];
+        let count = terminal.read(&mut more).unwrap();
+        shown.extend_from_slice(&more[..count]);
+    }
+    let shown = String::from_utf8(shown).unwrap();
+    (output, shown.trim_end_matches(END).to_owned())
+}
+
+#[test]
+fn progress_appears_only_in_a_terminal() {
+    let setup = setup();
+    write(&setup.phone("a.mp4"), vec![0; 3_000_000]);
+    let args = [
+        "pull",
+        "--on-conflict=replace",
+        "--json",
+        "Pixel:/a.mp4",
+        ".",
+    ];
+    let (output, shown) = in_a_terminal(&setup, &args, "xterm");
+    assert!(
+        shown.contains("100%  3.0M of 3.0M  1 of 1 files"),
+        "{shown:?}"
+    );
+    // It is removed at the end.
+    assert!(shown.ends_with("\r\u{1b}[K"), "{shown:?}");
+    // The results are the same as always.
+    assert_eq!(Ran::new(output).expect(0).lines().len(), 2);
+
+    let (_, shown) = in_a_terminal(&setup, &args, "dumb");
+    assert_eq!(shown, "");
+    let ran = setup.run(args).expect(0);
+    assert_eq!(ran.err, "");
+}

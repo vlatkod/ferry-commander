@@ -10,8 +10,9 @@
 use std::fmt::Write;
 
 use serde::Serialize;
-use tether_core::{DateTime, Device, DeviceStatus, Entry, EntryKind, Storage};
+use tether_core::{DateTime, Device, DeviceStatus, Entry, EntryKind, SpaceNeeded, Storage};
 
+use crate::report::{Counts, Kind, Record};
 use crate::text;
 
 #[derive(Serialize)]
@@ -36,6 +37,72 @@ struct EntryLine<'a> {
     kind: &'static str,
     bytes: Option<u64>,
     modified: Option<String>,
+}
+
+#[derive(Serialize)]
+struct RecordLine<'a> {
+    name: &'a str,
+    #[serde(rename = "type")]
+    kind: Option<&'static str>,
+    bytes: Option<u64>,
+    source: Option<&'a str>,
+    target: Option<&'a str>,
+    result: &'static str,
+    reason: Option<&'static str>,
+    message: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct SummaryLine {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    dry_run: bool,
+    copied: usize,
+    skipped: usize,
+    left_out: usize,
+    failed: usize,
+    bytes: u64,
+    needed: Option<u64>,
+    free: Option<u64>,
+}
+
+pub fn record(record: &Record) -> String {
+    let reason = record.reason.as_ref();
+    line(&RecordLine {
+        name: &record.name,
+        kind: record.kind.map(|kind| match kind {
+            Kind::File => "file",
+            Kind::Folder => "folder",
+            Kind::Leftover => "leftover",
+        }),
+        bytes: record.bytes,
+        source: record.source.as_deref(),
+        target: record.target.as_deref(),
+        result: record.result.words().0,
+        reason: reason.map(|reason| reason.code),
+        message: reason.map(|reason| reason.text.as_str()),
+    })
+}
+
+pub fn summary(counts: &Counts, dry_run: bool, space: Option<&SpaceNeeded>) -> String {
+    let Counts {
+        copied,
+        skipped,
+        left_out,
+        failed,
+        bytes,
+    } = *counts;
+    line(&SummaryLine {
+        kind: "summary",
+        dry_run,
+        copied,
+        skipped,
+        left_out,
+        failed,
+        bytes,
+        needed: space.map(SpaceNeeded::needed),
+        free: space.map(SpaceNeeded::available),
+    })
 }
 
 pub fn device(device: &Device) -> String {

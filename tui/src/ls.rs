@@ -4,31 +4,31 @@
 
 //! `tether ls`
 
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tether_core::{DeviceId, DeviceManager, Entry, EntryKind, Storage};
+use tether_core::{DeviceManager, Entry, EntryKind};
 
-use crate::failure::{FAILED, Failure, WRONG_USE};
-use crate::phone_path::{self, Phone, Problem};
+use crate::failure::{FAILED, Failure};
+use crate::interrupt::Interrupt;
+use crate::phone::Connector;
 use crate::text::{self, printable};
-use crate::{Options, Terminal, json, repeat_while};
+use crate::{Options, Terminal, json, wait};
 
 pub async fn run(
-    manager: &DeviceManager,
-    phone_path: &str,
+    manager: &Arc<DeviceManager>,
+    path: &String,
     options: &Options,
     terminal: &mut Terminal<'_>,
 ) -> Result<(), Failure> {
-    let mut opened = None;
-    let result = repeat_while(terminal, async || {
-        let result = read(manager, phone_path, &mut opened).await;
-        let can_wait = result.as_ref().is_err_and(Failure::can_wait);
-        (result, options.wait && can_wait)
+    let paths = std::slice::from_ref(path);
+    let mut connector = Connector::new(manager);
+    let interrupt = terminal.interrupt.clone();
+    let result = wait::repeat(manager, Some(paths), options.wait, terminal, async || {
+        read(&mut connector, paths, &interrupt).await
     })
     .await;
-    if let Some(id) = opened {
-        manager.close(&id).await;
-    }
+    connector.close().await;
 
     let (mut entries, unreadable) = result?;
     entries.sort_by(|a, b| {
@@ -53,94 +53,26 @@ pub async fn run(
     Ok(())
 }
 
-/// Reads the whole folder, and counts the items that couldn't be read. Stores
-/// the phone in `opened`, so that it stays open while waiting for it.
+/// Reads the whole folder, and counts the items that couldn't be read.
 async fn read(
-    manager: &DeviceManager,
-    phone_path: &str,
-    opened: &mut Option<DeviceId>,
+    connector: &mut Connector,
+    paths: &[String],
+    interrupt: &Interrupt,
 ) -> Result<(Vec<Entry>, usize), Failure> {
-    let phones = manager
-        .discover()
-        .await
-        .map_err(|error| Failure::from_core(&error, "the phone", None))?;
-    let names: Vec<_> = phones.iter().map(Phone::from).collect();
-    let target = phone_path::resolve(phone_path, &names).map_err(|problem| match problem {
-        Problem::NoSuchPhone(_) if phones.is_empty() => Failure::no_phone(),
-        problem => explain(&problem),
-    })?;
-    let phone = &phones[target.phone];
-    let name = crate::name(phone.name.as_deref());
-    let failure = |error| Failure::from_core(&error, &name, Some(&target.path));
-
-    let session = manager.open(&phone.id).await.map_err(failure)?;
-    *opened = Some(phone.id.clone());
-    let storages = session.storages().await.map_err(failure)?;
-    let storage = phone_path::storage(&storages, target.storage.as_deref())
-        .map_err(|matching| explain_storage(&name, &target, &storages, matching))?;
-
-    let mut listing = session
-        .list(storage.id, &target.path)
-        .await
-        .map_err(failure)?;
+    let phone = connector.connect(paths).await?;
     let mut entries = Vec::new();
-    while let Some(page) = listing.next_page().await.map_err(failure)? {
-        entries.extend(page);
+    let mut unreadable = 0;
+    for place in &phone.places {
+        let failure = |error| Failure::from_core(&error, &phone.name, Some(&place.path));
+        let listing = phone.session.list(place.storage.id, &place.path).await;
+        let mut listing = listing.map_err(failure)?;
+        while let Some(page) = listing.next_page().await.map_err(failure)? {
+            interrupt.check()?;
+            entries.extend(page);
+        }
+        unreadable += listing.unreadable();
     }
-    Ok((entries, listing.unreadable()))
-}
-
-fn explain(problem: &Problem) -> Failure {
-    match problem {
-        Problem::Invalid => Failure::new(
-            WRONG_USE,
-            "that is not a phone path. Write it like \"Pixel 9 Pro:/Download\", with the full path.",
-        ),
-        Problem::NoSuchPhone(name) => Failure::new(
-            crate::failure::NO_PHONE,
-            format!(
-                "“{}” is not connected. Run `tether devices` to see the names and IDs.",
-                printable(name)
-            ),
-        ),
-        Problem::SharedName(name) => Failure::new(
-            WRONG_USE,
-            format!(
-                "more than one connected phone is called “{}”. Use the ID from `tether devices` instead.",
-                printable(name)
-            ),
-        ),
-        Problem::SharedId(id) => Failure::new(
-            WRONG_USE,
-            format!(
-                "more than one connected phone has the ID {}. Use the name instead, or unplug one.",
-                printable(id)
-            ),
-        ),
-    }
-}
-
-fn explain_storage(
-    phone: &str,
-    target: &phone_path::Target,
-    storages: &[Storage],
-    matching: usize,
-) -> Failure {
-    let wanted = printable(target.storage.as_deref().unwrap_or_default());
-    if matching > 1 {
-        return Failure::new(
-            FAILED,
-            format!("{phone} has {matching} storages called “{wanted}”."),
-        );
-    }
-    let names: Vec<_> = storages.iter().map(|s| printable(&s.name)).collect();
-    Failure::new(
-        FAILED,
-        format!(
-            "{phone} has no storage called “{wanted}”. It has: {}.",
-            names.join(", ")
-        ),
-    )
+    Ok((entries, unreadable))
 }
 
 fn line(entry: &Entry, year: u16) -> String {
