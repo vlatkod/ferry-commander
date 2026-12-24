@@ -9,6 +9,7 @@
 //! [`Session`](crate::Session), so every kind of connection behaves the same.
 
 use std::pin::Pin;
+use std::time::Duration;
 
 use futures_util::Stream;
 
@@ -98,6 +99,32 @@ pub(crate) trait Connection: Modify + Send + Sync {
         from: u64,
     ) -> BoxFuture<'_, Result<Option<Box<dyn Contents>>, Error>>;
 
+    /// Asks the device for the small picture that it has of a file. Returns `None` if there
+    /// is none. The bytes can be anything, and of any size.
+    ///
+    /// Returns [`Error::Changed`] if the file's ID is no longer valid.
+    fn thumbnail(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>>;
+
+    /// Reads `len` bytes of a file from byte `from` on, or up to its end. Keeps nobody
+    /// waiting for longer than that takes. Returns `None` if the device can only read
+    /// whole files.
+    ///
+    /// Returns [`Error::Changed`] if the file's ID is no longer valid.
+    fn read_part(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        from: u64,
+        len: u32,
+    ) -> BoxFuture<'_, Result<Option<Part>, Error>>;
+
+    /// Whether the link is faster than USB 2.
+    fn is_fast(&self) -> bool;
+
     /// Starts sending a file to a folder. `None` as a folder is the top of the
     /// storage. `modified` is a wish: many devices ignore it.
     ///
@@ -150,6 +177,17 @@ pub(crate) trait Contents: Send {
     fn stop(&mut self) -> BoxFuture<'_, Result<(), Error>>;
 }
 
+/// Some bytes of a file, and what the device said about the file right before.
+pub(crate) struct Part {
+    pub(crate) bytes: Vec<u8>,
+    /// The size of the whole file.
+    pub(crate) size: u64,
+    pub(crate) modified: Option<DateTime>,
+    /// How many of the bytes were timed and how long they took, without waiting for others.
+    /// `None` if there were too few to tell.
+    pub(crate) timed: Option<(u64, Duration)>,
+}
+
 /// A file on its way to the device.
 ///
 /// The device may be unable to answer anyone else until this has ended, so don't
@@ -157,6 +195,10 @@ pub(crate) trait Contents: Send {
 /// If it is dropped before that, the transport makes sure that the device answers
 /// again, and removes what has arrived if it can.
 pub(crate) trait Upload: Send {
+    /// Whether the file is sent in one piece, so that the device can't answer anyone else
+    /// from the first byte to the end.
+    fn holds_device(&self) -> bool;
+
     /// Sends the next bytes. Never pass more than the promised size in total.
     fn write(&mut self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), SendError>>;
 

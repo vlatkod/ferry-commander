@@ -13,12 +13,12 @@ tables below say which parts exist. The behaviour each part must have is in
 | Path | Contents | State |
 |---|---|---|
 | `Cargo.toml` | Rust workspace root | Exists |
-| `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Finds new photos, imports them and remembers them |
+| `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Loads previews and keeps them in a cache. Finds new photos, imports them and remembers them |
 | `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. The commands `devices`, `ls`, `pull` and `push`. No import and no full-screen interface yet |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
-| `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes and the transfer queue |
+| `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes, the transfer queue and previews. The Mac app doesn't use the previews yet |
 | `hardware-kit/` | Rust: runs the [hardware tests](hardware-kit.md) on real phones. For development only, never released | Exists. No results from real phones yet |
 | `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones in one pane, copies in both directions, and has folder access in Settings. No other changes to files or second pane yet |
 | `.github/` | Workflows, website link check, issue and pull request templates | Started. Switched off until the repository is public. The release workflow has never run |
@@ -49,7 +49,7 @@ Releases to Homebrew go through a separate tap repository,
 | Finding devices, MTP sessions, device quirks | Windows or panes, menus, keys, drag and drop, accessibility |
 | Transfer queue, retry, resume, verification | Folder permissions, Trash, notifications |
 | Conflict rules and import history | Asking the user what to do in a conflict |
-| Reading thumbnails and byte ranges | Turning those bytes into previews |
+| Reading thumbnails and files for [previews](#previews), and their cache | Decoding and showing them |
 | Typed errors and states, no display text | All wording, translation and formatting |
 
 ## Rules for the core
@@ -234,6 +234,75 @@ That is as safe as a crash: no incomplete file has its final name.
 
 `main.rs` only calls the library. So the example `tether-with-virtual-phone` is the same
 program with virtual phones, and `tests/program.rs` runs it with real signals and pipes.
+
+## Previews
+
+`Previews` in `core/src/previews.rs` loads them, and `CorePreviews` passes them to Swift. The
+app asks for a file as the listing described it, and says how good the preview has to be:
+
+| Wanted | For | What it loads |
+|---|---|---|
+| `Thumbnail` | Lists, and files that macOS can't show, such as most videos in MKV | The phone's thumbnail. If there is none, the first 256 KB of a photo, or all of a small picture |
+| `Best` | The selected file, if macOS can show its kind | The same, then the whole file up to 25 MB, or 100 MB with USB 3 |
+| `File` | "Load preview" | The same, then the whole file, if it fits into the cache |
+
+A request returns snapshots: the best preview so far, and `Loading`, `Ready`, `Unavailable`
+or `Failed`. If a better one fails, the first one stays. Nothing here touches the queue, so a
+failed preview can't stop a copy.
+
+**The core decodes nothing.** It checks how large a thumbnail is and how it begins, and that a
+file has the size and date from the listing. Everything else comes from the phone unchecked.
+The app has to decode it with a limit for the size of the result, and never on the main
+thread.
+
+**Nobody waits for it any more.** Releasing or canceling a request is enough. Requests wait for
+150 ms before the phone is asked, and only one at a time is with the phone. All others are on
+a board in the core (`previews/board.rs`), where a canceled one simply disappears. A running
+request is never cut off, because on Android that would mean reading the rest of it anyway.
+Instead, it is short: a thumbnail, or a part of a file that takes about a quarter of a second.
+Then the next one on the board gets its turn: the selected file first, then lists, then the
+rest of whole files.
+
+**During a copy,** previews use the pauses that `mtp-rs` makes about every two seconds. In one
+pause, new requests begin for 75 ms, and then none for 1.5 seconds. So they can't take more
+than a small part of the time. While a file goes to the phone in one piece, there are no
+pauses. Previews then wait, and `Loading` says so with `waits_for_copy`.
+
+**Other requests go first.** The lock in `mtp-rs` isn't fair. So before each request, previews
+wait until nobody else has asked the phone for 5 ms, but at most half a second.
+
+**Quitting and ejecting.** `stop` drops everything, and `stopped` waits for the one request that
+is with the phone. `shut_down` in `ffi/` does both.
+
+### The cache
+
+It is in `Previews.noindex` in the app's folder for caches, with 200 MB for small previews and
+2 GB for whole files. What wasn't used for the longest time goes first.
+
+| Danger | What prevents it |
+|---|---|
+| The preview of another file | An entry has the device, the storage, path, size and date, and all have to be the same. IDs of objects aren't used, because phones give them to other files. After reading, the core asks again whether the ID still has this name, size and date |
+| Another phone | The device is known by its serial number, of which only a hash is saved. Without one, an entry is only good until the phone is disconnected |
+| A changed file with the same size | The date. Without one, nothing is kept. A whole file is there only while it is shown |
+| A crash | Files get their names when they are complete. Leftovers aren't locked by anyone, and are removed |
+| Damage | A checksum, checked each time |
+| Two apps with one folder | A file is locked while it is written or shown, so nobody removes it |
+| A link in the place of its folders | Nothing is written or removed there |
+| Someone else reads it | Only the user can. It is left out of Time Machine and Spotlight |
+
+A phone can change a file and keep its size and date. Then the old preview is shown.
+
+`mtp-rs` 0.43.1 reads a whole thumbnail into memory before the core can check its size. A broken
+phone could use a lot of memory like this. A limit has to come from `mtp-rs`.
+
+### Measuring
+
+A simulated phone with the pauses of `mtp-rs` shows what previews cost a copy. It doesn't
+replace [hardware test 6](hardware-tests.md#6-previews-and-folders-during-a-copy):
+
+```sh
+scripts/without-usb.sh cargo test -p tether-core --lib measure -- --ignored --nocapture
+```
 
 ## Browsing in the Mac app
 
