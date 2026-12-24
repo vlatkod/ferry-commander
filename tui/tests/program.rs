@@ -20,12 +20,14 @@ use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-/// The example with the same name, which is built together with this test.
+/// The example with the same name. Run all tests of this package, not only this file with
+/// `--test program`: that would use the example as it was built before.
 fn program() -> PathBuf {
     let this = std::env::current_exe().unwrap();
     let mut places = this
@@ -561,13 +563,140 @@ fn a_second_control_c_leaves_at_once() {
         held.wait_for("Press Control-C again");
         // The copy is still held, so nothing else could end the program.
         held.press_control_c();
-        held.wait_for("Left at once");
+        held.wait_for("photo.tether-old.jpg");
         assert_eq!(held.child.wait().unwrap().code(), Some(130));
         assert!(!copy.exists());
         assert_eq!(fs::read(&original).unwrap(), video());
         setup.run(args).expect(0);
         assert_eq!(fs::read(&copy).unwrap(), video());
     }
+}
+
+#[test]
+fn control_c_works_even_if_nobody_reads_the_messages() {
+    use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+
+    let setup = setup();
+    write(&setup.phone("a.mp4"), video());
+    let (messages, mut other_end) = std::io::pipe().unwrap();
+    let mut command = setup.command(["pull", "Pixel:/a.mp4", "."]);
+    command
+        .env("TETHER_TEST_HOLD", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(other_end.try_clone().unwrap());
+    let mut child = command.spawn().unwrap();
+    let mut messages = BufReader::new(messages);
+    messages.read_line(&mut String::new()).unwrap();
+
+    // The program is held now. From here on, everything that it writes has to wait.
+    let flags = fcntl_getfl(&other_end).unwrap();
+    fcntl_setfl(&other_end, flags | OFlags::NONBLOCK).unwrap();
+    for size in [1024, 1] {
+        while other_end.write(&vec![b'x'; size]).is_ok() {}
+    }
+    fcntl_setfl(&other_end, flags).unwrap();
+
+    let start = Instant::now();
+    let code = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status.code();
+        }
+        if start.elapsed() > Duration::from_secs(30) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            break None;
+        }
+        // Again and again, because two that come together can count as one.
+        kill_process(Pid::from_child(&child), Signal::INT).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(code, Some(130));
+    assert!(!setup.mac("a.mp4").exists());
+}
+
+#[test]
+fn a_dry_run_notices_that_two_sources_want_the_same_name() {
+    let setup = setup();
+    let files = [
+        "A/x.jpg", "B/X.JPG", "A/Trip/1", "B/Trip/1", "B/Trip/2", "C/Trip",
+    ];
+    for file in files {
+        write(&setup.phone(file), file);
+        write(&setup.mac(file), file);
+    }
+    for folder in [setup.mac("to"), setup.phone("to")] {
+        fs::create_dir(folder).unwrap();
+    }
+    let sources = ["A/x.jpg", "B/X.JPG", "A/Trip", "B/Trip", "C/Trip"];
+    let on_phone = sources.map(|source| format!("Pixel:/{source}"));
+    let options = ["--json", "--on-conflict", "keep-both"];
+    let pull = [
+        &["pull"],
+        &on_phone.each_ref().map(String::as_str)[..],
+        &["to"],
+    ]
+    .concat();
+    let push = [&["push"], &sources[..], &["Pixel:/to"]].concat();
+    for (args, target) in [(pull, "to"), (push, "/to")] {
+        let args = [&args[..], &options].concat();
+        // The originals and the results, in the same words for both.
+        let results = |ran: &Ran| {
+            let mut results: Vec<_> = ran
+                .lines()
+                .into_iter()
+                .map(|line| {
+                    let result = line["result"].as_str().unwrap_or("summary").to_owned();
+                    let name = line["target"].as_str().map(|path| path.replace(target, ""));
+                    let is_numbered = name.as_ref().is_some_and(|name| name.contains(" 2"));
+                    match result.as_str() {
+                        "would_copy" => ("copied".to_owned(), line["source"].clone(), name),
+                        "would_keep_both" => ("numbered".to_owned(), line["source"].clone(), name),
+                        "copied" if is_numbered => {
+                            ("numbered".to_owned(), line["source"].clone(), None)
+                        }
+                        _ => (result, line["source"].clone(), name),
+                    }
+                })
+                .collect();
+            results.sort_by_key(|(_, source, _)| source.to_string());
+            results
+        };
+        let foretold = setup.run([&args[..], &["--dry-run"]].concat()).expect(0);
+        let copied = setup.run(&args).expect(0);
+        assert_eq!(results(&foretold), results(&copied));
+        assert_eq!(foretold.out.matches(r#""would_keep_both""#).count(), 3);
+        assert_eq!(foretold.out.matches(r#""target":null"#).count(), 3);
+    }
+}
+
+#[test]
+fn there_can_be_more_sources_than_open_files() {
+    let setup = setup();
+    let names: Vec<_> = (0..300).map(|number| format!("{number}.jpg")).collect();
+    for name in &names {
+        write(&setup.mac(name), "");
+    }
+    let args = names.iter().map(String::as_str);
+    let args: Vec<_> = ["push", "--dry-run"]
+        .into_iter()
+        .chain(args)
+        .chain(["Pixel:/"])
+        .collect();
+    let command = setup.command(args);
+    // As many open files as in a new terminal window, or fewer.
+    let mut limited = Command::new("/bin/sh");
+    limited
+        .args(["-c", r#"ulimit -n 100 && exec "$0" "$@""#])
+        .arg(command.get_program())
+        .args(command.get_args())
+        .current_dir(setup.mac.path())
+        .stdin(Stdio::null());
+    for (name, value) in command.get_envs() {
+        limited.env(name, value.unwrap());
+    }
+    let ran = Ran::new(limited.output().unwrap()).expect(0);
+    assert!(ran.err.contains(" 300 to copy (0B)."), "{}", ran.err);
 }
 
 #[test]

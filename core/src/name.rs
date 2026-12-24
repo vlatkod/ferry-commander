@@ -105,35 +105,39 @@ pub(crate) fn fold(name: &str) -> String {
         // which the accents behind it would then belong to.
         .nfd()
         .collect();
-    // Lower, upper, lower: "ẞ" only reaches "SS" by way of "ß", and both Greek
-    // sigmas match. This also counts the Turkish "ı" as "i", which refuses a
-    // name needlessly and is harmless.
-    visible
-        .to_lowercase()
-        .to_uppercase()
-        .to_lowercase()
-        .nfd()
-        .collect()
+    // This also counts the Turkish "ı" as "i", which refuses a name needlessly and is
+    // harmless.
+    ignore_case(&visible).nfd().collect()
+}
+
+/// Lower, upper, lower: "ẞ" only reaches "SS" by way of "ß", and both Greek sigmas match.
+fn ignore_case(name: &str) -> String {
+    name.to_lowercase().to_uppercase().to_lowercase()
+}
+
+/// The same for two names that a device could take for each other. Some storage would keep
+/// them apart, so two copies to one folder are sometimes refused needlessly.
+#[must_use]
+pub fn device_name_key(name: &str) -> String {
+    fold(name)
+}
+
+/// The same for two names that stand for one file on a Mac disk, as APFS decides it unless
+/// the disk was formatted to tell upper and lower case apart. Unlike a device, it tells
+/// "ı" from "i" and doesn't ignore invisible characters.
+#[must_use]
+pub fn mac_name_key(name: &str) -> String {
+    let name: String = name.nfd().collect();
+    let parts: Vec<_> = name.split('ı').map(ignore_case).collect();
+    parts.join("ı").nfd().collect()
 }
 
 /// Whether two names differ at most in upper and lower case and in how an accent is
 /// written. [`fold`] finds more names equal, which is right for refusing one but not
 /// for choosing what to replace: "kız" and "kiz" are two people's names.
 pub(crate) fn is_same_name(a: &str, b: &str) -> bool {
-    same_key(a) == same_key(b)
-}
-
-/// The same for two names that [`is_same_name`] finds equal.
-pub(crate) fn same_key(name: &str) -> String {
-    name.nfc().collect::<String>().to_lowercase()
-}
-
-/// Whether a disk or a device could take one name for the other. Two copies with such
-/// names shouldn't go into the same folder. Some storage would keep them apart, so this
-/// is sometimes true needlessly.
-#[must_use]
-pub fn could_be_same_name(a: &str, b: &str) -> bool {
-    fold(a) == fold(b)
+    let normal = |name: &str| name.nfc().collect::<String>().to_lowercase();
+    normal(a) == normal(b)
 }
 
 /// `Default_Ignorable_Code_Point` from `DerivedCoreProperties.txt` of Unicode
@@ -232,6 +236,35 @@ mod tests {
         }
         for name in [" a", ".hidden", "Cafe", "写真 😀", "a+b,c;d=e[f]"] {
             assert_eq!(check(name), Ok(()), "{name}");
+        }
+    }
+
+    /// Asks the disk itself.
+    #[test]
+    fn a_mac_disk_finds_the_same_names_equal() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        std::fs::write(path("case"), "").unwrap();
+        if !path("CASE").exists() {
+            // Not a Mac, or one with an unusual disk.
+            return;
+        }
+        for (a, b, is_same) in [
+            ("a.jpg", "A.JPG", true),
+            ("caf\u{e9}", "CAFE\u{301}", true),
+            ("stra\u{df}e", "STRASSE", true),
+            ("\u{149}", "\u{2bc}N", true),
+            ("\u{3c3}", "\u{3c2}", true),
+            ("k\u{131}z", "kiz", false),
+            ("K\u{131}z", "KIZ", false),
+            ("b\u{200b}", "b", false),
+            ("\u{fb01}", "fi", true),
+            ("\u{b2}", "2", false),
+        ] {
+            std::fs::write(path(a), "").unwrap();
+            assert_eq!(path(b).exists(), is_same, "{a} {b}");
+            assert_eq!(mac_name_key(a) == mac_name_key(b), is_same, "{a} {b}");
+            std::fs::remove_file(path(a)).unwrap();
         }
     }
 }

@@ -4,14 +4,16 @@
 
 //! What `tether pull` and `tether push` have in common.
 
+use std::collections::HashSet;
 use std::io::{Error, ErrorKind};
 use std::path::Path;
 
-use tether_core::{OnConflict, Progress, SpaceNeeded, could_be_same_name};
+use tether_core::{OnConflict, Progress, SpaceNeeded, device_name_key};
 
 use crate::failure::{FAILED, Failure, WRONG_USE};
 use crate::progress::{Amount, Meter};
 use crate::reason::{End, Reason, no_space};
+use crate::report::{Outcome, Record};
 use crate::text::printable;
 use crate::{CopyOptions, OnTaken, Terminal};
 
@@ -33,24 +35,67 @@ pub fn check_names(names: &[Option<&str>], options: &CopyOptions) -> Result<(), 
     if options.on_conflict == OnTaken::KeepBoth {
         return Ok(());
     }
-    for (index, name) in names.iter().enumerate() {
-        for other in &names[index + 1..] {
-            let message = match (name, other) {
-                (Some(name), Some(other)) if could_be_same_name(name, other) => {
-                    format!("more than one source is called “{}”", printable(other))
-                }
-                (Some(_), Some(_)) => continue,
-                _ => "a whole storage can't be copied together with something else".into(),
-            };
-            return Err(Failure::new(
-                WRONG_USE,
-                format!(
-                    "{message}. Nothing was copied. Copy them to different folders, or add --on-conflict keep-both."
-                ),
-            ));
+    let mut seen = HashSet::with_capacity(names.len());
+    let mut names_only = names.iter().flatten();
+    let message = if names.len() > 1 && names.contains(&None) {
+        "a whole storage can't be copied together with something else".into()
+    } else if let Some(name) = names_only.find(|name| !seen.insert(device_name_key(name))) {
+        format!("more than one source is called “{}”", printable(name))
+    } else {
+        return Ok(());
+    };
+    Err(Failure::new(
+        WRONG_USE,
+        format!(
+            "{message}. Nothing was copied. Copy them to different folders, or add --on-conflict keep-both."
+        ),
+    ))
+}
+
+/// What the earlier sources would have put into the target folder. A dry run looks at each
+/// source by itself, so it wouldn't notice that two of them want the same name.
+pub struct Foretold {
+    /// The same for two paths that the target can't tell apart.
+    key: fn(&str) -> String,
+    keeps_both: bool,
+    files: HashSet<String>,
+    folders: HashSet<String>,
+}
+
+impl Foretold {
+    pub fn new(key: fn(&str) -> String, options: &CopyOptions) -> Self {
+        Self {
+            key,
+            // Otherwise such sources are refused.
+            keeps_both: options.on_conflict == OnTaken::KeepBoth,
+            files: HashSet::new(),
+            folders: HashSet::new(),
         }
     }
-    Ok(())
+
+    /// Adds a file, and corrects what would happen to it.
+    pub fn add(&mut self, record: &mut Record) {
+        if let Some(target) = record.target.as_ref()
+            && self.keeps_both
+            && record.result == Outcome::WouldCopy
+        {
+            let key = (self.key)(target);
+            let above: Vec<_> = key.match_indices('/').map(|(end, _)| &key[..end]).collect();
+            if above.iter().any(|&folder| self.files.contains(folder)) {
+                record.result = Outcome::WouldFail;
+                record.reason = Some(Reason::in_the_way());
+            } else if self.files.contains(&key) || self.folders.contains(&key) {
+                record.result = Outcome::WouldKeepBoth;
+            } else {
+                self.folders.extend(above.into_iter().map(str::to_owned));
+                self.files.insert(key);
+            }
+        }
+        if record.result == Outcome::WouldKeepBoth {
+            // Its number is only chosen while copying.
+            record.target = None;
+        }
+    }
 }
 
 /// What all copies need together, as far as it could be found out.
@@ -138,5 +183,35 @@ pub fn reason_of(end: End) -> Reason {
         End::Stopped => Reason::from(&tether_core::PullError::Stopped),
         End::Disconnected => Reason::from(&tether_core::Error::Disconnected),
         End::NotReady => Reason::from(&tether_core::Error::NotReady),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Options;
+
+    #[test]
+    fn thousands_of_names_are_compared_at_once() {
+        let options = CopyOptions {
+            on_conflict: OnTaken::Skip,
+            dry_run: false,
+            common: Options {
+                json: false,
+                wait: false,
+            },
+        };
+        let mut names: Vec<_> = (0..5000).map(|n| format!("Photo {n}.jpg")).collect();
+        let check = |names: &[String]| {
+            let names: Vec<_> = names.iter().map(|name| Some(name.as_str())).collect();
+            check_names(&names, &options)
+        };
+        let start = std::time::Instant::now();
+        assert_eq!(check(&names), Ok(()));
+        names.push("PHOTO 17.JPG".into());
+        let message = check(&names).unwrap_err().message;
+        assert!(message.contains("“PHOTO 17.JPG”"), "{message}");
+        // A moment. Comparing each with each took minutes.
+        assert!(start.elapsed().as_secs() < 20);
     }
 }

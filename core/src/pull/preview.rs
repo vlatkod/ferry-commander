@@ -10,7 +10,7 @@ use std::sync::Arc;
 use super::{PlannedFile, PlannedFolder, PullPlan};
 use crate::follow::Version;
 use crate::guard::{Guard, Ledger};
-use crate::name::same_key;
+use crate::name::mac_name_key;
 use crate::preview::{Planned, PreviewedPull, PullPreview, SpaceNeeded};
 use crate::{
     DevicePath, Error, IncompleteFolder, MacFolder, OnConflict, PullError, PullRequest, Session,
@@ -22,8 +22,8 @@ impl Session {
     /// on the Mac.
     ///
     /// Something can change until the copy, and some problems only show while copying,
-    /// such as a file that the device can't read. Two names that differ only in upper and
-    /// lower case count as the same, although a few disks can store both.
+    /// such as a file that the device can't read. Two names in one folder count as the same if
+    /// [`mac_name_key`] says so, although a few disks can store both.
     ///
     /// # Errors
     ///
@@ -51,7 +51,7 @@ impl Session {
             space,
         };
         for folder in plan.folders {
-            look.folder(folder, &mut preview);
+            look.folder(folder, stop, &mut preview)?;
         }
         Ok(preview)
     }
@@ -70,7 +70,7 @@ struct Look<'a> {
     request: PullRequest<'a>,
     /// How many items on the device have each path. More than one can't be told apart.
     items: HashMap<String, usize>,
-    /// What would be on the Mac by now, in the form that [`same_key`] gives.
+    /// What would be on the Mac by now, in the form that [`mac_name_key`] gives.
     made: HashSet<String>,
 }
 
@@ -92,7 +92,12 @@ impl<'a> Look<'a> {
         }
     }
 
-    fn folder(&mut self, folder: PlannedFolder, preview: &mut PullPreview) {
+    fn folder(
+        &mut self,
+        folder: PlannedFolder,
+        stop: &Stop,
+        preview: &mut PullPreview,
+    ) -> Result<(), PullError> {
         let here = self.open(&folder.on_mac);
         let problems = folder.problems.into_iter();
         for reason in problems.chain(here.as_ref().err().cloned()) {
@@ -102,6 +107,7 @@ impl<'a> Look<'a> {
             });
         }
         for file in folder.files {
+            stop.check()?;
             let plan = match &here {
                 Ok(here) => {
                     let here = match here {
@@ -121,6 +127,7 @@ impl<'a> Look<'a> {
                 plan,
             });
         }
+        Ok(())
     }
 
     /// Finds the folder for the copies.
@@ -181,6 +188,6 @@ impl<'a> Look<'a> {
 /// A path on the Mac, seen from the target folder. No name holds a `/`.
 fn key(names: &[String], name: Option<&str>) -> String {
     let names = names.iter().map(String::as_str).chain(name);
-    let names: Vec<_> = names.map(same_key).collect();
+    let names: Vec<_> = names.map(mac_name_key).collect();
     names.join("/")
 }

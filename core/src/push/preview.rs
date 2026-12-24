@@ -4,11 +4,13 @@
 
 //! What a copy to a device would do. Only reads.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use super::{Known, PlannedFile, PlannedFolder, PushBatch, PushPlan, Target, same_folder, target};
+use super::{
+    Known, PlannedFile, PlannedFolder, PushBatch, PushPlan, SameNames, Target, same_folder, target,
+};
 use crate::follow::Space;
 use crate::guard::Verdict;
 use crate::name::fold;
@@ -55,7 +57,7 @@ impl Session {
         };
         let mut files = Vec::new();
         let mut incomplete_folders = Vec::new();
-        let mut there: Vec<Result<Option<Arc<Names>>, PushError>> = Vec::new();
+        let mut there: Vec<Result<Option<Arc<Index>>, PushError>> = Vec::new();
         for folder in plan.0 {
             super::check_stop(stop)?;
             let found = match (folder.names.last(), folder.parent) {
@@ -72,7 +74,8 @@ impl Session {
                     if let Some(names) = names.as_ref().filter(|_| found == into) {
                         batch.known = Some(Known::new(found, Arc::clone(names)));
                     }
-                    names.map(Some).ok_or(PushError::IncompleteFolder)
+                    let names = names.ok_or(PushError::IncompleteFolder);
+                    names.map(|names| Some(batch.index(names, found == into)))
                 }
                 Ok(None) => Ok(None),
                 Err(error) => Err(error),
@@ -102,6 +105,7 @@ impl Session {
                 }
             }));
             for file in &folder.files {
+                super::check_stop(stop)?;
                 let plan = match (&from, &here) {
                     (Err(error), _) | (_, Err(error)) => {
                         look.count(file);
@@ -133,6 +137,45 @@ impl Session {
     }
 }
 
+/// The names in a folder in the form that [`fold`] gives. That form takes a while to work
+/// out, too long to do it with all names for each file.
+#[derive(Default)]
+pub(super) struct Index(HashMap<String, Vec<(String, Seen)>>);
+
+impl Index {
+    fn new(names: &Names) -> Self {
+        let mut index = Self::default();
+        for (name, seen) in names {
+            let same = index.0.entry(fold(name)).or_default();
+            same.push((name.clone(), *seen));
+        }
+        index
+    }
+}
+
+impl SameNames for Index {
+    fn same(&self, name: &str) -> Vec<(&str, Seen)> {
+        let same = self.0.get(&fold(name)).into_iter().flatten();
+        same.map(|(name, seen)| (name.as_str(), *seen)).collect()
+    }
+}
+
+impl PushBatch {
+    /// The index of these names. It is kept for the next copy if `is_target`.
+    fn index(&mut self, names: Arc<Names>, is_target: bool) -> Arc<Index> {
+        if let Some((known, index)) = &self.index
+            && Arc::ptr_eq(known, &names)
+        {
+            return Arc::clone(index);
+        }
+        let index = Arc::new(Index::new(&names));
+        if is_target {
+            self.index = Some((names, Arc::clone(&index)));
+        }
+        index
+    }
+}
+
 struct Look<'a> {
     request: PushRequest<'a>,
     /// Replaced files can be deleted.
@@ -148,12 +191,12 @@ impl Look<'_> {
         &mut self,
         folder: &PlannedFolder,
         name: &str,
-        parent: &Result<Option<Arc<Names>>, PushError>,
+        parent: &Result<Option<Arc<Index>>, PushError>,
     ) -> Result<Option<Folder>, PushError> {
         let names = parent.as_ref().map_err(Clone::clone)?;
         check_name(name, [])?;
         let seen = match names {
-            Some(names) => same_folder(names, name)?.map(|(_, seen)| seen),
+            Some(names) => same_folder(&**names, name)?.map(|(_, seen)| seen),
             None => None,
         };
         if !self.made.insert(fold(&folder.path().to_string_lossy())) {
@@ -171,7 +214,7 @@ impl Look<'_> {
     fn file(
         &mut self,
         (from, path): (&MacFolder, &Path),
-        there: Option<&Names>,
+        there: Option<&Index>,
         file: &PlannedFile,
     ) -> Result<Planned<PushError>, PushError> {
         let name = file.name.as_str();
@@ -192,7 +235,7 @@ impl Look<'_> {
                 OnConflict::KeepBoth => (Planned::KeepBoth, 0),
             }
         } else {
-            let none = Names::new();
+            let none = Index::default();
             let replace = |_: &str, _: &Seen| Verdict::Replace;
             match target(there.unwrap_or(&none), name, on_conflict, replace)? {
                 Target::Skip => return Ok(Planned::Skip),

@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use tether_core::{
     DeviceManager, DevicePath, FileResult, MacFolder, Planned, PullError, PullPreview, PullReport,
-    PullRequest,
+    PullRequest, mac_name_key,
 };
 
-use crate::copy::{self, Together};
+use crate::copy::{self, Foretold, Together};
 use crate::failure::{FAILED, Failure};
 use crate::phone::{Connected, Connector, Place};
 use crate::progress::Meter;
@@ -78,18 +78,28 @@ async fn copy(
     let interrupt = terminal.interrupt.clone();
     let mut report = Report::new(options.common.json, options.dry_run);
     let mut together = Together::default();
+    let mut foretold = Foretold::new(mac_name_key, options);
+    let mut end = None;
     if options.dry_run || places.len() > 1 {
         for place in places {
-            let preview = phone
-                .session
-                .preview_pull(request(place, into, options), interrupt.stop())
-                .await;
-            if let Ok(preview) = &preview {
-                let sizes = preview.files.iter().map(|file| file.size);
-                together.add(preview.space, sizes);
+            // Every other source would fail in the same way, perhaps after a long time.
+            let preview = if let Some(end) = end {
+                Err(copy::reason_of(end))
+            } else {
+                let request = request(place, into, options);
+                let preview = phone.session.preview_pull(request, interrupt.stop()).await;
+                preview.map_err(|error| Reason::from(&error))
+            };
+            match &preview {
+                Ok(preview) => {
+                    let sizes = preview.files.iter().map(|file| file.size);
+                    together.add(preview.space, sizes);
+                }
+                Err(reason) => end = reason.end,
             }
             if options.dry_run {
-                for record in foretold(place, target, preview) {
+                for mut record in foretell(place, target, preview) {
+                    foretold.add(&mut record);
                     report.add(&record, terminal);
                 }
             }
@@ -99,7 +109,10 @@ async fn copy(
     if options.dry_run {
         return report.finish(terminal, &phone.name, again, together.space);
     }
-    together.check()?;
+    interrupt.check()?;
+    if end.is_none() {
+        together.check()?;
+    }
 
     let total = (places.len() > 1).then_some(together.amount);
     let mut meter = Meter::new(!terminal.shows_progress, total);
@@ -187,10 +200,10 @@ fn paths(
     )
 }
 
-fn foretold(place: &Place, target: &Path, preview: Result<PullPreview, PullError>) -> Vec<Record> {
+fn foretell(place: &Place, target: &Path, preview: Result<PullPreview, Reason>) -> Vec<Record> {
     let preview = match preview {
         Ok(preview) => preview,
-        Err(error) => return vec![unknown(place, Reason::from(&error), Outcome::WouldFail)],
+        Err(reason) => return vec![unknown(place, reason, Outcome::WouldFail)],
     };
     let mut records = Vec::with_capacity(preview.files.len());
     for file in preview.files {
@@ -200,8 +213,7 @@ fn foretold(place: &Place, target: &Path, preview: Result<PullPreview, PullError
             kind: Some(Kind::File),
             bytes: Some(file.size),
             source: Some(source),
-            // Its number is only chosen while copying.
-            target: copy.filter(|_| result != Outcome::WouldKeepBoth),
+            target: copy,
             name: file.name,
             result,
             reason,

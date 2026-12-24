@@ -72,7 +72,8 @@ into. **They only copy.** Nothing is ever deleted, moved or changed where it com
   is skipped even if it is a different one. Only a file is ever replaced, never a folder
   or a link.
 - **Sources with the same name**, such as `A/x.jpg` and `B/x.jpg`, are refused, except
-  with `keep-both`. So are names that differ only in upper and lower case.
+  with `keep-both`. So are other names that a disk or phone could take for each other, for
+  example because they differ only in upper and lower case.
 - **All phone paths** of one command must be on the same phone.
 - **Names that begin with `-`** go after `--`, or are written like `./-photo.jpg`.
 - **Links** on the Mac are never followed. Inside a folder they are left out. If you name
@@ -81,7 +82,9 @@ into. **They only copy.** Nothing is ever deleted, moved or changed where it com
 
 If there isn't enough space for all sources together, nothing is copied. If a file fails,
 the others are still copied, and the exit code is 1. A dry run ends with the same code as
-the copy would, but some problems only show while copying.
+the copy would, but some problems only show while copying. For `pull`, it takes names in one
+folder for the same if a usual Mac disk does, such as `Straße` and `STRASSE`. A disk that
+tells them apart, such as a case-sensitive one, gets both.
 
 To keep the Mac awake during a long copy, use `caffeinate -i tether pull …`.
 
@@ -97,8 +100,9 @@ copied a second time, so name only what is missing.
 
 **Control-C** lets the phone finish its current request, which takes about two seconds,
 then cleans up. The exit code is 130. A second Control-C leaves at once. An unfinished
-copy may then stay on the phone, and some phones have to be unplugged before they answer
-again. A shell script goes on with its next command after code 130, so check for it:
+copy may then stay on the phone, with a name that starts with `.tether-`. If that was in the
+moment when `push` replaced a file, the complete old file may be left with a name like
+`photo.tether-old.jpg`. Some phones have to be unplugged before they answer again. A shell script goes on with its next command after code 130, so check for it:
 
 ```sh
 for folder in DCIM Download; do

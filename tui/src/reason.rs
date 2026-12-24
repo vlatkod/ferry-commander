@@ -40,6 +40,13 @@ impl Reason {
         Self::new("name_taken", "the name is taken")
     }
 
+    pub fn in_the_way() -> Self {
+        Self::new(
+            "name_taken",
+            "something else has its name and isn't replaced",
+        )
+    }
+
     fn stopped() -> Self {
         Self {
             end: Some(End::Stopped),
@@ -133,10 +140,7 @@ impl From<&PullError> for Reason {
             PullError::NameNotAllowed => {
                 Self::new("name_not_allowed", "the Mac can't store its name")
             }
-            PullError::NameTaken => Self::new(
-                "name_taken",
-                "something else has its name and isn't replaced",
-            ),
+            PullError::NameTaken => Self::in_the_way(),
             PullError::WrongSize { expected, actual } => Self::wrong_size(*expected, *actual),
             PullError::Unreadable { count } => Self::new(
                 "unreadable",
@@ -154,10 +158,7 @@ impl From<&PushError> for Reason {
         match error {
             PushError::Device(error) => error.into(),
             PushError::Stopped => Self::stopped(),
-            PushError::Name(NameError::Taken) => Self::new(
-                "name_taken",
-                "something else has its name and isn't replaced",
-            ),
+            PushError::Name(NameError::Taken) => Self::in_the_way(),
             PushError::Name(error) => Self::new(
                 "name_not_allowed",
                 match error {

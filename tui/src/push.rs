@@ -9,15 +9,15 @@ use std::sync::Arc;
 
 use tether_core::{
     DeviceManager, DevicePath, Error, Leftover, LeftoverKind, MacFolder, Planned, PushBatch,
-    PushError, PushPreview, PushReport, PushRequest, PushResult,
+    PushError, PushPreview, PushReport, PushRequest, PushResult, Stop, device_name_key,
 };
 
-use crate::copy::{self, Together};
+use crate::copy::{self, Foretold, Together};
 use crate::failure::Failure;
-use crate::phone::{Connected, Connector};
-use crate::progress::Meter;
+use crate::phone::{Connected, Connector, Place};
+use crate::progress::{Amount, Meter};
 use crate::pull::plan;
-use crate::reason::Reason;
+use crate::reason::{End, Reason};
 use crate::report::{Kind, Outcome, Record, Report};
 use crate::{CopyOptions, OnTaken, Terminal, wait};
 
@@ -27,8 +27,8 @@ struct Source {
     path: PathBuf,
     /// The folder that it is in, to put in front of names. Empty for the current folder.
     parent: PathBuf,
-    /// That folder and the name in it, or why it can't be copied.
-    found: Result<(MacFolder, String), Reason>,
+    /// The name in that folder, or why it can't be copied.
+    name: Result<String, Reason>,
 }
 
 impl Source {
@@ -43,12 +43,12 @@ impl Source {
         let parent = full.parent().unwrap_or(Path::new("")).to_owned();
         Self {
             path: path.to_owned(),
-            found: Self::find(&full, &parent),
+            name: Self::find(&full),
             parent,
         }
     }
 
-    fn find(path: &Path, parent: &Path) -> Result<(MacFolder, String), Reason> {
+    fn find(path: &Path) -> Result<String, Reason> {
         std::fs::symlink_metadata(path).map_err(|error| copy::mac_reason(&error))?;
         let name = path.file_name().ok_or_else(|| {
             Reason::new(
@@ -56,15 +56,23 @@ impl Source {
                 "a whole disk can't be copied. Name the folders on it",
             )
         })?;
-        let name = name.to_str().ok_or_else(Reason::not_text)?;
-        let parent = if parent.as_os_str().is_empty() {
+        name.to_str()
+            .map(str::to_owned)
+            .ok_or_else(Reason::not_text)
+    }
+
+    /// The folder and the name in it. The folder is only open for as long as it is needed:
+    /// a terminal can only have 256 open files, unless it is told otherwise.
+    fn open(&self) -> Result<(MacFolder, &str), Reason> {
+        let name = self.name.as_ref().map_err(Clone::clone)?;
+        let parent = if self.parent.as_os_str().is_empty() {
             Path::new(".")
         } else {
-            parent
+            &self.parent
         };
         let folder = MacFolder::open(parent)
             .map_err(|error| copy::folder_reason(parent, Reason::from(&error)))?;
-        Ok((folder, name.into()))
+        Ok((folder, name))
     }
 
     fn unknown(&self, reason: Reason, result: Outcome) -> Record {
@@ -120,68 +128,44 @@ async fn copy(
     let Some(place) = phone.places.first() else {
         return Ok(());
     };
-    let into = &place.path;
     let found = sources
         .iter()
-        .filter_map(|source| source.found.as_ref().ok());
-    let names: Vec<_> = found.map(|(_, name)| Some(name.as_str())).collect();
+        .filter_map(|source| source.name.as_ref().ok());
+    let names: Vec<_> = found.map(|name| Some(name.as_str())).collect();
     copy::check_names(&names, options)?;
 
     let interrupt = terminal.interrupt.clone();
     let mut batch = PushBatch::default();
     let mut report = Report::new(options.common.json, options.dry_run);
-    let mut together = Together::default();
-    if options.dry_run || names.len() > 1 {
-        for source in sources {
-            let preview = match &source.found {
-                Ok((from, name)) => {
-                    let request = PushRequest {
-                        from,
-                        name,
-                        storage: place.storage.id,
-                        into,
-                        on_conflict: options.on_conflict.into(),
-                    };
-                    let preview = phone
-                        .session
-                        .preview_push(&mut batch, request, interrupt.stop());
-                    let preview = preview.await;
-                    check_target(preview.as_ref().err(), phone, into)?;
-                    preview.map_err(|error| Reason::from(&error))
-                }
-                Err(reason) => Err(reason.clone()),
-            };
-            if let Ok(preview) = &preview {
-                let sizes = preview.files.iter().filter_map(|file| file.size);
-                together.add(preview.space, sizes);
-            }
-            if options.dry_run {
-                for record in foretold(source, into, preview) {
-                    report.add(&record, terminal);
-                }
-            }
-        }
-    }
+    let mut amount = Amount::default();
     let again = again(options);
-    if options.dry_run {
-        return report.finish(terminal, &phone.name, again, together.space);
+    if options.dry_run || names.len() > 1 {
+        let tell = |record: &Record| {
+            if options.dry_run {
+                report.add(record, terminal);
+            }
+        };
+        let target = (phone, place);
+        let preview = preview(target, sources, options, &mut batch, interrupt.stop(), tell);
+        let (together, end) = preview.await?;
+        if options.dry_run {
+            return report.finish(terminal, &phone.name, again, together.space);
+        }
+        interrupt.check()?;
+        if end.is_none() {
+            together.check()?;
+        }
+        amount = together.amount;
     }
-    together.check()?;
 
-    let total = (names.len() > 1).then_some(together.amount);
+    let total = (names.len() > 1).then_some(amount);
     let mut meter = Meter::new(!terminal.shows_progress, total);
     for source in sources {
-        let records = match (&source.found, report.end()) {
-            (_, Some(end)) => vec![source.unknown(copy::reason_of(end), Outcome::Failed)],
-            (Err(reason), None) => vec![source.unknown(reason.clone(), Outcome::Failed)],
-            (Ok((from, name)), None) => {
-                let request = PushRequest {
-                    from,
-                    name,
-                    storage: place.storage.id,
-                    into,
-                    on_conflict: options.on_conflict.into(),
-                };
+        let records = match (report.end(), source.open()) {
+            (Some(end), _) => vec![source.unknown(copy::reason_of(end), Outcome::Failed)],
+            (None, Err(reason)) => vec![source.unknown(reason, Outcome::Failed)],
+            (None, Ok((from, name))) => {
+                let request = request(place, (&from, name), options);
                 let mut show = copy::show(&mut meter, terminal);
                 let push =
                     phone
@@ -190,8 +174,8 @@ async fn copy(
                 let result = push.await;
                 drop(show);
                 meter.clear(terminal.err);
-                check_target(result.as_ref().err(), phone, into)?;
-                done(source, into, result)
+                check_target(result.as_ref().err(), phone, &place.path)?;
+                done(source, &place.path, result)
             }
         };
         meter.finish_copy();
@@ -200,6 +184,59 @@ async fn copy(
         }
     }
     report.finish(terminal, &phone.name, again, None)
+}
+
+fn request<'a>(
+    place: &'a Place,
+    (from, name): (&'a MacFolder, &'a str),
+    options: &CopyOptions,
+) -> PushRequest<'a> {
+    PushRequest {
+        from,
+        name,
+        storage: place.storage.id,
+        into: &place.path,
+        on_conflict: options.on_conflict.into(),
+    }
+}
+
+/// Looks at all sources before the first one is copied. Returns why nothing can be copied.
+async fn preview(
+    (phone, place): (&Connected, &Place),
+    sources: &[Source],
+    options: &CopyOptions,
+    batch: &mut PushBatch,
+    stop: &Stop,
+    mut tell: impl FnMut(&Record),
+) -> Result<(Together, Option<End>), Failure> {
+    let mut together = Together::default();
+    let mut foretold = Foretold::new(device_name_key, options);
+    let mut end = None;
+    for source in sources {
+        // Every other source would fail in the same way, perhaps after a long time.
+        let preview = match (end, source.open()) {
+            (Some(end), _) => Err(copy::reason_of(end)),
+            (None, Err(reason)) => Err(reason),
+            (None, Ok((from, name))) => {
+                let request = request(place, (&from, name), options);
+                let preview = phone.session.preview_push(batch, request, stop).await;
+                check_target(preview.as_ref().err(), phone, &place.path)?;
+                preview.map_err(|error| Reason::from(&error))
+            }
+        };
+        match &preview {
+            Ok(preview) => {
+                let sizes = preview.files.iter().filter_map(|file| file.size);
+                together.add(preview.space, sizes);
+            }
+            Err(reason) => end = reason.end,
+        }
+        for mut record in foretell(source, &place.path, preview) {
+            foretold.add(&mut record);
+            tell(&record);
+        }
+    }
+    Ok((together, end))
 }
 
 /// Before the first file is sent, these are about the target folder. Every other source
@@ -249,7 +286,7 @@ fn name(path: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
-fn foretold(
+fn foretell(
     source: &Source,
     into: &DevicePath,
     preview: Result<PushPreview, Reason>,
@@ -270,8 +307,7 @@ fn foretold(
             name: name(&file.original),
             bytes: file.size,
             source: Some(shown(source, &file.original)),
-            // Its number is only chosen while copying.
-            target: copy.filter(|_| result != Outcome::WouldKeepBoth),
+            target: copy,
             result,
             reason,
         });

@@ -1831,3 +1831,72 @@ fn a_batch_reads_the_folder_less_often_and_replaces_none_of_its_own_copies() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn a_batch_reports_each_leftover_once() {
+    let setup = setup();
+    let left = ".tether-0123456789abcdef.partial";
+    setup.phone.state().put(Some(1), 60, left, None, b"half");
+    for name in ["b.jpg", "Album/c.jpg", "d.jpg"] {
+        fs::create_dir_all(setup.mac.path().join("Album")).unwrap();
+        setup.write(name, &photo());
+    }
+    let into = DevicePath::new("/DCIM").unwrap();
+    let mut batch = PushBatch::default();
+    // The folder in between makes the batch forget the names in the target folder.
+    let found = ["a.jpg", "b.jpg", "Album", "d.jpg"].map(|name| {
+        let (stop, request) = (Stop::new(), setup.request(name, &into));
+        let mut progress = |_: Progress| {};
+        let push = setup
+            .session
+            .push_next(&mut batch, request, &stop, &mut progress);
+        let report = block_on(push).unwrap();
+        let found = report.earlier_leftovers().iter();
+        found.map(|left| left.path.to_string()).collect::<Vec<_>>()
+    });
+    let once = vec![format!("/DCIM/{left}")];
+    assert_eq!(found, [once, vec![], vec![], vec![]]);
+}
+
+#[test]
+fn a_preview_of_a_large_folder_does_not_take_minutes() {
+    const COUNT: u64 = 3000;
+    let setup = setup();
+    let mac = setup.mac.path().join("All");
+    fs::create_dir(&mac).unwrap();
+    {
+        let mut state = setup.phone.state();
+        let folder = fake_folder(1000, "All");
+        state.folders.get_mut(&DCIM).unwrap().push(folder);
+        state.folders.insert(Some(1000), Vec::new());
+        for number in 0..COUNT {
+            fs::write(mac.join(format!("new {number}")), "").unwrap();
+            let name = format!("old {number}");
+            state.put(Some(1000), 2000 + number, &name, None, b"");
+        }
+    }
+    let into = DevicePath::new("/DCIM").unwrap();
+    let request = setup.request("All", &into);
+    let (mut batch, stop) = (PushBatch::default(), Stop::new());
+    let start = std::time::Instant::now();
+    let preview = setup.session.preview_push(&mut batch, request, &stop);
+    let preview = block_on(preview).unwrap();
+    assert_eq!(preview.files.len(), 3000);
+    // It takes far less than a second, and took minutes when each file was compared with
+    // each name.
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn a_batch_works_out_the_names_in_the_target_folder_once() {
+    let setup = setup();
+    setup.write("b.jpg", &photo());
+    let into = DevicePath::new("/DCIM").unwrap();
+    let (mut batch, stop) = (PushBatch::default(), Stop::new());
+    let indexes = ["a.jpg", "b.jpg"].map(|name| {
+        let request = setup.request(name, &into);
+        block_on(setup.session.preview_push(&mut batch, request, &stop)).unwrap();
+        Arc::clone(&batch.index.as_ref().unwrap().1)
+    });
+    assert!(Arc::ptr_eq(&indexes[0], &indexes[1]));
+}

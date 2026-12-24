@@ -53,7 +53,7 @@ pub use error::Error;
 pub use mac_folder::MacFolder;
 pub use manager::DeviceManager;
 pub use moving::KeptReason;
-pub use name::{NameError, check_name, could_be_same_name};
+pub use name::{NameError, check_name, device_name_key, mac_name_key};
 pub use path::DevicePath;
 pub use preview::{Planned, PreviewedPull, PreviewedPush, PullPreview, PushPreview, SpaceNeeded};
 pub use pull::{

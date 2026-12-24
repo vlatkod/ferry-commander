@@ -1402,6 +1402,12 @@ fn a_preview_says_what_the_copy_then_does() {
                 (1, 15, "twin.jpg"),
                 (1, 16, ".."),
                 (1, 17, "link.jpg"),
+                // One file for a Mac.
+                (1, 18, "straße.jpg"),
+                (1, 19, "STRASSE.jpg"),
+                // Two files for a Mac.
+                (1, 30, "kız.jpg"),
+                (1, 31, "kiz.jpg"),
                 (100, 20, "in Sub.jpg"),
                 (101, 21, "in sub.jpg"),
                 (102, 22, "in taken.jpg"),
