@@ -386,12 +386,16 @@ has one main window, and quits when it is closed, unless there is such a transfe
 - **What a dialog is about** is kept as the user saw it (`SeenItems`). If the pane shows
   another folder, the phone was gone in between, or one of the items isn't listed the same any
   more, the dialog closes, says so, and nothing happens. This is checked while it is open and
-  once more when the user confirms.
+  once more when the user confirms. The list itself can be out of date, so right before it
+  deletes something, the core asks the phone whether the item still has the listed size and
+  date (`delete_seen`).
 - **A refused name** keeps the dialog open with the reason. For a phone, `check_name` answers at
   once, and the core checks again before it changes anything.
 - **On a phone**, the question before deleting names the items, the storage and the phone, and
   Return doesn't confirm it. One item that can't be deleted doesn't stop the others, but a lost
-  connection does. If the phone didn't answer, the message says that nobody knows.
+  connection does. All of it uses one connection, so a phone that was ejected is never opened
+  again for the rest, and ejecting waits for the item that is being deleted. If the phone didn't
+  answer, the message says that nobody knows.
 - **On the Mac**, items only ever go to the Trash. Where a drive has none, Tether refuses.
   Renaming uses `RENAME_EXCL`, which never replaces anything. Drives that don't have it get an
   empty placeholder first, and only that is replaced.

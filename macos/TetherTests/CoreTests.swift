@@ -402,8 +402,18 @@ struct CoreTests {
             #expect(phone.has("Old") && !phone.has("New"))
             await #expect(throws: ChangeError.Name(reason: .Taken)) { try await core.rename("a.jpg", in: top, to: "OLD") }
             await #expect(throws: ChangeError.Name(reason: .Taken)) { try await core.createFolder(named: "trip", in: top) }
-            try await core.delete("Trip", in: top)
+            let entries = try await phone.entries(of: "/")
+            let (trip, file) = (try #require(entries.first { $0.name == "Trip" }), try #require(entries.first { $0.name == "a.jpg" }))
+            let delete = try await core.deleter(in: top)
+            try await delete(trip)
             #expect(phone.has("a.jpg") && !phone.has("Trip"))
+            // The list is older than the file.
+            let old = FolderEntry(name: file.name, kind: .file(size: 5), modified: file.modified)
+            await #expect(throws: ChangeError.Failed(reason: .Changed)) { try await delete(old) }
+            // Ejecting ends it for good.
+            try await phone.devices.close(phone.device.id)
+            await #expect(throws: (any Error).self) { try await delete(file) }
+            #expect(phone.has("a.jpg"))
         }
     }
 

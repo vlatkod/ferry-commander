@@ -9,7 +9,9 @@ use tether_core::{Listing, Session};
 
 use crate::error::{ChangeError, DeviceError};
 use crate::requests::{Cancellation, DropElsewhere, Requests, Turns};
-use crate::types::{Abilities, DevicePath, DeviceStorage, FolderPage, StorageId};
+use crate::types::{
+    Abilities, DeviceDate, DevicePath, DeviceStorage, EntryKind, FolderPage, StorageId,
+};
 
 /// An open connection to one device.
 ///
@@ -198,6 +200,28 @@ impl CoreSession {
     ) -> Result<(), ChangeError> {
         self.change(async move |session| session.delete(storage.0, &path.0).await)
             .await
+    }
+
+    /// Like `delete`, but only if the item still has this kind, size and date. For an item
+    /// that the user chose from a list, which can be out of date.
+    ///
+    /// # Errors
+    ///
+    /// The same, and `Changed` if the item is another one by now.
+    pub async fn delete_seen(
+        &self,
+        storage: Arc<StorageId>,
+        path: Arc<DevicePath>,
+        kind: EntryKind,
+        modified: Option<DeviceDate>,
+    ) -> Result<(), ChangeError> {
+        let (kind, modified) = (kind.into(), modified.map(Into::into));
+        self.change(async move |session| {
+            session
+                .delete_seen(storage.0, &path.0, kind, modified)
+                .await
+        })
+        .await
     }
 }
 

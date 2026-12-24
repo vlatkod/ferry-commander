@@ -22,11 +22,15 @@ struct SeenItems {
 
     var place: FolderPlace { contents.place }
 
-    /// Whether the pane still shows the same folder of the same phone and card, with these
-    /// items in it. A new reading that found them unchanged is fine.
+    /// Whether the pane still shows the same folder of the same phone and card.
+    var isSamePlace: Bool {
+        pane.contents === contents && contents.timesForgotten == forgotten && pane.placeForCopies != nil
+    }
+
+    /// Whether these items are also still in it. A new reading that found them unchanged is
+    /// fine.
     var areCurrent: Bool {
-        guard pane.contents === contents, contents.timesForgotten == forgotten, pane.placeForCopies != nil
-        else { return false }
+        guard isSamePlace else { return false }
         return items.allSatisfy { item in
             guard let row = contents.rows[item.id] else { return false }
             return contents.shown[row].entry == item.entry
@@ -105,6 +109,10 @@ final class FileChanges {
     @ObservationIgnored private let core: any PhoneCore
     @ObservationIgnored private let access: FolderAccess
     @ObservationIgnored private let announce: @MainActor (String) -> Void
+    /// The phone is being ejected, so nothing may begin on it.
+    @ObservationIgnored var isEjecting: @MainActor (DeviceId) -> Bool = { _ in false }
+    /// Those who wait until nothing is deleted any more.
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     /// Told after something in this folder has changed, or may have.
     @ObservationIgnored var changed: @MainActor (FolderPlace) -> Void = { _ in }
 
@@ -128,12 +136,14 @@ final class FileChanges {
     }
 
     func askForName(of item: FileItem, in pane: PaneModel) {
-        guard let seen = seen([item], in: pane) else { return }
+        guard let seen = seen([item], in: pane, or: ChangeWording.notRenamed) else { return }
         dialog = .name(NameDialog(renaming: item, seen: seen, text: item.entry.name))
     }
 
     func askToDelete(_ items: [FileItem], in pane: PaneModel) {
-        guard !items.isEmpty, let seen = seen(items, in: pane) else { return }
+        guard !items.isEmpty, let seen = seen(
+            items, in: pane, or: pane.isOnMac ? ChangeWording.nothingInTrash : ChangeWording.nothingDeleted
+        ) else { return }
         var source: (String, String)?
         if !pane.isOnMac {
             guard let device = pane.deviceName, let storage = pane.storage else { return }
@@ -142,11 +152,20 @@ final class FileChanges {
         dialog = .delete(DeleteDialog(seen: seen, source: source))
     }
 
-    /// `nil` if another dialog is open, or the list has changed since the user clicked.
-    private func seen(_ items: [FileItem], in pane: PaneModel) -> SeenItems? {
+    /// `nil` if another dialog is open. Says so if the list has changed since the user clicked.
+    private func seen(_ items: [FileItem], in pane: PaneModel, or title: String) -> SeenItems? {
         guard dialog == nil, let contents = pane.contents else { return nil }
         let seen = SeenItems(pane: pane, contents: contents, items: items)
-        return seen.areCurrent ? seen : nil
+        if seen.areCurrent { return seen }
+        close(title)
+        return nil
+    }
+
+    /// Stops deleting on this phone, and returns when that has ended. For ejecting it.
+    func letGo(of device: DeviceId) async {
+        guard case .delete(let delete) = dialog, delete.isWorking, delete.seen.place.phone?.device == device else { return }
+        delete.isStopping = true
+        await withCheckedContinuation { waiting.append($0) }
     }
 
     /// Closes the dialog. What has begun already goes on, and tells if it fails.
@@ -163,13 +182,17 @@ final class FileChanges {
     /// that any more is closed.
     func check() {
         switch dialog {
-        case .name(let name) where !name.isWorking && !name.seen.areCurrent:
+        case .name(let name) where !name.isWorking && !isUsable(name.seen):
             close(name.item == nil ? ChangeWording.folderNotCreated : ChangeWording.notRenamed)
-        case .delete(let delete) where !delete.isWorking && !delete.seen.areCurrent:
+        case .delete(let delete) where !delete.isWorking && !isUsable(delete.seen):
             close(delete.isForever ? ChangeWording.nothingDeleted : ChangeWording.nothingInTrash)
         case .name, .delete, nil:
             break
         }
+    }
+
+    private func isUsable(_ seen: SeenItems) -> Bool {
+        seen.areCurrent && !(seen.place.phone.map { isEjecting($0.device) } ?? false)
     }
 
     private func close(_ title: String) {
@@ -185,9 +208,9 @@ final class FileChanges {
         guard isOpen(ObjectIdentifier(name)), !name.isWorking else { return }
         check()
         guard isOpen(ObjectIdentifier(name)) else { return }
-        // Nobody sees them, and the phone refuses them at the end.
+        // Nobody sees spaces there, and the phone refuses them at the end.
         let text = name.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let item = name.item, ExactText(text) == ExactText(item.entry.name) {
+        if let old = name.item?.entry.name, [text, name.text].contains(where: { ExactText($0) == ExactText(old) }) {
             dialog = nil
             return
         }
@@ -199,8 +222,13 @@ final class FileChanges {
             try await change(name.item, to: text, in: place, others: contents.arranged.items)
         } catch {
             let reason = ChangeWording.text(error, name: text)
-            if ChangeWording.mayHaveChanged(error) { changed(place) }
-            if isOpen(ObjectIdentifier(name)) {
+            if ChangeWording.mayHaveChanged(error) {
+                // The folder is read again and says more than the dialog could. Trying the same
+                // once more could make a second folder.
+                if isOpen(ObjectIdentifier(name)) { dialog = nil }
+                problem = CopyStarter.Problem(title: ChangeWording.uncertain, text: reason)
+                changed(place)
+            } else if isOpen(ObjectIdentifier(name)) {
                 name.problem = reason
                 announce(reason)
             } else {
@@ -251,10 +279,18 @@ final class FileChanges {
         delete.isWorking = true
         let place = delete.seen.place
         var failures: [(name: String, error: any Error)] = []
+        var deleter: Deleter?
         for item in delete.items {
             if delete.isStopping { break }
             do {
-                try await remove(item, from: place)
+                // The items that are gone already may be missing in the list by now. But the phone
+                // and the card have to be the same as when the user looked.
+                guard delete.seen.isSamePlace else { throw SourceGone() }
+                if deleter == nil { deleter = try await self.deleter(in: place) }
+                // Getting there can take a while.
+                if delete.isStopping { break }
+                guard delete.seen.isSamePlace, let deleter else { throw SourceGone() }
+                try await deleter(item.entry)
                 delete.done += 1
             } catch {
                 failures.append((item.entry.name, error))
@@ -263,23 +299,32 @@ final class FileChanges {
             }
         }
         dialog = nil
-        if delete.done > 0 || failures.contains(where: { ChangeWording.mayHaveChanged($0.error) }) { changed(place) }
-        if let first = failures.first {
+        waiting.forEach { $0.resume() }
+        waiting = []
+        if delete.done > 0 || !failures.isEmpty { changed(place) }
+        // What may have lost something matters most.
+        if let worst = failures.first(where: { ChangeWording.mayHaveChanged($0.error) }) ?? failures.first {
             problem = ChangeWording.notDeleted(
-                first.name, first.error, done: delete.done, of: delete.items.count, isForever: delete.isForever
+                worst.name, worst.error, done: delete.done, of: delete.items.count, isForever: delete.isForever
             )
         } else if delete.done > 0 {
             announce(ChangeWording.deleted(delete.done, isForever: delete.isForever))
         }
     }
 
-    private func remove(_ item: FileItem, from place: FolderPlace) async throws {
+    private func deleter(in place: FolderPlace) async throws -> Deleter {
         switch place {
         case .phone(let folder):
-            try await core.delete(item.entry.name, in: folder)
+            return try await core.deleter(in: folder)
         case .mac(let folder):
-            let location = try await access.location(of: folder, forWriting: true).child(item.entry.name, for: .item)
-            try await offMain { [trash] () throws(MacChangeError) in try MacChange.moveToTrash(location, with: trash) }
+            let parent = try await access.location(of: folder, forWriting: true)
+            return { [trash] item in
+                let location = try await parent.child(item.name, for: .item)
+                try await offMain { () throws(MacChangeError) in try MacChange.moveToTrash(location, with: trash) }
+            }
         }
     }
 }
+
+/// While items were deleted, the phone was unplugged or locked, or its card was taken out.
+struct SourceGone: Error {}

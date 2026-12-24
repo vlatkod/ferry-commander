@@ -132,7 +132,31 @@ struct ChangeTests {
         let dialog = try #require(name)
         dialog.text = "x.txt"
         await changes.confirm(dialog)
-        #expect(changes.dialog == nil && changes.problem?.title == ChangeWording.notRenamed)
+        #expect(changes.dialog == nil && changes.problem?.title == ChangeWording.uncertain)
+
+        changes.problem = nil
+        core.whileChanging = { _ in changes.cancel() }
+        core.changeErrors["x.txt"] = ChangeError.Refused(reason: .AccessDenied)
+        changes.askForName(of: try item("a.txt", in: phonePane), in: phonePane)
+        let second = try #require(name)
+        second.text = "x.txt"
+        await changes.confirm(second)
+        #expect(changes.problem?.title == ChangeWording.notRenamed)
+    }
+
+    @Test("If the phone didn't answer, the message stays, also when the folder is read again")
+    func uncertain() async throws {
+        try await start()
+        changes.askForName(of: try item("a.txt", in: phonePane), in: phonePane)
+        core.changeErrors["x.txt"] = ChangeError.Unknown(reason: .Changed)
+        core.set(folder("/"), .init(pages: [[directory("DCIM"), file("x.txt")]]))
+        let dialog = try #require(name)
+        dialog.text = "x.txt"
+        await changes.confirm(dialog)
+        try await waitUntil { phonePane.contents?.shown.count == 2 }
+        changes.check()
+        #expect(changes.dialog == nil && changes.problem?.title == ChangeWording.uncertain)
+        #expect(changes.problem?.text == ChangeWording.text(ChangeError.Unknown(reason: .Changed), name: ""))
     }
 
     @Test("An unchanged name does nothing")
@@ -280,6 +304,54 @@ struct ChangeTests {
         #expect(core.changes.count == 5 && changes.problem?.text.contains("1 of 3") == true)
     }
 
+    @Test("A folder that may have lost files is told before a simple refusal")
+    func partlyDeleted() async throws {
+        try await start()
+        core.changeErrors = [
+            "a.txt": ChangeError.Refused(reason: .AccessDenied), "DCIM": ChangeError.PartlyDeleted(reason: .Changed),
+        ]
+        changes.askToDelete(try ["a.txt", "DCIM", "b.txt"].map { try item($0, in: phonePane) }, in: phonePane)
+        await changes.confirm(try #require(deletion))
+        #expect(core.changes.count == 3 && changes.problem?.title.contains("DCIM") == true)
+    }
+
+    @Test("Ejecting stops deleting first, and the phone isn't opened again")
+    func ejecting() async throws {
+        try await start()
+        let id = try #require(phonePane.device)
+        changes.askToDelete(try ["a.txt", "b.txt", "c.txt"].map { try item($0, in: phonePane) }, in: phonePane)
+        core.whileChanging = { _ in
+            #expect(core.closed.isEmpty)
+            browser.eject(id)
+        }
+        let dialog = try #require(deletion)
+        // The phone needs a moment, in which ejecting begins.
+        core.changeDelay = .milliseconds(50)
+        await changes.confirm(dialog)
+        try await waitUntil { core.closed == [id] }
+        #expect(core.changes == ["delete / a.txt"] && core.deleters == 1 && changes.dialog == nil)
+    }
+
+    @Test("While a phone is ejected, nothing begins on it")
+    func beginsNothing() async throws {
+        try await start()
+        changes.askToDelete([try item("a.txt", in: phonePane)], in: phonePane)
+        changes.isEjecting = { _ in true }
+        await changes.confirm(try #require(deletion))
+        #expect(core.deleters == 0 && changes.problem?.title == ChangeWording.nothingDeleted)
+    }
+
+    @Test("If another card is there after the first item, the rest stays")
+    func cardSwapped() async throws {
+        try await start()
+        changes.askToDelete(try ["a.txt", "b.txt"].map { try item($0, in: phonePane) }, in: phonePane)
+        let dialog = try #require(deletion)
+        core.whileChanging = { _ in dialog.seen.contents.forget(keepingPlace: false) }
+        await changes.confirm(dialog)
+        #expect(core.changes == ["delete / a.txt"])
+        #expect(changes.problem?.text.contains(ChangeWording.text(SourceGone(), name: "")) == true)
+    }
+
     @Test("Stop keeps what isn't deleted yet")
     func stopping() async throws {
         try await start()
@@ -306,7 +378,7 @@ struct ChangeTests {
         changes.trash = { _ in throw CocoaError(.featureUnsupported) }
         changes.askToDelete([try item("two.txt", in: mac)], in: mac)
         await changes.confirm(try #require(deletion))
-        #expect(content("two.txt") == "two" && changes.problem != nil)
+        #expect(content("two.txt") == "two" && changes.problem?.text == ChangeWording.text(MacChangeError.noTrash, name: ""))
     }
 
     // MARK: Keys, menus and words
@@ -365,7 +437,7 @@ struct ChangeTests {
             DeviceError.NotFound, DeviceError.NotAFolder, DeviceError.DuplicateName, DeviceError.InvalidPath,
             DeviceError.AccessDenied, DeviceError.Changed, DeviceError.Device(detail: detail), DeviceError.Internal,
             MacChangeError.noPermission, MacChangeError.full, MacChangeError.noTrash, MacChangeError.other("x"),
-            FolderProblem.readOnly, FolderProblem.missing,
+            FolderProblem.readOnly, FolderProblem.missing, SourceGone(),
         ]
         #expect(Set(errors.map { ChangeWording.text($0, name: "x") }).count == errors.count)
         #expect(ChangeWording.text(ChangeError.Refused(reason: .Changed), name: "x") == ChangeWording.text(DeviceError.Changed, name: "x"))

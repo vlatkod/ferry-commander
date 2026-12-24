@@ -98,6 +98,15 @@ impl From<tether_core::Entry> for FolderEntry {
     }
 }
 
+impl From<EntryKind> for tether_core::EntryKind {
+    fn from(kind: EntryKind) -> Self {
+        match kind {
+            EntryKind::File { size } => Self::File { size },
+            EntryKind::Folder => Self::Folder,
+        }
+    }
+}
+
 impl From<tether_core::DateTime> for DeviceDate {
     fn from(date: tether_core::DateTime) -> Self {
         Self {

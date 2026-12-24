@@ -110,6 +110,7 @@ final class BrowserModel {
         devices.afterEject = { [transfers] in transfers.letBack($0) }
         transfers.onNews = { [weak self] in self?.tell($0) }
         changes.changed = { [weak self] in self?.changed($0) }
+        changes.isEjecting = { [devices] in devices.isEjecting($0) }
         transfers.onWorking = { [keepAwake] in keepAwake.set($0) }
     }
 
@@ -329,6 +330,7 @@ final class BrowserModel {
             let alert = TransferConfirmation.eject(devices.lastName(of: device), count)
             guard TransferConfirmation.isConfirmed(confirm(alert)) else { return false }
         }
+        await changes.letGo(of: device)
         await transfers.letGo(of: device)
         return true
     }

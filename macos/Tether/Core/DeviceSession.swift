@@ -67,6 +67,15 @@ struct DeviceSession: Sendable {
         try Task.checkCancellation()
         try await core.delete(storage: storage, path: path)
     }
+
+    /// The same for an item that the user chose from a list. Throws `.Failed(.Changed)` if it
+    /// has another size or date by now, because it is another file then.
+    func delete(_ seen: FolderEntry, in folder: DevicePath, on storage: StorageId) async throws {
+        try Task.checkCancellation()
+        try await core.deleteSeen(
+            storage: storage, path: folder.child(name: seen.name), kind: seen.kind, modified: seen.modified
+        )
+    }
 }
 
 /// See `DeviceSession.pages`.

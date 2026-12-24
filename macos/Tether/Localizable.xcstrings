@@ -1353,6 +1353,9 @@
     "The phone is locked, or it doesn’t share its files. Unlock it and try again." : {
       "comment" : "Why something on a phone couldn’t be changed."
     },
+    "The phone or its card isn’t there like before, so Tether stopped." : {
+      "comment" : "Why some files on a phone weren’t deleted. “Tether” is the app’s name."
+    },
     "The phone reported a problem: %@" : {
       "comment" : "Why something wasn’t copied. The variable is a technical text in English."
     },
@@ -1421,6 +1424,9 @@
     },
     "This may be the file that was replaced. Look at it before you delete it." : {
       "comment" : "About a file that a transfer has left behind on the Mac."
+    },
+    "This may not have worked" : {
+      "comment" : "Title of a message. The phone didn’t answer after a folder was made or something was renamed."
     },
     "This name has a special meaning. Choose a different one." : {
       "comment" : "Why a name for a file or folder is refused: it is “.” or “..”."

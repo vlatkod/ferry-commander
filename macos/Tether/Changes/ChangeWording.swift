@@ -30,6 +30,10 @@ enum ChangeWording {
         String(localized: "Nothing was renamed", bundle: #bundle, comment: "Title of a message.")
     }
 
+    static var uncertain: String {
+        String(localized: "This may not have worked", bundle: #bundle, comment: "Title of a message. The phone didn’t answer after a folder was made or something was renamed.")
+    }
+
     static var nothingDeleted: String {
         String(localized: "Nothing was deleted", bundle: #bundle, comment: "Title of a message.")
     }
@@ -107,7 +111,7 @@ enum ChangeWording {
     /// Whether there is no point in going on with the next item.
     static func endsAll(_ error: any Error) -> Bool {
         switch error {
-        case ChangeError.ReadOnly, ChangeError.Unsupported, ChangeError.Unknown, is CancellationError, is FolderProblem,
+        case is SourceGone, ChangeError.ReadOnly, ChangeError.Unsupported, ChangeError.Unknown, is CancellationError, is FolderProblem,
              MacChangeError.noTrash:
             true
         case ChangeError.Failed(let reason), ChangeError.Refused(let reason), ChangeError.PartlyDeleted(let reason):
@@ -134,6 +138,8 @@ enum ChangeWording {
         case let error as MacChangeError: text(error, name: name)
         case let error as DeviceError: text(error)
         case let problem as FolderProblem: problem.explanation
+        case is SourceGone:
+            String(localized: "The phone or its card isn’t there like before, so Tether stopped.", bundle: #bundle, comment: "Why some files on a phone weren’t deleted. “Tether” is the app’s name.")
         case FolderPathError.invalidName: text(NameError.Reserved, name: name)
         case is FolderPathError: FolderProblem.notReadable.explanation
         case is CancellationError: text(DeviceError.Disconnected)

@@ -20,7 +20,7 @@ use std::sync::Arc;
 use crate::name::is_taken;
 use crate::session::{Folder, Seen};
 use crate::transport::{BoxFuture, ObjectId};
-use crate::{DevicePath, EntryKind, Error, NameError, Session, StorageId, check_name};
+use crate::{DateTime, DevicePath, EntryKind, Error, NameError, Session, StorageId, check_name};
 
 /// How a device answered a change: done, or not done and why.
 ///
@@ -135,7 +135,12 @@ pub(crate) struct Step {
     folder: Folder,
     name: String,
     found: Seen,
+    /// What it has to be, for an item that somebody saw before.
+    expected: Option<Looks>,
 }
+
+/// What tells whether a file or folder is still as somebody saw it.
+type Looks = (EntryKind, Option<DateTime>);
 
 /// Changes to the device. Each method looks its paths up again, and only one of
 /// them runs at a time.
@@ -255,6 +260,33 @@ impl Session {
         storage: StorageId,
         path: &DevicePath,
     ) -> Result<(), ChangeError> {
+        self.delete_if(storage, path, None).await
+    }
+
+    /// Like [`delete`](Self::delete), but only if the item still has this kind, size and
+    /// date. For an item that a person chose from a list, which can be out of date.
+    ///
+    /// The date of a folder says little about what is in it.
+    ///
+    /// # Errors
+    ///
+    /// The same, and [`Error::Changed`] if the item is another one by now.
+    pub async fn delete_seen(
+        self: &Arc<Self>,
+        storage: StorageId,
+        path: &DevicePath,
+        kind: EntryKind,
+        modified: Option<DateTime>,
+    ) -> Result<(), ChangeError> {
+        self.delete_if(storage, path, Some((kind, modified))).await
+    }
+
+    async fn delete_if(
+        self: &Arc<Self>,
+        storage: StorageId,
+        path: &DevicePath,
+        expected: Option<Looks>,
+    ) -> Result<(), ChangeError> {
         let _changing = self.changing.lock().await;
         let (parent, name) = path.split().ok_or(ChangeError::StorageRoot)?;
         self.require(storage, |abilities| abilities.delete).await?;
@@ -262,8 +294,8 @@ impl Session {
             object, is_folder, ..
         } = self
             .looked_up(
-                self.find_for_delete(storage, &parent, name),
-                self.find_for_delete(storage, &parent, name),
+                self.find_for_delete(storage, &parent, name, expected),
+                self.find_for_delete(storage, &parent, name, expected),
             )
             .await?;
         match outcome(
@@ -376,9 +408,11 @@ impl Session {
         storage: StorageId,
         parent: &DevicePath,
         name: &str,
+        expected: Option<Looks>,
     ) -> Result<Seen, ChangeError> {
         let (folder, mut path) = self.trace(storage, parent).await?;
-        let target = self.step(folder, name).await?;
+        let mut target = self.step(folder, name).await?;
+        target.expected = expected;
         let found = target.found;
         path.push(target);
         self.confirm(&path).await?;
@@ -390,6 +424,7 @@ impl Session {
             folder,
             name: name.into(),
             found: self.locate(folder, name).await?,
+            expected: None,
         })
     }
 
@@ -422,7 +457,10 @@ impl Session {
             match self.request(child).await? {
                 Some(entry)
                     if entry.name == step.name
-                        && (entry.kind == EntryKind::Folder) == step.found.is_folder => {}
+                        && (entry.kind == EntryKind::Folder) == step.found.is_folder
+                        && step
+                            .expected
+                            .is_none_or(|expected| expected == (entry.kind, entry.modified)) => {}
                 _ => return Err(Error::Changed),
             }
         }

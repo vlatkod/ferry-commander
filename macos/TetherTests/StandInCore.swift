@@ -113,10 +113,13 @@ final class StandInCore: PhoneCore {
     var changeErrors: [String: any Error] = [:]
     /// Runs while the phone makes a change.
     var whileChanging: @MainActor (String) -> Void = { _ in }
+    /// How long a change takes after that.
+    var changeDelay: Duration?
 
-    private func change(_ change: String, _ name: String) throws {
+    private func change(_ change: String, _ name: String) async throws {
         changes.append(change)
         whileChanging(name)
+        if let changeDelay { try await Task.sleep(for: changeDelay) }
         if let error = changeErrors[name] { throw error }
     }
 
@@ -128,9 +131,15 @@ final class StandInCore: PhoneCore {
         try await change("rename \(folder.path.text()) \(item) \(name)", name)
     }
 
-    nonisolated func delete(_ item: String, in folder: PhoneFolder) async throws {
-        try await change("delete \(folder.path.text()) \(item)", item)
+    /// How often a connection for deleting was asked for.
+    private(set) var deleters = 0
+
+    nonisolated func deleter(in folder: PhoneFolder) async throws -> Deleter {
+        await noteDeleter()
+        return { [weak self] entry in try await self?.change("delete \(folder.path.text()) \(entry.name)", entry.name) }
     }
+
+    private func noteDeleter() { deleters += 1 }
 
     nonisolated func close(_ id: DeviceId) async throws {
         try await noteClosed(id)

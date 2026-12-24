@@ -12,8 +12,8 @@ use std::sync::Arc;
 use futures_executor::block_on;
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, rekey_virtual_object};
 use tether_core::{
-    Abilities, ChangeError, DeviceManager, DevicePath, Error, NameError, Session, StorageId,
-    register_virtual_device, unregister_virtual_device,
+    Abilities, ChangeError, DateTime, DeviceManager, DevicePath, EntryKind, Error, NameError,
+    Session, StorageId, register_virtual_device, unregister_virtual_device,
 };
 
 /// Every file and folder below `root`, with the contents of the files.
@@ -309,6 +309,43 @@ fn deletes_files_and_folders() {
 
             session.delete(storage, &path("/A")).await.unwrap();
             assert_eq!(phone.files(), ["B/", "B/A.TXT=other"]);
+        },
+    );
+}
+
+#[test]
+fn deletes_only_what_was_seen() {
+    with_phone(
+        "tether-delete-seen",
+        |_| {},
+        async |phone| {
+            let session = &phone.session;
+            let (storage, file) = (phone.storage, path("/A/a.txt"));
+            let before = phone.files();
+            let mut listing = session.list(storage, &path("/A")).await.unwrap();
+            let mut seen = None;
+            while let Some(entries) = listing.next_page().await.unwrap() {
+                seen = seen.or(entries.into_iter().find(|entry| entry.name == "a.txt"));
+            }
+            let seen = seen.unwrap();
+            let EntryKind::File { size } = seen.kind else {
+                panic!("a.txt is a folder");
+            };
+            let changed_since = Err(ChangeError::Failed(Error::Changed));
+            let date = Some(DateTime::new((1999, 1, 2), (3, 4, 5), None));
+            let larger = EntryKind::File { size: size + 1 };
+            for (kind, modified) in [
+                (larger, seen.modified),
+                (seen.kind, date),
+                (EntryKind::Folder, seen.modified),
+            ] {
+                let result = session.delete_seen(storage, &file, kind, modified).await;
+                assert_eq!(result, changed_since);
+                assert_eq!(phone.files(), before);
+            }
+            let result = session.delete_seen(storage, &file, seen.kind, seen.modified);
+            result.await.unwrap();
+            assert_eq!(phone.files(), changed(&["A/a.txt=a"], &[]));
         },
     );
 }
