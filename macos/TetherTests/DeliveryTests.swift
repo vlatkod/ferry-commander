@@ -74,6 +74,15 @@ struct DeliveryTests {
         #expect(try read(place) == "mine" && read(source) == "photo")
     }
 
+    @Test("A full or locked disk is recognized, whoever reports it")
+    func reasons() {
+        #expect(DeliveryProblem(POSIXError(.ENOSPC)).known == .full)
+        #expect(DeliveryProblem(CocoaError(.fileWriteOutOfSpace)).known == .full)
+        #expect(DeliveryProblem(POSIXError(.EROFS)).known == .readOnly)
+        #expect(DeliveryProblem(CocoaError(.fileWriteVolumeReadOnly)).known == .readOnly)
+        #expect(DeliveryProblem(CocoaError(.fileWriteUnknown)).known == nil)
+    }
+
     @Test("Before quitting, all deliveries are stopped and over, and no new one begins")
     func ending() async throws {
         let steps = OSAllocatedUnfairLock(initialState: [String]())

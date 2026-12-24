@@ -300,7 +300,7 @@ final class CopyStarterTests {
         #expect(!FileManager.default.fileExists(atPath: place.path(percentEncoded: false)))
     }
 
-    @Test("Quitting asks because of the last step, and then stops it before anything else ends")
+    @Test("Quitting asks because of the last step, and then stops it")
     func lastStepQuitting() async throws {
         let core = StandInCore()
         let step = step
@@ -327,6 +327,33 @@ final class CopyStarterTests {
         try await browser.shutDown()
         await #expect(throws: CocoaError(.userCancelled)) { try await dragging.value }
         #expect(!FileManager.default.fileExists(atPath: place.path(percentEncoded: false)))
+    }
+
+    @Test("A drive that hangs doesn't keep the phone from being told to stop, but quitting waits for it")
+    func hangingDrive() async throws {
+        let core = StandInCore()
+        let isHanging = OSAllocatedUnfairLock(initialState: true)
+        let (begun, begin) = AsyncStream<Void>.makeStream()
+        let deliveries = Deliveries { _, _, _ in
+            begin.finish()
+            while isHanging.withLock({ $0 }) { usleep(100) }
+        }
+        let browser = BrowserModel(core: core, defaults: files.defaults, deliveries: deliveries, announce: { _ in })
+        let dragging = Task { try await offMain { try deliveries.run(Delivery(), from: "", to: "") } }
+        for await _ in begun {}
+        let isOver = OSAllocatedUnfairLock(initialState: false)
+        let quitting = Task { [shutDown = browser.shutDown] in
+            try await shutDown()
+            #expect(!isHanging.withLock { $0 })
+            isOver.withLock { $0 = true }
+        }
+        // Whatever happens, the thread must not hang for ever.
+        defer { isHanging.withLock { $0 = false } }
+        try await waitUntil { core.hasShutDown.withLock { $0 } }
+        #expect(!isOver.withLock { $0 })
+        isHanging.withLock { $0 = false }
+        try await quitting.value
+        try await dragging.value
     }
 
     @Test("What was dragged before the app quit is canceled, and never tried again")

@@ -50,8 +50,10 @@ final class BrowserModel {
         }
         copies = CopyStarter(transfers: transfers, access: access, chooser: chooser, deliveries: deliveries)
         shutDown = {
-            await deliveries.end()
+            // At the same time: a slow drive must not keep the phone from being told to stop.
+            async let ended: Void = deliveries.end()
             try await core.shutDown()
+            await ended
         }
         preferences = BrowsePreferences(defaults: defaults)
         shortcuts = ShortcutFinder(devices: devices)

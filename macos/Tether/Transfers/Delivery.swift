@@ -11,10 +11,10 @@ struct DeliveryProblem: Error, Equatable {
     let known: TransferError?
 
     init(_ error: any Error) {
-        known = switch (error as? POSIXError)?.code {
-        case .ENOSPC, .EDQUOT: .full
-        case .EEXIST, .ENOTEMPTY: .nameTaken
-        case .EROFS: .readOnly
+        known = switch error {
+        case POSIXError.ENOSPC, POSIXError.EDQUOT, CocoaError.fileWriteOutOfSpace: .full
+        case POSIXError.EEXIST, POSIXError.ENOTEMPTY: .nameTaken
+        case POSIXError.EROFS, CocoaError.fileWriteVolumeReadOnly: .readOnly
         default: nil
         }
     }

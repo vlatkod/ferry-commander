@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import Foundation
+import os
 import Testing
 
 /// Stands in for the Rust core. Tests decide which phones there are and when a page of a
@@ -115,7 +116,8 @@ final class StandInCore: PhoneCore {
         if let closeError { throw closeError }
     }
 
-    nonisolated func shutDown() async throws {}
+    nonisolated let hasShutDown = OSAllocatedUnfairLock(initialState: false)
+    nonisolated func shutDown() async throws { hasShutDown.withLock { $0 = true } }
 
     nonisolated func openQueue(in folder: String, folders _: any MacFolders) async throws -> any TransferQueue {
         try await openStandIn(folder)
