@@ -248,12 +248,28 @@ struct TransferRow: View {
 
     @ViewBuilder
     private func detailList(_ wording: TransferWording, _ transfer: Transfer) -> some View {
-        DisclosureGroup(isExpanded: Binding(
-            get: { details != nil },
-            set: { details = $0 ? actions.transfers.details(item).map(wording.lines) ?? [] : nil }
-        )) {
+        // Not a `DisclosureGroup`: a list would make rows of their own out of the lines.
+        Button {
+            details = details == nil ? actions.transfers.details(item).map(wording.lines) ?? [] : nil
+        } label: {
+            Label {
+                Text("Details", bundle: #bundle, comment: "Opens a list of the files that weren’t copied or moved completely.")
+            } icon: {
+                Image(systemName: details == nil ? "chevron.forward" : "chevron.down")
+                    .imageScale(.small)
+            }
+            .font(.callout)
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(details == nil
+            ? Text("Collapsed", bundle: #bundle, comment: "Spoken by VoiceOver for the button “Details”.")
+            : Text("Expanded", bundle: #bundle, comment: "Spoken by VoiceOver for the button “Details”. It means that the details are shown."))
+        .padding(.leading, 30)
+        // The lines are from one moment. After “Retry” they would be wrong.
+        .onChange(of: count(transfer)) { details = nil }
+        if let details {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array((details ?? []).prefix(Self.shownDetails).enumerated()), id: \.offset) { _, line in
+                ForEach(Array(details.prefix(Self.shownDetails).enumerated()), id: \.offset) { _, line in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: line.path)
                             .lineLimit(2)
@@ -265,7 +281,7 @@ struct TransferRow: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                let more = count(transfer) - min(details?.count ?? 0, Self.shownDetails)
+                let more = count(transfer) - min(details.count, Self.shownDetails)
                 if more > 0 {
                     Text("and \(more) more", bundle: #bundle, comment: "Below a list of files that isn’t complete.")
                         .foregroundStyle(.secondary)
@@ -274,13 +290,8 @@ struct TransferRow: View {
             .font(.callout)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
-        } label: {
-            Text("Details", bundle: #bundle, comment: "Opens a list of the files that weren’t copied or moved completely.")
-                .font(.callout)
+            .padding(.leading, 30)
         }
-        .padding(.leading, 30)
-        // The lines are from one moment. After “Retry” they would be wrong.
-        .onChange(of: count(transfer)) { details = nil }
     }
 
     private func count(_ transfer: Transfer) -> Int {

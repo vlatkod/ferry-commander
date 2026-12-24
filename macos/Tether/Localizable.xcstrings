@@ -1,20 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ already exists in %@" : {
-      "comment" : "Title of the conflict dialog. The variables are the names of a file and a folder.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ already exists in %2$@"
-          }
-        }
-      }
-    },
-    "%@ couldn’t be copied completely" : {
-      "comment" : "Spoken by VoiceOver when a transfer has failed. The variable is the name of a file or folder."
-    },
     "%@ couldn’t be ejected" : {
       "comment" : "Title of a message. The variable is the name of a phone."
     },
@@ -23,9 +9,6 @@
     },
     "%@ is in use by another app" : {
       "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
-    },
-    "%@ may have been copied before" : {
-      "comment" : "Title of a dialog. The variable is the name of a file or folder."
     },
     "%@ of %@" : {
       "comment" : "Progress of a transfer. The variables are sizes.",
@@ -59,9 +42,6 @@
           }
         }
       }
-    },
-    "%@ was copied" : {
-      "comment" : "Spoken by VoiceOver when a transfer is done. The variable is the name of a file or folder."
     },
     "%@ was disconnected" : {
       "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
@@ -103,7 +83,7 @@
         }
       }
     },
-    "%lld files already exist in %@" : {
+    "%lld files already exist in “%@”" : {
       "comment" : "Title of the conflict dialog. The variable is the name of a folder.",
       "localizations" : {
         "en" : {
@@ -112,13 +92,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%1$lld file already exists in %2$@"
+                  "value" : "%1$lld file already exists in “%2$@”"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%1$lld files already exist in %2$@"
+                  "value" : "%1$lld files already exist in “%2$@”"
                 }
               }
             }
@@ -398,6 +378,9 @@
     "Clear Search" : {
       "comment" : "Button that empties the search field, so that all files are shown again."
     },
+    "Collapsed" : {
+      "comment" : "Spoken by VoiceOver for the button “Details”."
+    },
     "Connect it again to continue in the same folder." : {
       "comment" : "Below “… was disconnected”. “It” is the phone."
     },
@@ -448,9 +431,6 @@
     "Copy to Mac…" : {
       "comment" : "Menu command. It asks for a folder and copies the selected files from the phone."
     },
-    "Copying %@" : {
-      "comment" : "Spoken by VoiceOver when a transfer starts. The variable is the name of a file or folder."
-    },
     "Copying %lld items" : {
       "comment" : "Spoken by VoiceOver when several transfers start.",
       "localizations" : {
@@ -473,6 +453,9 @@
           }
         }
       }
+    },
+    "Copying “%@”" : {
+      "comment" : "Spoken by VoiceOver when a transfer starts. The variable is the name of a file or folder."
     },
     "Date Modified" : {
       "comment" : "Column of the file list."
@@ -515,6 +498,9 @@
     },
     "Enclosing Folder" : {
       "comment" : "Menu command that opens the folder that the current one is in."
+    },
+    "Expanded" : {
+      "comment" : "Spoken by VoiceOver for the button “Details”. It means that the details are shown."
     },
     "Favorites" : {
       "comment" : "Heading in the sidebar above folders such as Camera."
@@ -845,13 +831,13 @@
     "The file that was replaced. It is still on the phone, perhaps under another name." : {
       "comment" : "About a file that a transfer has left behind."
     },
-    "The first one is %@. Your answer is for all %lld files." : {
+    "The first one is “%@”. Your answer is for all %lld files." : {
       "comment" : "Text of the conflict dialog, if it is about several files. The first variable is the name of a file.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "The first one is %1$@. Your answer is for all %2$lld files."
+            "value" : "The first one is “%1$@”. Your answer is for all %2$lld files."
           }
         }
       }
@@ -1009,7 +995,7 @@
     "You can unplug it now. To use it again, plug it back in." : {
       "comment" : "Below “… was ejected”. “It” is the phone."
     },
-    "You chose a different folder. These files need %@. To use another folder, start a new copy." : {
+    "You chose a different folder. These files need “%@”. To use another folder, start a new copy." : {
       "comment" : "Text of the message “Nothing was copied”. The variable is the name of a folder."
     },
     "and %lld more" : {
@@ -1030,8 +1016,28 @@
     "macOS only lets Tether open the folders you choose." : {
       "comment" : "Why a folder can’t be opened. “Tether” is the app’s name."
     },
+    "“%@” already exists in “%@”" : {
+      "comment" : "Title of the conflict dialog. The variables are the names of a file and a folder.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” already exists in “%2$@”"
+          }
+        }
+      }
+    },
+    "“%@” couldn’t be copied completely" : {
+      "comment" : "Spoken by VoiceOver when a transfer has failed. The variable is the name of a file or folder."
+    },
     "“%@” is not connected. Connect it, or choose another folder." : {
       "comment" : "Why a folder can’t be used. The variable is the name of an external drive or a network drive."
+    },
+    "“%@” may have been copied before" : {
+      "comment" : "Title of a dialog. The variable is the name of a file or folder."
+    },
+    "“%@” was copied" : {
+      "comment" : "Spoken by VoiceOver when a transfer is done. The variable is the name of a file or folder."
     }
   },
   "version" : "1.0"

@@ -246,7 +246,7 @@ struct TransferWording {
     static func otherFolder(_ path: String) -> CopyStarter.Problem {
         let name = PathNames.split(path).last ?? "/"
         return CopyStarter.Problem(title: notCopiedTitle, text: String(
-            localized: "You chose a different folder. These files need \(SafeText.quoted(name)). To use another folder, start a new copy.",
+            localized: "You chose a different folder. These files need “\(SafeText.quoted(name))”. To use another folder, start a new copy.",
             bundle: #bundle, comment: "Text of the message “Nothing was copied”. The variable is the name of a folder."
         ))
     }
@@ -327,18 +327,18 @@ struct TransferWording {
         let files = conflict.files(all: all)
         if conflict.isEarlierCopyMissing {
             return String(
-                localized: "\(SafeText.quoted(conflict.name)) may have been copied before", bundle: #bundle,
+                localized: "“\(SafeText.quoted(conflict.name))” may have been copied before", bundle: #bundle,
                 comment: "Title of a dialog. The variable is the name of a file or folder."
             )
         }
         if files == 1 {
             return String(
-                localized: "\(SafeText.quoted(conflict.firstFile ?? conflict.name)) already exists in \(SafeText.quoted(conflict.folder))",
+                localized: "“\(SafeText.quoted(conflict.firstFile ?? conflict.name))” already exists in “\(SafeText.quoted(conflict.folder))”",
                 bundle: #bundle, comment: "Title of the conflict dialog. The variables are the names of a file and a folder."
             )
         }
         return String(
-            localized: "\(Int(clamping: files)) files already exist in \(SafeText.quoted(conflict.folder))",
+            localized: "\(Int(clamping: files)) files already exist in “\(SafeText.quoted(conflict.folder))”",
             bundle: #bundle, comment: "Title of the conflict dialog. The variable is the name of a folder."
         )
     }
@@ -358,7 +358,7 @@ struct TransferWording {
             )
         }
         return String(
-            localized: "The first one is \(SafeText.quoted(conflict.firstFile ?? conflict.name)). Your answer is for all \(Int(clamping: files)) files.",
+            localized: "The first one is “\(SafeText.quoted(conflict.firstFile ?? conflict.name))”. Your answer is for all \(Int(clamping: files)) files.",
             bundle: #bundle, comment: "Text of the conflict dialog, if it is about several files. The first variable is the name of a file."
         )
     }
@@ -369,14 +369,14 @@ struct TransferWording {
         switch news {
         case .started(let item, let count):
             count == 1
-                ? String(localized: "Copying \(SafeText.quoted(item.name))", bundle: #bundle, comment: "Spoken by VoiceOver when a transfer starts. The variable is the name of a file or folder.")
+                ? String(localized: "Copying “\(SafeText.quoted(item.name))”", bundle: #bundle, comment: "Spoken by VoiceOver when a transfer starts. The variable is the name of a file or folder.")
                 : String(localized: "Copying \(count) items", bundle: #bundle, comment: "Spoken by VoiceOver when several transfers start.")
         case .asks(let conflict):
             title(conflict, all: false)
         case .finished(let item, 1, failed: 0):
-            String(localized: "\(SafeText.quoted(item.name)) was copied", bundle: #bundle, comment: "Spoken by VoiceOver when a transfer is done. The variable is the name of a file or folder.")
+            String(localized: "“\(SafeText.quoted(item.name))” was copied", bundle: #bundle, comment: "Spoken by VoiceOver when a transfer is done. The variable is the name of a file or folder.")
         case .finished(let item, 1, _):
-            String(localized: "\(SafeText.quoted(item.name)) couldn’t be copied completely", bundle: #bundle, comment: "Spoken by VoiceOver when a transfer has failed. The variable is the name of a file or folder.")
+            String(localized: "“\(SafeText.quoted(item.name))” couldn’t be copied completely", bundle: #bundle, comment: "Spoken by VoiceOver when a transfer has failed. The variable is the name of a file or folder.")
         case .finished(_, let count, failed: 0):
             String(localized: "\(count) items were copied", bundle: #bundle, comment: "Spoken by VoiceOver when several transfers are done.")
         case .finished(_, let count, let failed):

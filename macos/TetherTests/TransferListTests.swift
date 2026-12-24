@@ -187,7 +187,7 @@ final class TransferListTests {
         try await send([transfer(4, .canceled)])
         #expect(spoken.count == 3)
         try await send([transfer(5, .asking, name: "y", question: 1)])
-        #expect(spoken.last == "\(SafeText.quoted("y")) already exists in \(SafeText.quoted("Pictures"))")
+        #expect(spoken.last == "“\(SafeText.quoted("y"))” already exists in “\(SafeText.quoted("Pictures"))”")
     }
 
     @Test("The folder on the phone is read again once files have come into it")
