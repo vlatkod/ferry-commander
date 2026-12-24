@@ -219,6 +219,24 @@ fn the_format_stays_the_same() {
 }
 
 #[test]
+fn nothing_is_written_that_could_not_be_read_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut journal, _) = open(folder.path()).unwrap();
+    journal.rewrite([transfer(1, "/a")].into_iter()).unwrap();
+    let size = fs::metadata(folder.path().join(NAME)).unwrap().len();
+    assert!(journal.has_room());
+    journal.max_size = 2 * size - 1;
+    assert!(!journal.has_room());
+    let too_large = Some(Errno::FBIG);
+    assert_eq!(journal.append(&[transfer(2, "/a")], true).err(), too_large);
+    let all = (1..=3).map(|id| transfer(id, "/a"));
+    assert_eq!(journal.rewrite(all).err(), too_large);
+    drop(journal);
+    let (_, loaded) = open(folder.path()).unwrap();
+    assert_eq!((ids(&loaded.records), loaded.damaged), (vec![1], None));
+}
+
+#[test]
 fn a_file_that_has_grown_is_written_anew() {
     let folder = tempfile::tempdir().unwrap();
     let (mut journal, _) = open(folder.path()).unwrap();

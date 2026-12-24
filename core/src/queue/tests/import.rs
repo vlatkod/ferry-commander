@@ -156,7 +156,7 @@ fn a_cleared_list_or_a_restart_changes_nothing() {
 #[test]
 fn a_photo_is_remembered_later_if_that_does_not_work_at_once() {
     let world = World::new();
-    world.put_photos(1..=2);
+    world.put_photos(1..=5);
     let queue = world.open();
     // A folder can't be opened as the file.
     let path = world.history().path();
@@ -175,17 +175,17 @@ fn a_photo_is_remembered_later_if_that_does_not_work_at_once() {
     fs::remove_dir(&path).unwrap();
     // The queue knows, although the history doesn't.
     let plan = world.find(&queue);
-    assert_eq!((names(&plan), plan.waiting()), (vec![], 2));
+    assert_eq!((names(&plan), plan.waiting()), (vec![], 5));
     queue.end();
     let queue = world.open();
     let place = Place::new(&id(0), Some(&"Fake".into()), &storage());
-    let photos = [1, 2].map(|number| {
+    let photos = [1, 2, 3, 4, 5].map(|number| {
         let path = format!("/DCIM/Camera/{number:02}.jpg");
         Photo::new(path, contents(number).len() as u64, Some(day(number)))
     });
     let photos = photos.map(|photo| (&place, photo));
     let start = Instant::now();
-    while world.history().contains(&photos).unwrap().0 != [true, true] {
+    while world.history().contains(&photos).unwrap().0 != [true; 5] {
         assert!(start.elapsed() < LIMIT);
         thread::yield_now();
     }
@@ -194,6 +194,55 @@ fn a_photo_is_remembered_later_if_that_does_not_work_at_once() {
     world.open().end();
     let file = fs::read_to_string(world.queue_file()).unwrap();
     assert!(!file.contains(".jpg"), "{file}");
+}
+
+#[test]
+fn an_import_that_is_too_large_for_the_file_is_refused() {
+    let world = World::new();
+    world.put_photos(1..=9);
+    let queue = world.open();
+    world.source.remove(&id(0));
+    let plan = world.find(&queue);
+    queue.0.board().limit_file(5_000);
+    let import = world.options();
+    assert_eq!(queue.import(&plan, &import), Err(AddError::NotSaved));
+    assert_eq!(names(&world.find(&queue)).len(), 9);
+    queue.end();
+    let queue = world.open();
+    assert_eq!(queue.damaged_file(), None);
+    assert_eq!(world.find(&queue).waiting(), 0);
+    queue.import(&plan, &import).unwrap();
+    queue.end();
+}
+
+/// The card can have a photo with the same path, size and date as the phone.
+#[test]
+fn a_photo_on_another_storage_is_not_waiting() {
+    let world = World::new();
+    world.put_photos(1..=1);
+    let queue = world.open();
+    world.source.remove(&id(0));
+    let plan = world.find(&queue);
+    queue.import(&plan, &world.options()).unwrap();
+    let waiting = queue.0.board().waiting_imports(&id(0));
+    let item = &plan.items()[0];
+    assert!(waiting.contains(&storage(), item));
+    let name = "SD card".into();
+    let others = [
+        Storage { name, ..storage() },
+        Storage {
+            removable: true,
+            ..storage()
+        },
+        Storage {
+            capacity: 3,
+            ..storage()
+        },
+    ];
+    for other in others {
+        assert!(!waiting.contains(&other, item), "{other:?}");
+    }
+    queue.end();
 }
 
 #[test]
@@ -466,7 +515,9 @@ impl Run {
         drop(state);
         let copies = self.world.mac_files();
         if let Some(old) = old
-            && !copies.values().any(|copy| *copy == old)
+            && !copies
+                .iter()
+                .any(|(path, copy)| !path.contains(".tether-") && *copy == old)
         {
             self.expected.remove(&old);
         }

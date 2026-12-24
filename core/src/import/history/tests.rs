@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use crate::StorageId;
+use crate::mac_folder::faults;
 use crate::steps::Hooks;
 
 const DATE: DateTime = DateTime {
@@ -267,14 +268,21 @@ fn a_much_newer_file_is_not_touched() {
 
 #[test]
 fn several_apps_can_add_photos_at_the_same_time() {
-    let folder = tempfile::tempdir().unwrap();
-    // It is damaged too, so one of them replaces it while the others wait.
-    ImportHistory::new(folder.path()).check_writable().unwrap();
-    let path = ImportHistory::new(folder.path()).path();
-    fs::write(path, "damaged\ndamaged\n").unwrap();
+    for is_damaged in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        if is_damaged {
+            // One of them replaces it while the others wait.
+            let history = ImportHistory::new(folder.path());
+            history.check_writable().unwrap();
+            fs::write(history.path(), "damaged\ndamaged\n").unwrap();
+        }
+        add_at_the_same_time(folder.path());
+    }
+}
+
+fn add_at_the_same_time(folder: &Path) {
     thread::scope(|scope| {
         for app in 0..4 {
-            let folder = folder.path();
             scope.spawn(move || {
                 let history = ImportHistory::new(folder);
                 for number in 0..25 {
@@ -286,8 +294,8 @@ fn several_apps_can_add_photos_at_the_same_time() {
         }
     });
     let all: Vec<_> = (0..85).collect();
-    assert_eq!(try_known(folder.path(), 100), Ok((all, false)));
-    let text = fs::read_to_string(ImportHistory::new(folder.path()).path()).unwrap();
+    assert_eq!(try_known(folder, 100), Ok((all, false)));
+    let text = fs::read_to_string(ImportHistory::new(folder).path()).unwrap();
     assert_eq!(text.lines().count(), 85);
 }
 
@@ -311,6 +319,84 @@ fn nothing_is_added_to_a_file_that_was_replaced() {
     history.add(&phone(), &photo(1)).unwrap();
     Hooks::default().install();
     assert_eq!(known(folder.path(), 2), [0, 1]);
+}
+
+/// Several apps create the folder and the file at the same moment, again and again.
+#[test]
+fn several_apps_can_start_a_history_at_the_same_time() {
+    for _ in 0..200 {
+        let folder = tempfile::tempdir().unwrap();
+        let start = std::sync::Barrier::new(4);
+        thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    let history = ImportHistory::new(folder.path());
+                    start.wait();
+                    history.check_writable().unwrap();
+                });
+            }
+        });
+    }
+}
+
+#[test]
+fn many_photos_need_only_one_flush() {
+    let (folder, history) = history(1);
+    let photos: Vec<_> = (0..50).map(photo).collect();
+    let place = phone();
+    // The same one twice, too.
+    let all: Vec<_> = photos.iter().chain(&photos).map(|p| (&place, p)).collect();
+    faults::FAIL_FLUSH.set(Some((1, Errno::NOSPC)));
+    history.add_all(&all).unwrap();
+    assert!(faults::FAIL_FLUSH.take().is_some());
+    assert_eq!(known(folder.path(), 50).len(), 50);
+    let text = fs::read_to_string(history.path()).unwrap();
+    assert_eq!(text.lines().count(), 50);
+}
+
+/// The running app has read the photos before their lines were damaged.
+#[test]
+fn a_repair_keeps_what_was_readable_before() {
+    let (folder, history) = history(4);
+    let mut bytes = fs::read(history.path()).unwrap();
+    bytes[60] ^= 1;
+    // So that it is noticed.
+    bytes.extend(b"damaged\ndamaged\n");
+    fs::write(history.path(), bytes).unwrap();
+    assert_eq!(try_known(folder.path(), 4), Ok((vec![1, 2, 3], true)));
+    history.add(&phone(), &photo(4)).unwrap();
+    let all = vec![0, 1, 2, 3, 4];
+    assert_eq!(try_known(folder.path(), 5), Ok((all, false)));
+    let text = fs::read_to_string(history.path()).unwrap();
+    assert_eq!(text.lines().count(), 5);
+}
+
+/// Another app may open the new file as soon as it has its name.
+#[test]
+fn a_repaired_file_is_locked_from_the_start() {
+    let (_folder, history) = history(1);
+    let mut file = fs::File::options()
+        .append(true)
+        .open(history.path())
+        .unwrap();
+    file.write_all(b"damaged\ndamaged\n").unwrap();
+    let is_locked = Arc::new(AtomicBool::new(false));
+    let (path, locked) = (history.path(), Arc::clone(&is_locked));
+    let hooks = Hooks {
+        on_step: Some(Arc::new(move |step| {
+            if step == "about to remember a photo" {
+                let lock = fs::File::open(&path).unwrap().try_lock();
+                let is_locked = matches!(lock, Err(TryLockError::WouldBlock));
+                locked.store(is_locked, Ordering::SeqCst);
+            }
+        })),
+        ..Hooks::default()
+    };
+    hooks.install();
+    history.add(&phone(), &photo(1)).unwrap();
+    Hooks::default().install();
+    assert!(aside(&history).exists());
+    assert!(is_locked.load(Ordering::SeqCst));
 }
 
 /// Takes a picture at each step of adding a photo, and then goes on from there.
@@ -374,7 +460,7 @@ fn a_full_disk_adds_nothing() {
     is_full.store(false, Ordering::SeqCst);
 
     // Only noticed at the end.
-    crate::mac_folder::faults::FAIL_FLUSH.set(Some((0, Errno::NOSPC)));
+    faults::FAIL_FLUSH.set(Some((0, Errno::NOSPC)));
     assert!(history.add(&phone(), &photo(1)).is_err());
     assert_eq!(known(folder.path(), 2), [0]);
     history.add(&phone(), &photo(1)).unwrap();

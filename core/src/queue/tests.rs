@@ -354,7 +354,11 @@ fn read_folder(folder: &Path, path: &str, files: &mut BTreeMap<String, Vec<u8>>)
         if entry.file_type().unwrap().is_dir() {
             read_folder(&entry.path(), &format!("{path}/"), files);
         } else {
-            files.insert(path, fs::read(entry.path()).unwrap());
+            match fs::read(entry.path()) {
+                Ok(contents) => drop(files.insert(path, contents)),
+                // An unfinished copy has just got its name.
+                Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::NotFound),
+            }
         }
     }
 }

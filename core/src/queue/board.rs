@@ -322,6 +322,29 @@ impl Entry {
         import.is_some_and(|import| !import.is_remembered) && !self.files.is_empty()
     }
 
+    fn unremembered(&self) -> Option<Unremembered> {
+        if !self.is_unremembered() {
+            return None;
+        }
+        let Saved {
+            id,
+            device,
+            device_name,
+            storage,
+            ..
+        } = &self.saved;
+        // What was copied counts, not what was there when it was added.
+        let photos = self.files.values().filter_map(|file| {
+            let file = &file.original;
+            Photo::new(file.path.clone(), file.size, file.stamp.device())
+        });
+        Some(Unremembered {
+            id: *id,
+            place: Place::new(device, device_name.as_ref(), storage),
+            photos: photos.collect(),
+        })
+    }
+
     /// The photo that it is about to import, by its path, size and date.
     fn waiting_import(&self) -> Option<(String, u64, Option<DateTime>)> {
         self.saved.import.as_ref()?;
@@ -574,11 +597,42 @@ impl Board {
             return false;
         };
         let is_added = !journal.wants_rewrite() && journal.append(records, is_flushed).is_ok();
-        let is_saved = is_added || journal.rewrite(self.records()).is_ok();
         self.journal = Some(journal);
+        if !is_added {
+            return self.rewrite();
+        }
+        self.set_saved(true);
+        true
+    }
+
+    /// Writes the file anew. Returns whether that worked.
+    fn rewrite(&mut self) -> bool {
+        let Some(mut journal) = self.journal.take() else {
+            return false;
+        };
+        let is_saved = journal.rewrite(self.records()).is_ok();
+        self.journal = Some(journal);
+        self.set_saved(is_saved);
+        is_saved
+    }
+
+    fn set_saved(&mut self, is_saved: bool) {
         self.is_changed |= self.is_unsaved == is_saved;
         self.is_unsaved = !is_saved;
-        is_saved
+    }
+
+    #[cfg(test)]
+    pub(super) fn limit_file(&mut self, size: u64) {
+        if let Some(journal) = &mut self.journal {
+            journal.max_size = size;
+        }
+    }
+
+    /// Whether the file has room for what will be noted about all transfers.
+    fn has_room(&mut self) -> bool {
+        let has_room = |board: &Self| board.journal.as_ref().is_some_and(Journal::has_room);
+        // Written anew, it can be much smaller.
+        has_room(self) || self.rewrite() && has_room(self)
     }
 
     fn save_entries(&mut self, ids: &[u64]) {
@@ -787,26 +841,18 @@ impl Board {
         self.add_all(operations, Some(&import.into)).map(|()| ids)
     }
 
-    /// The photos that have to be added to the import history.
-    pub(super) fn unremembered(&self) -> Vec<(u64, Place, Vec<Photo>)> {
-        let entries = self.entries.iter();
-        let entries = entries.filter(|(_, entry)| entry.is_unremembered());
-        let photos = entries.map(|(id, entry)| {
-            let Saved {
-                device,
-                device_name,
-                storage,
-                ..
-            } = &entry.saved;
-            // What was copied counts, not what was there when it was added.
-            let photos = entry.files.values().filter_map(|file| {
-                let file = &file.original;
-                Photo::new(file.path.clone(), file.size, file.stamp.device())
-            });
-            let place = Place::new(device, device_name.as_ref(), storage);
-            (*id, place, photos.collect())
-        });
-        photos.collect()
+    /// What has to be added to the import history for a transfer.
+    pub(super) fn unremembered(&self, id: u64) -> Option<Unremembered> {
+        self.entries.get(&id)?.unremembered()
+    }
+
+    /// The first ones for which something has to be added to the import history.
+    pub(super) fn all_unremembered(&self, limit: usize) -> Vec<Unremembered> {
+        let entries = self.entries.values();
+        entries
+            .filter_map(Entry::unremembered)
+            .take(limit)
+            .collect()
     }
 
     pub(super) fn set_remembered(&mut self, ids: &[u64]) {
@@ -816,10 +862,12 @@ impl Board {
                 import.is_remembered = true;
             }
         }
-        if !ids.is_empty() {
-            self.save_entries(ids);
-            self.forget_if_over();
-        }
+        let entries = ids.iter().filter_map(|id| self.entries.get(id));
+        let records: Vec<_> = entries.map(Entry::record).collect();
+        // Not worth waiting for the disk: if this is lost, the photos are found in the
+        // history the next time.
+        self.save(&records, false);
+        self.forget_if_over();
     }
 
     /// Adds all of these or none. `import` is the folder that the user has chosen, if they
@@ -855,8 +903,12 @@ impl Board {
         let ids = first..self.next_id;
         let entries = self.entries.range(ids.clone());
         let records: Vec<_> = entries.map(|(_, entry)| entry.record()).collect();
-        if !self.save(&records, true) {
+        let is_saved = self.save(&records, true);
+        if !is_saved || !self.has_room() {
             self.entries.retain(|id, _| !ids.contains(id));
+            if is_saved {
+                self.rewrite();
+            }
             return Err(AddError::NotSaved);
         }
         for id in ids {
@@ -1646,6 +1698,14 @@ fn is_complete(route: &Route, has_copied: impl Fn(&str) -> bool) -> bool {
             name.is_some_and(has_copied)
         }
     }
+}
+
+/// A transfer that has imported something that isn't in the history yet.
+pub(super) struct Unremembered {
+    pub(super) id: u64,
+    pub(super) place: Place,
+    /// Empty if the phone gives no date.
+    pub(super) photos: Vec<Photo>,
 }
 
 /// Photos by path, size and date, and the storages that they are on.

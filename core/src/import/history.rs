@@ -392,24 +392,35 @@ impl ImportHistory {
     /// Remembers a photo. **Only for one whose copy was checked.** It is on the disk when
     /// this returns.
     pub(crate) fn add(&self, place: &Place, photo: &Photo) -> Result<(), HistoryError> {
+        self.add_all(&[(place, photo)])
+    }
+
+    /// Like [`add`](Self::add), but waits only once for the disk. After an error, none of
+    /// them counts as remembered.
+    pub(crate) fn add_all(&self, photos: &[(&Place, &Photo)]) -> Result<(), HistoryError> {
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         let Some((mut file, folder)) = self.open(true)? else {
             return Err(Errno::NOENT.into());
         };
         known.update(&file)?;
-        if known.contains(place, photo) {
+        let is_new = |(place, photo): &&(&Place, &Photo)| !known.contains(place, photo);
+        let new: HashSet<_> = photos.iter().filter(is_new).copied().collect();
+        if new.is_empty() {
             return Ok(());
         }
         crate::steps::queue_disk()?;
         if known.is_damaged {
-            file = repair(&file, &folder)?;
+            file = repair(&file, &folder, &known)?;
             known.update(&file)?;
         }
-        let line = Line::new(place, photo).text()?;
+        let mut lines = String::new();
+        for (place, photo) in &new {
+            lines += &Line::new(place, photo).text()?;
+        }
         // What follows was cut off by a crash.
         file.set_len(known.len)?;
         step("about to remember a photo");
-        let added = file.write_all_at(line.as_bytes(), known.len);
+        let added = file.write_all_at(lines.as_bytes(), known.len);
         let added = added.map_err(HistoryError::from);
         if let Err(error) = added.and_then(|()| Ok(flush(&file)?)) {
             // So that nothing counts that was reported as failed.
@@ -421,25 +432,17 @@ impl ImportHistory {
             flush(&folder)?;
         }
         step("a photo is remembered");
-        known.len += line.len() as u64;
-        let photos = known.photos.entry(place.clone()).or_default();
-        photos.insert(photo.clone());
+        known.len += lines.len() as u64;
+        for (place, photo) in new {
+            let photos = known.photos.entry(place.clone()).or_default();
+            photos.insert(photo.clone());
+        }
         Ok(())
     }
 
     /// Opens and locks the file, and opens its folder. `None` if there is none and nothing
     /// is to be written.
     fn open(&self, writes: bool) -> Result<Option<(File, File)>, HistoryError> {
-        if writes {
-            let mut builder = DirBuilder::new();
-            builder.recursive(true).mode(0o700).create(&self.folder)?;
-        }
-        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
-        let folder = match rustix::fs::openat(CWD, &self.folder, flags, Mode::empty()) {
-            Ok(folder) => File::from(folder),
-            Err(Errno::NOENT) if !writes => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
         let mut flags = OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
         flags |= if writes {
             OFlags::RDWR | OFlags::CREATE
@@ -448,9 +451,18 @@ impl ImportHistory {
         };
         let begin = Instant::now();
         loop {
-            let file = match rustix::fs::openat(&folder, NAME, flags, PRIVATE) {
-                Ok(file) => File::from(file),
+            let opened = self.open_folder(writes).and_then(|folder| {
+                let file = rustix::fs::openat(&folder, NAME, flags, PRIVATE)?;
+                Ok((folder, File::from(file)))
+            });
+            let (folder, file) = match opened {
+                Ok(opened) => opened,
                 Err(Errno::NOENT) if !writes => return Ok(None),
+                // On APFS also if another app creates the file at this very moment.
+                Err(Errno::NOENT) if begin.elapsed() <= LOCK_LIMIT => {
+                    thread::sleep(LOCK_RETRY);
+                    continue;
+                }
                 Err(error) => return Err(error.into()),
             };
             let stat = rustix::fs::fstat(&file)?;
@@ -480,11 +492,23 @@ impl ImportHistory {
             thread::sleep(LOCK_RETRY);
         }
     }
+
+    fn open_folder(&self, writes: bool) -> Result<File, Errno> {
+        if writes {
+            let mut builder = DirBuilder::new();
+            let created = builder.recursive(true).mode(0o700).create(&self.folder);
+            created.map_err(|error| Errno::from_io_error(&error).unwrap_or(Errno::IO))?;
+        }
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        rustix::fs::openat(CWD, &self.folder, flags, Mode::empty()).map(File::from)
+    }
 }
 
 /// Puts everything readable from a damaged file into a new one, and keeps the damaged one
 /// under another name. Both are complete at every moment. The new one is locked too.
-fn repair(damaged: &File, folder: &File) -> Result<File, HistoryError> {
+///
+/// What is `known` was readable once, so it is added if its line isn't readable any more.
+fn repair(damaged: &File, folder: &File, known: &Known) -> Result<File, HistoryError> {
     let new = format!("{NAME}.new");
     // Left over from a crash. Whoever holds the lock may delete it.
     match rustix::fs::unlinkat(folder, &*new, AtFlags::empty()) {
@@ -501,6 +525,16 @@ fn repair(damaged: &File, folder: &File) -> Result<File, HistoryError> {
         }
         Ok(())
     })?;
+    writer.flush()?;
+    let mut readable = Known::default();
+    readable.update(&file)?;
+    for (place, photos) in &known.photos {
+        for photo in photos {
+            if !readable.contains(place, photo) {
+                writer.write_all(Line::new(place, photo).text()?.as_bytes())?;
+            }
+        }
+    }
     writer.flush()?;
     drop(writer);
     flush(&file)?;

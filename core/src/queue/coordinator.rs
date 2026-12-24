@@ -12,7 +12,7 @@ use std::task::{Context, Poll, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::board::Board;
+use super::board::{Board, Unremembered};
 use super::journal::Journal;
 use super::{FolderAccess, QueueApp, QueueError, QueueSnapshot, worker};
 use crate::import::ImportHistory;
@@ -30,6 +30,9 @@ pub(super) const REST: Duration = Duration::from_secs(1);
 
 /// How long to wait if nothing happens. Whatever does happen rings the alarm.
 const IDLE: Duration = Duration::from_mins(1);
+
+/// So many transfers are added to the import history at once. New ones begin in between.
+const REMEMBER: usize = if cfg!(test) { 2 } else { 500 };
 
 /// Where the queue learns about devices.
 pub(super) trait Source: Send + Sync {
@@ -106,23 +109,36 @@ impl Shared {
         result
     }
 
-    /// Adds the photos that were imported to the history. Returns `false` if that has to be
-    /// tried again.
-    pub(super) fn remember_photos(&self) -> bool {
-        let photos = self.board().unremembered();
-        let mut done = Vec::new();
-        let mut is_over = true;
-        // Not while the board is locked: another app can use the history.
-        for (id, place, photos) in photos {
-            let mut photos = photos.iter();
-            if !photos.all(|photo| self.history.add(&place, photo).is_ok()) {
-                is_over = false;
-                break;
-            }
-            done.push(id);
+    /// Adds the photo of a transfer to the history, if it was imported. If that doesn't work,
+    /// the coordinator tries it again.
+    pub(super) fn remember_photo(&self, id: u64) {
+        let photo = self.board().unremembered(id);
+        self.remember(photo.as_slice());
+    }
+
+    /// Adds photos that were imported to the history, but not all at once, because the
+    /// caller has other things to do. Returns whether there are more.
+    fn remember_some_photos(&self) -> bool {
+        let photos = self.board().all_unremembered(REMEMBER);
+        let is_full = photos.len() == REMEMBER;
+        self.remember(&photos) && is_full
+    }
+
+    fn remember(&self, photos: &[Unremembered]) -> bool {
+        if photos.is_empty() {
+            return true;
         }
-        self.board().set_remembered(&done);
-        is_over
+        let all = photos.iter().flat_map(|transfer| {
+            let photos = transfer.photos.iter();
+            photos.map(|photo| (&transfer.place, photo))
+        });
+        // Not while the board is locked: another app can use the history.
+        let is_added = self.history.add_all(&all.collect::<Vec<_>>()).is_ok();
+        if is_added {
+            let ids: Vec<_> = photos.iter().map(|transfer| transfer.id).collect();
+            self.board().set_remembered(&ids);
+        }
+        is_added
     }
 
     pub(super) fn stop(&self) {
@@ -223,8 +239,12 @@ fn run(shared: &Arc<Shared>) {
         }
 
         // Those from before a restart, and those for which it didn't work.
-        if remember_at <= Instant::now() && !shared.remember_photos() {
-            remember_at = Instant::now() + IDLE;
+        if remember_at <= Instant::now() {
+            if shared.remember_some_photos() {
+                shared.alarm.ring();
+            } else {
+                remember_at = Instant::now() + IDLE;
+            }
         }
 
         let rest = shared.board().wake(Instant::now());

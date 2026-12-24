@@ -149,7 +149,7 @@ impl Worker<'_> {
                 self.shared.board().finish(job.id, end, findings);
                 if job.import.is_some() {
                     // If it doesn't work, the coordinator tries it again.
-                    self.shared.remember_photos();
+                    self.shared.remember_photo(job.id);
                 }
             }
         }
