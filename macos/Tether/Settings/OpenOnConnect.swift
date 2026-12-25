@@ -39,7 +39,7 @@ final class OpenOnConnect {
     @ObservationIgnored private var known: Set<DeviceId>?
     private static let key = "opensOnConnect"
 
-    init(defaults: UserDefaults, item: any LoginItem = MacLoginItem()) {
+    init(defaults: UserDefaults, item: any LoginItem) {
         self.defaults = defaults
         self.item = item
         isOn = defaults.bool(forKey: Self.key)
@@ -48,7 +48,9 @@ final class OpenOnConnect {
 
     /// The user can also change it in the System Settings.
     func refresh() {
-        needsApproval = isOn && item.status != .enabled
+        needsApproval = isOn && item.status == .requiresApproval
+        // The user has removed it there. Nothing would start Tether.
+        if isOn, !needsApproval, item.status != .enabled { save(false) }
     }
 
     func set(_ new: Bool) async {
@@ -62,13 +64,17 @@ final class OpenOnConnect {
             } else if item.status != .notRegistered, item.status != .notFound {
                 try await item.unregister()
             }
-            isOn = new
-            defaults.set(new, forKey: Self.key)
+            save(new)
         } catch {
             hasFailed = true
         }
         isChanging = false
         refresh()
+    }
+
+    private func save(_ new: Bool) {
+        isOn = new
+        defaults.set(new, forKey: Self.key)
     }
 
     func openSettings() { item.openSettings() }

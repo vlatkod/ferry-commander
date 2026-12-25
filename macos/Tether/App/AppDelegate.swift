@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser = BrowserModel(
             core: core, access: access, chooser: panel, defaults: .standard,
             queueFolder: folder.path(percentEncoded: false), notifications: notifications,
-            language: AppLanguage(domain: Bundle.main.bundleIdentifier)
+            language: AppLanguage(domain: Bundle.main.bundleIdentifier), loginItem: MacLoginItem()
         ) { text in
             AccessibilityNotification.Announcement(text).post()
         }
@@ -38,11 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.show(preferences.appearance)
         // The menu bar item needs it, even if macOS doesn't open the window again.
         browser.start()
-        if Self.wasStartedAtLogin {
-            stayInMenuBar()
-        } else {
-            browser.welcomeIfNew()
-        }
+        browser.offersWelcome = true
+        if Self.wasStartedAtLogin { stayInMenuBar() }
     }
 
     private static func show(_ appearance: BrowsePreferences.Appearance) {
@@ -68,6 +65,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_: Notification) {
         browser.becameActive()
+    }
+
+    /// When the user opens the app again. SwiftUI would show the window, but after a start at
+    /// login there would be no icon in the Dock and no menus.
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        guard browser.window?.isVisible != true else { return true }
+        browser.showWindow()
+        return false
     }
 
     /// The menu bar item stays.

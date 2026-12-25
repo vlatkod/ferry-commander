@@ -51,6 +51,8 @@ final class BrowserModel {
     }
     @ObservationIgnored private var closing: AnyCancellable?
     @ObservationIgnored private var hidesFirstWindow = false
+    /// Off in tests, which must not open windows.
+    @ObservationIgnored var offersWelcome = false
     /// Opens the main window, or brings it to the front.
     @ObservationIgnored var openWindow: @MainActor () -> Void = {}
     #if HOMEBREW
@@ -79,7 +81,7 @@ final class BrowserModel {
     init(
         core: any PhoneCore, access: FolderAccess, chooser: any FolderChooser, defaults: UserDefaults,
         queueFolder: String, deliveries: Deliveries = Deliveries(), notifications: (any NotificationSystem)? = nil,
-        language: AppLanguage? = nil, loginItem: any LoginItem = MacLoginItem(),
+        language: AppLanguage? = nil, loginItem: any LoginItem,
         patience: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(5)) },
         confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() },
         announce: @escaping @MainActor (String) -> Void
@@ -149,7 +151,11 @@ final class BrowserModel {
         devices.onChange { [weak self] in
             guard let self, openOnConnect.devicesChanged(devices.devices) else { return }
             // Nobody wants a window in front of what they are doing if there is one already.
-            if window?.isVisible != true { showWindow() }
+            if window?.isVisible != true {
+                showWindow()
+                // macOS can leave the window behind that of the app in use. Nobody has clicked here.
+                Task { self.window?.orderFrontRegardless() }
+            }
         }
         devices.onChange { [weak self] in self?.smartImport?.devicesChanged() }
         devices.beforeEject = { [weak self] device in
@@ -262,13 +268,13 @@ final class BrowserModel {
 
     // MARK: Welcome
 
-    /// Once, when the app is opened for the first time.
-    func welcomeIfNew() {
-        if !preferences.hasSeenWelcome { showWelcome() }
+    /// Until the user has closed it once. Quitting doesn't count: a new language needs that.
+    private func welcomeIfNew() {
+        if offersWelcome, !preferences.hasSeenWelcome, !welcomeWindow.isOpen { showWelcome() }
     }
 
     func showWelcome() {
-        preferences.hasSeenWelcome = true
+        welcomeWindow.closed = { [preferences] in preferences.hasSeenWelcome = true }
         welcomeWindow.open(WelcomeView.title, WelcomeView(
             access: access, language: language, openOnConnect: openOnConnect, close: { [welcomeWindow] in welcomeWindow.close() }
         ))
@@ -446,10 +452,10 @@ final class BrowserModel {
 
     func found(_ window: NSWindow) {
         self.window = window
-        guard hidesFirstWindow else { return }
+        let hides = hidesFirstWindow
         hidesFirstWindow = false
-        // SwiftUI is about to show it.
-        Task { window.close() }
+        // SwiftUI is about to show it, and the welcome belongs in front of it.
+        Task { if hides { window.close() } else { welcomeIfNew() } }
     }
 
     /// Call this right after the start, if the user hasn't opened the app.
@@ -465,6 +471,8 @@ final class BrowserModel {
         NSApp?.activate()
         if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         openWindow()
+        // If SwiftUI makes a new window, `found` does this.
+        if window != nil { Task { welcomeIfNew() } }
     }
 
     func showTransfers() {

@@ -12,6 +12,7 @@ struct WelcomeView: View {
     let openOnConnect: OpenOnConnect
     let close: () -> Void
     @State var page = Page.language
+    @AccessibilityFocusState private var isOnHeading: Bool
 
     enum Page: Int, CaseIterable {
         case language, free, folders, connecting
@@ -41,21 +42,24 @@ struct WelcomeView: View {
                 if let back = Page(rawValue: page.rawValue - 1) {
                     Button { page = back } label: { BrowserText.back }
                 }
-                if let next = Page(rawValue: page.rawValue + 1) {
-                    Button { page = next } label: {
+                // One button, so that it keeps the keyboard on the last page.
+                let next = Page(rawValue: page.rawValue + 1)
+                Button {
+                    if let next { page = next } else { close() }
+                } label: {
+                    if next != nil {
                         Text("Continue", bundle: #bundle, comment: "Button in the welcome window that goes to the next page.")
-                    }
-                    .keyboardShortcut(.defaultAction)
-                } else {
-                    Button(action: close) {
+                    } else {
                         Text("Get Started", bundle: #bundle, comment: "Button that closes the welcome window.")
                     }
-                    .keyboardShortcut(.defaultAction)
                 }
+                .keyboardShortcut(.defaultAction)
             }
             .padding(16)
         }
         .frame(width: 560, height: 520)
+        // VoiceOver would say nothing about the new page.
+        .onChange(of: page) { Task { isOnHeading = true } }
         .keepsFoldersCurrent(access)
     }
 
@@ -111,6 +115,7 @@ struct WelcomeView: View {
             .font(.title.weight(.semibold))
             .multilineTextAlignment(.center)
             .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused($isOnHeading)
     }
 
     private func point(_ text: Text) -> some View {

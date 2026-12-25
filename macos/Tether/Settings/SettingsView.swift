@@ -27,10 +27,14 @@ struct SettingsView: View {
                 Picker(selection: importFolder) {
                     Text("None", bundle: #bundle, comment: "In Settings: no folder for imported photos is chosen.").tag(UUID?.none)
                     ForEach(access.folders) { folder in
-                        Text(verbatim: folder.name).tag(Optional(folder.id))
+                        Text(verbatim: SafeText.shown(folder.name)).tag(Optional(folder.id))
                     }
                 } label: {
                     Text("Import destination", bundle: #bundle, comment: "Setting: the folder for imported photos.")
+                    // Two folders can have the same name. Below, the list says if one can't be used.
+                    if let folder = access.folders.first(where: { $0.id == preferences.importFolder }) {
+                        Text(verbatim: SafeText.shown(folder.path))
+                    }
                 }
                 Picker(selection: $preferences.onTaken) {
                     ForEach(BrowsePreferences.OnTaken.allCases, id: \.self) { choice in
@@ -106,6 +110,7 @@ struct OpenOnConnectToggle: View {
             Text("Tether then starts when you log in, and waits in the menu bar.", bundle: #bundle, comment: "Below the setting “Open Tether when an Android device is connected”.")
         }
         .disabled(openOnConnect.isChanging)
+        .onAppear { openOnConnect.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in openOnConnect.refresh() }
         if openOnConnect.needsApproval {
             LabeledContent {

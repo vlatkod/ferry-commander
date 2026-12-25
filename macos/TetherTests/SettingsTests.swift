@@ -81,6 +81,12 @@ struct SettingsTests {
         item.status = .enabled
         open.refresh()
         #expect(!open.needsApproval)
+        // Removed there: the setting must not claim anything else.
+        item.status = .notRegistered
+        open.refresh()
+        #expect(!open.isOn && !open.needsApproval)
+        item.needsApproval = false
+        await open.set(true)
         item.fails = true
         await open.set(false)
         #expect(open.isOn && open.hasFailed)
