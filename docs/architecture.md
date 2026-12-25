@@ -280,6 +280,23 @@ wait until nobody else has asked the phone for 5 ms, but at most half a second.
 **Quitting and ejecting.** `stop` drops everything, and `stopped` waits for the one request that
 is with the phone. `shut_down` in `ffi/` does both.
 
+### In the Mac app
+
+`FilePreview` follows one file, for the inspector or for Quick Look. Its stages are loading, ready,
+unavailable and failed (PRE-3).
+
+- It waits for 150 ms before it asks anything, because holding an arrow key goes through many files.
+  The core waits too, but opening the phone would already be a request.
+- Pictures from bytes are decoded by `ImageIO` in the background, at most 1024 pixels wide or high,
+  and not at all if a file claims more than 400 million pixels. Whole files go to
+  `QLThumbnailGenerator`, which works in a process of its own.
+- Text in a photo, such as the name of the camera, is untrusted and goes through `SafeText`.
+
+`QuickLook` fills the real panel of macOS. The panel asks the view with the keyboard who does that,
+so both lists answer and pass it on. It can only show files. If a file on a phone can't be loaded, it
+gets a picture with the reason, because it would say "loading" forever otherwise. With one file, the
+arrow keys go to the list. With several, the panel goes through those.
+
 ### The cache
 
 It is in `Previews.noindex` in the app's folder for caches, with 200 MB for small previews and

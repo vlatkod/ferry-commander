@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import Quartz
 
 /// The icon view.
 final class FileGrid: FileListController {
@@ -118,6 +119,23 @@ final class FileGridView: NSCollectionView {
     var openItem: ((Int) -> Void)?
     /// For the item that was clicked, which is selected by then.
     var menuItems: ((Int?) -> [NSMenuItem])?
+
+    // `Quartz` declares these for all objects, without the main actor.
+    override nonisolated func acceptsPreviewPanelControl(_: QLPreviewPanel!) -> Bool {
+        MainActor.assumeIsolated { focus?.panel() != nil }
+    }
+
+    override nonisolated func beginPreviewPanelControl(_: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            if let panel = QLPreviewPanel.shared() { focus?.panel()?.begin(panel) }
+        }
+    }
+
+    override nonisolated func endPreviewPanelControl(_: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            if let panel = QLPreviewPanel.shared() { focus?.panel()?.end(panel) }
+        }
+    }
 
     override func keyDown(with event: NSEvent) {
         if focus?.handles(event, in: self) == true { return }

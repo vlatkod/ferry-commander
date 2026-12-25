@@ -21,6 +21,10 @@ final class ListFocus {
     var makeFolder: () -> Void = {}
     var rename: () -> Void = {}
     var delete: () -> Void = {}
+    /// Returns `false` if nothing is selected.
+    var quickLook: () -> Bool = { false }
+    /// Fills the panel of Quick Look for this pane.
+    var panel: () -> QuickLook? = { nil }
 
     /// Call this before a view moves to another window, or to none.
     func leaving(_ old: NSView, for new: NSWindow?) {
@@ -58,6 +62,10 @@ final class ListFocus {
             return true
         }
         guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return false }
+        if modifiers.isEmpty, event.characters == " " {
+            // Holding it would open and close the panel again and again.
+            return event.isARepeat || quickLook()
+        }
         switch event.specialKey {
         case .tab where !event.modifierFlags.contains(.shift):
             return switchPane()

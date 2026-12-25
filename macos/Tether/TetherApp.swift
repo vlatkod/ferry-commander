@@ -12,7 +12,7 @@ struct TetherApp: App {
         Window(Text(verbatim: "Tether"), id: BrowserCommands.mainWindow) {
             BrowserView(browser: delegate.browser)
                 .disabled(delegate.quitting.stage != .notAsked)
-                .frame(minWidth: 640, minHeight: 480)
+                .frame(minWidth: delegate.browser.leastWidth, minHeight: 480)
         }
         .defaultSize(width: 960, height: 640)
         .windowResizability(.contentMinSize)

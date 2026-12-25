@@ -49,6 +49,9 @@
     "%@ was ejected" : {
       "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
     },
+    "%@ without the folders" : {
+      "comment" : "Size of several selected items in the inspector. The variable is a size such as “12 MB”."
+    },
     "%@ · %@ available" : {
       "comment" : "Below the file list. The first variable is a text such as “12 items”, the second the free space, such as “143 GB”.",
       "localizations" : {
@@ -220,6 +223,9 @@
           }
         }
       }
+    },
+    "%lld items selected" : {
+      "comment" : "Title in the inspector when several files are selected."
     },
     "%lld items were copied" : {
       "comment" : "Spoken by VoiceOver when several transfers are done.",
@@ -737,6 +743,9 @@
     "Devices" : {
       "comment" : "Heading in the sidebar above the connected phones."
     },
+    "Dimensions" : {
+      "comment" : "Detail of a photo or video."
+    },
     "Do you want to replace it with the one you’re copying?" : {
       "comment" : "Text of the conflict dialog."
     },
@@ -754,6 +763,9 @@
     },
     "Drag files here, or copy them from the other pane with F5." : {
       "comment" : "Below “This folder is empty”, if there are two panes. F5 is a key."
+    },
+    "Duration" : {
+      "comment" : "Detail of a video or a piece of music."
     },
     "Eject" : {
       "comment" : "Menu command while there is no phone to eject."
@@ -785,6 +797,9 @@
     "Expanded" : {
       "comment" : "Spoken by VoiceOver for the button “Details”. It means that the details are shown."
     },
+    "Exposure" : {
+      "comment" : "Detail of a photo: time, aperture and ISO, such as “1/120 s · f/1.8 · ISO 50”."
+    },
     "Favorites" : {
       "comment" : "Heading in the sidebar above folders such as Camera."
     },
@@ -808,6 +823,9 @@
         }
       }
     },
+    "Files over %@ aren’t loaded by themselves." : {
+      "comment" : "In the inspector, above the button “Load Preview”. The variable is a size such as “25 MB”."
+    },
     "Finishing work on your device…" : {
       "comment" : "Title of a message while the app waits for a phone before it quits."
     },
@@ -828,6 +846,9 @@
     },
     "From %@" : {
       "comment" : "Below the title of the import dialog. The variable is the name of a phone."
+    },
+    "General" : {
+      "comment" : "Heading in the inspector above the kind, size and date of a file."
     },
     "Go" : {
       "comment" : "Title of a menu with the commands Back, Forward and Enclosing Folder."
@@ -870,6 +891,9 @@
     "In use by another app" : {
       "comment" : "State of a phone, below its name in the sidebar."
     },
+    "Inspector" : {
+      "comment" : "Name of the part of the window with details about the selected file, and button that shows it."
+    },
     "Internal storage" : {
       "comment" : "Name of a storage of a phone that has no name of its own."
     },
@@ -911,8 +935,17 @@
     "Kind" : {
       "comment" : "Column of the file list."
     },
+    "Kinds" : {
+      "comment" : "Heading in the inspector above how many of the selected files are of which kind."
+    },
     "List view" : {
       "comment" : "Button in the toolbar."
+    },
+    "Load Preview" : {
+      "comment" : "Button in the inspector that loads a large file from the phone to show it."
+    },
+    "Loading preview…" : {
+      "comment" : "In the inspector, while the preview of a file is loaded."
     },
     "Loading was interrupted, so items may be missing or out of date." : {
       "comment" : "Shown above the file list."
@@ -954,6 +987,9 @@
     },
     "Looking for new photos and videos…" : {
       "comment" : "In the import dialog, while the phone is searched."
+    },
+    "Media" : {
+      "comment" : "Heading in the inspector above details of a photo or video, such as the camera."
     },
     "Move" : {
       "comment" : "Short button below two panes. It moves the selected files to the other pane."
@@ -1069,6 +1105,9 @@
     "No photos or videos found on %@." : {
       "comment" : "In the import dialog. The variable is the name of a phone."
     },
+    "No preview available" : {
+      "comment" : "In the inspector, for a file that can’t be shown."
+    },
     "No results for “%@”" : {
       "comment" : "Title in place of the file list. The variable is what the user searched for."
     },
@@ -1122,6 +1161,9 @@
     "Originals are removed only after each copy is verified. They can’t be recovered on the device." : {
       "comment" : "Warning in the import dialog, while the originals are to be deleted."
     },
+    "Other kinds" : {
+      "comment" : "In the inspector, below the most frequent kinds of the selected files."
+    },
     "Overall progress" : {
       "comment" : "Spoken by VoiceOver for a bar in the menu bar item."
     },
@@ -1156,6 +1198,9 @@
     },
     "Putting it where you dropped it…" : {
       "comment" : "State of a file that was dragged to the Finder. It was copied from the phone already."
+    },
+    "Quick Look" : {
+      "comment" : "Command that shows the selected file in a panel, as in the Finder."
     },
     "Quit Anyway" : {
       "comment" : "Button that quits the app although it is still busy with a phone."
@@ -1223,6 +1268,9 @@
     "Second pane, active" : {
       "comment" : "Spoken by VoiceOver for one of the two halves of the window. Commands are about the active one."
     },
+    "Select a file to see its details." : {
+      "comment" : "In the inspector, while nothing is selected."
+    },
     "Settings…" : {
       "comment" : "Command of the menu bar item."
     },
@@ -1285,6 +1333,9 @@
     },
     "Switch Pane" : {
       "comment" : "Menu command and button that go to the other half of the window."
+    },
+    "Taken with" : {
+      "comment" : "Detail of a photo, before the name of the camera."
     },
     "Tap the USB notification and choose File transfer." : {
       "comment" : "Step 3 of 3 for connecting a phone. “File transfer” is an option on the phone: use Android’s own wording."
@@ -1441,6 +1492,12 @@
     "The photos on the phone couldn’t be read. Try again." : {
       "comment" : "In the import dialog."
     },
+    "The preview couldn’t be saved on the Mac." : {
+      "comment" : "Why the preview of a file failed."
+    },
+    "The preview waits until the current file is copied to the phone." : {
+      "comment" : "In the inspector, while the phone can’t answer."
+    },
     "The saved list was damaged. What could be read is here, and paused. The damaged file is %@." : {
       "comment" : "Above the list of transfers. The variable is the path of a file."
     },
@@ -1459,6 +1516,9 @@
     "There is no space left. Free up some space and try again." : {
       "comment" : "Why something wasn’t copied."
     },
+    "There isn’t enough free space on the Mac for the preview." : {
+      "comment" : "Why the preview of a file failed."
+    },
     "There was a problem before the original was deleted, so it stayed." : {
       "comment" : "Why a moved file is still in its old place."
     },
@@ -1470,6 +1530,12 @@
     },
     "This drive has no Trash, and Tether never deletes files on your Mac for good. Use the Finder instead." : {
       "comment" : "Why a file on an external or network drive wasn’t deleted. “Tether” is the app’s name."
+    },
+    "This file has changed. Refresh the folder and try again." : {
+      "comment" : "Why the preview of a file failed. “Refresh” is a command in the View menu."
+    },
+    "This file is too large for a preview." : {
+      "comment" : "In the inspector."
     },
     "This folder can’t be read right now. Try again later, or choose another one." : {
       "comment" : "Why a folder can’t be used: its drive reported an error or did not answer."
@@ -1509,6 +1575,9 @@
     },
     "This phone can’t receive files." : {
       "comment" : "Why something wasn’t copied."
+    },
+    "This phone can’t show parts of a file. Copy it to the Mac to see it." : {
+      "comment" : "In the inspector, for a file on a phone that has no preview."
     },
     "This phone doesn’t let other devices do this." : {
       "comment" : "Why something on a phone couldn’t be changed."
@@ -1593,6 +1662,9 @@
     },
     "WhatsApp Media" : {
       "comment" : "Folder with pictures and videos from WhatsApp in the sidebar."
+    },
+    "Where" : {
+      "comment" : "Detail of a file: the folder that it is in."
     },
     "You can copy files from this folder, but not save files in it." : {
       "comment" : "Shown for a folder that can only be read."

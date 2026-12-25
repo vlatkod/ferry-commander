@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import Foundation
+
 /// Finds phones and keeps them open. Create one for the whole app: a phone can be
 /// opened only once.
 ///
@@ -9,6 +11,14 @@
 /// calling thread.
 final class DeviceManager: Sendable {
     private let core = CoreDevices()
+    private let caches: URL
+    var previews: CorePreviews { core.previews(folder: caches.path(percentEncoded: false)) }
+
+    /// In the App Store version, macOS puts the folder for caches into the container of the
+    /// app. Tests use another one.
+    init(caches: URL = .cachesDirectory.appending(path: Bundle.main.bundleIdentifier ?? "Tether")) {
+        self.caches = caches
+    }
 
     /// The connected devices, now and after every change. Each window can have its own
     /// loop over this. The first one starts looking for devices, which then goes on

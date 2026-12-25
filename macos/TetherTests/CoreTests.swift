@@ -513,6 +513,39 @@ struct CoreTests {
     }
 }
 
+extension CoreTests {
+    @Test("A preview comes from the phone, as a file that lasts as long as it is used")
+    func preview() async throws {
+        try await withPhone(files: ["a.txt", "b.txt"]) { phone in
+            let entries = try await phone.entries(of: "/")
+            let folder = PhoneFolder(device: phone.device.id, storage: phone.storage, path: try DevicePath(text: "/"))
+            let last = Collected()
+            let entry = try #require(entries.first { $0.name == "a.txt" })
+            try await phone.devices.preview(of: entry, in: folder, wanted: .best) { await last.add($0) }
+            let snapshot = try #require(await last.snapshots.last)
+            guard case .file(let copy) = snapshot.preview, snapshot.state == .ready else {
+                Issue.record("\(snapshot)")
+                return
+            }
+            let path = try #require(copy.path())
+            #expect(try Data(contentsOf: URL(filePath: path)) == Data([0]) && path.hasSuffix(".txt"))
+
+            // Another file with this name by now.
+            try Data("longer".utf8).write(to: URL(filePath: "\(phone.folder)/b.txt"))
+            let old = try #require(entries.first { $0.name == "b.txt" })
+            let changed = Collected()
+            try await phone.devices.preview(of: old, in: folder, wanted: .best) { await changed.add($0) }
+            #expect(await changed.snapshots.last?.state == .failed(reason: .Device(reason: .Changed)))
+        }
+    }
+
+    @MainActor
+    private final class Collected {
+        private(set) var snapshots: [PreviewSnapshot] = []
+        func add(_ snapshot: PreviewSnapshot) async { snapshots.append(snapshot) }
+    }
+}
+
 /// A connected virtual phone.
 private struct Phone {
     let devices: DeviceManager
@@ -593,7 +626,9 @@ private func withPhone(
         try #require(FileManager.default.createFile(atPath: path, contents: Data([0])))
     }
 
-    let devices = DeviceManager()
+    let caches = try TemporaryFolder()
+    defer { withExtendedLifetime(caches) {} }
+    let devices = DeviceManager(caches: URL(filePath: caches.path))
     let phone = try await Phone(
         devices: devices, folder: folder.path, isReadOnly: isReadOnly, answerDelay: answerDelay
     )

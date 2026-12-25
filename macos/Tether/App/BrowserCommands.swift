@@ -65,6 +65,13 @@ struct BrowserToolbar: ToolbarContent {
             .help(BrowserText.importPhotos)
         }
         ToolbarItem(placement: .primaryAction) {
+            @Bindable var preferences = browser.preferences
+            Toggle(isOn: $preferences.showsInspector) {
+                Label { PreviewText.inspector } icon: { Image(systemName: "info.circle") }
+            }
+            .help(PreviewText.inspector)
+        }
+        ToolbarItem(placement: .primaryAction) {
             TransfersButton(actions: browser.transferActions, isOpen: $browser.isShowingTransfers)
         }
     }
@@ -88,6 +95,9 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut("o")
             .disabled(!pane.canOpenSelection)
+            Button(action: browser.toggleQuickLook) { PreviewText.quickLook }
+                .keyboardShortcut(.f3, modifiers: [])
+                .disabled(!browser.quickLook.canShow)
             // The files also react to the keys of the Finder, see `ListFocus`.
             Button(action: browser.makeFolder) { Text(verbatim: ChangeText.newFolder) }
                 .keyboardShortcut(.f7, modifiers: [])
@@ -187,6 +197,8 @@ private struct ViewCommands: View {
             Text("Two Panes", bundle: #bundle, comment: "Command in the View menu that shows two folders side by side, or only one.")
         }
         .keyboardShortcut("d", modifiers: [.command, .shift])
+        Toggle(isOn: $preferences.showsInspector) { PreviewText.inspector }
+            .keyboardShortcut("i")
         // Tab does the same, but only in the files. As a shortcut here, it would also be
         // taken away from text fields and dialogs.
         Button { browser.switchPane() } label: { BrowserText.switchPane }
@@ -205,6 +217,7 @@ private struct ViewCommands: View {
 }
 
 extension KeyEquivalent {
+    static let f3 = KeyEquivalent("\u{F706}")
     static let f5 = KeyEquivalent("\u{F708}")
     static let f6 = KeyEquivalent("\u{F709}")
     static let f7 = KeyEquivalent("\u{F70A}")
