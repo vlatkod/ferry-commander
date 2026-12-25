@@ -3578,7 +3578,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferryについて"
+            "value" : "Ferry について"
           }
         },
         "pt-BR" : {
@@ -8209,6 +8209,758 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”上的个人收藏"
+          }
+        }
+      }
+    },
+    "Ferry can open and save files in the folder you choose, and in the folders inside it." : {
+      "comment" : "Explanation in the macOS dialog for choosing a folder. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمكن لـ Ferry فتح الملفات وحفظها في المجلد الذي تختاره وفي المجلدات داخله."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry kann Dateien in dem Ordner, den du auswählst, und in seinen Unterordnern öffnen und sichern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry podrá abrir y guardar archivos en la carpeta que elijas y en sus subcarpetas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry peut ouvrir et enregistrer des fichiers dans le dossier que vous choisissez et dans ses sous-dossiers."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したフォルダとその中のフォルダで、Ferry がファイルを開いたり保存したりできます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry pode abrir e salvar arquivos na pasta que você escolher e nas pastas dentro dela."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 可以在你选取的文件夹及其子文件夹中打开和存储文件。"
+          }
+        }
+      }
+    },
+    "Ferry can’t open %@" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن لـ Ferry فتح %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry kann „%@“ nicht öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry no puede abrir %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry ne peut pas ouvrir « %@ »"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry で %@ を開けません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry não consegue abrir %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 无法打开“%@”"
+          }
+        }
+      }
+    },
+    "Ferry can’t open this folder" : {
+      "comment" : "Title in place of the file list. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن لـ Ferry فتح هذا المجلد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry kann diesen Ordner nicht öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry no puede abrir esta carpeta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry ne peut pas ouvrir ce dossier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry でこのフォルダを開けません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry não consegue abrir esta pasta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 无法打开此文件夹"
+          }
+        }
+      }
+    },
+    "Ferry can’t open “%@” yet." : {
+      "comment" : "Explanation in the macOS dialog for choosing a folder. “Ferry” is the app’s name. The variable is the name of a folder.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن لـ Ferry فتح «%@» بعد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry kann „%@“ noch nicht öffnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry aún no puede abrir «%@»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry ne peut pas encore ouvrir « %@ »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry はまだ“%@”を開けません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry ainda não pode abrir “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 尚无法打开“%@”。"
+          }
+        }
+      }
+    },
+    "Ferry can’t read or save the list of imported files: %@" : {
+      "comment" : "In the import dialog. “Ferry” is the app’s name. The variable is a technical text.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن لـ Ferry قراءة قائمة الملفات المستوردة أو حفظها: %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry kann die Liste der importierten Dateien nicht lesen oder sichern: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry no puede leer o guardar la lista de archivos importados: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry ne peut pas lire ou enregistrer la liste des fichiers importés : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込み済みファイルのリストを Ferry で読み込めないか、保存できません: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry não consegue ler ou salvar a lista de arquivos importados: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 无法读取或存储已导入文件的列表：%@"
+          }
+        }
+      }
+    },
+    "Ferry can’t save its list of transfers. Free up some space on your Mac, and try again." : {
+      "comment" : "Text of the message “Nothing was copied”. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن لـ Ferry حفظ قائمة عمليات النقل. حرّر بعض المساحة على الـ Mac وحاول مرة أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry kann die Liste der Übertragungen nicht sichern. Gib Speicher auf deinem Mac frei und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry no puede guardar su lista de transferencias. Libera espacio en tu Mac e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry ne peut pas enregistrer sa liste de transferts. Libérez de l’espace sur votre Mac et réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry が転送リストを保存できません。Mac の空き容量を増やしてから、もう一度お試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry não consegue salvar a lista de transferências. Libere espaço no seu Mac e tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 无法存储传输列表。请在 Mac 上腾出一些空间，然后再试一次。"
+          }
+        }
+      }
+    },
+    "Ferry can’t save this list right now. Free up some space on your Mac. Until then, no originals are deleted." : {
+      "comment" : "Above the list of transfers. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن لـ Ferry حفظ هذه القائمة الآن. حرّر بعض المساحة على الـ Mac. لن تُحذف أي ملفات أصلية حتى ذلك الحين."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry kann diese Liste gerade nicht sichern. Gib Speicher auf deinem Mac frei. Bis dahin werden keine Originale gelöscht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry no puede guardar esta lista ahora mismo. Libera espacio en tu Mac. Hasta entonces, no se elimina ningún original."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry ne peut pas enregistrer cette liste pour le moment. Libérez de l’espace sur votre Mac. D’ici là, aucun original n’est supprimé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、Ferry はこのリストを保存できません。Mac の空き容量を増やしてください。それまでオリジナルは削除されません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry não consegue salvar esta lista agora. Libere espaço no seu Mac. Até lá, nenhum original será apagado."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 目前无法存储此列表。请在 Mac 上腾出一些空间。在此之前，不会删除任何原始文件。"
+          }
+        }
+      }
+    },
+    "Ferry can’t use the folder on your Mac. Connect its drive and try again, or choose the folder again." : {
+      "comment" : "Why something wasn’t copied. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن لـ Ferry استخدام المجلد على الـ Mac. وصّل القرص الذي يحتويه وحاول مرة أخرى، أو اختر المجلد من جديد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry kann den Ordner auf deinem Mac nicht verwenden. Schließe das Laufwerk an und versuche es erneut, oder wähle den Ordner noch einmal aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry no puede usar la carpeta de tu Mac. Conecta su disco e inténtalo de nuevo, o vuelve a elegir la carpeta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry ne peut pas utiliser le dossier sur votre Mac. Connectez son disque et réessayez, ou choisissez à nouveau le dossier."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry が Mac のフォルダを使用できません。ドライブを接続してもう一度試すか、フォルダを選択し直してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry não consegue usar a pasta no seu Mac. Conecte o disco dela e tente novamente, ou escolha a pasta de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 无法使用 Mac 上的文件夹。请连接其所在的磁盘后再试一次，或重新选取该文件夹。"
+          }
+        }
+      }
+    },
+    "Ferry can’t use this folder" : {
+      "comment" : "Title of the message after choosing a folder that can’t be used. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن لـ Ferry استخدام هذا المجلد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry kann diesen Ordner nicht verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry no puede usar esta carpeta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry ne peut pas utiliser ce dossier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry でこのフォルダを使用できません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry não pode usar esta pasta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 无法使用此文件夹"
+          }
+        }
+      }
+    },
+    "Ferry connects over USB." : {
+      "comment" : "Note below the steps for connecting a phone. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتصل Ferry عبر USB."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry verbindet sich per USB."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry se conecta por USB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry se connecte par USB."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry は USB で接続します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry se conecta por USB."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 通过 USB 连接。"
+          }
+        }
+      }
+    },
+    "Ferry couldn’t save its list of transfers, so the original stayed." : {
+      "comment" : "Why a moved file is still in its old place. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر على Ferry حفظ قائمة عمليات النقل، لذا بقي الملف الأصلي."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry konnte die Liste der Übertragungen nicht sichern, daher ist das Original geblieben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry no pudo guardar su lista de transferencias, así que el original se quedó."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry n’a pas pu enregistrer sa liste de transferts, l’original a donc été conservé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry が転送リストを保存できなかったため、オリジナルは残されました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry não conseguiu salvar a lista de transferências, por isso o original foi mantido."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 无法存储传输列表，因此保留了原始文件。"
+          }
+        }
+      }
+    },
+    "Ferry is free — no account, no ads, no subscription." : {
+      "comment" : "At the end of Settings. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏Ferry مجاني — بلا حساب ولا إعلانات ولا اشتراك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry ist kostenlos – kein Konto, keine Werbung, kein Abo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry es gratis: sin cuenta, sin anuncios, sin suscripción."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry est gratuit : pas de compte, pas de publicité, pas d’abonnement."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry は無料です。アカウント、広告、サブスクリプションは不要です。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry é grátis — sem conta, sem anúncios, sem assinatura."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 完全免费：无需帐户，没有广告，也没有订阅。"
+          }
+        }
+      }
+    },
+    "Ferry lost its access to this folder. Choose it again." : {
+      "comment" : "Why a folder can’t be used: the saved permission is damaged. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فقد Ferry إمكانية الوصول إلى هذا المجلد. اختره مرة أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry hat keinen Zugriff mehr auf diesen Ordner. Wähle ihn erneut aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry ha perdido el acceso a esta carpeta. Vuelve a elegirla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry n’a plus accès à ce dossier. Choisissez-le à nouveau."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry がこのフォルダにアクセスできなくなりました。もう一度選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry perdeu o acesso a esta pasta. Escolha-a novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 失去了对此文件夹的访问权限。请重新选取。"
+          }
+        }
+      }
+    },
+    "Ferry only opens the folders you choose, and the folders inside them." : {
+      "comment" : "Note in Settings below the folders that Ferry may use. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يفتح Ferry إلا المجلدات التي تختارها والمجلدات داخلها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry öffnet nur die Ordner, die du auswählst, und die Ordner darin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry solo abre las carpetas que elijas y las carpetas que contienen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry n’ouvre que les dossiers que vous choisissez et ceux qu’ils contiennent."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry が開くのは、選択したフォルダとその中のフォルダだけです。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry só abre as pastas que você escolhe e as pastas dentro delas."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 仅会打开你选取的文件夹及其中的文件夹。"
+          }
+        }
+      }
+    },
+    "Ferry then starts when you log in, and waits in the menu bar." : {
+      "comment" : "Below the setting “Open Ferry when an Android device is connected”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيبدأ Ferry عند تسجيل دخولك وينتظر في شريط القوائم."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry startet dann, wenn du dich anmeldest, und wartet in der Menüleiste."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry se abrirá al iniciar sesión y esperará en la barra de menús."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry démarre alors à l’ouverture de session et attend dans la barre des menus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログイン時に Ferry が起動し、メニューバーで待機します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry passa a abrir quando você inicia a sessão e aguarda na barra de menus."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry 会在你登录时启动，并在菜单栏中等待。"
+          }
+        }
+      }
+    },
+    "Ferry will quit by itself when this is done. If you quit now, a change on the device may be left unfinished." : {
+      "comment" : "Text of a message while the app waits for a phone before it quits. “Ferry” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيُغلق Ferry تلقائيًا عند الانتهاء. إذا أنهيته الآن، فقد يبقى تغيير على الجهاز غير مكتمل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry beendet sich danach von selbst. Wenn du es jetzt beendest, bleibt eine Änderung auf dem Gerät vielleicht unfertig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry se cerrará solo cuando termine. Si lo cierras ahora, un cambio en el dispositivo podría quedar a medias."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ferry se fermera de lui-même une fois terminé. Si vous quittez maintenant, une modification sur l’appareil peut rester inachevée."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "処理が終わると Ferry は自動的に終了します。今すぐ終了すると、デバイスでの変更が途中のままになる可能性があります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ferry será encerrado sozinho quando terminar. Se você encerrar agora, uma alteração no dispositivo pode ficar incompleta."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成后 Ferry 会自动退出。如果现在退出，设备上的更改可能无法完成。"
           }
         }
       }
@@ -12970,53 +13722,6 @@
         }
       }
     },
-    "Open System Settings…" : {
-      "comment" : "Button that opens the list of login items in the System Settings of macOS.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فتح إعدادات النظام…"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Systemeinstellungen öffnen …"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir Ajustes del Sistema…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrir Réglages Système…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "システム設定を開く…"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir Ajustes do Sistema…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开“系统设置”…"
-          }
-        }
-      }
-    },
     "Open Ferry Window" : {
       "comment" : "Command of the menu bar item. “Ferry” is the app’s name.",
       "localizations" : {
@@ -13107,6 +13812,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接 Android 设备时打开 Ferry"
+          }
+        }
+      }
+    },
+    "Open System Settings…" : {
+      "comment" : "Button that opens the list of login items in the System Settings of macOS.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فتح إعدادات النظام…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemeinstellungen öffnen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Ajustes del Sistema…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Réglages Système…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "システム設定を開く…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Ajustes do Sistema…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开“系统设置”…"
           }
         }
       }
@@ -13775,53 +14527,6 @@
         }
       }
     },
-    "Quit Photos, Image Capture, and Ferry in your terminal." : {
-      "comment" : "Step 1 of 3 for a phone that another app uses. Photos and Image Capture are Apple’s apps.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أنهِ تطبيقَي الصور والتقاط الصور، وFerry في الوحدة الطرفية."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beende Fotos, Digitale Bilder und Ferry im Terminal."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sal de Fotos, Captura de Imagen y Ferry en el terminal."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quittez Photos, Transfert d’images et Ferry dans votre terminal."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真、イメージキャプチャ、ターミナルの Ferry を終了します。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Encerre o Fotos, a Captura de Imagem e o Ferry no terminal."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "退出“照片”、“图像捕捉”以及终端中的 Ferry。"
-          }
-        }
-      }
-    },
     "Quit Ferry and open it again to see the change." : {
       "comment" : "Below the setting “Language”. “Ferry” is the app’s name.",
       "localizations" : {
@@ -13912,6 +14617,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要在传输期间退出 Ferry 吗？"
+          }
+        }
+      }
+    },
+    "Quit Photos, Image Capture, and Ferry in your terminal." : {
+      "comment" : "Step 1 of 3 for a phone that another app uses. Photos and Image Capture are Apple’s apps.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنهِ تطبيقَي الصور والتقاط الصور، وFerry في الوحدة الطرفية."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beende Fotos, Digitale Bilder und Ferry im Terminal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sal de Fotos, Captura de Imagen y Ferry en el terminal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quittez Photos, Transfert d’images et Ferry dans votre terminal."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真、イメージキャプチャ、ターミナルの Ferry を終了します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encerre o Fotos, a Captura de Imagem e o Ferry no terminal."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出“照片”、“图像捕捉”以及终端中的 Ferry。"
           }
         }
       }
@@ -16174,758 +16926,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "轻点 USB 通知并选择“文件传输”。"
-          }
-        }
-      }
-    },
-    "Ferry can open and save files in the folder you choose, and in the folders inside it." : {
-      "comment" : "Explanation in the macOS dialog for choosing a folder. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يمكن لـ Ferry فتح الملفات وحفظها في المجلد الذي تختاره وفي المجلدات داخله."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry kann Dateien in dem Ordner, den du auswählst, und in seinen Unterordnern öffnen und sichern."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry podrá abrir y guardar archivos en la carpeta que elijas y en sus subcarpetas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry peut ouvrir et enregistrer des fichiers dans le dossier que vous choisissez et dans ses sous-dossiers."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択したフォルダとその中のフォルダで、Ferry がファイルを開いたり保存したりできます。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry pode abrir e salvar arquivos na pasta que você escolher e nas pastas dentro dela."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 可以在你选取的文件夹及其子文件夹中打开和存储文件。"
-          }
-        }
-      }
-    },
-    "Ferry can’t open %@" : {
-      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكن لـ Ferry فتح %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry kann „%@“ nicht öffnen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry no puede abrir %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry ne peut pas ouvrir « %@ »"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry で %@ を開けません"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry não consegue abrir %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 无法打开“%@”"
-          }
-        }
-      }
-    },
-    "Ferry can’t open this folder" : {
-      "comment" : "Title in place of the file list. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكن لـ Ferry فتح هذا المجلد"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry kann diesen Ordner nicht öffnen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry no puede abrir esta carpeta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry ne peut pas ouvrir ce dossier"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry でこのフォルダを開けません"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry não consegue abrir esta pasta"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 无法打开此文件夹"
-          }
-        }
-      }
-    },
-    "Ferry can’t open “%@” yet." : {
-      "comment" : "Explanation in the macOS dialog for choosing a folder. “Ferry” is the app’s name. The variable is the name of a folder.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكن لـ Ferry فتح «%@» بعد."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry kann „%@“ noch nicht öffnen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry aún no puede abrir «%@»."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry ne peut pas encore ouvrir « %@ »."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry はまだ“%@”を開けません。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry ainda não pode abrir “%@”."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 尚无法打开“%@”。"
-          }
-        }
-      }
-    },
-    "Ferry can’t read or save the list of imported files: %@" : {
-      "comment" : "In the import dialog. “Ferry” is the app’s name. The variable is a technical text.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكن لـ Ferry قراءة قائمة الملفات المستوردة أو حفظها: %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry kann die Liste der importierten Dateien nicht lesen oder sichern: %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry no puede leer o guardar la lista de archivos importados: %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry ne peut pas lire ou enregistrer la liste des fichiers importés : %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "読み込み済みファイルのリストを Ferry で読み込めないか、保存できません: %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry não consegue ler ou salvar a lista de arquivos importados: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 无法读取或存储已导入文件的列表：%@"
-          }
-        }
-      }
-    },
-    "Ferry can’t save its list of transfers. Free up some space on your Mac, and try again." : {
-      "comment" : "Text of the message “Nothing was copied”. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكن لـ Ferry حفظ قائمة عمليات النقل. حرّر بعض المساحة على الـ Mac وحاول مرة أخرى."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry kann die Liste der Übertragungen nicht sichern. Gib Speicher auf deinem Mac frei und versuche es erneut."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry no puede guardar su lista de transferencias. Libera espacio en tu Mac e inténtalo de nuevo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry ne peut pas enregistrer sa liste de transferts. Libérez de l’espace sur votre Mac et réessayez."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry が転送リストを保存できません。Mac の空き容量を増やしてから、もう一度お試しください。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry não consegue salvar a lista de transferências. Libere espaço no seu Mac e tente novamente."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 无法存储传输列表。请在 Mac 上腾出一些空间，然后再试一次。"
-          }
-        }
-      }
-    },
-    "Ferry can’t save this list right now. Free up some space on your Mac. Until then, no originals are deleted." : {
-      "comment" : "Above the list of transfers. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكن لـ Ferry حفظ هذه القائمة الآن. حرّر بعض المساحة على الـ Mac. لن تُحذف أي ملفات أصلية حتى ذلك الحين."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry kann diese Liste gerade nicht sichern. Gib Speicher auf deinem Mac frei. Bis dahin werden keine Originale gelöscht."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry no puede guardar esta lista ahora mismo. Libera espacio en tu Mac. Hasta entonces, no se elimina ningún original."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry ne peut pas enregistrer cette liste pour le moment. Libérez de l’espace sur votre Mac. D’ici là, aucun original n’est supprimé."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "現在、Ferry はこのリストを保存できません。Mac の空き容量を増やしてください。それまでオリジナルは削除されません。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry não consegue salvar esta lista agora. Libere espaço no seu Mac. Até lá, nenhum original será apagado."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 目前无法存储此列表。请在 Mac 上腾出一些空间。在此之前，不会删除任何原始文件。"
-          }
-        }
-      }
-    },
-    "Ferry can’t use the folder on your Mac. Connect its drive and try again, or choose the folder again." : {
-      "comment" : "Why something wasn’t copied. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكن لـ Ferry استخدام المجلد على الـ Mac. وصّل القرص الذي يحتويه وحاول مرة أخرى، أو اختر المجلد من جديد."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry kann den Ordner auf deinem Mac nicht verwenden. Schließe das Laufwerk an und versuche es erneut, oder wähle den Ordner noch einmal aus."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry no puede usar la carpeta de tu Mac. Conecta su disco e inténtalo de nuevo, o vuelve a elegir la carpeta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry ne peut pas utiliser le dossier sur votre Mac. Connectez son disque et réessayez, ou choisissez à nouveau le dossier."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry が Mac のフォルダを使用できません。ドライブを接続してもう一度試すか、フォルダを選択し直してください。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry não consegue usar a pasta no seu Mac. Conecte o disco dela e tente novamente, ou escolha a pasta de novo."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 无法使用 Mac 上的文件夹。请连接其所在的磁盘后再试一次，或重新选取该文件夹。"
-          }
-        }
-      }
-    },
-    "Ferry can’t use this folder" : {
-      "comment" : "Title of the message after choosing a folder that can’t be used. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكن لـ Ferry استخدام هذا المجلد"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry kann diesen Ordner nicht verwenden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry no puede usar esta carpeta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry ne peut pas utiliser ce dossier"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry でこのフォルダを使用できません"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry não pode usar esta pasta"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 无法使用此文件夹"
-          }
-        }
-      }
-    },
-    "Ferry connects over USB." : {
-      "comment" : "Note below the steps for connecting a phone. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يتصل Ferry عبر USB."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry verbindet sich per USB."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry se conecta por USB."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry se connecte par USB."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry は USB で接続します。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry se conecta por USB."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 通过 USB 连接。"
-          }
-        }
-      }
-    },
-    "Ferry couldn’t save its list of transfers, so the original stayed." : {
-      "comment" : "Why a moved file is still in its old place. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّر على Ferry حفظ قائمة عمليات النقل، لذا بقي الملف الأصلي."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry konnte die Liste der Übertragungen nicht sichern, daher ist das Original geblieben."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry no pudo guardar su lista de transferencias, así que el original se quedó."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry n’a pas pu enregistrer sa liste de transferts, l’original a donc été conservé."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry が転送リストを保存できなかったため、オリジナルは残されました。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry não conseguiu salvar a lista de transferências, por isso o original foi mantido."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 无法存储传输列表，因此保留了原始文件。"
-          }
-        }
-      }
-    },
-    "Ferry is free — no account, no ads, no subscription." : {
-      "comment" : "At the end of Settings. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "‏Ferry مجاني — بلا حساب ولا إعلانات ولا اشتراك."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry ist kostenlos – kein Konto, keine Werbung, kein Abo."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry es gratis: sin cuenta, sin anuncios, sin suscripción."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry est gratuit : pas de compte, pas de publicité, pas d’abonnement."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry は無料です。アカウント、広告、サブスクリプションは不要です。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry é grátis — sem conta, sem anúncios, sem assinatura."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 完全免费：无需帐户，没有广告，也没有订阅。"
-          }
-        }
-      }
-    },
-    "Ferry lost its access to this folder. Choose it again." : {
-      "comment" : "Why a folder can’t be used: the saved permission is damaged. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فقد Ferry إمكانية الوصول إلى هذا المجلد. اختره مرة أخرى."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry hat keinen Zugriff mehr auf diesen Ordner. Wähle ihn erneut aus."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry ha perdido el acceso a esta carpeta. Vuelve a elegirla."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry n’a plus accès à ce dossier. Choisissez-le à nouveau."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry がこのフォルダにアクセスできなくなりました。もう一度選択してください。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry perdeu o acesso a esta pasta. Escolha-a novamente."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 失去了对此文件夹的访问权限。请重新选取。"
-          }
-        }
-      }
-    },
-    "Ferry only opens the folders you choose, and the folders inside them." : {
-      "comment" : "Note in Settings below the folders that Ferry may use. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يفتح Ferry إلا المجلدات التي تختارها والمجلدات داخلها."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry öffnet nur die Ordner, die du auswählst, und die Ordner darin."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry solo abre las carpetas que elijas y las carpetas que contienen."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry n’ouvre que les dossiers que vous choisissez et ceux qu’ils contiennent."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry が開くのは、選択したフォルダとその中のフォルダだけです。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry só abre as pastas que você escolhe e as pastas dentro delas."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 仅会打开你选取的文件夹及其中的文件夹。"
-          }
-        }
-      }
-    },
-    "Ferry then starts when you log in, and waits in the menu bar." : {
-      "comment" : "Below the setting “Open Ferry when an Android device is connected”.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سيبدأ Ferry عند تسجيل دخولك وينتظر في شريط القوائم."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry startet dann, wenn du dich anmeldest, und wartet in der Menüleiste."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry se abrirá al iniciar sesión y esperará en la barra de menús."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry démarre alors à l’ouverture de session et attend dans la barre des menus."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ログイン時に Ferry が起動し、メニューバーで待機します。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry passa a abrir quando você inicia a sessão e aguarda na barra de menus."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry 会在你登录时启动，并在菜单栏中等待。"
-          }
-        }
-      }
-    },
-    "Ferry will quit by itself when this is done. If you quit now, a change on the device may be left unfinished." : {
-      "comment" : "Text of a message while the app waits for a phone before it quits. “Ferry” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سيُغلق Ferry تلقائيًا عند الانتهاء. إذا أنهيته الآن، فقد يبقى تغيير على الجهاز غير مكتمل."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry beendet sich danach von selbst. Wenn du es jetzt beendest, bleibt eine Änderung auf dem Gerät vielleicht unfertig."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry se cerrará solo cuando termine. Si lo cierras ahora, un cambio en el dispositivo podría quedar a medias."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ferry se fermera de lui-même une fois terminé. Si vous quittez maintenant, une modification sur l’appareil peut rester inachevée."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "処理が終わると Ferry は自動的に終了します。今すぐ終了すると、デバイスでの変更が途中のままになる可能性があります。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Ferry será encerrado sozinho quando terminar. Se você encerrar agora, uma alteração no dispositivo pode ficar incompleta."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完成后 Ferry 会自动退出。如果现在退出，设备上的更改可能无法完成。"
           }
         }
       }
@@ -20021,7 +20021,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このレポートは問題を見つけるのに役立ちます。ファイル名やシリアル番号は含まれません。Ferryが送信することはなく、誰に渡すかはあなたが決めます。"
+            "value" : "このレポートは問題を見つけるのに役立ちます。ファイル名やシリアル番号は含まれません。Ferry が送信することはなく、誰に渡すかはあなたが決めます。"
           }
         },
         "pt-BR" : {
