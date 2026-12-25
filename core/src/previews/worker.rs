@@ -14,6 +14,7 @@ use futures_executor::block_on;
 
 use super::board::{Board, Job, Next, Stage};
 use super::cache::{Key, Kind, extension};
+use super::stream::BLOCK;
 use super::{
     Device, MAX_THUMBNAIL, Preview, PreviewError, PreviewLack, PreviewState, START, Shared, Slot,
     State, Wanted,
@@ -149,12 +150,17 @@ fn look_for(shared: &Arc<Shared>, slot: &Arc<Slot>) {
 }
 
 /// Puts a request on the board of its device, and starts a thread for that if necessary.
-fn ask(shared: &Arc<Shared>, slot: &Arc<Slot>, key: Key, stage: Stage) {
+pub(super) fn ask(shared: &Arc<Shared>, slot: &Arc<Slot>, key: Key, stage: Stage) {
+    // A player has already waited for as long as it could.
+    let settle = match stage {
+        Stage::Part(..) => Duration::ZERO,
+        _ => shared.settings.settle,
+    };
     let job = Job {
         slot: Arc::clone(slot),
         key,
         stage,
-        due: slot.asked + shared.settings.settle,
+        due: slot.asked + settle,
     };
     let mut all = shared.state();
     if all.is_stopped {
@@ -235,11 +241,15 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
             }
             let now = Instant::now();
             let next = device.board.next(now, is_copying, is_held);
-            let part = device.board.part(now, is_copying);
+            let is_playing = matches!(&next, Next::Run(job) if job.is_part());
+            let part = device.board.part(now, is_copying, is_playing);
             if let Next::Run(job) = &next {
                 device.current = Some(Arc::clone(&job.slot));
             }
-            if matches!(next, Next::End) {
+            // A player asks for one part after another. In between, the board has to remember
+            // the turn and the speed.
+            let is_playing = session.is_playing() && session.is_open();
+            if matches!(next, Next::End) && !is_playing {
                 // Under the same lock, so that a new request can't get lost.
                 state.end(session);
                 return;
@@ -258,6 +268,7 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
             }
         };
         let slot = Arc::clone(&job.slot);
+        let is_part = job.is_part();
         if !is_copying {
             let_others_in(session, &slot);
         }
@@ -278,7 +289,7 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
             };
             let now = Instant::now();
             if let Some(began) = began {
-                device.board.ran(began, first.unwrap_or(now), now);
+                device.board.ran(began, first.unwrap_or(now), now, is_part);
             }
             if let Some((bytes, time)) = speed {
                 device.board.learn(bytes, time);
@@ -353,6 +364,27 @@ impl Step<'_> {
             return Ok(None);
         }
         match std::mem::replace(&mut job.stage, Stage::Thumbnail) {
+            Stage::Part(parts, from) => {
+                // Somebody else may have asked for the same.
+                if let Some((start, len)) = parts.missing(from, self.part) {
+                    let Some(bytes) = self.read(&slot, file, start, len).await? else {
+                        slot.end(PreviewState::Unavailable(PreviewLack::WholeFilesOnly));
+                        return Ok(None);
+                    };
+                    let mut bytes = bytes;
+                    // A short answer is allowed, but only whole blocks are kept.
+                    while (bytes.len() as u64) < u64::from(len).min(BLOCK) {
+                        let had = bytes.len() as u64;
+                        let missing = len - u32::try_from(had).unwrap_or(len);
+                        let more = self.read(&slot, file, start + had, missing).await?;
+                        bytes.extend(more.unwrap_or_default());
+                    }
+                    self.check(&slot, file).await?;
+                    parts.put(start, &bytes, || self.shared.cache.nameless());
+                }
+                slot.end(PreviewState::Ready);
+                Ok(None)
+            }
             Stage::Thumbnail => self.thumbnail(&slot, &job.key, file).await,
             Stage::Start => self.start(&slot, &job.key, file).await,
             Stage::File(incoming) => {

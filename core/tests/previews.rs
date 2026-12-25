@@ -279,3 +279,40 @@ fn a_phone_can_be_ejected_in_the_middle_and_opened_again() {
         assert_file(&last(&request), &bytes(1, 20_000_000));
     });
 }
+
+#[test]
+fn a_video_can_be_read_anywhere_while_files_are_copied() {
+    let folder = tempfile::tempdir().unwrap();
+    let video = bytes(7, 60_000_000);
+    fs::write(folder.path().join("a.mp4"), &video).unwrap();
+    fs::write(folder.path().join("b.mp4"), bytes(8, 90_000_000)).unwrap();
+    with_phone(config("previews-stream", folder.path()), move |phone| {
+        let sources = phone.sources();
+        let mac = tempfile::tempdir().unwrap();
+        let session = Arc::clone(&phone.session);
+        let (storage, into) = (phone.storage, mac.path().to_owned());
+        let copy = std::thread::spawn(move || {
+            let request = PullRequest {
+                storage,
+                path: &DevicePath::new("/b.mp4").unwrap(),
+                into: &MacFolder::open(&into).unwrap(),
+                on_conflict: OnConflict::Skip,
+            };
+            block_on(session.pull(request, &Stop::new(), &mut |_| ())).unwrap()
+        });
+        let mut position = 0;
+        let mut round = 0;
+        // Players come and go, so the copy changes its pace again and again.
+        while round < 4 || !copy.is_finished() {
+            let stream = phone.previews.stream(&phone.session, sources[0].clone());
+            for _ in 0..5 {
+                let found = block_on(stream.read(position as u64, 700_000)).unwrap();
+                assert!(!found.is_empty() && video[position..].starts_with(&found));
+                position = (position + 23_456_789) % video.len();
+            }
+            round += 1;
+        }
+        assert!(copy.join().unwrap().is_complete());
+        assert!(fs::read(mac.path().join("b.mp4")).unwrap() == bytes(8, 90_000_000));
+    });
+}

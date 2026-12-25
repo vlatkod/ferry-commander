@@ -99,7 +99,10 @@ enum PreviewDecoder {
             }
         }
         guard type.conforms(to: .audiovisualContent) else { return MediaDetails() }
-        let asset = AVURLAsset(url: file)
+        return await details(of: AVURLAsset(url: file))
+    }
+
+    static func details(of asset: AVURLAsset) async -> MediaDetails {
         var details = MediaDetails()
         if let duration = try? await asset.load(.duration), duration.isNumeric, duration.seconds > 0 {
             details.duration = max(duration.seconds.rounded(), 1)

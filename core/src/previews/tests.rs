@@ -6,6 +6,7 @@ use std::fs;
 use std::pin::pin;
 use std::sync::mpsc;
 use std::task::{Context, Wake};
+use std::thread;
 
 use futures_executor::block_on;
 
@@ -349,7 +350,7 @@ fn previews_take_less_than_a_tenth_of_a_copy() {
         // Whoever has asked by the end of the window gets a turn then.
         while let Next::Run(_) = board.next(now.max(end), true, false) {
             let last = now.max(end) + thumbnail;
-            board.ran(now.max(end), now.max(end) + ms(5), last);
+            board.ran(now.max(end), now.max(end) + ms(5), last, false);
             used += thumbnail;
             served += 1;
             now = last;
@@ -395,7 +396,7 @@ fn a_turn_ends_whatever_a_request_consists_of() {
                 // The first one waits for the pause.
                 let wait = if now == begin { ms(400 * pause) } else { ms(0) };
                 let first = now + wait + find;
-                board.ran(now, first, first + rest);
+                board.ran(now, first, first + rest, false);
                 now = first + rest;
             };
             assert_eq!(wait, Pace::default().rest);
@@ -414,8 +415,8 @@ fn a_request_that_waited_for_the_next_pause_begins_a_new_turn() {
     let mut board = Board::new(Pace::default());
     let now = Instant::now();
     board.add(job(&setup, 1, Wanted::Thumbnail, Stage::Thumbnail, now));
-    board.ran(now, now, now + ms(40));
-    board.ran(now + ms(40), now + ms(2040), now + ms(2050));
+    board.ran(now, now, now + ms(40), false);
+    board.ran(now + ms(40), now + ms(2040), now + ms(2050), false);
     assert!(matches!(
         board.next(now + ms(2060), true, false),
         Next::Run(_)
@@ -428,7 +429,7 @@ fn too_few_bytes_say_nothing_about_the_speed() {
     let now = Instant::now();
     board.learn(40_000_000, Duration::from_secs(1));
     board.learn(1, Duration::from_millis(1));
-    assert_eq!(board.part(now, true), 3_000_000);
+    assert_eq!(board.part(now, true, false), 3_000_000);
 }
 
 #[test]
@@ -436,12 +437,15 @@ fn a_part_of_a_file_is_never_long() {
     let mut board = Board::new(Pace::default());
     let now = Instant::now();
     // Without knowing the speed, and then with 40 MB a second.
-    assert!(board.part(now, true) <= 256 * 1024);
+    assert!(board.part(now, true, false) <= 256 * 1024);
     board.learn(40_000_000, Duration::from_secs(1));
-    assert_eq!(board.part(now, false), 8 * 1024 * 1024);
-    assert_eq!(board.part(now, true), 3_000_000);
-    board.ran(now, now, now);
-    assert_eq!(board.part(now + Duration::from_millis(50), true), 1_000_000);
+    assert_eq!(board.part(now, false, false), 8 * 1024 * 1024);
+    assert_eq!(board.part(now, true, false), 3_000_000);
+    board.ran(now, now, now, false);
+    assert_eq!(
+        board.part(now + Duration::from_millis(50), true, false),
+        1_000_000
+    );
 }
 
 #[test]
@@ -1091,3 +1095,153 @@ fn quitting_does_not_wait_for_the_check_of_a_large_cached_file() {
 }
 
 mod measure;
+
+fn start_of(stream: &MediaStream) -> Result<Vec<u8>, StreamError> {
+    wait_for(stream.read(0, 100))
+}
+
+#[test]
+fn a_video_is_read_in_any_order_and_only_once() {
+    let setup = setup();
+    let video = bytes(9_000_000);
+    let source = setup.put(5, "a.mp4", &video);
+    let stream = setup.previews.stream(&setup.session, source);
+    let read = |from: usize, len: usize| {
+        let mut found = Vec::new();
+        while found.len() < len {
+            let at = (from + found.len()) as u64;
+            let missing = u32::try_from(len - found.len()).unwrap();
+            let more = wait_for(stream.read(at, missing)).unwrap();
+            assert!(!more.is_empty() && more.len() <= missing as usize);
+            found.extend(more);
+        }
+        assert_eq!(found, video[from..from + len], "{from}");
+    };
+    // A player reads the start, then the end, and then jumps.
+    read(0, 300_000);
+    read(8_999_000, 1000);
+    read(4_000_001, 3_000_000);
+    let asked = setup.asked();
+    read(4_500_000, 2_000_000);
+    read(8_999_990, 10);
+    assert_eq!(setup.asked(), asked);
+    // Nothing behind the end, and nothing of it is left on the disk.
+    assert_eq!(wait_for(stream.read(9_000_000, 10)), Ok(Vec::new()));
+    assert_eq!(setup.files(), Vec::<String>::new());
+    let root = setup.mac.path().join("Previews.noindex");
+    assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+    stream.close();
+    assert_eq!(start_of(&stream), Err(StreamError::Closed));
+}
+
+#[test]
+fn closing_the_player_ends_what_it_waits_for() {
+    let setup = setup();
+    let source = setup.put(5, "a.mp4", &bytes(1000));
+    setup.list();
+    setup.phone.state().stuck = true;
+    let stream = setup.previews.stream(&setup.session, source.clone());
+    assert_eq!(setup.phone.state().players, 1);
+    thread::scope(|scope| {
+        let reader = scope.spawn(|| start_of(&stream));
+        until(|| setup.asked() == 1);
+        stream.close();
+        assert_eq!(reader.join().unwrap(), Err(StreamError::Closed));
+    });
+    assert_eq!(setup.phone.state().players, 0);
+    drop(stream);
+    assert_eq!(setup.phone.state().players, 0);
+    setup.phone.state().stuck = false;
+
+    // Whoever gives up doesn't ask the phone.
+    let stream = setup.previews.stream(&setup.session, source);
+    let asked = setup.asked();
+    drop(stream.read(0, 1));
+    assert_eq!(setup.asked(), asked);
+    // Quitting ends it too.
+    setup.previews.stop();
+    assert_eq!(start_of(&stream), Err(StreamError::Closed));
+}
+
+#[test]
+fn problems_while_playing_are_told_apart() {
+    let setup = setup();
+    let failed = |error| Err(StreamError::Failed(PreviewError::Device(error)));
+    let source = setup.put(5, "a.mp4", &bytes(1000));
+    let stream = setup.previews.stream(&setup.session, source.clone());
+    setup.phone.state().read_error = Some(Error::NotReady);
+    assert_eq!(start_of(&stream), failed(Error::NotReady));
+    setup.phone.state().read_error = None;
+    // The same stream goes on afterwards.
+    assert_eq!(start_of(&stream), Ok(bytes(1000)[..100].to_vec()));
+
+    let old = PreviewSource {
+        size: 999,
+        ..source.clone()
+    };
+    let changed = setup.previews.stream(&setup.session, old);
+    assert_eq!(start_of(&changed), failed(Error::Changed));
+
+    let stream = setup.previews.stream(&setup.session, source.clone());
+    setup.phone.state().whole_files_only = true;
+    assert_eq!(start_of(&stream), Err(StreamError::WholeFilesOnly));
+    setup.phone.state().whole_files_only = false;
+    block_on(setup.session.close());
+    assert_eq!(start_of(&stream), failed(Error::Disconnected));
+}
+
+/// A copy that lets others in twice a second, and a player that is never satisfied.
+#[test]
+fn a_video_gets_much_of_a_copy_but_never_all_of_it() {
+    let setup = setup();
+    let ms = Duration::from_millis;
+    let mut board = Board::new(Pace::default());
+    let start = Instant::now();
+    let parts = Arc::new(stream::Parts::new(1 << 30, 0, 0));
+    let part = || Stage::Part(Arc::clone(&parts), 0);
+    board.add(job(&setup, 1, Wanted::Best, Stage::Thumbnail, start));
+    board.add(job(&setup, 2, Wanted::File, part(), start));
+    let mut now = start;
+    let (mut played, mut copied) = (Duration::ZERO, Duration::ZERO);
+    while copied + played < Duration::from_secs(30) {
+        match board.next(now, true, false) {
+            Next::Run(job) => {
+                assert!(job.is_part(), "a video goes first");
+                board.ran(now, now, now + ms(100), true);
+                now += ms(100);
+                played += ms(100);
+                board.add(*job);
+            }
+            // The copy takes the device in this time, and keeps it for a window.
+            Next::Wait(time) => {
+                assert!(time >= ms(50));
+                now += time.max(ms(500));
+                copied += time.max(ms(500));
+            }
+            Next::Sleep | Next::End => panic!("there is always something to do"),
+        }
+    }
+    assert!(played * 3 >= copied, "{played:?} and {copied:?}");
+    assert!(copied * 2 >= played, "{played:?} and {copied:?}");
+}
+
+/// The board must not forget the speed between two parts.
+#[test]
+fn parts_get_longer_for_a_player_that_asks_one_after_another() {
+    let setup = setup();
+    let source = setup.put(5, "a.mp4", &bytes(30_000_000));
+    setup.phone.state().part_time = Some(Duration::from_millis(1));
+    let stream = setup.previews.stream(&setup.session, source);
+    let mut position = 0;
+    while position < stream.size() {
+        position += wait_for(stream.read(position, 1 << 20)).unwrap().len() as u64;
+        // The player shows it before it asks for more.
+        thread::sleep(Duration::from_millis(3));
+    }
+    let parts = setup.phone.state().parts.clone();
+    assert_eq!(parts[0].2, 1024 * 1024);
+    assert!(parts.len() < 8, "{parts:?}");
+    assert_eq!(setup.previews.0.state().threads, 1);
+    stream.close();
+    until(|| setup.previews.0.state().threads == 0);
+}

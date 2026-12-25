@@ -159,6 +159,15 @@ final class StandInCore: PhoneCore {
         await end(file.name)
     }
 
+    /// The contents of files that can be played.
+    var media: [String: StandInMedia] = [:]
+
+    nonisolated func stream(of file: FolderEntry, in _: PhoneFolder) async throws -> any MediaBytes {
+        guard let media = await media[file.name] else { throw DeviceError.NotFound }
+        media.opened()
+        return media
+    }
+
     private func begin(_ name: String, _ wanted: PreviewWanted) throws -> [PreviewSnapshot] {
         previews.append("\(name) \(wanted)")
         if let error = previewErrors[name] { throw error }

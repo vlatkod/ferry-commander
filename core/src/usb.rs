@@ -5,7 +5,7 @@
 //! Devices connected over USB, through `mtp-rs`.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -87,11 +87,11 @@ impl Transport for Usb {
             let device = bus::open_device(address).await.map_err(from_mtp)?;
             let last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
             let is_fast = last.devices.get(&address).is_some_and(|last| last.is_fast);
-            Ok(Box::new(UsbConnection(Mutex::new(Some(Opened {
+            Ok(Box::new(UsbConnection::from(Opened {
                 device,
                 storages: HashMap::new(),
                 is_fast,
-            })))) as Box<dyn Connection>)
+            })) as Box<dyn Connection>)
         })
     }
 }
@@ -156,7 +156,20 @@ fn identify(found: &[MtpDeviceInfo], last: &mut HashMap<u64, Identity>) -> Vec<D
 }
 
 /// Empty once the device has been released.
-struct UsbConnection(Mutex<Option<Opened>>);
+struct UsbConnection {
+    opened: Mutex<Option<Opened>>,
+    /// How many players read from the device.
+    players: Arc<AtomicUsize>,
+}
+
+impl From<Opened> for UsbConnection {
+    fn from(opened: Opened) -> Self {
+        Self {
+            opened: Mutex::new(Some(opened)),
+            players: Arc::default(),
+        }
+    }
+}
 
 /// Measures how fast bytes arrive. The first ones only start the clock: before them, `mtp-rs`
 /// waits until the device is free.
@@ -190,7 +203,7 @@ struct Opened {
 
 impl UsbConnection {
     fn opened(&self) -> MutexGuard<'_, Option<Opened>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.opened.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn device(&self) -> Result<MtpDevice, Error> {
@@ -307,7 +320,13 @@ impl Connection for UsbConnection {
                 }
                 download => download.map_err(from_mtp)?,
             };
-            Ok(Some(Box::new(UsbContents(download)) as Box<dyn Contents>))
+            Ok(Some(Box::new(UsbContents {
+                download,
+                storage,
+                file,
+                players: Arc::clone(&self.players),
+                is_sharing: false,
+            }) as Box<dyn Contents>))
         })
     }
 
@@ -374,6 +393,14 @@ impl Connection for UsbConnection {
         })
     }
 
+    fn set_playing(&self, is_playing: bool) {
+        if is_playing {
+            self.players.fetch_add(1, Ordering::AcqRel);
+        } else {
+            self.players.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
     fn is_fast(&self) -> bool {
         self.opened().as_ref().is_some_and(|opened| opened.is_fast)
     }
@@ -412,20 +439,63 @@ const UNKNOWN_SIZE: u64 = u32::MAX as u64;
 
 /// `mtp-rs` reads a file in parts of about two seconds each, and lets other
 /// requests have their turn in between.
-struct UsbContents(FileDownload);
+struct UsbContents {
+    download: FileDownload,
+    storage: Arc<mtp_rs::Storage>,
+    file: ObjectHandle,
+    players: Arc<AtomicUsize>,
+    /// The parts are short, because a video plays.
+    is_sharing: bool,
+}
+
+/// How long one part of a file takes while a video plays. Shorter ones would make the copy
+/// slower than necessary: each costs about 20 ms.
+const WHILE_PLAYING: Duration = Duration::from_millis(500);
+
+impl UsbContents {
+    /// Goes on with longer or shorter parts, after a player was opened or closed. The length
+    /// can only be chosen at the start, so this starts again where it was.
+    ///
+    /// A copy must never fail because of a player. If there is any problem, the download goes
+    /// on as it was, and reports what is really wrong.
+    async fn change_pace(&mut self) {
+        let is_sharing = self.players.load(Ordering::Acquire) > 0;
+        let rest = self.download.offset();
+        let is_between =
+            !self.download.holds_session() && (1..self.download.size()).contains(&rest);
+        if is_sharing == self.is_sharing || !is_between {
+            return;
+        }
+        self.is_sharing = is_sharing;
+        let pacing = if is_sharing {
+            DownloadPacing::MaxCancelDelay(WHILE_PLAYING)
+        } else {
+            DownloadPacing::default()
+        };
+        let from = ByteRange::From(rest);
+        let next = self.storage.download_with_pacing(self.file, from, pacing);
+        if let Ok(next) = next.await
+            && next.size() == self.download.size()
+            && next.modified() == self.download.modified()
+        {
+            self.download = next;
+        }
+    }
+}
 
 impl Contents for UsbContents {
     fn size(&self) -> u64 {
-        self.0.size()
+        self.download.size()
     }
 
     fn modified(&self) -> Option<DateTime> {
-        self.0.modified().map(date)
+        self.download.modified().map(date)
     }
 
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Vec<u8>, Error>>> {
         Box::pin(async {
-            let chunk = self.0.next_chunk().await?;
+            self.change_pace().await;
+            let chunk = self.download.next_chunk().await?;
             Some(chunk.map(Into::into).map_err(from_mtp))
         })
     }
@@ -434,7 +504,7 @@ impl Contents for UsbContents {
         // On Android this reads the current part to its end, because the usual way
         // to cancel makes some phones stop answering.
         Box::pin(async {
-            self.0
+            self.download
                 .cancel(DEFAULT_CANCEL_TIMEOUT)
                 .await
                 .map_err(from_mtp)
@@ -674,11 +744,11 @@ mod tests {
                 let objects = direct.list_objects(None).await.unwrap();
                 let session = Arc::new(Session::new(
                     DeviceId::new("usb-dropped".into()),
-                    Box::new(UsbConnection(Mutex::new(Some(Opened {
+                    Box::new(UsbConnection::from(Opened {
                         device,
                         storages: HashMap::new(),
                         is_fast: false,
-                    })))),
+                    })),
                 ));
                 let storage = StorageId(direct.id().0);
                 let root = DevicePath::new("/").unwrap();
@@ -819,11 +889,11 @@ mod tests {
                     .unwrap();
                 let session = Arc::new(Session::new(
                     DeviceId::new("usb-dropped-copy".into()),
-                    Box::new(UsbConnection(Mutex::new(Some(Opened {
+                    Box::new(UsbConnection::from(Opened {
                         device,
                         storages: HashMap::new(),
                         is_fast: false,
-                    })))),
+                    })),
                 ));
                 let path = DevicePath::new("/").unwrap().child(&kept.filename).unwrap();
                 let destination = MacFolder::open(mac.path()).unwrap();

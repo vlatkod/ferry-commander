@@ -122,6 +122,10 @@ pub(crate) trait Connection: Modify + Send + Sync {
         len: u32,
     ) -> BoxFuture<'_, Result<Option<Part>, Error>>;
 
+    /// A player was opened or closed. While there is one, files that are read let others in
+    /// more often than every two seconds.
+    fn set_playing(&self, _is_playing: bool) {}
+
     /// Whether the link is faster than USB 2.
     fn is_fast(&self) -> bool;
 

@@ -238,7 +238,7 @@ If `adb` is running, quit Android Studio and similar apps, and end it with `kill
 | Would it play without waiting? | Every time | In more than half of the rounds a player would have had to wait | In some rounds, but not in more than half, or there were fewer than 3 |
 | Would it go on within 3 seconds after jumping ahead? | Every time | More than half took longer | There were fewer than 3 measurements, or they are on both sides of the limit |
 | Would it also start in time and play without waiting during a copy? (Not needed to pass) | Every time | In more than half of the rounds it wouldn't | In some rounds, but not in more than half, or there were fewer than 3 |
-| Does a real video play in Tether? | - | - | Always "not tested": Tether has no player yet |
+| Does a real video play in Tether? | - | - | Always "not tested": the tool plays nothing |
 
 ### 11. Two apps and one phone
 

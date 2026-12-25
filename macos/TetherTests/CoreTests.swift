@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AVFoundation
 import Foundation
 import os
 import Testing
@@ -537,6 +538,39 @@ extension CoreTests {
             try await phone.devices.preview(of: old, in: folder, wanted: .best) { await changed.add($0) }
             #expect(await changed.snapshots.last?.state == .failed(reason: .Device(reason: .Changed)))
         }
+    }
+
+    @Test("A video plays from a phone, and stops when the phone is unplugged")
+    func video() async throws {
+        let folder = try TemporaryFolder()
+        let movie = try await VideoTests.movie(seconds: 180, in: folder)
+        try await withPhone(files: ["a.mp4"]) { phone in
+            try movie.write(to: URL(filePath: "\(phone.folder)/a.mp4"))
+            let entry = try #require(try await phone.entries(of: "/").first)
+            let place = PhoneFolder(device: phone.device.id, storage: phone.storage, path: try DevicePath(text: "/"))
+            try await playAndUnplug(entry, in: place, phone)
+        }
+    }
+
+    @MainActor
+    private func playAndUnplug(_ entry: FolderEntry, in folder: PhoneFolder, _ phone: Phone) async throws {
+        let video = VideoPlayer(core: phone.devices)
+        let item = items([entry])[0]
+        video.open(item, in: folder, plays: false)
+        try await TetherTests.waitUntil { video.stage == .open }
+        video.player?.isMuted = true
+        video.open(item, in: folder, plays: true)
+        try await TetherTests.waitUntil { (video.player?.currentTime().seconds ?? 0) > 0.3 }
+        for seconds in [170.0, 5] {
+            let time = CMTime(seconds: seconds, preferredTimescale: 600)
+            #expect(await video.player?.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) == true)
+        }
+        phone.unplug()
+        // It stops as soon as it needs something from the phone.
+        video.player?.seek(to: CMTime(seconds: 100, preferredTimescale: 600)) { _ in }
+        try await TetherTests.waitUntil { if case .failed = video.stage { true } else { false } }
+        #expect(video.player == nil)
+        video.close()
     }
 
     @MainActor

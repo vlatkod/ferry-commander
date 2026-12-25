@@ -238,7 +238,7 @@ impl Cancellation {
         self.handle.abort();
     }
 
-    fn registration(&self) -> AbortRegistration {
+    pub(crate) fn registration(&self) -> AbortRegistration {
         let mut registration = self
             .registration
             .lock()

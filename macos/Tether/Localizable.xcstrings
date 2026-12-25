@@ -535,6 +535,9 @@
     "Back" : {
       "comment" : "Button and menu command that returns to the folder before."
     },
+    "Buffering…" : {
+      "comment" : "While a video waits for more data from the phone."
+    },
     "Camera" : {
       "comment" : "Folder with photos in the sidebar."
     },
@@ -1193,6 +1196,9 @@
         }
       }
     },
+    "Play" : {
+      "comment" : "Button that plays a video."
+    },
     "Put it back, or choose another place in the sidebar." : {
       "comment" : "Below “This storage was removed”. “It” is an SD card."
     },
@@ -1507,6 +1513,9 @@
     "The transfer was interrupted. The copy is complete. The original may still be there." : {
       "comment" : "Why a moved file may still be in its old place."
     },
+    "The video goes on after the current file is copied to the phone." : {
+      "comment" : "While a video has to wait."
+    },
     "There are too many folders inside each other." : {
       "comment" : "Why a folder wasn’t copied completely."
     },
@@ -1588,8 +1597,14 @@
     "This storage was removed" : {
       "comment" : "Title in place of the file list, when an SD card was taken out of the phone."
     },
+    "This video is open in its own window." : {
+      "comment" : "In the inspector."
+    },
     "To %@" : {
       "comment" : "Where a transfer goes to. The variable is the name of a folder or phone."
+    },
+    "To play this video, close this and select only the video. Then press Space." : {
+      "comment" : "In Quick Look, below the picture of a video that is on the phone."
     },
     "To save here, Tether needs access to “%@”." : {
       "comment" : "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name. The variable is the name of a folder."
@@ -1689,6 +1704,9 @@
     },
     "macOS can’t list USB devices right now." : {
       "comment" : "Shown near the connected phones, or in place of them."
+    },
+    "macOS can’t play this video. Copy it to the Mac to open it with another app." : {
+      "comment" : "Instead of a video that is on the phone."
     },
     "macOS doesn’t allow this. Check in the Finder whether it is locked, or belongs to someone else." : {
       "comment" : "Why a file or folder on the Mac couldn’t be changed."

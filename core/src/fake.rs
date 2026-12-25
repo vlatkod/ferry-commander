@@ -10,6 +10,7 @@ use std::future::poll_fn;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use futures_util::Stream;
 
@@ -71,6 +72,10 @@ pub(crate) struct State {
     pub(crate) thumbnails_asked: Vec<u64>,
     /// The parts of files that were read, with their start and length.
     pub(crate) parts: Vec<(u64, u64, u32)>,
+    /// How long a part took, for whoever wants to know the speed.
+    pub(crate) part_time: Option<Duration>,
+    /// How many players are open.
+    pub(crate) players: usize,
     /// Runs before each answer with a thumbnail or part.
     pub(crate) on_look: Option<OnLook>,
     pub(crate) is_fast: bool,
@@ -484,9 +489,18 @@ impl Connection for FakeConnection {
                     EntryKind::Folder => 0,
                 },
                 modified: state.date_when_read.or(entry.modified),
-                timed: None,
+                timed: state.part_time.map(|time| ((end - from) as u64, time)),
             }))
         })
+    }
+
+    fn set_playing(&self, is_playing: bool) {
+        let mut state = self.phone.state();
+        state.players = if is_playing {
+            state.players + 1
+        } else {
+            state.players - 1
+        };
     }
 
     fn is_fast(&self) -> bool {

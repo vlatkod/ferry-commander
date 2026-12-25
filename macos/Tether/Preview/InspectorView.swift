@@ -53,12 +53,27 @@ struct InspectorView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(PreviewText.inspector)
         .onChange(of: shown, initial: true) { browser.updatePreview() }
-        .onDisappear { preview.clear() }
+        .onDisappear { browser.inspectorClosed() }
     }
 
     @ViewBuilder
     private func single(_ item: FileItem) -> some View {
-        PreviewStage(preview: preview, item: item)
+        if let folder = browser.pane.contents?.folder, item.kind.type.conforms(to: .movie) {
+            if VideoPlayer.canPlay(item) {
+                InspectorVideo(browser: browser, item: item, folder: folder) {
+                    PreviewStage(preview: preview, item: item, isVideo: true)
+                }
+            } else {
+                PreviewStage(preview: preview, item: item, isVideo: true)
+                Text(verbatim: VideoText.unsupported)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                CopyVideoButton(browser: browser, item: item, folder: folder)
+            }
+        } else {
+            PreviewStage(preview: preview, item: item)
+        }
         Text(verbatim: item.shownName)
             .font(.headline)
             .textSelection(.enabled)
@@ -67,7 +82,7 @@ struct InspectorView: View {
             title: Text("General", bundle: #bundle, comment: "Heading in the inspector above the kind, size and date of a file."),
             rows: PreviewWording.general(item, place: browser.pane.pathNames.joined(separator: " › "))
         )
-        let media = PreviewWording.media(preview.details)
+        let media = PreviewWording.media(browser.video.isShown(item) ? browser.video.details : preview.details)
         if !media.isEmpty, preview.item?.id == item.id {
             DetailRows(
                 title: Text("Media", bundle: #bundle, comment: "Heading in the inspector above details of a photo or video, such as the camera."),
@@ -98,6 +113,8 @@ struct InspectorView: View {
 private struct PreviewStage: View {
     let preview: FilePreview
     let item: FileItem
+    /// A video can be fine without a picture.
+    var isVideo = false
 
     /// The view is a moment ahead of the preview when the selection changes.
     private var isCurrent: Bool { preview.item?.id == item.id }
@@ -125,7 +142,8 @@ private struct PreviewStage: View {
             }
             .frame(maxWidth: .infinity, minHeight: 168, maxHeight: 280)
             .accessibilityHidden(true)
-            if isCurrent, let text = PreviewWording.text(preview.stage, canLoad: preview.canLoadFile) {
+            if isCurrent, !(isVideo && preview.stage == .unavailable(.nothing)),
+               let text = PreviewWording.text(preview.stage, canLoad: preview.canLoadFile) {
                 Text(verbatim: text)
                     .font(.callout)
                     .foregroundStyle(.secondary)

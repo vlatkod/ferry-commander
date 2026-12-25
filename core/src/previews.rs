@@ -31,11 +31,13 @@ use crate::{DateTime, DevicePath, Error, Session, StorageId};
 
 mod board;
 mod cache;
+mod stream;
 mod worker;
 
 use board::{Board, Pace};
 pub use cache::PreviewFile;
 use cache::{Cache, CacheError};
+pub use stream::{MediaStream, StreamError};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -245,6 +247,12 @@ impl Previews {
             slot,
             shared: Arc::clone(&self.0),
         }
+    }
+
+    /// Reads parts of a file for a player. Copies let others in more often for as long as the
+    /// result is open, so [close](MediaStream::close) it with the player.
+    pub fn stream(&self, session: &Arc<Session>, source: PreviewSource) -> MediaStream {
+        MediaStream::new(Arc::clone(&self.0), Arc::clone(session), source)
     }
 
     /// Deletes everything in the cache, also what is being shown. What is still being loaded

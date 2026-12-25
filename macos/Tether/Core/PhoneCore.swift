@@ -38,6 +38,8 @@ protocol PhoneCore: Sendable {
         _ receive: @MainActor @Sendable (PreviewSnapshot) async -> Void
     ) async throws
 
+    /// Reads parts of a file, for a player. Close the result.
+    func stream(of file: FolderEntry, in folder: PhoneFolder) async throws -> any MediaBytes
     func close(_ id: DeviceId) async throws
     /// Stops the queue first, and then the phones.
     func shutDown() async throws
@@ -76,11 +78,8 @@ extension DeviceManager: PhoneCore {
         of file: FolderEntry, in folder: PhoneFolder, wanted: PreviewWanted,
         _ receive: @MainActor @Sendable (PreviewSnapshot) async -> Void
     ) async throws {
-        guard case .file(let size) = file.kind else { return }
         let session = try await open(folder.device)
-        let source = PreviewSource(
-            storage: folder.storage, path: try folder.path.child(name: file.name), size: size, modified: file.modified
-        )
+        let source = try PreviewSource(file, in: folder)
         let request = previews.request(session: session.core, file: source, wanted: wanted)
         await withTaskCancellationHandler {
             while let snapshot = await request.next() { await receive(snapshot) }
@@ -89,7 +88,21 @@ extension DeviceManager: PhoneCore {
         }
     }
 
+    func stream(of file: FolderEntry, in folder: PhoneFolder) async throws -> any MediaBytes {
+        let session = try await open(folder.device)
+        return previews.stream(session: session.core, file: try PreviewSource(file, in: folder))
+    }
+
     func openQueue(in folder: String, folders: any MacFolders) async throws -> any TransferQueue {
         try await openCoreQueue(in: folder, folders: folders, passage: FolderGate.ownFolder)
+    }
+}
+
+extension PreviewSource {
+    fileprivate init(_ file: FolderEntry, in folder: PhoneFolder) throws {
+        guard case .file(let size) = file.kind else { throw DeviceError.NotFound }
+        self.init(
+            storage: folder.storage, path: try folder.path.child(name: file.name), size: size, modified: file.modified
+        )
     }
 }

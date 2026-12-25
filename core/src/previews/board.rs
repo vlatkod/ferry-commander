@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::cache::{Incoming, Key};
+use super::stream::{BLOCK, Parts};
 use super::{MIB, Slot, Wanted};
 
 /// One request on its way.
@@ -26,6 +27,8 @@ pub(super) enum Stage {
     Start,
     /// With what has arrived so far.
     File(Option<Box<Incoming>>),
+    /// The part of a video that has this byte.
+    Part(Arc<Parts>, u64),
 }
 
 /// How to share the device.
@@ -40,6 +43,9 @@ pub(super) struct Pace {
     /// How long one part of a file may take without a copy. Nobody else gets the device in
     /// that time, and neither quitting nor ejecting can cut it short.
     pub(super) part: Duration,
+    /// The same as `turn` and `rest` while a video is played. A copy lets others in twice a
+    /// second then, and only needs a moment to get the device back.
+    pub(super) play: (Duration, Duration),
 }
 
 // Together at most 5 to 8% of a copy's time, if thumbnails take less than 50 ms.
@@ -49,12 +55,13 @@ impl Default for Pace {
             turn: Duration::from_millis(75),
             rest: Duration::from_millis(1500),
             part: Duration::from_millis(250),
+            play: (Duration::from_millis(500), Duration::from_millis(100)),
         }
     }
 }
 
 const FIRST_PART: u64 = MIB;
-const LEAST_PART: u64 = MIB / 4;
+const LEAST_PART: u64 = BLOCK;
 const MOST_PART: u64 = 8 * MIB;
 
 pub(super) struct Board {
@@ -106,11 +113,12 @@ impl Board {
             return Next::Sleep;
         }
         let mut begin = due;
+        let (turn, rest) = self.pace(self.jobs.iter().any(Job::is_part));
         if is_copying
             && let Some((first, last)) = self.turn
-            && now >= first + self.pace.turn
+            && now >= first + turn
         {
-            begin = begin.max(last + self.pace.rest);
+            begin = begin.max(last + rest);
         }
         if let Some(wait) = begin.checked_duration_since(now).filter(|w| !w.is_zero()) {
             return Next::Wait(wait);
@@ -136,6 +144,14 @@ impl Board {
                 .any(|other| matches!(other.stage, Stage::File(Some(_))) && other.key == job.key)
     }
 
+    fn pace(&self, is_playing: bool) -> (Duration, Duration) {
+        if is_playing {
+            self.pace.play
+        } else {
+            (self.pace.turn, self.pace.rest)
+        }
+    }
+
     /// When the first job may begin.
     pub(super) fn due(&self) -> Option<Instant> {
         self.jobs.iter().map(|job| job.due).min()
@@ -143,13 +159,12 @@ impl Board {
 
     /// Notes when a job began, and when the device answered it for the first and for the last
     /// time.
-    pub(super) fn ran(&mut self, began: Instant, first: Instant, last: Instant) {
+    pub(super) fn ran(&mut self, began: Instant, first: Instant, last: Instant, is_playing: bool) {
+        let (turn, rest) = self.pace(is_playing);
         let waited = first.saturating_duration_since(began);
         self.turn = match self.turn {
             // Also if finding the file took longer than the rest of the turn.
-            Some((start, _)) if began < start + self.pace.turn && waited < self.pace.rest => {
-                Some((start, last))
-            }
+            Some((start, _)) if began < start + turn && waited < rest => Some((start, last)),
             // It had to wait for the next pause, or it is the first one.
             _ => Some((first, last)),
         };
@@ -166,14 +181,16 @@ impl Board {
     }
 
     /// How many bytes to read at once.
-    pub(super) fn part(&self, now: Instant, is_copying: bool) -> u32 {
+    pub(super) fn part(&self, now: Instant, is_copying: bool, is_playing: bool) -> u32 {
         let time = if is_copying {
+            let (turn, _) = self.pace(is_playing);
             let passed = self
                 .turn
                 .map(|(first, _)| now.saturating_duration_since(first));
             // A turn that is over means that this is the first request of the next one.
-            let left = passed.and_then(|passed| self.pace.turn.checked_sub(passed));
-            left.unwrap_or(self.pace.turn)
+            let left = passed.and_then(|passed| turn.checked_sub(passed));
+            // More than that keeps the copy waiting for too long.
+            left.unwrap_or(turn).min(self.pace.part)
         } else {
             self.pace.part
         };
@@ -187,13 +204,18 @@ impl Board {
 }
 
 impl Job {
-    /// Less is more urgent: the first picture of what is selected, then those of a list, and
+    pub(super) fn is_part(&self) -> bool {
+        matches!(self.stage, Stage::Part(..))
+    }
+
+    /// Less is more urgent: a video that plays, the first picture of what is selected, then those of a list, and
     /// then better ones.
     fn urgency(&self) -> u8 {
         match (&self.stage, self.slot.wanted) {
-            (Stage::File(_), _) => 2,
-            (_, Wanted::Thumbnail) => 1,
-            (_, Wanted::Best | Wanted::File) => 0,
+            (Stage::Part(..), _) => 0,
+            (Stage::File(_), _) => 3,
+            (_, Wanted::Thumbnail) => 2,
+            (_, Wanted::Best | Wanted::File) => 1,
         }
     }
 }
