@@ -3,10 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crossterm::event::KeyCode;
+use ferry_core::{DateTime, TransferId};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
-use tether_core::{DateTime, TransferId};
 
 use super::*;
 use crate::screen::app::tests::{
@@ -68,7 +68,7 @@ fn busy() -> App {
 fn a_window_of_80_by_24_has_everything_but_dates() {
     let rows = rows(&mut busy(), 80, 24);
     let expected = "\
-tether 0.1.0   ● Pixel a ready                                            ? Help
+ferry 0.1.0   ● Pixel a ready                                             ? Help
 ┏ ~/here ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Pixel a:/ ───────────────────────────┐
 ┃  Name                            Size┃│  Name                            Size│
 ┃  ..                                UP┃│  DCIM/                            DIR│
@@ -129,7 +129,7 @@ fn a_window_that_is_too_small_says_so_and_never_panics() {
         assert!(!app.is_visible);
         if width > 60 {
             assert_eq!(rows[0], "This window is too small.");
-            let size = format!("tether needs 80 x 24, and it has {width} x {height}.");
+            let size = format!("ferry needs 80 x 24, and it has {width} x {height}.");
             assert_eq!(rows[1], size);
         }
     }
@@ -213,14 +213,14 @@ fn every_dialog_fits_into_the_smallest_window() {
 
     let mut asks = job(1, TransferState::EarlierCopyMissing);
     asks.name = "a very long name of a folder ".repeat(50);
-    asks.question = Some(tether_core::QuestionId::stand_in(1));
+    asks.question = Some(ferry_core::QuestionId::stand_in(1));
     asks.outcome = outcome(|outcome| {
         outcome.conflicts = 7;
         outcome.first_conflict = Some("a very long name/".repeat(99));
     });
     let mut other = asks.clone();
     other.id = TransferId::stand_in(2);
-    other.question = Some(tether_core::QuestionId::stand_in(2));
+    other.question = Some(ferry_core::QuestionId::stand_in(2));
     jobs(&mut app, vec![asks, other]);
     let text = dialog(&mut app, 24);
     for part in [
@@ -340,9 +340,9 @@ fn a_pane_says_what_is_wrong_with_its_phone_and_what_to_do() {
         &["Photos is open", "quit it"],
     );
     assert!(!right_pane(&mut app).contains("[x]"));
-    let mac = Holder::App("Tether for Mac".into());
-    holder(&mut app, mac, &[], &["Tether for Mac is using Pixel a"]);
-    holder(&mut app, Holder::Tether, &[], &["in another window"]);
+    let mac = Holder::App("Ferry for Mac".into());
+    holder(&mut app, mac, &[], &["Ferry for Mac is using Pixel a"]);
+    holder(&mut app, Holder::Ferry, &[], &["in another window"]);
     holder(&mut app, Holder::Unknown, &[], &["adb kill-server"]);
 }
 

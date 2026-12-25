@@ -8,12 +8,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use futures_executor::block_on;
-use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, rekey_virtual_object};
-use tether_core::{
+use ferry_core::{
     DeviceManager, DevicePath, Entry, EntryKind, Error, Listing, Session, StorageId,
     register_virtual_device, unregister_virtual_device,
 };
+use futures_executor::block_on;
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, rekey_virtual_object};
 
 fn phone(serial: &str, folder: &Path) -> VirtualDeviceConfig {
     VirtualDeviceConfig {
@@ -74,7 +74,7 @@ fn reads_names_sizes_and_dates() {
     drop(file);
 
     with_phone(
-        &phone("tether-ls-basic", folder.path()),
+        &phone("ferry-ls-basic", folder.path()),
         async |session, storage| {
             let mut entries = read(&session, storage, "/Download").await.unwrap();
             entries.sort_by(|a, b| a.name.cmp(&b.name));
@@ -113,7 +113,7 @@ fn delivers_ten_thousand_files_in_pages() {
     // virtual one needs quadratic time to describe a whole folder at once.
     let config = VirtualDeviceConfig {
         supports_object_prop_list: false,
-        ..phone("tether-ls-many", folder.path())
+        ..phone("ferry-ls-many", folder.path())
     };
     with_phone(&config, async |session, storage| {
         let mut listing = list(&session, storage, "/Camera").await.unwrap();
@@ -136,13 +136,13 @@ fn finds_a_folder_again_after_the_phone_renumbered_it() {
     std::fs::write(folder.path().join("Documents/a.txt"), "a").unwrap();
 
     with_phone(
-        &phone("tether-ls-rekey", folder.path()),
+        &phone("ferry-ls-rekey", folder.path()),
         async |session, storage| {
             assert_eq!(
                 read(&session, storage, "/Documents").await.unwrap().len(),
                 1
             );
-            rekey_virtual_object("tether-ls-rekey", Path::new("Documents")).unwrap();
+            rekey_virtual_object("ferry-ls-rekey", Path::new("Documents")).unwrap();
             assert_eq!(
                 read(&session, storage, "/Documents").await.unwrap().len(),
                 1

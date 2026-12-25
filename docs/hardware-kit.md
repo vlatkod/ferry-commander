@@ -1,11 +1,11 @@
-# Testing Tether with your phone
+# Testing Ferry with your phone
 
 You need a Mac, an Android phone and a cable that can carry data. You don't have to
-know how to program. What you find out decides how Tether is built, also when
+know how to program. What you find out decides how Ferry is built, also when
 something doesn't work.
 
 **Your files are safe.** The tool makes one new folder on the phone, called
-`Tether-Hardware-Test-` and a random number, and asks you first. It works only in there,
+`Ferry-Hardware-Test-` and a random number, and asks you first. It works only in there,
 and removes the folder at the end. It never changes or deletes anything it didn't make.
 If you allow it, it also counts the files in three common folders. Nothing is sent
 anywhere.
@@ -19,14 +19,14 @@ anywhere.
    installed already, that's fine. If not, they need another 2 GB on the Mac.
 3. Install Rust: follow the steps on [rustup.rs](https://rustup.rs), then close Terminal
    and open it again. The first run below downloads about 140 MB more, and says so.
-4. Get Tether's code and go to its folder:
+4. Get Ferry's code and go to its folder:
 
    ```sh
-   git clone https://github.com/vlatkod/tether-commander.git
-   cd tether-commander
+   git clone https://github.com/vlatkod/ferry-commander.git
+   cd ferry-commander
    ```
 
-5. Quit Tether, Photos, Image Capture and Android tools such as Android Studio.
+5. Quit Ferry, Photos, Image Capture and Android tools such as Android Studio.
 6. Connect the phone, unlock it, and choose "File transfer" on it.
 
 ## Run the tests
@@ -78,17 +78,17 @@ phone, the copy in test 9 can end too soon after locking, which is "not decided"
 
 ## Share the report
 
-Both runs save their reports in the folder `Tether Hardware Test` in your home folder. At the
+Both runs save their reports in the folder `Ferry Hardware Test` in your home folder. At the
 end, the tool shows a command that opens the new one. This opens the folder:
 
 ```sh
-open ~/"Tether Hardware Test"
+open ~/"Ferry Hardware Test"
 ```
 
 The report has the phone's model, the Android version you typed, the kind of cable, the
 version of macOS and the Mac's chip. It has no serial number, no file names and no names of
 people. Read it anyway, and then paste it into a
-[device report](https://github.com/vlatkod/tether-commander/issues/new?template=device-report.yml),
+[device report](https://github.com/vlatkod/ferry-commander/issues/new?template=device-report.yml),
 which is public. Copy it from the file and not from the Terminal window, because the text
 around it there can have your name in it.
 
@@ -100,9 +100,9 @@ around it there can have your name in it.
 Only do this when the tool has said that nothing is left on the phone. Otherwise it forgets
 what it has to remove. These folders stay on the Mac, and you can move them to the Trash:
 
-- `tether-commander`, the code and the tool, in the folder where you ran `git clone`
-- `Tether Hardware Test` in your home folder, with the reports
-- `~/Library/Containers/io.github.vlatkod.tether.hardware-test`, where macOS keeps the files of
+- `ferry-commander`, the code and the tool, in the folder where you ran `git clone`
+- `Ferry Hardware Test` in your home folder, with the reports
+- `~/Library/Containers/io.github.vlatkod.ferry.hardware-test`, where macOS keeps the files of
   the first run. In the Finder, choose Go > Go to Folder and paste this.
 
 To remove Rust, run `rustup self uninstall`.

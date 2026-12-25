@@ -7,7 +7,7 @@
 //! Phone and storage names can contain `/` and `:`, and so can folders. The text
 //! alone is therefore not enough: it is compared with the connected phones.
 
-use tether_core::{Device, DevicePath, Error, FoundDevice, Storage};
+use ferry_core::{Device, DevicePath, Error, FoundDevice, Storage};
 
 /// Where a phone path leads.
 #[derive(Debug, PartialEq, Eq)]

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tether: Android files on your Mac</title>
+<title>Ferry: Android files on your Mac</title>
 <meta name="description" content="A free, open-source Mac app for moving files to and from Android phones over a USB cable.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0a0f1c" media="(prefers-color-scheme: dark)">
@@ -12,10 +12,10 @@
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Tether: Android files on your Mac">
+<meta property="og:title" content="Ferry: Android files on your Mac">
 <meta property="og:description" content="A free, open-source Mac app for moving files to and from Android over USB.">
-<meta property="og:url" content="https://vlatkod.github.io/tether-commander/">
-<meta property="og:image" content="https://vlatkod.github.io/tether-commander/img/share.png">
+<meta property="og:url" content="https://vlatkod.github.io/ferry-commander/">
+<meta property="og:image" content="https://vlatkod.github.io/ferry-commander/img/share.png">
 <meta name="twitter:card" content="summary_large_image">
 <script src="config.js" defer></script>
 <script src="site.js" defer></script>
@@ -26,8 +26,8 @@
   <header class="hero wrap">
     <img src="img/icon.svg" width="88" height="88" alt="">
     <h1>Your phone’s files, on your Mac.</h1>
-    <p class="lede">Tether moves photos, videos and folders between Android and Mac over a USB cable. It’s free forever, and there’s no account.</p>
-    <a class="button" href="https://github.com/vlatkod/tether-commander" data-repo="" data-main>Follow on GitHub</a>
+    <p class="lede">Ferry moves photos, videos and folders between Android and Mac over a USB cable. It’s free forever, and there’s no account.</p>
+    <a class="button" href="https://github.com/vlatkod/ferry-commander" data-repo="" data-main>Follow on GitHub</a>
     <p class="status" data-status>In development. There’s nothing to download yet.</p>
   </header>
 
@@ -38,22 +38,22 @@
       <div class="window">
         <picture>
           <source srcset="img/app-dark.png" media="(prefers-color-scheme: dark)">
-          <img src="img/app-light.png" width="1180" height="700" alt="The Tether window: files on the Mac in the left pane, camera photos from a Pixel phone in the right pane, and three photos selected to copy.">
+          <img src="img/app-light.png" width="1180" height="700" alt="The Ferry window: files on the Mac in the left pane, camera photos from a Pixel phone in the right pane, and three photos selected to copy.">
         </picture>
       </div>
     </div>
     <p class="caption">Design preview. The finished app may look different.</p>
   </section>
 
-  <section class="points wrap" aria-label="Why Tether">
+  <section class="points wrap" aria-label="Why Ferry">
     <div>
-      <h2 class="sr">Why Tether</h2>
+      <h2 class="sr">Why Ferry</h2>
       <h3>Made for the Mac</h3>
       <p>Two panes, Quick Look, and drag and drop with Finder. Everything works from the keyboard, in your language.</p>
     </div>
     <div>
       <h3>Careful with your files</h3>
-      <p>Every copy is checked before an original is removed. If the cable comes loose, Tether carries on when you plug it back in.</p>
+      <p>Every copy is checked before an original is removed. If the cable comes loose, Ferry carries on when you plug it back in.</p>
     </div>
     <div>
       <h3>Free and open</h3>
@@ -67,18 +67,18 @@
         <h2 id="term-h">There’s a terminal app, too.</h2>
         <p>Browse and copy in two panes without leaving the keyboard, or use short commands in your own scripts. It’s a separate, free install.</p>
       </div>
-      <pre tabindex="0" role="region" aria-label="Example terminal commands"><code><b>$ tether pull "Pixel 9 Pro:/Download" ~/Downloads</b>
+      <pre tabindex="0" role="region" aria-label="Example terminal commands"><code><b>$ ferry pull "Pixel 9 Pro:/Download" ~/Downloads</b>
 ✓ Download/Train tickets.pdf      156K
 ✓ Download/photos-export.zip      812M
 2 copied, 0 skipped, 0 failed
 
-<b>$ tether import --to ~/Pictures/Tether --by-day</b></code></pre>
+<b>$ ferry import --to ~/Pictures/Ferry --by-day</b></code></pre>
     </div>
   </section>
 
   <section class="wrap" id="install" aria-labelledby="install-h">
     <div class="install">
-      <h2 id="install-h">Get Tether</h2>
+      <h2 id="install-h">Get Ferry</h2>
       <ul class="ways">
         <li id="store">
           <div class="head"><h3>Mac App Store</h3><span class="soon">Coming soon</span></div>
@@ -87,12 +87,12 @@
         </li>
         <li id="brew">
           <div class="head"><h3>Homebrew</h3><span class="soon">Coming soon</span></div>
-          <div class="command"><code>brew install --cask vlatkod/tap/tether</code><button type="button" class="copy live" aria-label="Copy the Homebrew command">Copy</button></div>
+          <div class="command"><code>brew install --cask vlatkod/tap/ferry</code><button type="button" class="copy live" aria-label="Copy the Homebrew command">Copy</button></div>
           <span class="sr" data-copied role="status"></span>
         </li>
         <li id="cli">
           <div class="head"><h3>Terminal app</h3><span class="soon">Coming soon</span></div>
-          <div class="command"><code>brew install vlatkod/tap/tether-cli</code><button type="button" class="copy live" aria-label="Copy the terminal app command">Copy</button></div>
+          <div class="command"><code>brew install vlatkod/tap/ferry-cli</code><button type="button" class="copy live" aria-label="Copy the terminal app command">Copy</button></div>
           <span class="sr" data-copied role="status"></span>
         </li>
       </ul>
@@ -102,11 +102,11 @@
 <footer>
   <div class="wrap">
     <nav aria-label="Footer">
-      <a href="https://github.com/vlatkod/tether-commander" data-repo="">Source code</a>
+      <a href="https://github.com/vlatkod/ferry-commander" data-repo="">Source code</a>
       <a href="support.html">Support</a>
       <a href="privacy.html">Privacy</a>
     </nav>
-    <p>Android is a trademark of Google LLC. Mac and App Store are trademarks of Apple Inc. Tether is an independent project and isn’t affiliated with either company.<!-- tether-version --></p>
+    <p>Android is a trademark of Google LLC. Mac and App Store are trademarks of Apple Inc. Ferry is an independent project and isn’t affiliated with either company.<!-- ferry-version --></p>
   </div>
 </footer>
 </body>

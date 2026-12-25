@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use tether_core::{DeviceManager, DeviceSnapshot, DeviceStatus};
+use ferry_core::{DeviceManager, DeviceSnapshot, DeviceStatus};
 
 use crate::Terminal;
 use crate::failure::{FAILED, Failure};

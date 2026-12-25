@@ -7,14 +7,14 @@
 //! The virtual phones are shared by the whole process, so everything is checked in one
 //! test that looks only at its own.
 
-use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
-use tether_core::{
+use ferry_core::{
     Device, DeviceManager, DeviceStatus, register_virtual_device, unregister_virtual_device,
 };
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 
 fn phone(serial: &str, storages: &[(&str, &std::path::Path)]) -> VirtualDeviceConfig {
     VirtualDeviceConfig {
-        model: "Tether Test Phone".into(),
+        model: "Ferry Test Phone".into(),
         serial: serial.into(),
         storages: storages
             .iter()
@@ -33,7 +33,7 @@ fn phone(serial: &str, storages: &[(&str, &std::path::Path)]) -> VirtualDeviceCo
 fn test_phones() -> Vec<Device> {
     let mut found =
         futures_executor::block_on(DeviceManager::for_virtual_phones().devices()).unwrap();
-    found.retain(|device| device.name.as_deref() == Some("Tether Test Phone"));
+    found.retain(|device| device.name.as_deref() == Some("Ferry Test Phone"));
     found
 }
 
@@ -44,16 +44,14 @@ fn lists_phones_of_the_same_model_separately_with_their_storages() {
     std::fs::write(internal.path().join("photo.jpg"), [0; 1000]).unwrap();
 
     let first = register_virtual_device(&phone(
-        "tether-test-1",
+        "ferry-test-1",
         &[
             ("Internal storage", internal.path()),
             ("SD card", card.path()),
         ],
     ));
-    let second = register_virtual_device(&phone(
-        "tether-test-2",
-        &[("Internal storage", card.path())],
-    ));
+    let second =
+        register_virtual_device(&phone("ferry-test-2", &[("Internal storage", card.path())]));
 
     let found = test_phones();
     assert_eq!(found.len(), 2);

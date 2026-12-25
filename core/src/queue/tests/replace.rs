@@ -1248,7 +1248,7 @@ fn a_copy_of_another_transfer_does_not_count_as_ones_own() {
             temporary: if to_device {
                 Temporary::Device {
                     folder: "/DCIM/Camera".into(),
-                    name: ".tether-0123456789abcdef.partial".into(),
+                    name: ".ferry-0123456789abcdef.partial".into(),
                 }
             } else {
                 Temporary::Mac { place: 1 }
@@ -1291,7 +1291,7 @@ fn a_mark_that_proves_nothing_does_not_count() {
             world.write(&path, &contents(9));
             queue.pause_new(world.to_device(&path));
             let modified = fs::metadata(world.mac(&path)).unwrap();
-            let name = format!(".tether-000000000000000{number}.partial");
+            let name = format!(".ferry-000000000000000{number}.partial");
             begun.push(Record::Begin {
                 id: queue.last().0,
                 copy: Unfinished {

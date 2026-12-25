@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `tether` command. `main.rs` only calls [`main`].
+//! The `ferry` command. `main.rs` only calls [`main`].
 
 mod copy;
 mod failure;
@@ -29,7 +29,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, ValueHint};
-use tether_core::{Device, DeviceManager, DeviceStatus, Progress};
+use ferry_core::{Device, DeviceManager, DeviceStatus, Progress};
 
 use failure::Failure;
 use interrupt::Interrupt;
@@ -37,10 +37,10 @@ use wait::Meant;
 
 /// Move files between Android and Mac over USB.
 ///
-/// Without a command, tether opens a full-screen interface. The commands do the same for
+/// Without a command, ferry opens a full-screen interface. The commands do the same for
 /// scripts and for screen readers.
 #[derive(Parser)]
-#[command(name = "tether", version)]
+#[command(name = "ferry", version)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -51,15 +51,15 @@ const NO_SCREEN: &str = "The full-screen interface needs a terminal. Here, name 
 const PHONE_PATHS: &str = "\
 A phone path is the phone's name or ID, a colon and the full path: \"Pixel 9 Pro:/Download\".
 For another storage than the internal one, add its name: \"b81c/SD card:/Movies\".
-`tether devices` shows the names and IDs.";
+`ferry devices` shows the names and IDs.";
 
 const PULL_HELP: &str = "\
 Examples:
-  tether pull \"Pixel 9 Pro:/DCIM/Camera\" ~/Pictures
+  ferry pull \"Pixel 9 Pro:/DCIM/Camera\" ~/Pictures
       Copies the folder Camera with everything in it to ~/Pictures/Camera
-  tether pull \"4f2a:/Download/a.pdf\" \"4f2a:/Download/b.pdf\" .
+  ferry pull \"4f2a:/Download/a.pdf\" \"4f2a:/Download/b.pdf\" .
       Copies two files to the current folder
-  tether pull --dry-run \"4f2a:/DCIM\" ~/Pictures
+  ferry pull --dry-run \"4f2a:/DCIM\" ~/Pictures
       Only says what would happen
 
 Only copies: nothing is ever deleted or changed on the phone. Files get their names once
@@ -76,11 +76,11 @@ Exit codes:
 
 const PUSH_HELP: &str = "\
 Examples:
-  tether push ~/Music/Album \"Pixel 9 Pro:/Music\"
+  ferry push ~/Music/Album \"Pixel 9 Pro:/Music\"
       Copies the folder Album with everything in it to /Music/Album on the phone
-  tether push *.jpg \"4f2a:/Pictures\"
+  ferry push *.jpg \"4f2a:/Pictures\"
       Copies all these photos
-  tether push -- -draft.txt \"4f2a:/Download\"
+  ferry push -- -draft.txt \"4f2a:/Download\"
       After --, a name can begin with -
 
 Only copies: nothing is ever deleted or changed on the Mac. Files get their names once
@@ -98,11 +98,11 @@ Exit codes:
 
 const IMPORT_HELP: &str = "\
 Examples:
-  tether import --to ~/Pictures/Tether --by-day
+  ferry import --to ~/Pictures/Ferry --by-day
       Copies the new photos and videos, into a folder for each day
-  tether import --to ~/Pictures/Tether --dry-run
+  ferry import --to ~/Pictures/Ferry --dry-run
       Only says what would be copied
-  tether import --to ~/Pictures/Tether --phone \"Pixel 9 Pro\"
+  ferry import --to ~/Pictures/Ferry --phone \"Pixel 9 Pro\"
       Takes them from this phone, if several are connected
 
 Copies what is in the camera folder (DCIM) of the connected phone and wasn't imported
@@ -110,7 +110,7 @@ before. With more than one phone connected, name one with --phone. Nothing is ev
 deleted or changed on the phone, and no file on the Mac is replaced: if a name is taken,
 the copy gets a number.
 
-The terminal app and the Homebrew version of Tether for Mac share one import history, so
+The terminal app and the Homebrew version of Ferry for Mac share one import history, so
 a photo isn't offered twice. The App Store version keeps its own.
 
 Exit codes:
@@ -239,7 +239,7 @@ impl Terminal<'_> {
             .write_all(text.as_bytes())
             .and_then(|()| self.out.flush())
         {
-            // The reader has what it wanted, as in `tether devices | head -1`.
+            // The reader has what it wanted, as in `ferry devices | head -1`.
             Err(error) if error.kind() != io::ErrorKind::BrokenPipe => Err(Failure::new(
                 failure::FAILED,
                 format!("could not write the results: {error}"),
@@ -266,7 +266,7 @@ pub fn main() -> ExitCode {
     main_with(DeviceManager::new(), support.as_deref(), &mut hooks)
 }
 
-/// The folder "Application Support" of the user, which Tether for Mac uses too.
+/// The folder "Application Support" of the user, which Ferry for Mac uses too.
 fn application_support() -> Option<PathBuf> {
     let home = std::env::home_dir().filter(|home| home.is_absolute());
     home.map(|home| home.join("Library/Application Support"))
@@ -445,7 +445,7 @@ fn hint(device: &Device) -> Option<String> {
         DeviceStatus::Ready { .. } => None,
         DeviceStatus::NotReady => Some(format!("{name}: unlock it and choose File transfer.")),
         DeviceStatus::InUse => Some(format!(
-            "{name}: another app is using it. Quit Tether for Mac, Photos or Image Capture, then try again."
+            "{name}: another app is using it. Quit Ferry for Mac, Photos or Image Capture, then try again."
         )),
         DeviceStatus::Unavailable { detail } => Some(format!(
             "{name}: could not open it ({}). Unplug it and plug it back in.",
@@ -460,8 +460,8 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    use ferry_core::{Error, register_virtual_device, unregister_virtual_device};
     use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
-    use tether_core::{Error, register_virtual_device, unregister_virtual_device};
 
     use super::*;
 
@@ -529,12 +529,12 @@ mod tests {
     }
 
     /// Returns the exit code, the output and the error output.
-    fn tether_with(
+    fn ferry_with(
         manager: DeviceManager,
         args: &[&str],
         on_waiting: &mut (dyn FnMut(&Interrupt) + Send),
     ) -> (u8, String, String) {
-        let cli = Cli::try_parse_from([&["tether"], args].concat()).unwrap();
+        let cli = Cli::try_parse_from([&["ferry"], args].concat()).unwrap();
         let interrupt = Interrupt::default();
         let mut out = Vec::new();
         let mut err = Watched {
@@ -560,8 +560,8 @@ mod tests {
         (code, text(out), text(err.text))
     }
 
-    fn tether(args: &[&str]) -> (u8, String, String) {
-        tether_with(DeviceManager::for_virtual_phones(), args, &mut |_| {
+    fn ferry(args: &[&str]) -> (u8, String, String) {
+        ferry_with(DeviceManager::for_virtual_phones(), args, &mut |_| {
             panic!("waited without --wait")
         })
     }
@@ -581,7 +581,7 @@ mod tests {
         let _phone = Phone::connect("Ls Phone", "ls-1", &[("Internal", folder.path())]);
 
         assert_eq!(
-            tether(&["ls", "Ls Phone:/"]),
+            ferry(&["ls", "Ls Phone:/"]),
             (
                 0,
                 "Nov 09  2004    12B  new.zip\nSep 09  2001   156K  old␛.pdf\n".into(),
@@ -589,7 +589,7 @@ mod tests {
             )
         );
         assert_eq!(
-            tether(&["ls", "--json", "Ls Phone:/"]).1,
+            ferry(&["ls", "--json", "Ls Phone:/"]).1,
             concat!(
                 r#"{"name":"new.zip","type":"file","bytes":12,"modified":"2004-11-09T11:33:20"}"#,
                 "\n",
@@ -610,15 +610,15 @@ mod tests {
             &[("Internal", internal.path()), ("SD card", card.path())],
         );
 
-        let (code, out, _) = tether(&["ls", "Card Phone/SD card:/Movies"]);
+        let (code, out, _) = ferry(&["ls", "Card Phone/SD card:/Movies"]);
         assert_eq!(code, 0);
         assert!(out.ends_with("     -  Holiday/\n"), "{out}");
 
-        let (code, out, err) = tether(&["ls", "Card Phone:/Movies"]);
+        let (code, out, err) = ferry(&["ls", "Card Phone:/Movies"]);
         assert_eq!((code, out.as_str()), (1, ""));
         assert_eq!(err, "error: “/Movies” doesn't exist on Card Phone.\n");
 
-        let (code, _, err) = tether(&["ls", "Card Phone/USB:/"]);
+        let (code, _, err) = ferry(&["ls", "Card Phone/USB:/"]);
         assert_eq!(code, 1);
         assert!(err.contains("It has: Internal, SD card."), "{err}");
     }
@@ -630,21 +630,21 @@ mod tests {
         let _first = Phone::connect("Twin Phone", "twin-1", storages);
         let _second = Phone::connect("Twin Phone", "twin-2", storages);
 
-        let (code, out, err) = tether(&["ls", "Twin Phone:/"]);
+        let (code, out, err) = ferry(&["ls", "Twin Phone:/"]);
         assert_eq!((code, out.as_str()), (2, ""));
         assert!(err.contains("Use the ID"), "{err}");
 
-        let (_, devices, _) = tether(&["devices"]);
+        let (_, devices, _) = ferry(&["devices"]);
         let row = devices.lines().find(|line| line.contains("Twin")).unwrap();
         let id = row.split(' ').next().unwrap();
-        assert_eq!(tether(&["ls", &format!("{id}:/")]).0, 0);
+        assert_eq!(ferry(&["ls", &format!("{id}:/")]).0, 0);
     }
 
     #[test]
     fn devices_prints_json() {
         let folder = tempfile::tempdir().unwrap();
         let _phone = Phone::connect("Json Phone", "json-1", &[("Internal", folder.path())]);
-        let (code, out, _) = tether(&["devices", "--json"]);
+        let (code, out, _) = ferry(&["devices", "--json"]);
         assert_eq!(code, 0);
         let line = out.lines().find(|line| line.contains("Json Phone"));
         let (id, rest) = line.unwrap().split_at(r#"{"id":"0000""#.len());
@@ -658,7 +658,7 @@ mod tests {
     #[test]
     fn a_missing_phone_is_an_error_unless_told_to_wait() {
         let folder = tempfile::tempdir().unwrap();
-        assert_eq!(tether(&["ls", "Late Phone:/"]).0, 3);
+        assert_eq!(ferry(&["ls", "Late Phone:/"]).0, 3);
 
         let mac = tempfile::tempdir().unwrap();
         let mac = mac.path().to_str().unwrap();
@@ -670,11 +670,10 @@ mod tests {
             &["import", "--wait", "--phone", "Late Phone", "--to", mac],
         ] {
             let mut phone = None;
-            let (code, _, err) =
-                tether_with(DeviceManager::for_virtual_phones(), args, &mut |_| {
-                    let storages: &[(&str, &Path)] = &[("Internal", folder.path())];
-                    phone = Some(Phone::connect("Late Phone", "late-1", storages));
-                });
+            let (code, _, err) = ferry_with(DeviceManager::for_virtual_phones(), args, &mut |_| {
+                let storages: &[(&str, &Path)] = &[("Internal", folder.path())];
+                phone = Some(Phone::connect("Late Phone", "late-1", storages));
+            });
             assert_eq!(code, 0, "{err}");
             assert!(err.starts_with(&format!("{}\n", wait::WAITING)), "{err}");
         }
@@ -684,7 +683,7 @@ mod tests {
     fn a_phone_that_cannot_be_used_has_its_own_exit_codes() {
         for (error, code, help) in [
             (Error::NotReady, 4, "Unlock it"),
-            (Error::InUse, 5, "Quit Tether for Mac"),
+            (Error::InUse, 5, "Quit Ferry for Mac"),
         ] {
             for args in [
                 vec!["ls", "Pixel:/"],
@@ -696,7 +695,7 @@ mod tests {
                 vec!["import", "--to", "/", "--phone", "Pixel"],
             ] {
                 let phone = DeviceManager::stand_in("Pixel", error.clone());
-                let (found, out, err) = tether_with(phone, &args, &mut |_| panic!("waited"));
+                let (found, out, err) = ferry_with(phone, &args, &mut |_| panic!("waited"));
                 assert_eq!((found, out.as_str()), (code, ""), "{err}");
                 assert!(err.contains(help), "{err}");
             }
@@ -707,13 +706,13 @@ mod tests {
     fn only_a_locked_phone_is_waited_for() {
         let args = ["pull", "--wait", "Pixel:/", "/"];
         let phone = DeviceManager::stand_in("Pixel", Error::InUse);
-        assert_eq!(tether_with(phone, &args, &mut |_| panic!("waited")).0, 5);
+        assert_eq!(ferry_with(phone, &args, &mut |_| panic!("waited")).0, 5);
 
         let phone = DeviceManager::stand_in("Pixel", Error::NotReady);
         let mut press = |interrupt: &Interrupt| {
             interrupt.press();
         };
-        assert_eq!(tether_with(phone, &args, &mut press).0, 130);
+        assert_eq!(ferry_with(phone, &args, &mut press).0, 130);
 
         for args in [
             &["import", "--wait", "--to", "/"][..],
@@ -723,13 +722,13 @@ mod tests {
             let mut press = |interrupt: &Interrupt| {
                 interrupt.press();
             };
-            assert_eq!(tether_with(phone, args, &mut press).0, 130);
+            assert_eq!(ferry_with(phone, args, &mut press).0, 130);
         }
     }
 
     #[test]
     fn control_c_ends_the_waiting() {
-        let (code, out, err) = tether_with(
+        let (code, out, err) = ferry_with(
             DeviceManager::for_virtual_phones(),
             &["ls", "--wait", "Never:/"],
             &mut |interrupt| {
@@ -749,7 +748,7 @@ mod tests {
 
     #[test]
     fn a_text_that_is_no_phone_path_is_wrong_use() {
-        let (code, _, err) = tether(&["ls", "--wait", "Download"]);
+        let (code, _, err) = ferry(&["ls", "--wait", "Download"]);
         assert_eq!(code, 2);
         assert!(err.contains("Pixel 9 Pro:/Download"), "{err}");
     }
@@ -763,7 +762,7 @@ mod tests {
         config.undescribable_objects = vec!["bad".into()];
         let _phone = Phone::register(&config);
 
-        let (code, out, err) = tether(&["ls", "Partial Phone:/"]);
+        let (code, out, err) = ferry(&["ls", "Partial Phone:/"]);
         assert_eq!(code, 1);
         assert!(
             out.ends_with("  good\n") && out.lines().count() == 1,

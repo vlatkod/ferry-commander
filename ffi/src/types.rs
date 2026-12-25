@@ -20,7 +20,7 @@ use crate::error::DeviceError;
 /// safe to log.
 #[derive(Debug, PartialEq, Eq, Hash, uniffi::Object)]
 #[uniffi::export(Eq, Hash)]
-pub struct DeviceId(pub(crate) tether_core::DeviceId);
+pub struct DeviceId(pub(crate) ferry_core::DeviceId);
 
 #[uniffi::export]
 impl DeviceId {
@@ -34,7 +34,7 @@ impl DeviceId {
 /// Identifies a storage while its device stays connected. Don't save it.
 #[derive(Debug, PartialEq, Eq, Hash, uniffi::Object)]
 #[uniffi::export(Eq, Hash)]
-pub struct StorageId(pub(crate) tether_core::StorageId);
+pub struct StorageId(pub(crate) ferry_core::StorageId);
 
 /// An absolute path on one storage of a device, such as `/DCIM/Camera`.
 ///
@@ -42,7 +42,7 @@ pub struct StorageId(pub(crate) tether_core::StorageId);
 /// accented letter as equal, but on a phone they can be two different files.
 #[derive(Debug, PartialEq, Eq, Hash, uniffi::Object)]
 #[uniffi::export(Eq, Hash)]
-pub struct DevicePath(pub(crate) tether_core::DevicePath);
+pub struct DevicePath(pub(crate) ferry_core::DevicePath);
 
 #[uniffi::export]
 impl DevicePath {
@@ -54,7 +54,7 @@ impl DevicePath {
     #[uniffi::constructor]
     #[expect(clippy::needless_pass_by_value, reason = "Swift passes a copy anyway")]
     pub fn new(text: String) -> Result<Self, DeviceError> {
-        Ok(Self(tether_core::DevicePath::new(&text)?))
+        Ok(Self(ferry_core::DevicePath::new(&text)?))
     }
 
     /// The path of an item in this folder. Use this instead of joining texts: a name

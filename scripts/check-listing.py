@@ -50,7 +50,7 @@ def check_listing(name, text):
 
 def main():
     problems = []
-    catalog = json.loads((ROOT / "macos/Tether/Localizable.xcstrings").read_text(encoding="utf-8"))
+    catalog = json.loads((ROOT / "macos/Ferry/Localizable.xcstrings").read_text(encoding="utf-8"))
     wanted = {"en"}.union(*(entry.get("localizations", {}) for entry in catalog["strings"].values()))
     files = {path.stem: path for path in (FOLDER / "listing").glob("*.md")}
     if set(files) != wanted:

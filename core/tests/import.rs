@@ -11,15 +11,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use futures_executor::block_on;
-use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
-use tether_core::{
+use ferry_core::{
     DeviceManager, ImportHistory, ImportPlan, ImportTarget, MacFolder, Progress, Session, Stop,
     register_virtual_device, unregister_virtual_device,
 };
+use futures_executor::block_on;
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 
 /// Tells the test binary that it is the process that gets killed.
-const FOLDER: &str = "TETHER_TEST_IMPORT_FOLDER";
+const FOLDER: &str = "FERRY_TEST_IMPORT_FOLDER";
 const NAME: &str = "import-killed";
 
 const FILES: usize = 60;

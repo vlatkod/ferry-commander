@@ -45,7 +45,7 @@ deny=$(sed -n 's/^ *VERSION: \([0-9.]*\)$/\1/p' .github/workflows/ci.yml)
 # GitHub checks a pull request together with the newest main. Two changes that are fine alone
 # can be broken together, even if Git merges them without a conflict.
 # In a clone of a fork, "origin" is the fork, so this looks for the remote by its address.
-repository=vlatkod/tether-commander
+repository=vlatkod/ferry-commander
 remote=$(git remote -v | awk -v end="[:/]$repository([.]git)?$" '$2 ~ end { name = $1 } END { print name }')
 git fetch --quiet "${remote:-https://github.com/$repository.git}" main ||
   fail "the newest main of $repository can't be fetched."
@@ -76,7 +76,7 @@ check_rust() {
   python3 -I scripts/check-listing.py
 
   step "Links in the website"
-  python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/tether-commander/
+  python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/ferry-commander/
 
   step "Lint for the Mac"
   cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
@@ -97,11 +97,11 @@ check_rust() {
   # A release with it would ignore real phones.
   step "The virtual phone is refused in releases"
   local refusal
-  if refusal=$(cargo check --locked --release --package tether-core --features stand-ins 2>&1); then
-    fail "tether-core can be built as a release that ignores real phones."
+  if refusal=$(cargo check --locked --release --package ferry-core --features stand-ins 2>&1); then
+    fail "ferry-core can be built as a release that ignores real phones."
   fi
   grep -q "^error: a build with stand-ins is only for tests" <<<"$refusal" ||
-    fail "tether-core could not be built for another reason: $refusal"
+    fail "ferry-core could not be built for another reason: $refusal"
   echo "The compiler refuses it."
 
   step "Hardware tests with a virtual phone"
@@ -109,11 +109,11 @@ check_rust() {
 }
 
 catalogs() {
-  find macos/Tether -name '*.xcstrings' -exec shasum {} + | sort
+  find macos/Ferry -name '*.xcstrings' -exec shasum {} + | sort
 }
 
 app() {
-  xcodebuild "$@" -quiet -project macos/Tether.xcodeproj -derivedDataPath build \
+  xcodebuild "$@" -quiet -project macos/Ferry.xcodeproj -derivedDataPath build \
     CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
 }
 
@@ -123,7 +123,7 @@ check_mac() {
 
   step "Tests of the Mac app, Homebrew version"
   xcodebuild -version
-  app test -scheme Tether-Homebrew -destination "platform=macOS,arch=$(uname -m)"
+  app test -scheme Ferry-Homebrew -destination "platform=macOS,arch=$(uname -m)"
 
   step "Text for translators"
   python3 -I macos/check-translations.py
@@ -135,23 +135,23 @@ check_mac() {
   local version program wrong
   step "Both versions of the Mac app as released"
   for version in AppStore Homebrew; do
-    app build -scheme "Tether-$version" -configuration "Release-$version" -destination 'generic/platform=macOS'
+    app build -scheme "Ferry-$version" -configuration "Release-$version" -destination 'generic/platform=macOS'
   done
 
   step "What the released apps contain"
   local products=build/Build/Products
-  grep -q VirtualPhone "$products/Debug-Homebrew/TetherTests.xctest/Contents/MacOS/TetherTests" ||
+  grep -q VirtualPhone "$products/Debug-Homebrew/FerryTests.xctest/Contents/MacOS/FerryTests" ||
     fail "the virtual phone has another name by now. Correct this script."
   for version in AppStore Homebrew; do
-    program="$products/Release-$version/Tether.app/Contents/MacOS/Tether"
+    program="$products/Release-$version/Ferry.app/Contents/MacOS/Ferry"
     [[ -f $program ]] || fail "there is no app at $program."
     if grep -q -e VirtualPhone -e virtual_device "$program"; then
       fail "the virtual phone is in the released app ($version)."
     fi
   done
-  local homebrew="$products/Release-Homebrew/Tether.app"
-  macos/check-app-store.sh "$products/Release-AppStore/Tether.app" "$homebrew"
-  for wrong in "$products/missing/Tether.app" "$homebrew"; do
+  local homebrew="$products/Release-Homebrew/Ferry.app"
+  macos/check-app-store.sh "$products/Release-AppStore/Ferry.app" "$homebrew"
+  for wrong in "$products/missing/Ferry.app" "$homebrew"; do
     if macos/check-app-store.sh "$wrong" "$homebrew" 2>/dev/null; then
       fail "check-app-store.sh accepts $wrong."
     fi

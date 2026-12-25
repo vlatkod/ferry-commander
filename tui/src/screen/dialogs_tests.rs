@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use tether_core::{DevicePath, EntryKind};
+use ferry_core::{DevicePath, EntryKind};
 
 use super::super::tests::{
     answer, app, control, file, folder, job, jobs, outcome, phone, phones, press, reads, ready,
@@ -213,8 +213,8 @@ fn an_answer_can_be_for_others_of_the_same_operation_only() {
         ..asking(number, state)
     };
     let mut elsewhere = named(4, TransferState::Asking, 500);
-    elsewhere.operation = tether_core::OperationId::stand_in(2);
-    elsewhere.device = tether_core::DeviceId::stand_in("b");
+    elsewhere.operation = ferry_core::OperationId::stand_in(2);
+    elsewhere.device = ferry_core::DeviceId::stand_in("b");
     let mut all = vec![
         named(1, TransferState::Asking, 1),
         named(2, TransferState::EarlierCopyMissing, 1),
@@ -521,7 +521,7 @@ fn an_import_begins_only_once_its_size_is_known() {
     press(&mut app, KeyCode::Enter);
     let expected = Importing {
         request,
-        into: "/home/Pictures/Tether Imports".into(),
+        into: "/home/Pictures/Ferry Imports".into(),
         creates_folder: true,
         by_day: true,
         deletes: true,
@@ -590,7 +590,7 @@ fn a_transfer_tells_everything_that_went_wrong() {
     failed.outcome = outcome(|outcome| {
         outcome.kept = 2;
         outcome.skipped = 1;
-        outcome.leftovers = vec![tether_core::QueueLeftover::OnMac {
+        outcome.leftovers = vec![ferry_core::QueueLeftover::OnMac {
             path: "/home/left".into(),
         }];
     });

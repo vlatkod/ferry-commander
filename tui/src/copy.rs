@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What `tether pull` and `tether push` have in common.
+//! What `ferry pull` and `ferry push` have in common.
 
 use std::collections::HashSet;
 use std::io::{Error, ErrorKind};
 use std::path::Path;
 
-use tether_core::{OnConflict, Progress, SpaceNeeded, device_name_key};
+use ferry_core::{OnConflict, Progress, SpaceNeeded, device_name_key};
 
 use crate::failure::{FAILED, Failure, WRONG_USE};
 use crate::progress::{Amount, Meter};
@@ -180,9 +180,9 @@ pub fn folder_reason(path: &Path, otherwise: Reason) -> Reason {
 /// The reason for everything that has no turn any more.
 pub fn reason_of(end: End) -> Reason {
     match end {
-        End::Stopped => Reason::from(&tether_core::PullError::Stopped),
-        End::Disconnected => Reason::from(&tether_core::Error::Disconnected),
-        End::NotReady => Reason::from(&tether_core::Error::NotReady),
+        End::Stopped => Reason::from(&ferry_core::PullError::Stopped),
+        End::Disconnected => Reason::from(&ferry_core::Error::Disconnected),
+        End::NotReady => Reason::from(&ferry_core::Error::NotReady),
     }
 }
 

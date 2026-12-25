@@ -6,12 +6,12 @@
 
 use std::sync::Arc;
 
-use futures_executor::block_on;
-use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
-use tether_core::{
+use ferry_core::{
     DeviceManager, DevicePath, DeviceStatus, DeviceWatch, Error, WatchedDevice,
     register_virtual_device, unregister_virtual_device,
 };
+use futures_executor::block_on;
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 
 /// Returns the phone in the first state that has what the test waits for.
 fn wait_until(

@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use tether_core::{DateTime, DeviceId, DevicePath, EntryKind, Storage};
+use ferry_core::{DateTime, DeviceId, DevicePath, EntryKind, Storage};
 
 /// The folder that a pane shows.
 #[derive(Debug, Clone, PartialEq, Eq)]

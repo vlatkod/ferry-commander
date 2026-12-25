@@ -4,7 +4,7 @@
 
 //! Exit codes, and what to tell people when something goes wrong.
 
-use tether_core::{DevicePath, Error};
+use ferry_core::{DevicePath, Error};
 
 use crate::text::printable;
 
@@ -73,7 +73,7 @@ impl Failure {
             Error::InUse => Self::new(
                 IN_USE,
                 format!(
-                    "{phone} is in use by another app. Quit Tether for Mac, Photos or Image Capture, or wait for another tether command to finish. Then try again."
+                    "{phone} is in use by another app. Quit Ferry for Mac, Photos or Image Capture, or wait for another ferry command to finish. Then try again."
                 ),
             ),
             Error::NotFound => Self::new(FAILED, format!("{folder} doesn't exist on {phone}.")),

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use tether_core::{DeviceId, OnConflict, QuestionId, Route, TransferId, TransferState, check_name};
+use ferry_core::{DeviceId, OnConflict, QuestionId, Route, TransferId, TransferState, check_name};
 
 use super::{App, Effect, Ending, Job, Overlay, Status, Tone};
 use crate::screen::change::check_mac_name;
@@ -784,7 +784,7 @@ impl App {
 
 /// Where photos go unless the user chooses another folder.
 pub fn import_folder(home: &Path) -> PathBuf {
-    home.join("Pictures/Tether Imports")
+    home.join("Pictures/Ferry Imports")
 }
 
 #[cfg(test)]

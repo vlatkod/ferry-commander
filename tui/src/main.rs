@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `tether` command.
+//! The `ferry` command.
 
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    tether_cli::main()
+    ferry_cli::main()
 }

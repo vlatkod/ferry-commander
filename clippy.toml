@@ -36,6 +36,6 @@ disallowed-methods = [
   { path = "mtp_rs::ptp::PtpDeviceBuilder::open_by_serial", reason = "it can use a real phone", allow-invalid = true },
   { path = "mtp_rs::mtp::watch_devices", reason = "it follows real phones", allow-invalid = true },
   { path = "mtp_rs::mtp::DeviceWatchBuilder::watch", reason = "it follows real phones", allow-invalid = true },
-  { path = "mtp_rs::virtual_device::register_virtual_device", reason = "use the one of tether-core", allow-invalid = true },
-  { path = "mtp_rs::virtual_device::unregister_virtual_device", reason = "use the one of tether-core", allow-invalid = true },
+  { path = "mtp_rs::virtual_device::register_virtual_device", reason = "use the one of ferry-core", allow-invalid = true },
+  { path = "mtp_rs::virtual_device::unregister_virtual_device", reason = "use the one of ferry-core", allow-invalid = true },
 ]

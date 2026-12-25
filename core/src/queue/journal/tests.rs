@@ -152,7 +152,7 @@ fn paths_that_lead_elsewhere_are_not_used() {
 fn a_newer_file_is_not_touched() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join(NAME);
-    let contents = b"{\"format\":\"tether-queue\",\"version\":4,\"new\":[]}\nsomething new\n";
+    let contents = b"{\"format\":\"ferry-queue\",\"version\":4,\"new\":[]}\nsomething new\n";
     fs::write(&path, contents).unwrap();
     assert_eq!(open(folder.path()).err(), Some(QueueError::Newer));
     assert_eq!(fs::read(&path).unwrap(), contents);
@@ -225,7 +225,7 @@ fn the_format_stays_the_same() {
     let mut lines = all.lines();
     assert_eq!(
         lines.next(),
-        Some(r#"{"format":"tether-queue","version":3}"#)
+        Some(r#"{"format":"ferry-queue","version":3}"#)
     );
     let expected = concat!(
         r#"{"Transfer":{"id":1,"operation":1,"device":"serial-number","device_name":null,"#,

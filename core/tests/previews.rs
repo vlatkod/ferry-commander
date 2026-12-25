@@ -11,14 +11,14 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use futures_executor::block_on;
-use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, virtual_device_wedged};
-use tether_core::{
+use ferry_core::{
     DeviceId, DeviceManager, DevicePath, EntryKind, Error, MacFolder, OnConflict, Preview,
     PreviewError, PreviewLack, PreviewRequest, PreviewSnapshot, PreviewSource, PreviewState,
     Previews, Progress, PullRequest, Session, Stop, StorageId, Wanted, register_virtual_device,
     unregister_virtual_device,
 };
+use futures_executor::block_on;
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, virtual_device_wedged};
 
 struct Phone {
     manager: DeviceManager,

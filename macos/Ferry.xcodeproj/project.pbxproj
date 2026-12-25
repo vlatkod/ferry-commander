@@ -1,0 +1,533 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXAggregateTarget section */
+		7E7E00000000000000000012 /* Core */ = {
+			isa = PBXAggregateTarget;
+			buildConfigurationList = 7E7E00000000000000000043 /* Build configuration list for PBXAggregateTarget "Core" */;
+			buildPhases = (
+				7E7E00000000000000000036 /* Build the Rust core */,
+			);
+			dependencies = (
+			);
+			name = Core;
+			productName = Core;
+		};
+		7E7E00000000000000000014 /* CoreForTests */ = {
+			isa = PBXAggregateTarget;
+			buildConfigurationList = 7E7E00000000000000000044 /* Build configuration list for PBXAggregateTarget "CoreForTests" */;
+			buildPhases = (
+				7E7E00000000000000000037 /* Build the Rust core */,
+			);
+			dependencies = (
+			);
+			name = CoreForTests;
+			productName = CoreForTests;
+		};
+/* End PBXAggregateTarget section */
+
+/* Begin PBXBuildFile section */
+		7E7E00000000000000000028 /* FerryCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E7E00000000000000000026 /* FerryCore.swift */; };
+		7E7E00000000000000000029 /* FerryCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E7E00000000000000000027 /* FerryCore.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		7E7E00000000000000000016 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7E7E00000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7E7E00000000000000000012;
+			remoteInfo = Core;
+		};
+		7E7E00000000000000000018 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7E7E00000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7E7E00000000000000000014;
+			remoteInfo = CoreForTests;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		7E7E00000000000000000010 /* Ferry.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ferry.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E7E00000000000000000011 /* FerryTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FerryTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E7E00000000000000000019 /* Core.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Core.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000020 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000021 /* AppStore.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AppStore.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000022 /* Homebrew.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Homebrew.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000023 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000024 /* Tests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Tests.xcconfig; sourceTree = "<group>"; };
+		7E7E00000000000000000025 /* AppStore.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AppStore.entitlements; sourceTree = "<group>"; };
+		7E7E00000000000000000026 /* FerryCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FerryCore.swift; path = ../build/core/app/FerryCore.swift; sourceTree = SOURCE_ROOT; };
+		7E7E00000000000000000027 /* FerryCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FerryCore.swift; path = ../build/core/tests/FerryCore.swift; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		7E7E00000000000000000009 /* Exceptions for "Ferry" folder in "FerryTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				FerryApp.swift,
+			);
+			target = 7E7E00000000000000000008 /* FerryTests */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		7E7E00000000000000000005 /* Ferry */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				7E7E00000000000000000009 /* Exceptions for "Ferry" folder in "FerryTests" target */,
+			);
+			path = Ferry;
+			sourceTree = "<group>";
+		};
+		7E7E00000000000000000006 /* FerryTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = FerryTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7E7E00000000000000000031 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E7E00000000000000000034 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7E7E00000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				7E7E00000000000000000005 /* Ferry */,
+				7E7E00000000000000000006 /* FerryTests */,
+				7E7E00000000000000000004 /* Config */,
+				7E7E00000000000000000038 /* Generated */,
+				7E7E00000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7E7E00000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7E7E00000000000000000010 /* Ferry.app */,
+				7E7E00000000000000000011 /* FerryTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7E7E00000000000000000004 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				7E7E00000000000000000023 /* App.xcconfig */,
+				7E7E00000000000000000025 /* AppStore.entitlements */,
+				7E7E00000000000000000021 /* AppStore.xcconfig */,
+				7E7E00000000000000000019 /* Core.xcconfig */,
+				7E7E00000000000000000022 /* Homebrew.xcconfig */,
+				7E7E00000000000000000020 /* Shared.xcconfig */,
+				7E7E00000000000000000024 /* Tests.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		7E7E00000000000000000038 /* Generated */ = {
+			isa = PBXGroup;
+			children = (
+				7E7E00000000000000000026 /* FerryCore.swift */,
+				7E7E00000000000000000027 /* FerryCore.swift */,
+			);
+			name = Generated;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7E7E00000000000000000007 /* Ferry */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E7E00000000000000000041 /* Build configuration list for PBXNativeTarget "Ferry" */;
+			buildPhases = (
+				7E7E00000000000000000030 /* Sources */,
+				7E7E00000000000000000031 /* Frameworks */,
+				7E7E00000000000000000032 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7E7E00000000000000000013 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7E7E00000000000000000005 /* Ferry */,
+			);
+			name = Ferry;
+			productName = Ferry;
+			productReference = 7E7E00000000000000000010 /* Ferry.app */;
+			productType = "com.apple.product-type.application";
+		};
+		7E7E00000000000000000008 /* FerryTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E7E00000000000000000042 /* Build configuration list for PBXNativeTarget "FerryTests" */;
+			buildPhases = (
+				7E7E00000000000000000033 /* Sources */,
+				7E7E00000000000000000034 /* Frameworks */,
+				7E7E00000000000000000035 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7E7E00000000000000000015 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7E7E00000000000000000005 /* Ferry */,
+				7E7E00000000000000000006 /* FerryTests */,
+			);
+			name = FerryTests;
+			productName = FerryTests;
+			productReference = 7E7E00000000000000000011 /* FerryTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		7E7E00000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = 7E7E00000000000000000040 /* Build configuration list for PBXProject "Ferry" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				ar,
+				de,
+				es,
+				fr,
+				ja,
+				"pt-BR",
+				"zh-Hans",
+			);
+			mainGroup = 7E7E00000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 7E7E00000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7E7E00000000000000000007 /* Ferry */,
+				7E7E00000000000000000008 /* FerryTests */,
+				7E7E00000000000000000012 /* Core */,
+				7E7E00000000000000000014 /* CoreForTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7E7E00000000000000000032 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E7E00000000000000000035 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		7E7E00000000000000000036 /* Build the Rust core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build the Rust core";
+			outputPaths = (
+				"$(SRCROOT)/../build/core/app/FerryCore.swift",
+				"$(SRCROOT)/../build/core/app/FerryCore.xcframework/macos-arm64_x86_64/libferry_ffi.a",
+				"$(SRCROOT)/../build/core/app/FerryCore.xcframework/macos-arm64_x86_64/Headers/FerryCoreFFI/FerryCoreFFI.h",
+				"$(SRCROOT)/../build/core/app/FerryCore.xcframework/macos-arm64_x86_64/Headers/FerryCoreFFI/module.modulemap",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "exec \"$SRCROOT/build-core.sh\" app\n";
+		};
+		7E7E00000000000000000037 /* Build the Rust core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build the Rust core";
+			outputPaths = (
+				"$(SRCROOT)/../build/core/tests/FerryCore.swift",
+				"$(SRCROOT)/../build/core/tests/lib/libferry_ffi.a",
+				"$(SRCROOT)/../build/core/tests/lib/Headers/FerryCoreFFI/FerryCoreFFI.h",
+				"$(SRCROOT)/../build/core/tests/lib/Headers/FerryCoreFFI/module.modulemap",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "exec \"$SRCROOT/build-core.sh\" tests\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7E7E00000000000000000030 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7E7E00000000000000000028 /* FerryCore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E7E00000000000000000033 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7E7E00000000000000000029 /* FerryCore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		7E7E00000000000000000013 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7E7E00000000000000000012 /* Core */;
+			targetProxy = 7E7E00000000000000000016 /* PBXContainerItemProxy */;
+		};
+		7E7E00000000000000000015 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7E7E00000000000000000014 /* CoreForTests */;
+			targetProxy = 7E7E00000000000000000018 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		7E7E00000000000000000050 /* Debug-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000021 /* AppStore.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-AppStore";
+		};
+		7E7E00000000000000000051 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000021 /* AppStore.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-AppStore";
+		};
+		7E7E00000000000000000052 /* Debug-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000022 /* Homebrew.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-Homebrew";
+		};
+		7E7E00000000000000000053 /* Release-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000022 /* Homebrew.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-Homebrew";
+		};
+		7E7E00000000000000000060 /* Debug-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000023 /* App.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-AppStore";
+		};
+		7E7E00000000000000000061 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000023 /* App.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-AppStore";
+		};
+		7E7E00000000000000000062 /* Debug-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000023 /* App.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-Homebrew";
+		};
+		7E7E00000000000000000063 /* Release-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000023 /* App.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-Homebrew";
+		};
+		7E7E00000000000000000070 /* Debug-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000024 /* Tests.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-AppStore";
+		};
+		7E7E00000000000000000071 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000024 /* Tests.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-AppStore";
+		};
+		7E7E00000000000000000072 /* Debug-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000024 /* Tests.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-Homebrew";
+		};
+		7E7E00000000000000000073 /* Release-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000024 /* Tests.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-Homebrew";
+		};
+		7E7E00000000000000000080 /* Debug-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000019 /* Core.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-AppStore";
+		};
+		7E7E00000000000000000081 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000019 /* Core.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-AppStore";
+		};
+		7E7E00000000000000000082 /* Debug-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000019 /* Core.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-Homebrew";
+		};
+		7E7E00000000000000000083 /* Release-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000019 /* Core.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-Homebrew";
+		};
+		7E7E00000000000000000084 /* Debug-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000019 /* Core.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-AppStore";
+		};
+		7E7E00000000000000000085 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000019 /* Core.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-AppStore";
+		};
+		7E7E00000000000000000086 /* Debug-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000019 /* Core.xcconfig */;
+			buildSettings = {
+			};
+			name = "Debug-Homebrew";
+		};
+		7E7E00000000000000000087 /* Release-Homebrew */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7E7E00000000000000000019 /* Core.xcconfig */;
+			buildSettings = {
+			};
+			name = "Release-Homebrew";
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7E7E00000000000000000040 /* Build configuration list for PBXProject "Ferry" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E7E00000000000000000050 /* Debug-AppStore */,
+				7E7E00000000000000000051 /* Release-AppStore */,
+				7E7E00000000000000000052 /* Debug-Homebrew */,
+				7E7E00000000000000000053 /* Release-Homebrew */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release-Homebrew";
+		};
+		7E7E00000000000000000041 /* Build configuration list for PBXNativeTarget "Ferry" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E7E00000000000000000060 /* Debug-AppStore */,
+				7E7E00000000000000000061 /* Release-AppStore */,
+				7E7E00000000000000000062 /* Debug-Homebrew */,
+				7E7E00000000000000000063 /* Release-Homebrew */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release-Homebrew";
+		};
+		7E7E00000000000000000042 /* Build configuration list for PBXNativeTarget "FerryTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E7E00000000000000000070 /* Debug-AppStore */,
+				7E7E00000000000000000071 /* Release-AppStore */,
+				7E7E00000000000000000072 /* Debug-Homebrew */,
+				7E7E00000000000000000073 /* Release-Homebrew */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release-Homebrew";
+		};
+		7E7E00000000000000000043 /* Build configuration list for PBXAggregateTarget "Core" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E7E00000000000000000080 /* Debug-AppStore */,
+				7E7E00000000000000000081 /* Release-AppStore */,
+				7E7E00000000000000000082 /* Debug-Homebrew */,
+				7E7E00000000000000000083 /* Release-Homebrew */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release-Homebrew";
+		};
+		7E7E00000000000000000044 /* Build configuration list for PBXAggregateTarget "CoreForTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E7E00000000000000000084 /* Debug-AppStore */,
+				7E7E00000000000000000085 /* Release-AppStore */,
+				7E7E00000000000000000086 /* Debug-Homebrew */,
+				7E7E00000000000000000087 /* Release-Homebrew */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release-Homebrew";
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 7E7E00000000000000000001 /* Project object */;
+}

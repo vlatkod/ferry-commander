@@ -9,16 +9,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use futures_executor::block_on;
-use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
-use tether_core::{
+use ferry_core::{
     DeviceManager, DevicePath, DeviceStatus, DeviceWatch, EntryKind, ImportHistory, NewOperation,
     OnConflict, Queue, QueueApp, QueueError, QueueOptions, QueueSnapshot, Route, TransferState,
     WatchedDevice, register_virtual_device, unregister_virtual_device,
 };
+use futures_executor::block_on;
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 
 /// Tells the test binary that it is the process that gets killed.
-const FOLDER: &str = "TETHER_TEST_QUEUE_FOLDER";
+const FOLDER: &str = "FERRY_TEST_QUEUE_FOLDER";
 
 const FILES: usize = 60;
 const SIZE: usize = 200_000;

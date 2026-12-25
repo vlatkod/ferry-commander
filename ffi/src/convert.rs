@@ -12,8 +12,8 @@ use crate::types::{
     EntryKind, FolderEntry, StorageId,
 };
 
-impl From<tether_core::DeviceSnapshot> for DeviceSnapshot {
-    fn from(snapshot: tether_core::DeviceSnapshot) -> Self {
+impl From<ferry_core::DeviceSnapshot> for DeviceSnapshot {
+    fn from(snapshot: ferry_core::DeviceSnapshot) -> Self {
         Self {
             devices: snapshot.devices.into_iter().map(Into::into).collect(),
             error: snapshot.error.map(Into::into),
@@ -21,8 +21,8 @@ impl From<tether_core::DeviceSnapshot> for DeviceSnapshot {
     }
 }
 
-impl From<tether_core::WatchedDevice> for Device {
-    fn from(watched: tether_core::WatchedDevice) -> Self {
+impl From<ferry_core::WatchedDevice> for Device {
+    fn from(watched: ferry_core::WatchedDevice) -> Self {
         Self {
             id: Arc::new(DeviceId(watched.device.id)),
             name: watched.device.name,
@@ -34,9 +34,9 @@ impl From<tether_core::WatchedDevice> for Device {
     }
 }
 
-impl From<tether_core::DeviceStatus> for DeviceStatus {
-    fn from(status: tether_core::DeviceStatus) -> Self {
-        use tether_core::DeviceStatus as Status;
+impl From<ferry_core::DeviceStatus> for DeviceStatus {
+    fn from(status: ferry_core::DeviceStatus) -> Self {
+        use ferry_core::DeviceStatus as Status;
 
         match status {
             Status::Connecting => Self::Connecting,
@@ -53,8 +53,8 @@ impl From<tether_core::DeviceStatus> for DeviceStatus {
     }
 }
 
-impl From<tether_core::Storage> for DeviceStorage {
-    fn from(storage: tether_core::Storage) -> Self {
+impl From<ferry_core::Storage> for DeviceStorage {
+    fn from(storage: ferry_core::Storage) -> Self {
         Self {
             id: Arc::new(StorageId(storage.id)),
             name: storage.name,
@@ -65,10 +65,10 @@ impl From<tether_core::Storage> for DeviceStorage {
     }
 }
 
-impl From<tether_core::Abilities> for Abilities {
-    fn from(abilities: tether_core::Abilities) -> Self {
+impl From<ferry_core::Abilities> for Abilities {
+    fn from(abilities: ferry_core::Abilities) -> Self {
         // Named one by one, so that a new ability can't be forgotten.
-        let tether_core::Abilities {
+        let ferry_core::Abilities {
             read_only,
             create_folder,
             rename,
@@ -85,20 +85,20 @@ impl From<tether_core::Abilities> for Abilities {
     }
 }
 
-impl From<tether_core::Entry> for FolderEntry {
-    fn from(entry: tether_core::Entry) -> Self {
+impl From<ferry_core::Entry> for FolderEntry {
+    fn from(entry: ferry_core::Entry) -> Self {
         Self {
             name: entry.name,
             kind: match entry.kind {
-                tether_core::EntryKind::File { size } => EntryKind::File { size },
-                tether_core::EntryKind::Folder => EntryKind::Folder,
+                ferry_core::EntryKind::File { size } => EntryKind::File { size },
+                ferry_core::EntryKind::Folder => EntryKind::Folder,
             },
             modified: entry.modified.map(Into::into),
         }
     }
 }
 
-impl From<EntryKind> for tether_core::EntryKind {
+impl From<EntryKind> for ferry_core::EntryKind {
     fn from(kind: EntryKind) -> Self {
         match kind {
             EntryKind::File { size } => Self::File { size },
@@ -107,8 +107,8 @@ impl From<EntryKind> for tether_core::EntryKind {
     }
 }
 
-impl From<tether_core::DateTime> for DeviceDate {
-    fn from(date: tether_core::DateTime) -> Self {
+impl From<ferry_core::DateTime> for DeviceDate {
+    fn from(date: ferry_core::DateTime) -> Self {
         Self {
             year: date.year,
             month: date.month,
@@ -121,7 +121,7 @@ impl From<tether_core::DateTime> for DeviceDate {
     }
 }
 
-impl From<DeviceDate> for tether_core::DateTime {
+impl From<DeviceDate> for ferry_core::DateTime {
     fn from(date: DeviceDate) -> Self {
         Self::new(
             (date.year, date.month, date.day),

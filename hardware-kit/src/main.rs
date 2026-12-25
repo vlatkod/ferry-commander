@@ -49,9 +49,9 @@ use mac::Mac;
 use phone::Which;
 use world::World;
 
-/// Tests how Tether works with your phone, and writes a report.
+/// Tests how Ferry works with your phone, and writes a report.
 #[derive(Parser)]
-#[command(name = "tether-hardware-kit", version)]
+#[command(name = "ferry-hardware-kit", version)]
 struct Cli {
     /// Run only these tests, such as "1,3"
     #[arg(long, value_delimiter = ',', value_parser = clap::value_parser!(u8).range(0..=11))]
@@ -130,7 +130,7 @@ fn sandbox_check(which: &Which, program: &Path) {
 }
 
 const WELCOME: &str = "\
-This tool tests how Tether works with your phone, and writes a report.
+This tool tests how Ferry works with your phone, and writes a report.
 
 - It creates one new folder on the phone, works only there, and removes it at the end.
   It never changes or deletes anything that it didn't create, and asks before it writes.
@@ -144,7 +144,7 @@ fn run_for_real(only: &[u8], small_files: bool) -> ExitCode {
         eprintln!("error: could not find your home folder");
         return ExitCode::FAILURE;
     };
-    let home: PathBuf = home.join("Tether Hardware Test");
+    let home: PathBuf = home.join("Ferry Hardware Test");
     println!("{WELCOME}\n");
     let plan = if small_files {
         println!(
@@ -218,7 +218,7 @@ fn end_text(finished: &Finished, saved: &str) -> String {
 /// Inside the sandbox, reports end up where nobody finds them. So `start.sh` opens a file
 /// in a better place, and says here what it is called.
 fn copy_for_the_person(text: &str) -> Option<String> {
-    let name = std::env::var("TETHER_KIT_COPY").ok()?;
+    let name = std::env::var("FERRY_KIT_COPY").ok()?;
     let file = File::options().write(true).open("/dev/fd/3").ok()?;
     store::write_or_empty(file, |file| file.write_all(text.as_bytes())).ok()?;
     Some(name)
@@ -247,7 +247,7 @@ fn second_app() -> String {
             Ok(()) => '2',
             Err(_) => '3',
         });
-        let is_named = holder.is_some_and(|holder| holder.public == "tether-hardware-kit");
+        let is_named = holder.is_some_and(|holder| holder.public == "ferry-hardware-kit");
         out.push(if is_named { 'y' } else { 'n' });
     }
     out

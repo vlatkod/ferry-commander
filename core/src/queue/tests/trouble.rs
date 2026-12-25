@@ -205,7 +205,7 @@ fn a_replaced_file_gets_its_name_back() {
         world.hooks.on_step = None;
         fs::write(world.queue_file(), saved.lock().unwrap().take().unwrap()).unwrap();
         let files = world.phone_files();
-        assert_eq!(files["/DCIM/Camera/a.tether-old.jpg"], b"old");
+        assert_eq!(files["/DCIM/Camera/a.ferry-old.jpg"], b"old");
         assert_eq!(files.len(), 2);
         world.source.remove(&id(0));
         let queue = world.open();
@@ -218,7 +218,7 @@ fn a_replaced_file_gets_its_name_back() {
             let items = state.folders.get_mut(&CAMERA).unwrap();
             items.retain(|item| !matches!(item, Item::Known(id, _) if id.0 == 20));
             drop(state);
-            world.put(21, "a.tether-old.jpg", &old);
+            world.put(21, "a.ferry-old.jpg", &old);
         }
         if !is_free {
             world.put(30, "a.jpg", b"new");
@@ -236,7 +236,7 @@ fn a_replaced_file_gets_its_name_back() {
         }
         queue.wait_until_idle();
         let transfer = one(queue.wait_for(|_| true).transfers.clone());
-        let aside = "/DCIM/Camera/a.tether-old.jpg";
+        let aside = "/DCIM/Camera/a.ferry-old.jpg";
         let mut expected = BTreeMap::new();
         if is_free && is_ours {
             expected.insert("/DCIM/Camera/a.jpg".into(), old);

@@ -3,8 +3,8 @@
    appStore: paste the App Store address to turn that option on
    homebrew: set to true once the Homebrew command for the Mac app works
    terminal: set to true once the Homebrew command for the terminal app works */
-window.TETHER_SITE = {
-  repo: "https://github.com/vlatkod/tether-commander",
+window.FERRY_SITE = {
+  repo: "https://github.com/vlatkod/ferry-commander",
   appStore: "",
   homebrew: false,
   terminal: false

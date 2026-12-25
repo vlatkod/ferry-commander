@@ -1,6 +1,6 @@
 # Architecture
 
-Tether moves files between a Mac and Android devices over USB, using MTP (Media
+Ferry moves files between a Mac and Android devices over USB, using MTP (Media
 Transfer Protocol). One Rust core does the device and transfer work. A native Mac
 app and a terminal app sit on top of it.
 
@@ -14,7 +14,7 @@ tables below say which parts exist. The behaviour each part must have is in
 |---|---|---|
 | `Cargo.toml` | Rust workspace root | Exists |
 | `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Loads previews and keeps them in a cache. Finds new photos, imports them and remembers them |
-| `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. The commands `devices`, `ls`, `pull`, `push` and `import`, and a full-screen interface to browse and copy |
+| `tui/` | Rust: command line and full-screen terminal app, builds the `ferry` command | Started. The commands `devices`, `ls`, `pull`, `push` and `import`, and a full-screen interface to browse and copy |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
@@ -108,7 +108,7 @@ stopping the watch lets the last request finish first.
 ## From Rust to Swift
 
 `ffi/` translates the core's interface, and UniFFI generates Swift code from it. The app
-uses that through a few small types in `macos/Tether/Core/`:
+uses that through a few small types in `macos/Ferry/Core/`:
 
 | Swift | What it does |
 |---|---|
@@ -180,19 +180,19 @@ other target does. If two builds run at once, one waits for the other.
 ## Copying files
 
 A file only gets its final name when it is complete. Until then it has a temporary
-one, `.tether-….partial`, on the Mac as well as on the device.
+one, `.ferry-….partial`, on the Mac as well as on the device.
 
 | | To the Mac | To the device |
 |---|---|---|
 | Check | Size, and that the original is unchanged | The same. The device is asked for the size |
 | Interrupted copy | Kept and continued later | Removed, and started again |
-| Replacing a file | The two files trade names in one step where the disk can do that, then the old one is deleted | The old file is renamed to `photo.tether-old.jpg`, the new one gets the name, then the old one is deleted |
+| Replacing a file | The two files trade names in one step where the disk can do that, then the old one is deleted | The old file is renamed to `photo.ferry-old.jpg`, the new one gets the name, then the old one is deleted |
 
 "Complete" means the right size, not that every byte was compared. Reading a file
 back from the device would take about as long as sending it.
 
 MTP can't exchange two files, so an interrupted replacement can leave the old file
-as `photo.tether-old.jpg` and the new one under its temporary name. Both are
+as `photo.ferry-old.jpg` and the new one under its temporary name. Both are
 complete then. The core reports what is left, also at the next copy to that folder,
 and never deletes anything because of its name alone. A device that can't rename
 files gets no copies, because an incomplete one would look complete there.
@@ -211,7 +211,7 @@ sent in one piece, and then everything else waits for that file.
 
 ## Copying with the commands
 
-`tether pull` and `tether push` call the session directly, not the [queue](#the-transfer-queue).
+`ferry pull` and `ferry push` call the session directly, not the [queue](#the-transfer-queue).
 A script expects that nothing goes on after a command has ended, and that nothing from an
 earlier run is continued. The queue is made for the opposite. Its file also belongs to one
 process at a time, so a second command for another phone could not run.
@@ -225,7 +225,7 @@ process at a time, so a second command for another phone could not run.
 A dry run uses the same previews. They decide with the functions that the copy itself
 uses, and tests compare the two.
 
-`tether import` calls `ImportHistory::find_new` and `Session::import`, see
+`ferry import` calls `ImportHistory::find_new` and `Session::import`, see
 [Importing photos](#importing-photos). Without `--phone` it takes the only phone that is
 connected and refuses to guess between two. `main` alone knows where the history is, and
 passes the folder in: the example below takes it from a variable and has no default, so no
@@ -238,7 +238,7 @@ watch has ended before the copy begins.
 The first Control-C sets a `Stop` and wakes whatever waits. The second one ends the process.
 That is as safe as a crash: no incomplete file has its final name.
 
-`main.rs` only calls the library. So the example `tether-with-virtual-phone` is the same
+`main.rs` only calls the library. So the example `ferry-with-virtual-phone` is the same
 program with virtual phones, and `tests/program.rs` runs it with real signals and pipes.
 
 ## Previews
@@ -355,12 +355,12 @@ A simulated phone with the pauses of `mtp-rs` shows what previews cost a copy. I
 replace [hardware test 6](hardware-tests.md#6-previews-and-folders-during-a-copy):
 
 ```sh
-scripts/without-usb.sh cargo test -p tether-core --lib measure -- --ignored --nocapture
+scripts/without-usb.sh cargo test -p ferry-core --lib measure -- --ignored --nocapture
 ```
 
 ## Browsing in the Mac app
 
-The views in `macos/Tether/` only show what models hold, and pass on what the user does.
+The views in `macos/Ferry/` only show what models hold, and pass on what the user does.
 The models get the core as a `PhoneCore`, so tests can use a stand-in.
 
 | Model | What it holds |
@@ -387,7 +387,7 @@ the files. A narrow list leaves out columns, first the kind, then the date and t
 to the other. `MacListing` reads the second kind through `FolderAccess`. The access stays open
 while the folder is shown. Links count as files, because they could lead out of the chosen
 folder. macOS doesn't tell about changes by other apps, so the pane reads the folder again when
-Tether becomes the active app and after transfers. A drive that doesn't answer blocks a thread,
+Ferry becomes the active app and after transfers. A drive that doesn't answer blocks a thread,
 so a folder is never read twice at once, but once more afterwards.
 
 **Connection states** come only from snapshots. The app reads a phone only while it is
@@ -429,11 +429,11 @@ go on. Commands about files then do nothing, and a problem opens the window agai
 
 ### The first start and the settings
 
-The welcome window comes with the main window until the user has closed it once, and "Welcome to Tether" in the app menu opens
+The welcome window comes with the main window until the user has closed it once, and "Welcome to Ferry" in the app menu opens
 it again. `BrowsePreferences` holds the settings. The language is macOS's own setting for the app
 (`AppleLanguages`), so a change needs a restart, which the window says.
 
-**Open when a phone is connected** starts Tether at login with `SMAppService`, only as a menu bar
+**Open when a phone is connected** starts Ferry at login with `SMAppService`, only as a menu bar
 item. The main window opens when a phone appears that wasn't there before. The user can switch
 this off in System Settings too, so the settings always show what macOS says. `LoginItem` stands
 in for it in tests, which must never change the login items of whoever runs them.
@@ -478,7 +478,7 @@ The terminal app comes with the same file.
 
 ### Changing files in the Mac app
 
-`FileChanges` in `macos/Tether/Changes/` makes folders, renames and deletes, one dialog at a time.
+`FileChanges` in `macos/Ferry/Changes/` makes folders, renames and deletes, one dialog at a time.
 
 - **What a dialog is about** is kept as the user saw it (`SeenItems`). If the pane shows
   another folder, the phone was gone in between, or one of the items isn't listed the same any
@@ -493,7 +493,7 @@ The terminal app comes with the same file.
   connection does. All of it uses one connection, so a phone that was ejected is never opened
   again for the rest, and ejecting waits for the item that is being deleted. If the phone didn't
   answer, the message says that nobody knows.
-- **On the Mac**, items only ever go to the Trash. Where a drive has none, Tether refuses.
+- **On the Mac**, items only ever go to the Trash. Where a drive has none, Ferry refuses.
   Renaming uses `RENAME_EXCL`, which never replaces anything. Drives that don't have it get an
   empty placeholder first, and only that is replaced.
 - **Keys:** F7 and F8 are in the menu. The files handle Return, ⌘⌫ and ⇧⌘N themselves
@@ -521,7 +521,7 @@ Escape is "Cancel All". The app can be quit without an answer.
 **Ejecting** asks if the phone has unfinished transfers. They are canceled, nothing new is
 accepted, and the phone is closed once none of them uses it any more.
 
-**Notices** (`macos/Tether/Notices/`) tell how an operation went: one for everything that was
+**Notices** (`macos/Ferry/Notices/`) tell how an operation went: one for everything that was
 started together, when it is over or its phone is gone (SCR-13). An operation that hadn't begun
 yet, or that the user has canceled, leads to none. All notices of an operation have the same
 identifier, so a newer one takes the place of the older one, and "Transfer interrupted" goes
@@ -530,7 +530,7 @@ itself after a short problem with the connection. What the user canceled or skip
 counted, but a failure is always told. macOS asks for permission when the first transfer starts. Until it is
 given, the notices appear in the main window.
 
-**The menu bar item** (`macos/Tether/MenuBar/`) works without the main window. So closing the
+**The menu bar item** (`macos/Ferry/MenuBar/`) works without the main window. So closing the
 window doesn't quit the app any more, and the devices and the queue are followed from the start.
 What needs the window opens it: the list of transfers, importing, and a phone that couldn't be
 ejected. If a question waits there, only that is shown. `BrowserCommands` hands SwiftUI's
@@ -658,7 +658,7 @@ read during a copy, and the watch uses the last known free space instead of wait
 
 ### The file
 
-Each app has its own file, so the Mac app and `tether` never continue each other's
+Each app has its own file, so the Mac app and `ferry` never continue each other's
 transfers. A lock keeps a second copy of the same app out (`InUse`). The app says which
 folder it is in.
 
@@ -839,7 +839,7 @@ With a folder per day, its name is the date that the phone shows, such as `2026-
 that belong together get into the same one, also around midnight. A date that doesn't exist
 makes no folder.
 
-| | `Session::import`, for `tether import` | `Queue::import`, for apps that stay open |
+| | `Session::import`, for `ferry import` | `Queue::import`, for apps that stay open |
 |---|---|---|
 | Finds what is new with | `ImportHistory::find_new` | `Queue::find_new_photos`, which leaves out what is waiting in the queue |
 | Remembers a photo | Right after its copy was checked | The same. If that doesn't work, about every minute and after a restart. Until then, the queue keeps the photo in its own file, also if the user clears the list |
@@ -852,7 +852,7 @@ meanwhile, it is skipped and its original stays.
 
 ### In the Mac app
 
-The sheet (`macos/Tether/Import/`, ⇧⌘I) is for one phone: that of the active pane, or else of
+The sheet (`macos/Ferry/Import/`, ⇧⌘I) is for one phone: that of the active pane, or else of
 the other pane, or else any. It searches, shows the count and size, and starts only what it
 has shown:
 
@@ -872,9 +872,9 @@ has shown:
 
 ### The history file
 
-`~/Library/Application Support/io.github.vlatkod.tether-import-history/imported.jsonl` has a
+`~/Library/Application Support/io.github.vlatkod.ferry-import-history/imported.jsonl` has a
 line for each photo. The terminal app and the Homebrew version of the Mac app share it. It has
-a folder of its own because `brew uninstall --zap tether` removes that of the Mac app, and the
+a folder of its own because `brew uninstall --zap ferry` removes that of the Mac app, and the
 terminal app would then offer every photo again. A test compares the two. To forget all
 imports, delete the folder.
 
@@ -902,7 +902,7 @@ contain neither.
 
 ## The full-screen terminal interface
 
-`tether` without a command opens it, if there is a terminal. It is in `tui/src/screen/`:
+`ferry` without a command opens it, if there is a terminal. It is in `tui/src/screen/`:
 
 | File | Does |
 |---|---|
@@ -923,7 +923,7 @@ Rules:
   the message until then, because it would be lost on the screen.
 - Quitting stops the queue, waits until no phone is asked anything, and closes the phones. Another
   `q` or Control-C leaves at once.
-- Transfers are in `~/Library/Application Support/io.github.vlatkod.tether-terminal`. Only one
+- Transfers are in `~/Library/Application Support/io.github.vlatkod.ferry-terminal`. Only one
   window can have them. A second one shows folders, but doesn't copy.
 - Unfinished transfers from last time are paused until the user presses `p`.
 - Before a file whose name is taken is replaced, the user is asked. The question comes by itself, so
@@ -945,7 +945,7 @@ Rules:
   before that. More often would slow the copies down.
 
 `release.rs` follows the rules of [Fix Connection](#fix-connection). The Mac app asks macOS
-directly, which takes unsafe code in Rust. So `tether` reads what `ioreg` and `ps` print. A phone
+directly, which takes unsafe code in Rust. So `ferry` reads what `ioreg` and `ps` print. A phone
 can put any text into its name there, so nothing in it is believed except a process number, and
 only a process of the user at the path `/usr/libexec/ptpcamerad` is ever stopped. Whether this works
 with a real phone isn't verified yet.
@@ -958,7 +958,7 @@ build setting (REL-1), and Swift code reads it from `Distribution.current`. Only
 
 | | Mac App Store | Homebrew |
 |---|---|---|
-| Scheme | `Tether-AppStore` | `Tether-Homebrew` |
+| Scheme | `Ferry-AppStore` | `Ferry-Homebrew` |
 | Settings | `macos/Config/AppStore.xcconfig` | `macos/Config/Homebrew.xcconfig` |
 | App Sandbox | Yes, with USB access and access to folders the user chooses | No |
 | Hardened runtime | Yes | Yes |
@@ -974,7 +974,7 @@ does not enforce that outside the sandbox, so the app has to:
 Both use the bundle identifier set in `macos/Config/Shared.xcconfig`, so a Mac
 treats them as the same app. Install one or the other:
 
-- Both are called `Tether.app` in the Applications folder.
+- Both are called `Ferry.app` in the Applications folder.
 - They share the notification permission and the login item.
 - Their data is separate: the App Store version keeps it in its sandbox container,
   the Homebrew version in `~/Library`. After switching, settings start afresh and
@@ -987,7 +987,7 @@ Xcode leaves the hardened runtime out of Debug builds signed for one Mac only.
 Release builds and archives have it. Make releases with `xcodebuild archive`:
 `xcodebuild build` adds the debugging entitlement `get-task-allow`.
 
-The app icon and the menu bar symbol in `macos/Tether/Assets.xcassets` are copies
+The app icon and the menu bar symbol in `macos/Ferry/Assets.xcassets` are copies
 of the files in `design/icon/`, so the build reads nothing from `design/`.
 
 ## Fix Connection
@@ -1008,7 +1008,7 @@ to its number, so it can't reach another process that got the same number. That 
 14.4. Older versions show the steps only.
 
 **Photos and Image Capture** import through that service. While one of them is open, there
-is no button, only the advice to quit it when the import is finished. Tether can't tell
+is no button, only the advice to quit it when the import is finished. Ferry can't tell
 whether other apps are importing, so the text above the button mentions it. When Photos is
 quit, the button replaces "Try Again", so it can't be used in its first second.
 
@@ -1027,7 +1027,7 @@ still updates and removes texts as in the other catalog.
 
 ## Access to Mac folders
 
-`FolderAccess` in `macos/Tether/Folders/` is the only way to files on the Mac, in
+`FolderAccess` in `macos/Ferry/Folders/` is the only way to files on the Mac, in
 both versions of the app.
 
 - **Paths:** file operations get their path from a `FolderLocation`, which is always
@@ -1038,7 +1038,7 @@ both versions of the app.
   user removes the folder from the list meanwhile.
 - **Remembering:** a security-scoped bookmark per folder. When macOS can't find the
   original folder, a bookmark can lead to another one at the same path, or on
-  another drive with the same name. Tether therefore also compares the drive, the
+  another drive with the same name. Ferry therefore also compares the drive, the
   position on it and the folder's file number, and asks again if they differ (ACC-3).
   If one chosen folder is inside another, the outer one gives no access to a folder
   that took the place of the inner one.
@@ -1077,7 +1077,7 @@ model. Its own tests run it from start to finish with a virtual phone.
 version, signed for one Mac. Results go to [hardware-tests.md](hardware-tests.md).
 
 The Mac app's unit tests run without starting the app: the test target compiles
-the app's source files itself, except `TetherApp.swift`. Code that keeps settings
+the app's source files itself, except `FerryApp.swift`. Code that keeps settings
 takes its store as a parameter, so that tests never use `UserDefaults.standard`. They
 link their own build of the core, which can connect virtual phones and never looks at USB. For states that a
 virtual phone can't have, such as locked or in use, `StandInCore` takes the place of the

@@ -20,7 +20,7 @@ done
 # As on GitHub, where another machine signs.
 echo
 echo "== Pass on"
-temporary=$(mktemp -d "${TMPDIR:-/tmp}/tether.XXXXXX")
+temporary=$(mktemp -d "${TMPDIR:-/tmp}/ferry.XXXXXX")
 trap 'rm -rf "$temporary"' EXIT
 scripts/release/build.sh pack
 python3 -I scripts/release/release.py unpack build/release/unsigned.tar.gz "$temporary/files"
@@ -35,6 +35,6 @@ done
 echo
 echo "== Cask and formula"
 python3 -I scripts/release/release.py render build/release/downloads
-ruby -c build/release/downloads/tether.rb build/release/downloads/tether-cli.rb
+ruby -c build/release/downloads/ferry.rb build/release/downloads/ferry-cli.rb
 echo
 echo "Everything was built, but nothing is signed for other Macs, notarised or uploaded."

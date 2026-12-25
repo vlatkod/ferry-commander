@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `tether pull`
+//! `ferry pull`
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tether_core::{
+use ferry_core::{
     DeviceManager, DevicePath, FileResult, MacFolder, Planned, PullError, PullPreview, PullReport,
     PullRequest, mac_name_key,
 };

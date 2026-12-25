@@ -53,7 +53,7 @@ jobs:
       # The base URL lets the check map the site's own absolute addresses (og:image)
       # onto its files. Other absolute URLs are not fetched.
       - name: Check local links, images, CSS urls and anchors
-        run: python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/tether-commander/
+        run: python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/ferry-commander/
 
   build:
     name: Build the site
@@ -110,7 +110,7 @@ jobs:
           # Without a version the placeholder stays an HTML comment, so the pages look
           # exactly as they did. $VERSION holds only digits and dots, checked above.
           if [ -n "$VERSION" ]; then
-            find _site -name '*.html' -exec sed -i "s|<!-- tether-version -->|<span> Version $VERSION.</span>|" {} +
+            find _site -name '*.html' -exec sed -i "s|<!-- ferry-version -->|<span> Version $VERSION.</span>|" {} +
           fi
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

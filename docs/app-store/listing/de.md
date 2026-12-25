@@ -1,6 +1,6 @@
 ## Name
 
-Tether Commander
+Ferry Commander
 
 ## Subtitle
 
@@ -16,7 +16,7 @@ Kopiere Fotos, Videos und Ordner per USB-Kabel zwischen Android-Telefon und Mac.
 
 ## Description
 
-Tether Commander überträgt Dateien per USB-Kabel zwischen deinem Android-Telefon und deinem Mac. Schließe das Telefon an, entsperre es und wähle „Dateiübertragung“. Seine Ordner öffnen sich dann in einem Fenster, das sich so bedienen lässt, wie du es vom Mac kennst.
+Ferry Commander überträgt Dateien per USB-Kabel zwischen deinem Android-Telefon und deinem Mac. Schließe das Telefon an, entsperre es und wähle „Dateiübertragung“. Seine Ordner öffnen sich dann in einem Fenster, das sich so bedienen lässt, wie du es vom Mac kennst.
 
 DURCHSUCHEN UND KOPIEREN
 • Ordner des Telefons als Liste oder als Symbole anzeigen und eine Datei vor dem Kopieren ansehen
@@ -43,4 +43,4 @@ PRIVAT UND KOSTENLOS
 WAS DU BRAUCHST
 Ein Android-Telefon oder -Tablet, das Dateiübertragung (MTP) anbietet, und ein USB-Kabel, das Daten überträgt. Manche Kabel laden nur. Immer nur eine App kann das Telefon verwenden. Beende deshalb vorher „Fotos“ und „Digitale Bilder“.
 
-Android ist eine Marke von Google LLC. Tether Commander ist ein unabhängiges Projekt und steht in keiner Verbindung zu Google.
+Android ist eine Marke von Google LLC. Ferry Commander ist ein unabhängiges Projekt und steht in keiner Verbindung zu Google.

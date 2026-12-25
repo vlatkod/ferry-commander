@@ -3,9 +3,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Collects the licences of everything that is compiled into Tether (REL-3).
+"""Collects the licences of everything that is compiled into Ferry (REL-3).
 
-Usage: python3 -I scripts/licenses.py          writes macos/Tether/About/Licenses.txt
+Usage: python3 -I scripts/licenses.py          writes macos/Ferry/About/Licenses.txt
        python3 -I scripts/licenses.py --check  fails if it is out of date
        python3 -I scripts/licenses.py --rust   first writes scripts/rust-licenses.txt again, from
                                                the documentation that comes with Rust. Do this
@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "macos/Tether/About/Licenses.txt"
+OUTPUT = ROOT / "macos/Ferry/About/Licenses.txt"
 RUST = ROOT / "scripts/rust-licenses.txt"
 # The libraries of others inside the standard library, as lib/rustlib/*/lib/*.rlib shows them.
 IN_RUST = [
@@ -77,7 +77,7 @@ def used():
     found = set()
     for target in TARGETS:
         tree = cargo(
-            "tree", "--locked", "-p", "tether-ffi", "-p", "tether-cli", "--target", target,
+            "tree", "--locked", "-p", "ferry-ffi", "-p", "ferry-cli", "--target", target,
             "-e", "normal,no-proc-macro", "--prefix", "none", "-f", "{p}",
         )  # fmt: skip
         found |= {tuple(re.match(r"(\S+) v(\S+)", line).groups()) for line in tree.splitlines() if line}
@@ -99,7 +99,7 @@ def chosen(expression):
 def text(package, licence):
     folder = Path(package["manifest_path"]).parent
     if licence == "MPL-2.0":
-        # The same text as that of Tether, at the end.
+        # The same text as that of Ferry, at the end.
         return "Mozilla Public License 2.0, see the end. The source code is at the address above."
     for pattern in FILES[licence]:
         for path in sorted(folder.glob(pattern)):
@@ -150,8 +150,8 @@ def document():
     wanted = used()
     packages = json.loads(cargo("metadata", "--locked", "--format-version", "1"))["packages"]
     parts = [
-        "Tether is free software under the Mozilla Public License 2.0. Its source code is at\n"
-        "https://github.com/vlatkod/tether-commander\n\n"
+        "Ferry is free software under the Mozilla Public License 2.0. Its source code is at\n"
+        "https://github.com/vlatkod/ferry-commander\n\n"
         "It contains the following software of others."
     ]
     for package in sorted(packages, key=lambda one: (one["name"], one["version"])):

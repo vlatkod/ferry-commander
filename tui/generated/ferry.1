@@ -1,0 +1,44 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ferry 1 "" Ferry Ferry
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+ferry \- Move files between Android and Mac over USB
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBferry\fR [COMMAND]
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Move files between Android and Mac over USB.
+.PP
+Without a command, ferry opens a full\-screen interface. The commands do the same for scripts and for screen readers.
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SUBCOMMANDS
+.TP
+ferry\-devices(1)
+List connected phones with their storages and free space
+.TP
+ferry\-ls(1)
+List a folder on a phone, newest first
+.TP
+ferry\-pull(1)
+Copy files and folders from a phone to the Mac
+.TP
+ferry\-push(1)
+Copy files and folders from the Mac to a phone
+.TP
+ferry\-import(1)
+Copy photos and videos that haven\*(Aqt been imported yet

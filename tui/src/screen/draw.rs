@@ -5,12 +5,12 @@
 //! Draws the [`App`]. Only the terminal's own colours, and none of them says anything that
 //! isn't also there as a word or a sign (TUI-8).
 
+use ferry_core::{TransferId, TransferState};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
-use tether_core::{TransferId, TransferState};
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Job, Overlay, Status, Tone, Typing};
@@ -102,7 +102,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, look: Look) {
 
 fn draw_top(frame: &mut Frame, app: &App, look: Look, area: Rect) {
     let mut line = Line::from(Span::styled(
-        format!("tether {}", env!("CARGO_PKG_VERSION")),
+        format!("ferry {}", env!("CARGO_PKG_VERSION")),
         BOLD,
     ));
     for phone in &app.phones {

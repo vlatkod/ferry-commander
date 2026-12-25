@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Runs `tether pull`, `push` and `import` as a script does: as a program of its own, with
+//! Runs `ferry pull`, `push` and `import` as a script does: as a program of its own, with
 //! virtual phones, real signals and real pipes.
 
 #![expect(
@@ -32,17 +32,17 @@ fn program() -> PathBuf {
     let this = std::env::current_exe().unwrap();
     let mut places = this
         .ancestors()
-        .map(|folder| folder.join("examples/tether-with-virtual-phone"));
+        .map(|folder| folder.join("examples/ferry-with-virtual-phone"));
     places
         .find(|path| path.is_file())
-        .expect("run `cargo test -p tether-cli`, which also builds the examples")
+        .expect("run `cargo test -p ferry-cli`, which also builds the examples")
 }
 
 #[test]
 fn a_program_built_for_tests_refuses_to_look_at_usb() {
     // The real program, but asked for something that needs no phone, in case it doesn't refuse.
-    let mut tether = Command::new(env!("CARGO_BIN_EXE_tether"));
-    let output = tether.arg("--version").output().unwrap();
+    let mut ferry = Command::new(env!("CARGO_BIN_EXE_ferry"));
+    let output = ferry.arg("--version").output().unwrap();
     assert_eq!(output.status.code(), Some(101));
     let err = String::from_utf8(output.stderr).unwrap();
     assert!(err.contains("this build is for tests"), "{err}");
@@ -124,8 +124,8 @@ impl Setup {
         command
             .args(args)
             .current_dir(self.mac.path())
-            .env("TETHER_TEST_PHONES", Value::from(phones).to_string())
-            .env("TETHER_TEST_SUPPORT", self.support.path())
+            .env("FERRY_TEST_PHONES", Value::from(phones).to_string())
+            .env("FERRY_TEST_SUPPORT", self.support.path())
             // Nothing of the user's, even if the program looked for it.
             .env("HOME", self.support.path())
             .env("TERM", "xterm")
@@ -141,7 +141,7 @@ impl Setup {
     fn hold(&self, args: &[&str]) -> Held {
         let mut command = self.command(args);
         command
-            .env("TETHER_TEST_HOLD", "1")
+            .env("FERRY_TEST_HOLD", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -274,10 +274,7 @@ fn names(folder: &Path) -> Vec<String> {
 
 fn partials(folder: &Path) -> usize {
     let names = names(folder);
-    names
-        .iter()
-        .filter(|name| name.contains(".tether-"))
-        .count()
+    names.iter().filter(|name| name.contains(".ferry-")).count()
 }
 
 #[test]
@@ -598,7 +595,7 @@ fn a_second_control_c_leaves_at_once() {
         held.wait_for("Press Control-C again");
         // The copy is still held, so nothing else could end the program.
         held.press_control_c();
-        held.wait_for("photo.tether-old.jpg");
+        held.wait_for("photo.ferry-old.jpg");
         assert_eq!(held.child.wait().unwrap().code(), Some(130));
         assert!(!copy.exists());
         assert_eq!(fs::read(&original).unwrap(), video());
@@ -616,7 +613,7 @@ fn control_c_works_even_if_nobody_reads_the_messages() {
     let (messages, mut other_end) = std::io::pipe().unwrap();
     let mut command = setup.command(["pull", "Pixel:/a.mp4", "."]);
     command
-        .env("TETHER_TEST_HOLD", "1")
+        .env("FERRY_TEST_HOLD", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(other_end.try_clone().unwrap());
@@ -792,7 +789,7 @@ fn every_exit_code_is_the_documented_one() {
     write(&setup.phone("a.txt"), "a");
     let code = |args: &[&str], refusal: &str| {
         let mut command = setup.command(args);
-        command.env("TETHER_TEST_REFUSAL", refusal);
+        command.env("FERRY_TEST_REFUSAL", refusal);
         Ran::new(command.output().unwrap()).code.unwrap()
     };
     let pull = ["pull", "Pixel:/a.txt", "."];
@@ -1054,7 +1051,7 @@ fn imported(ran: &Ran) -> (Vec<Value>, Value) {
 }
 
 fn history(setup: &Setup) -> PathBuf {
-    let folder = "io.github.vlatkod.tether-import-history";
+    let folder = "io.github.vlatkod.ferry-import-history";
     setup.support.path().join(folder).join("imported.jsonl")
 }
 
@@ -1669,7 +1666,7 @@ fn photos_can_be_imported_in_the_full_screen_interface() {
 fn the_terminal_is_restored_after_a_crash() {
     let setup = setup();
     let mut screen = screen(&setup, |command| {
-        command.env("TETHER_TEST_CRASH", "1");
+        command.env("FERRY_TEST_CRASH", "1");
     });
     screen.wait_for("ready.");
     screen.press("!");
@@ -1715,7 +1712,7 @@ fn a_pane_explains_why_its_phone_cannot_be_used() {
     for (refusal, text) in [("not ready", "Unlock"), ("in use", "adb")] {
         let setup = setup();
         let mut screen = screen(&setup, |command| {
-            command.env("TETHER_TEST_REFUSAL", refusal);
+            command.env("FERRY_TEST_REFUSAL", refusal);
         });
         screen.wait_for(text);
         screen.press("q");
@@ -1748,6 +1745,6 @@ fn without_a_terminal_or_a_command_there_is_only_help() {
     let setup = setup();
     let ran = setup.run::<&str>([]).expect(2);
     assert_eq!(ran.out, "");
-    assert!(ran.err.contains("Usage: tether"), "{ran:?}");
+    assert!(ran.err.contains("Usage: ferry"), "{ran:?}");
     assert!(ran.err.contains("needs a terminal"), "{ran:?}");
 }

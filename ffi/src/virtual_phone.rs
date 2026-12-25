@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferry_core::{register_virtual_device, unregister_virtual_device};
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
-use tether_core::{register_virtual_device, unregister_virtual_device};
 
 use crate::error::{Detail, detail};
 use crate::queue::TransferQuestion;
@@ -19,22 +19,22 @@ use crate::types::{DeviceId, StorageId};
 #[must_use]
 #[expect(clippy::needless_pass_by_value, reason = "Swift passes a copy anyway")]
 pub fn stand_in_device(key: String) -> Arc<DeviceId> {
-    Arc::new(DeviceId(tether_core::DeviceId::stand_in(&key)))
+    Arc::new(DeviceId(ferry_core::DeviceId::stand_in(&key)))
 }
 
 /// The ID of a storage that doesn't exist.
 #[uniffi::export]
 #[must_use]
 pub fn stand_in_storage(number: u64) -> Arc<StorageId> {
-    Arc::new(StorageId(tether_core::StorageId::stand_in(number)))
+    Arc::new(StorageId(ferry_core::StorageId::stand_in(number)))
 }
 
 /// A question about a transfer. Two with the same numbers are equal.
 #[uniffi::export]
 #[must_use]
 pub fn stand_in_question(transfer: u64, number: u64) -> Arc<TransferQuestion> {
-    let transfer = tether_core::TransferId::stand_in(transfer);
-    let question = tether_core::QuestionId::stand_in(number);
+    let transfer = ferry_core::TransferId::stand_in(transfer);
+    let question = ferry_core::QuestionId::stand_in(number);
     Arc::new(TransferQuestion(transfer, question))
 }
 

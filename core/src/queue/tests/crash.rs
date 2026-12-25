@@ -59,7 +59,7 @@ fn copy_attributes(from: &Path, to: &Path) {
     for name in names[..len].split(|byte| *byte == 0) {
         let name = std::str::from_utf8(name).unwrap();
         // Others belong to the system, which may refuse them.
-        if name.contains("dev.tether.") {
+        if name.contains("dev.ferry.") {
             let mut value = vec![0; 4096];
             let len = rustix::fs::getxattr(from, name, &mut value).unwrap();
             rustix::fs::setxattr(to, name, &value[..len], XattrFlags::empty()).unwrap();
@@ -620,7 +620,7 @@ impl Twins {
         let both = self.on_conflict == Some(OnConflict::KeepBoth);
         assert_eq!(done, if both { 2 } else { 1 }, "{context}");
         // A transfer that waits for an answer continues what has arrived on the Mac.
-        let is_kept = |name: &&String| done == 2 || !name.starts_with(".tether-");
+        let is_kept = |name: &&String| done == 2 || !name.starts_with(".ferry-");
         let names = copies.keys().filter(is_kept);
         assert_eq!(names.count(), done, "{:?} {context}", copies.keys());
         if is_there {

@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
+use ferry_core::{Listing, Session};
 use futures_util::lock;
-use tether_core::{Listing, Session};
 
 use crate::error::{ChangeError, DeviceError};
 use crate::requests::{Cancellation, DropElsewhere, Requests, Turns};
@@ -69,7 +69,7 @@ impl CoreSession {
     ) -> Result<T, DeviceError>
     where
         T: Send + 'static,
-        F: Future<Output = Result<T, tether_core::Error>> + Send + 'static,
+        F: Future<Output = Result<T, ferry_core::Error>> + Send + 'static,
     {
         let request = request(Arc::clone(&self.session));
         let result = self.requests.read(&self.turns, &cancellation.0, request);
@@ -78,7 +78,7 @@ impl CoreSession {
 
     async fn change<F>(&self, change: impl FnOnce(Arc<Session>) -> F) -> Result<(), ChangeError>
     where
-        F: Future<Output = Result<(), tether_core::ChangeError>> + Send + 'static,
+        F: Future<Output = Result<(), ferry_core::ChangeError>> + Send + 'static,
     {
         let change = change(Arc::clone(&self.session));
         Ok(self.requests.change(&self.turns, change).await??)

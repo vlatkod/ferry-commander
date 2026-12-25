@@ -9,18 +9,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-objects=build/Build/Intermediates.noindex/Tether.build/Debug-Homebrew/Tether.build/Objects-normal
+objects=build/Build/Intermediates.noindex/Ferry.build/Debug-Homebrew/Ferry.build/Objects-normal
 sync() {
   xcrun xcstringstool sync "$1" --stringsdata "$objects/$(uname -m)"/*.stringsdata
 }
 
-sync macos/Tether/Localizable.xcstrings
+sync macos/Ferry/Localizable.xcstrings
 
 # The App Store version leaves out the code of "Fix Connection". When Xcode builds it, it
 # would take these texts for unused and remove them all, unless they are marked as "manual".
 # But nothing updates such texts, so the mark is taken off for a moment.
 mark() {
-  python3 -I - "$1" macos/Tether/FixConnection/FixConnection.xcstrings <<'PYTHON'
+  python3 -I - "$1" macos/Ferry/FixConnection/FixConnection.xcstrings <<'PYTHON'
 import json, sys
 
 mark, path = sys.argv[1:]
@@ -41,4 +41,4 @@ PYTHON
 mark off
 # Also after an error: without the mark, the texts would be at risk.
 trap 'mark on' EXIT
-sync macos/Tether/FixConnection/FixConnection.xcstrings
+sync macos/Ferry/FixConnection/FixConnection.xcstrings

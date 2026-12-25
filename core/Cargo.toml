@@ -3,8 +3,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 [package]
-name = "tether-core"
-description = "Device access and transfers for Tether, with no user interface"
+name = "ferry-core"
+description = "Device access and transfers for Ferry, with no user interface"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -32,7 +32,7 @@ unicode-normalization.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 # The crate itself, so that all its tests are built with this feature.
-tether-core = { workspace = true, features = ["stand-ins"] }
+ferry-core = { workspace = true, features = ["stand-ins"] }
 
 [lints]
 workspace = true

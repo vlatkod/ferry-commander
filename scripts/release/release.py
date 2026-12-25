@@ -39,20 +39,20 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 ROOT = Path(__file__).resolve().parents[2]
-REPOSITORY = "vlatkod/tether-commander"
+REPOSITORY = "vlatkod/ferry-commander"
 TAP = "vlatkod/homebrew-tap"
-CASK = "Casks/tether.rb"
-FORMULA = "Formula/tether-cli.rb"
+CASK = "Casks/ferry.rb"
+FORMULA = "Formula/ferry-cli.rb"
 SUMS = "SHA256SUMS"
 # The name of the job in release.yml. A test compares them.
 PUBLISH_JOB = "Publish the GitHub Release"
 # All that build.sh passes on. The names of resources can't begin with a dot.
 UNSIGNED = re.compile(
-    r"unsigned/(?:tether|(?:homebrew|app-store)/Tether\.app/Contents/(?:Info\.plist|PkgInfo"
-    r"|MacOS/Tether|_CodeSignature/CodeResources|Resources(?:/[A-Za-z0-9_-][A-Za-z0-9_. -]*)+))"
+    r"unsigned/(?:ferry|(?:homebrew|app-store)/Ferry\.app/Contents/(?:Info\.plist|PkgInfo"
+    r"|MacOS/Ferry|_CodeSignature/CodeResources|Resources(?:/[A-Za-z0-9_-][A-Za-z0-9_. -]*)+))"
 )
-PROGRAMS = {"unsigned/tether"} | {
-    f"unsigned/{kind}/Tether.app/Contents/MacOS/Tether" for kind in ("homebrew", "app-store")
+PROGRAMS = {"unsigned/ferry"} | {
+    f"unsigned/{kind}/Ferry.app/Contents/MacOS/Ferry" for kind in ("homebrew", "app-store")
 }
 
 
@@ -93,11 +93,11 @@ def parse_tag(tag) -> Version:
 
 
 def dmg_name(version):
-    return f"Tether-{version}.dmg"
+    return f"Ferry-{version}.dmg"
 
 
 def cli_name(version):
-    return f"tether-cli-{version}.zip"
+    return f"ferry-cli-{version}.zip"
 
 
 # Decisions. They only look at what they are given, so that tests can try every case.
@@ -194,32 +194,32 @@ def publish_job_failed(jobs):
 
 
 def render_cask(version, sha256):
-    return f'''cask "tether" do
+    return f'''cask "ferry" do
   version "{version}"
   sha256 "{sha256}"
 
-  url "https://github.com/{REPOSITORY}/releases/download/v#{{version}}/Tether-#{{version}}.dmg"
-  name "Tether"
+  url "https://github.com/{REPOSITORY}/releases/download/v#{{version}}/Ferry-#{{version}}.dmg"
+  name "Ferry"
   desc "Move files to and from Android devices over USB"
-  homepage "https://vlatkod.github.io/tether-commander/"
+  homepage "https://vlatkod.github.io/ferry-commander/"
 
   depends_on macos: :sonoma
 
-  app "Tether.app"
+  app "Ferry.app"
 
   zap trash: [
-    "~/Library/Application Support/io.github.vlatkod.tether",
-    "~/Library/Preferences/io.github.vlatkod.tether.plist",
-    "~/Library/Saved Application State/io.github.vlatkod.tether.savedState",
+    "~/Library/Application Support/io.github.vlatkod.ferry",
+    "~/Library/Preferences/io.github.vlatkod.ferry.plist",
+    "~/Library/Saved Application State/io.github.vlatkod.ferry.savedState",
   ]
 end
 '''
 
 
 def render_formula(version, sha256):
-    return f'''class TetherCli < Formula
+    return f'''class FerryCli < Formula
   desc "Move files to and from Android devices in the terminal"
-  homepage "https://vlatkod.github.io/tether-commander/"
+  homepage "https://vlatkod.github.io/ferry-commander/"
   url "https://github.com/{REPOSITORY}/releases/download/v{version}/{cli_name(version)}"
   sha256 "{sha256}"
   license "MPL-2.0"
@@ -227,16 +227,16 @@ def render_formula(version, sha256):
   depends_on macos: :sonoma
 
   def install
-    bin.install "tether"
-    zsh_completion.install "completions/_tether"
-    bash_completion.install "completions/tether.bash" => "tether"
-    fish_completion.install "completions/tether.fish"
+    bin.install "ferry"
+    zsh_completion.install "completions/_ferry"
+    bash_completion.install "completions/ferry.bash" => "ferry"
+    fish_completion.install "completions/ferry.fish"
     man1.install Dir["man/*.1"]
     prefix.install "Licenses.txt"
   end
 
   test do
-    assert_match version.to_s, shell_output("#{{bin}}/tether --version")
+    assert_match version.to_s, shell_output("#{{bin}}/ferry --version")
   end
 end
 '''
@@ -449,7 +449,7 @@ def publish(tag, directory, github, commit, fetch=download):
         if step == "create":
             release = github.call("releases", "POST", {
                 "tag_name": tag,
-                "name": f"Tether {version}",
+                "name": f"Ferry {version}",
                 "draft": True,
                 "prerelease": not version.stable,
                 "generate_release_notes": True,

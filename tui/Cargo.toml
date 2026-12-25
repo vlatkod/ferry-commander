@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 [package]
-name = "tether-cli"
+name = "ferry-cli"
 description = "Move files between Android and Mac from the terminal"
 version.workspace = true
 edition.workspace = true
@@ -14,11 +14,11 @@ publish.workspace = true
 
 # Not a library for others: it lets the tests run the whole program with a virtual phone.
 [lib]
-name = "tether_cli"
+name = "ferry_cli"
 path = "src/lib.rs"
 
 [[bin]]
-name = "tether"
+name = "ferry"
 path = "src/main.rs"
 
 [dependencies]
@@ -31,7 +31,7 @@ rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
-tether-core.workspace = true
+ferry-core.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
@@ -40,7 +40,7 @@ clap_mangen.workspace = true
 mtp-rs.workspace = true
 rustix = { workspace = true, features = ["pty", "termios"] }
 tempfile.workspace = true
-tether-core = { workspace = true, features = ["stand-ins"] }
+ferry-core = { workspace = true, features = ["stand-ins"] }
 
 [lints]
 workspace = true

@@ -3,8 +3,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # How the Swift code is generated. macos/build-core.sh passes this file on.
-[crates.tether_ffi.bindings.swift]
-module_name = "TetherCore"
+[crates.ferry_ffi.bindings.swift]
+module_name = "FerryCore"
 generate_immutable_records = true
 # Without this, an error would describe itself with the names of its Swift cases.
 # The app has its own wording for every case.

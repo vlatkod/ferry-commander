@@ -1,0 +1,36 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ferry-ls 1 "" Ferry Ferry
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+ferry\-ls \- List a folder on a phone, newest first
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBferry ls\fR [OPTIONS] <PHONE PATH>
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+List a folder on a phone, newest first
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Print one JSON object per line
+.TP
+\fB\-\-wait\fR
+Wait for the phone to be connected or unlocked
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIPHONE PATH\fR>
+The folder on the phone
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NOTES
+A phone path is the phone\*(Aqs name or ID, a colon and the full path: "Pixel 9 Pro:/Download".
+For another storage than the internal one, add its name: "b81c/SD card:/Movies".
+`ferry devices` shows the names and IDs.

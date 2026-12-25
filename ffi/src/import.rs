@@ -10,11 +10,11 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 
-use futures_channel::oneshot;
-use tether_core::{
+use ferry_core::{
     DeviceStatus, HistoryError, ImportError, ImportPlan, ImportTarget, MacFolder, NewImport,
     PullError, Stop,
 };
+use futures_channel::oneshot;
 
 use crate::error::{Detail, DeviceError, detail};
 use crate::queue::{CoreQueue, lock};
@@ -131,7 +131,7 @@ pub enum ImportFindError {
     },
     /// Another app holds the history for much too long.
     HistoryInUse,
-    /// A newer version of Tether has saved the history.
+    /// A newer version of Ferry has saved the history.
     HistoryNewer,
     /// The history can't be read or written.
     HistoryDisk {
@@ -143,7 +143,7 @@ pub enum ImportFindError {
         /// What the system said.
         detail: Arc<Detail>,
     },
-    /// A mistake in Tether itself, or the system is out of threads.
+    /// A mistake in Ferry itself, or the system is out of threads.
     Internal,
 }
 
@@ -174,8 +174,8 @@ impl From<PullError> for ImportFindError {
     }
 }
 
-impl From<tether_core::Error> for ImportFindError {
-    fn from(error: tether_core::Error) -> Self {
+impl From<ferry_core::Error> for ImportFindError {
+    fn from(error: ferry_core::Error) -> Self {
         Self::Device {
             reason: error.into(),
         }
@@ -217,11 +217,11 @@ impl CoreQueue {
             .map_or(&[][..], |snapshot| &snapshot.devices);
         let found = devices.iter().find(|d| d.device.id == device.0);
         let Some(found) = found else {
-            return Err(tether_core::Error::Disconnected.into());
+            return Err(ferry_core::Error::Disconnected.into());
         };
         // Opening a phone that was ejected would take it back.
         if !matches!(found.device.status, DeviceStatus::Ready { .. }) {
-            return Err(tether_core::Error::NotReady.into());
+            return Err(ferry_core::Error::NotReady.into());
         }
         let name = found.device.name.clone();
         let requests = Arc::clone(&inner.requests);

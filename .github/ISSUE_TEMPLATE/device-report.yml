@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 name: Device report
-description: Tell us how Tether behaves with your phone or tablet, whether it worked or not.
+description: Tell us how Ferry behaves with your phone or tablet, whether it worked or not.
 title: "Device report: "
 body:
   - type: markdown
@@ -12,7 +12,7 @@ body:
         Reports are public. **Leave out serial numbers, IMEI numbers and private file names**,
         including in pasted command output and screenshots.
         For a security problem, do not open a public issue: see
-        [SECURITY.md](https://github.com/vlatkod/tether-commander/blob/main/SECURITY.md).
+        [SECURITY.md](https://github.com/vlatkod/ferry-commander/blob/main/SECURITY.md).
   - type: input
     id: model
     attributes:
@@ -51,5 +51,5 @@ body:
     id: output
     attributes:
       label: Command output
-      description: The output of `cargo run --locked -p tether-cli -- devices`, with private information removed.
+      description: The output of `cargo run --locked -p ferry-cli -- devices`, with private information removed.
       render: text

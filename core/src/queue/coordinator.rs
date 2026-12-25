@@ -190,7 +190,7 @@ pub(super) fn start(settings: Settings) -> Result<Arc<Shared>, QueueError> {
     });
     let thread = Arc::clone(&shared);
     thread::Builder::new()
-        .name("tether-queue".into())
+        .name("ferry-queue".into())
         .spawn(move || run(&thread))
         .map_err(|error| QueueError::disk(&error))?;
     Ok(shared)
@@ -251,7 +251,7 @@ fn run(shared: &Arc<Shared>) {
         let mut wait = rest.map_or(IDLE, |rest| rest.min(IDLE));
         for device in shared.board().take_wanted() {
             let worker = Arc::clone(shared);
-            let started = thread::Builder::new().name("tether-copy".into()).spawn({
+            let started = thread::Builder::new().name("ferry-copy".into()).spawn({
                 let device = device.clone();
                 move || {
                     #[cfg(test)]

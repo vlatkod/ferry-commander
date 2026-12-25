@@ -9,8 +9,8 @@
 
 use std::fmt::Write;
 
+use ferry_core::{DateTime, Device, DeviceStatus, Entry, EntryKind, SpaceNeeded, Storage};
 use serde::Serialize;
-use tether_core::{DateTime, Device, DeviceStatus, Entry, EntryKind, SpaceNeeded, Storage};
 
 use crate::report::{Counts, ImportTotals, Kind, Record};
 use crate::text;

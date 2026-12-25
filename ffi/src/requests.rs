@@ -54,7 +54,7 @@ impl Requests {
         let running = Running::begin(self)?;
         let (sender, result) = oneshot::channel();
         thread::Builder::new()
-            .name("tether-request".into())
+            .name("ferry-request".into())
             .spawn(move || {
                 let result = block_on(request);
                 // An error means that nobody waits any more.
@@ -275,7 +275,7 @@ impl<T: Send + 'static> Drop for DropElsewhere<T> {
         let value = self.0.take();
         // If there is no thread, the value is dropped here, with the closure.
         let _ = thread::Builder::new()
-            .name("tether-drop".into())
+            .name("ferry-drop".into())
             .spawn(move || drop(value));
     }
 }

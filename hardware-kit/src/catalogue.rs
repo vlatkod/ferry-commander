@@ -124,7 +124,7 @@ pub const TESTS: &[Test] = &[
     Test {
         number: 2,
         title: "When macOS or another app holds the phone",
-        measures: "Which program takes the phone after it is plugged in, whether Tether notices, and whether the steps that Tether shows free it again.",
+        measures: "Which program takes the phone after it is plugged in, whether Ferry notices, and whether the steps that Ferry shows free it again.",
         how: "You plug the phone in with Photos and Image Capture closed, then with Photos open, then with Image Capture open. For 10 seconds the tool only looks at what macOS says about who uses the phone. Then it tries to connect once a second, up to 30 times. If the phone is still in use, you quit the other apps, and if that doesn't help, plug the phone in again. The tool never stops a program.",
         times: "2 times for each of the 3 situations",
         needs_hands: true,
@@ -227,7 +227,7 @@ pub const TESTS: &[Test] = &[
                 text: "Can the copy go on where it stopped?",
                 passed: "-",
                 failed: "-",
-                not_decided: "Always \"not tested\": Tether starts such a file again",
+                not_decided: "Always \"not tested\": Ferry starts such a file again",
             },
         ],
     },
@@ -341,7 +341,7 @@ pub const TESTS: &[Test] = &[
     Test {
         number: 9,
         title: "Locking the phone during a copy",
-        measures: "What Tether sees when the phone is locked during a copy, compared with unplugging it.",
+        measures: "What Ferry sees when the phone is locked during a copy, compared with unplugging it.",
         how: "You lock the phone while the 4.4 GB file is copied to the Mac, and unlock it 20 seconds later. A copy that is complete within 10 seconds of locking shows nothing and doesn't count. The tool notes whether the copy goes on, what the phone answers, and whether macOS still lists it. It compares this with what it saw when you unplugged the phone, in tests 4 and 5 or here.",
         times: "2 times each",
         needs_hands: true,
@@ -391,7 +391,7 @@ pub const TESTS: &[Test] = &[
             },
             Question {
                 id: Q::PlayForReal,
-                text: "Does a real video play in Tether?",
+                text: "Does a real video play in Ferry?",
                 passed: "-",
                 failed: "-",
                 not_decided: "Always \"not tested\": the tool plays nothing",
@@ -475,7 +475,7 @@ mod tests {
     }
 
     /// To update the page, replace that part with the output of
-    /// `cargo run -p tether-hardware-kit -- explain`.
+    /// `cargo run -p ferry-hardware-kit -- explain`.
     #[test]
     fn the_page_with_the_results_explains_the_tests_in_the_same_words() {
         let page = include_str!("../../docs/hardware-tests.md");

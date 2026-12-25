@@ -3,8 +3,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 [package]
-name = "tether-ffi"
-description = "The interface between tether-core and the Mac app"
+name = "ferry-ffi"
+description = "The interface between ferry-core and the Mac app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +17,7 @@ publish.workspace = true
 bindgen = ["uniffi/cli"]
 # A phone made of a folder, and IDs of phones that don't exist, for the Swift tests.
 # Refused in release builds.
-virtual-phone = ["dep:mtp-rs", "tether-core/stand-ins"]
+virtual-phone = ["dep:mtp-rs", "ferry-core/stand-ins"]
 
 [[bin]]
 name = "uniffi-bindgen-swift"
@@ -29,14 +29,14 @@ futures-channel.workspace = true
 futures-executor.workspace = true
 futures-util.workspace = true
 mtp-rs = { workspace = true, optional = true }
-tether-core.workspace = true
+ferry-core.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true
 
 [dev-dependencies]
 mtp-rs.workspace = true
 tempfile.workspace = true
-tether-core = { workspace = true, features = ["stand-ins"] }
+ferry-core = { workspace = true, features = ["stand-ins"] }
 
 [lints]
 workspace = true

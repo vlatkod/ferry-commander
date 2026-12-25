@@ -9,8 +9,8 @@
 
 use std::fmt;
 
+use ferry_core::{ChangeError, Error, NameError, PullError, PushError};
 use mtp_rs::Error as Mtp;
-use tether_core::{ChangeError, Error, NameError, PullError, PushError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Code {

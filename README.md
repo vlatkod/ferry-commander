@@ -1,27 +1,27 @@
-# Tether Commander
+# Ferry Commander
 
-Tether moves files between a Mac and Android devices over USB, using MTP (Media
+Ferry moves files between a Mac and Android devices over USB, using MTP (Media
 Transfer Protocol). The plan is a native Mac app and a terminal app, both built
 on one Rust core.
 
-**Tether is in development. There is nothing to download yet.** It has not been
+**Ferry is in development. There is nothing to download yet.** It has not been
 tested with enough real phones to trust it with your only copy of a file.
 
 ## What works today
 
-`tether` alone opens a full-screen interface in the terminal, with a folder on the Mac on one
+`ferry` alone opens a full-screen interface in the terminal, with a folder on the Mac on one
 side and the phone on the other. You can browse, copy, move, rename and delete files there, and
 import new photos. Press `?` to see the keys.
 
-The commands of `tether`, described in [docs/cli.md](docs/cli.md). You have to
+The commands of `ferry`, described in [docs/cli.md](docs/cli.md). You have to
 [build it](#build-and-run) yourself.
 
 ```sh
-tether devices                                       # connected phones and free space
-tether ls "Pixel 9 Pro:/Download"                    # a folder on a phone
-tether pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures    # copy to the Mac
-tether push ~/Music/Album "Pixel 9 Pro:/Music"       # copy to the phone
-tether import --to ~/Pictures/Tether                 # copy new photos and videos
+ferry devices                                       # connected phones and free space
+ferry ls "Pixel 9 Pro:/Download"                    # a folder on a phone
+ferry pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures    # copy to the Mac
+ferry push ~/Music/Album "Pixel 9 Pro:/Music"       # copy to the phone
+ferry import --to ~/Pictures/Ferry                  # copy new photos and videos
 ```
 
 `pull`, `push` and `import` only copy. They never delete, move or change the originals. A file
@@ -29,10 +29,10 @@ gets its name once it is complete, so after unplugging the phone or Control-C, j
 the same command again.
 
 ```sh
-tether pull --dry-run "4f2a:/DCIM" ~/Pictures        # only say what would happen
-tether pull --on-conflict keep-both "4f2a:/DCIM" .   # number files whose name is taken
-tether push --wait *.jpg "4f2a:/Pictures"            # wait until the phone is unlocked
-tether pull --json "4f2a:/DCIM" . | jq .result       # one JSON object for each file
+ferry pull --dry-run "4f2a:/DCIM" ~/Pictures        # only say what would happen
+ferry pull --on-conflict keep-both "4f2a:/DCIM" .   # number files whose name is taken
+ferry push --wait *.jpg "4f2a:/Pictures"            # wait until the phone is unlocked
+ferry pull --json "4f2a:/DCIM" . | jq .result       # one JSON object for each file
 ```
 
 Files whose name is taken are skipped, unless you say otherwise. The exit code tells a
@@ -46,7 +46,7 @@ prototype `design/index.html` shows the plan; open it in a browser.
 The tests use a virtual phone. How real phones behave is still to be measured
 with the [hardware tests](docs/requirements.md#hardware-tests). If you try it
 with your phone, please
-[send a device report](https://github.com/vlatkod/tether-commander/issues/new?template=device-report.yml),
+[send a device report](https://github.com/vlatkod/ferry-commander/issues/new?template=device-report.yml),
 whether it worked or not.
 
 Everything else described in [docs/requirements.md](docs/requirements.md) is a
@@ -70,17 +70,17 @@ Then fetch the code, install the Rust version named in `rust-toolchain.toml` and
 run the command:
 
 ```sh
-git clone https://github.com/vlatkod/tether-commander.git
-cd tether-commander
+git clone https://github.com/vlatkod/ferry-commander.git
+cd ferry-commander
 rustup toolchain install
-cargo run --locked -p tether-cli -- devices
+cargo run --locked -p ferry-cli -- devices
 ```
 
 Connect the phone with a cable, unlock it and choose File transfer on it. With no
 phone connected, the command says so and exits with code 3.
 
 For the Mac app you need rustup, as above, and Xcode 26.6 or later. Open
-`macos/Tether.xcodeproj`, choose the scheme `Tether-Homebrew` or `Tether-AppStore`
+`macos/Ferry.xcodeproj`, choose the scheme `Ferry-Homebrew` or `Ferry-AppStore`
 and run it. Xcode builds the Rust core by itself, which takes a few minutes the first
 time.
 
@@ -90,7 +90,7 @@ time.
 |---|---|
 | `core/` | Rust library for devices and MTP, with no user interface |
 | `ffi/` | The interface between the core and the Mac app |
-| `tui/` | The `tether` command |
+| `tui/` | The `ferry` command |
 | `macos/` | The Mac app |
 | `design/` | Prototypes of both apps, interface text and icon |
 | `site/` | Website |
@@ -107,5 +107,5 @@ issue.
 
 The code is licensed under the [Mozilla Public License 2.0](LICENSE).
 
-The licence does not cover the name "Tether Commander" (or "Tether") or the icon.
+The licence does not cover the name "Ferry Commander" (or "Ferry") or the icon.
 If you distribute a fork, give it your own name and icon.

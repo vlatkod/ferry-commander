@@ -153,7 +153,7 @@ impl Setup {
             }
             let is_old = contents == OLD_PHOTO;
             assert!(is_old || *contents == photo(), "{when}: {name} is cut off");
-            if name.contains("tether-old") {
+            if name.contains("ferry-old") {
                 assert!(is_old, "{when}: {name} isn't the old file");
             }
             complete += 1;
@@ -440,13 +440,13 @@ fn an_old_file_that_cannot_be_deleted_is_kept_and_reported() {
         }
         let file = setup.push_photo();
         let left = Leftover {
-            path: DevicePath::new("/DCIM/a.tether-old.jpg").unwrap(),
+            path: DevicePath::new("/DCIM/a.ferry-old.jpg").unwrap(),
             kind: LeftoverKind::Replaced,
         };
         assert_eq!(file.leftovers, [left]);
         copy(file);
-        let old = ("a.tether-old.jpg".into(), OLD_PHOTO.to_vec());
-        assert_eq!(setup.files(), [("a.jpg".into(), photo()), old]);
+        let old = ("a.ferry-old.jpg".into(), OLD_PHOTO.to_vec());
+        assert_eq!(setup.files(), [old, ("a.jpg".into(), photo())]);
     }
 }
 
@@ -801,7 +801,7 @@ fn a_folder_is_merged_and_everything_in_it_is_reported() {
         ("nothing", ""),
         (".DS_Store", "x"),
         ("._b.jpg", "x"),
-        (".tether-0123456789abcdef-0.partial", "x"),
+        (".ferry-0123456789abcdef-0.partial", "x"),
         ("a:b.jpg", "x"),
         ("dot.", "x"),
     ] {
@@ -838,7 +838,7 @@ fn a_folder_is_merged_and_everything_in_it_is_reported() {
     let expected = [
         (".DS_Store", "MacOnly"),
         ("._b.jpg", "MacOnly"),
-        (".tether-0123456789abcdef-0.partial", "Unfinished"),
+        (".ferry-0123456789abcdef-0.partial", "Unfinished"),
         ("App.app/binary", "/DCIM/Trip/App.app/binary"),
         ("Day 1/c.jpg", "/DCIM/Trip/Day 1/c.jpg"),
         ("a:b.jpg", "the name contains ':'"),
@@ -1243,17 +1243,17 @@ fn leftovers_are_recognised_by_their_names() {
     assert_eq!(check_name(&name, []), Ok(()));
     assert_eq!(recognise(&name), Some(LeftoverKind::Incomplete));
     for (name, number, expected) in [
-        ("a.jpg", 1, "a.tether-old.jpg"),
-        ("a.jpg", 2, "a.tether-old-2.jpg"),
-        ("README", 1, "README.tether-old"),
-        (".nomedia", 3, ".nomedia.tether-old-3"),
+        ("a.jpg", 1, "a.ferry-old.jpg"),
+        ("a.jpg", 2, "a.ferry-old-2.jpg"),
+        ("README", 1, "README.ferry-old"),
+        (".nomedia", 3, ".nomedia.ferry-old-3"),
     ] {
         let old = old_name(name, number);
         assert_eq!(old, expected);
         assert_eq!(recognise(&old), Some(LeftoverKind::Replaced));
         assert_eq!(recognise(name), None);
     }
-    for name in ["tether-old", "a.tether-older.jpg", ".tether-a", "x.partial"] {
+    for name in ["ferry-old", "a.ferry-older.jpg", ".ferry-a", "x.partial"] {
         assert_eq!(recognise(name), None, "{name}");
     }
     let long = format!("{}.jpg", "a".repeat(250));
@@ -1498,7 +1498,7 @@ fn an_old_file_that_changed_meanwhile_is_not_deleted() {
     assert_eq!(file.leftovers.len(), 1);
     assert_eq!(file.leftovers[0].kind, LeftoverKind::Replaced);
     copy(file);
-    assert_eq!(setup.names(), ["a.jpg", "a.tether-old.jpg"]);
+    assert_eq!(setup.names(), ["a.ferry-old.jpg", "a.jpg"]);
 }
 
 #[test]
@@ -1835,7 +1835,7 @@ fn a_batch_reads_the_folder_less_often_and_replaces_none_of_its_own_copies() {
 #[test]
 fn a_batch_reports_each_leftover_once() {
     let setup = setup();
-    let left = ".tether-0123456789abcdef.partial";
+    let left = ".ferry-0123456789abcdef.partial";
     setup.phone.state().put(Some(1), 60, left, None, b"half");
     for name in ["b.jpg", "Album/c.jpg", "d.jpg"] {
         fs::create_dir_all(setup.mac.path().join("Album")).unwrap();

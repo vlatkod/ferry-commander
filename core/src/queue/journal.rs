@@ -36,7 +36,7 @@ use crate::mac_folder::flush;
 /// Has to go up with every change to a saved type. A newer version reads all older ones.
 pub(super) const VERSION: u32 = 3;
 
-const FORMAT: &str = "tether-queue";
+const FORMAT: &str = "ferry-queue";
 
 /// Far more than any real queue needs, in bytes. An import takes about 2.5 KB for each
 /// photo. Never written, because a larger file counts as damaged.

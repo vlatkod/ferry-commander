@@ -532,7 +532,7 @@ fn nothing_is_read_or_written_without_the_lock() {
     assert_eq!(waiting.join().unwrap(), (Ok(()), true));
 }
 
-/// `brew uninstall --zap tether` must not delete what the terminal app still needs.
+/// `brew uninstall --zap ferry` must not delete what the terminal app still needs.
 #[test]
 fn removing_the_mac_app_keeps_the_history() {
     let release = include_str!("../../../../scripts/release/release.py");
