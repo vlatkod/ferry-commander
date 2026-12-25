@@ -65,3 +65,5 @@ complete -c tether -n "__fish_tether_using_subcommand help; and not __fish_seen_
 complete -c tether -n "__fish_tether_using_subcommand help; and not __fish_seen_subcommand_from devices ls pull push import help" -f -a "push" -d 'Copy files and folders from the Mac to a phone'
 complete -c tether -n "__fish_tether_using_subcommand help; and not __fish_seen_subcommand_from devices ls pull push import help" -f -a "import" -d 'Copy photos and videos that haven\'t been imported yet'
 complete -c tether -n "__fish_tether_using_subcommand help; and not __fish_seen_subcommand_from devices ls pull push import help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c tether -n "__fish_tether_using_subcommand devices ls import" -f
+complete -c tether -n "__fish_tether_using_subcommand pull" -f -a "(__fish_complete_directories)"
