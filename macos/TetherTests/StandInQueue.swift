@@ -177,6 +177,7 @@ extension BrowserModel {
         system: any FolderSystem = FakeFolderSystem(), deliveries: Deliveries = Deliveries(),
         confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { _ in .alertFirstButtonReturn },
         queueFolder: String? = nil, notifications: (any NotificationSystem)? = nil,
+        loginItem: any LoginItem = FakeLoginItem(),
         patience: @escaping @Sendable () async throws -> Void = {}, announce: @escaping @MainActor (String) -> Void
     ) {
         self.init(
@@ -184,7 +185,7 @@ extension BrowserModel {
             chooser: chooser, defaults: defaults,
             // The import history is next to it, so tests that import pass one of their own.
             queueFolder: queueFolder ?? "\(NSTemporaryDirectory())/TetherTests-queue-\(UUID().uuidString)", deliveries: deliveries,
-            notifications: notifications, patience: patience, confirm: confirm, announce: announce
+            notifications: notifications, loginItem: loginItem, patience: patience, confirm: confirm, announce: announce
         )
     }
 }
@@ -207,7 +208,7 @@ final class StandInWindow: NSWindow {
     convenience init(_ browser: BrowserModel) {
         self.init(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
         isReleasedWhenClosed = false
-        browser.window = self
+        browser.found(self)
         for side in PaneSide.allCases {
             let pane = Pane()
             contentView?.addSubview(pane)

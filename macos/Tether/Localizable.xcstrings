@@ -479,6 +479,9 @@
     "A newer version of Tether has saved the list of transfers. Update Tether to use it. Nothing was changed." : {
       "comment" : "Above the list of transfers, which is empty then. “Tether” is the app’s name."
     },
+    "Allow Tether under Login Items in System Settings." : {
+      "comment" : "Below a setting that macOS has to allow. “Login Items” is a page there: use Apple’s wording."
+    },
     "An item named “%@” already exists here. Choose a different name." : {
       "comment" : "Why a name for a file or folder is refused. The variable is the name."
     },
@@ -506,6 +509,9 @@
     "Another copy of Tether is open and uses the list of transfers. Quit it, then try again." : {
       "comment" : "Above the list of transfers, which is empty then. “Tether” is the app’s name."
     },
+    "Appearance" : {
+      "comment" : "Setting: light or dark."
+    },
     "Apply to all %lld files" : {
       "comment" : "Checkbox in the conflict dialog. The answer is then for all files that were copied together and exist already.",
       "localizations" : {
@@ -528,6 +534,9 @@
           }
         }
       }
+    },
+    "Ask every time" : {
+      "comment" : "In Settings: what to do when a file already exists."
     },
     "At least one of the names can’t be used. Rename it, and try again." : {
       "comment" : "Text of the message “Nothing was copied”."
@@ -571,6 +580,9 @@
     "Choose a folder on your Mac" : {
       "comment" : "Title in place of the file list, until the user has chosen a folder."
     },
+    "Choose your Mac folders" : {
+      "comment" : "Heading in the welcome window."
+    },
     "Clear Completed" : {
       "comment" : "Button that takes finished transfers off the list."
     },
@@ -597,6 +609,9 @@
     },
     "Connecting…" : {
       "comment" : "State of a phone, below its name in the sidebar."
+    },
+    "Continue" : {
+      "comment" : "Button in the welcome window that goes to the next page."
     },
     "Copied. %lld originals stayed where they are." : {
       "comment" : "Below a finished move. It is no error.",
@@ -667,6 +682,9 @@
     },
     "Created “%@”" : {
       "comment" : "Spoken by VoiceOver after a folder was made. The variable is its name."
+    },
+    "Dark" : {
+      "comment" : "In Settings: the dark appearance."
     },
     "Date Modified" : {
       "comment" : "Column of the file list."
@@ -826,6 +844,9 @@
         }
       }
     },
+    "Files go straight over the cable — nothing is uploaded." : {
+      "comment" : "In the welcome window."
+    },
     "Files over %@ aren’t loaded by themselves." : {
       "comment" : "In the inspector, above the button “Load Preview”. The variable is a size such as “25 MB”."
     },
@@ -847,11 +868,17 @@
     "Forward" : {
       "comment" : "Button and menu command that undoes “Back”."
     },
+    "Free, and staying that way" : {
+      "comment" : "Heading in the welcome window. It is about the price."
+    },
     "From %@" : {
       "comment" : "Below the title of the import dialog. The variable is the name of a phone."
     },
     "General" : {
-      "comment" : "Heading in the inspector above the kind, size and date of a file."
+      "comment" : "Heading in Settings, and in the inspector above the kind, size and date of a file."
+    },
+    "Get Started" : {
+      "comment" : "Button that closes the welcome window."
     },
     "Go" : {
       "comment" : "Title of a menu with the commands Back, Forward and Enclosing Folder."
@@ -891,8 +918,14 @@
     "Import Photos & Videos…" : {
       "comment" : "Menu command that opens the dialog for importing from the phone."
     },
+    "Import destination" : {
+      "comment" : "Setting: the folder for imported photos."
+    },
     "In use by another app" : {
       "comment" : "State of a phone, below its name in the sidebar."
+    },
+    "Includes files that start with a dot, such as .thumbnails." : {
+      "comment" : "Below the setting “Show hidden files”. “.thumbnails” is a name."
     },
     "Inspector" : {
       "comment" : "Name of the part of the window with details about the selected file, and button that shows it."
@@ -940,6 +973,12 @@
     },
     "Kinds" : {
       "comment" : "Heading in the inspector above how many of the selected files are of which kind."
+    },
+    "Language" : {
+      "comment" : "Setting: the language of the app."
+    },
+    "Light" : {
+      "comment" : "In Settings: the light appearance."
     },
     "List view" : {
       "comment" : "Button in the toolbar."
@@ -1020,6 +1059,9 @@
         }
       }
     },
+    "Move files between your Mac and Android devices." : {
+      "comment" : "First sentence of the welcome window."
+    },
     "Move to %@" : {
       "comment" : "Where a transfer goes to. The original is deleted afterwards. The variable is the name of a folder or phone."
     },
@@ -1093,6 +1135,9 @@
     "New Folder" : {
       "comment" : "Name of a new folder at first, title of the dialog for it, and command that opens it."
     },
+    "No account, no ads, no tracking." : {
+      "comment" : "In the welcome window."
+    },
     "No device connected" : {
       "comment" : "In the menu bar item, in place of the names of phones."
     },
@@ -1111,6 +1156,9 @@
     "No preview available" : {
       "comment" : "In the inspector, for a file that can’t be shown."
     },
+    "No price, no subscription, no in-app purchases." : {
+      "comment" : "In the welcome window."
+    },
     "No results for “%@”" : {
       "comment" : "Title in place of the file list. The variable is what the user searched for."
     },
@@ -1119,6 +1167,9 @@
     },
     "No transfers yet" : {
       "comment" : "Shown in place of the list of transfers."
+    },
+    "None" : {
+      "comment" : "In Settings: no folder for imported photos is chosen."
     },
     "Not enough space: %@ needed, %@ free." : {
       "comment" : "Why something wasn’t copied. The variables are sizes.",
@@ -1158,8 +1209,14 @@
     "Open" : {
       "comment" : "Command that opens a folder."
     },
+    "Open System Settings…" : {
+      "comment" : "Button that opens the list of login items in the System Settings of macOS."
+    },
     "Open Tether Window" : {
       "comment" : "Command of the menu bar item. “Tether” is the app’s name."
+    },
+    "Open Tether when an Android device is connected" : {
+      "comment" : "Setting. “Tether” is the app’s name."
     },
     "Originals are removed only after each copy is verified. They can’t be recovered on the device." : {
       "comment" : "Warning in the import dialog, while the originals are to be deleted."
@@ -1213,6 +1270,9 @@
     },
     "Quit Photos, Image Capture, and Tether in your terminal." : {
       "comment" : "Step 1 of 3 for a phone that another app uses. Photos and Image Capture are Apple’s apps."
+    },
+    "Quit Tether and open it again to see the change." : {
+      "comment" : "Below the setting “Language”. “Tether” is the app’s name."
     },
     "Quit Tether during a transfer?" : {
       "comment" : "Title of a message. “Tether” is the app’s name."
@@ -1295,6 +1355,9 @@
     "Show Transfers" : {
       "comment" : "Button that opens the list of transfers."
     },
+    "Show hidden files" : {
+      "comment" : "Setting."
+    },
     "Size" : {
       "comment" : "Column of the file list."
     },
@@ -1331,6 +1394,17 @@
     "Sort into folders by date" : {
       "comment" : "Checkbox in the import dialog. It makes a folder for each day."
     },
+    "Step %lld of %lld" : {
+      "comment" : "At the bottom of the welcome window. The variables are numbers.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Step %1$lld of %2$lld"
+          }
+        }
+      }
+    },
     "Stop" : {
       "comment" : "Button that ends deleting. Whatever is deleted already stays deleted."
     },
@@ -1339,6 +1413,9 @@
     },
     "Switch Pane" : {
       "comment" : "Menu command and button that go to the other half of the window."
+    },
+    "System" : {
+      "comment" : "In Settings: use the language or the appearance of macOS."
     },
     "Taken with" : {
       "comment" : "Detail of a photo, before the name of the camera."
@@ -1379,11 +1456,17 @@
     "Tether couldn’t save its list of transfers, so the original stayed." : {
       "comment" : "Why a moved file is still in its old place. “Tether” is the app’s name."
     },
+    "Tether is free — no account, no ads, no subscription." : {
+      "comment" : "At the end of Settings. “Tether” is the app’s name."
+    },
     "Tether lost its access to this folder. Choose it again." : {
       "comment" : "Why a folder can’t be used: the saved permission is damaged. “Tether” is the app’s name."
     },
     "Tether only opens the folders you choose, and the folders inside them." : {
       "comment" : "Note in Settings below the folders that Tether may use. “Tether” is the app’s name."
+    },
+    "Tether then starts when you log in, and waits in the menu bar." : {
+      "comment" : "Below the setting “Open Tether when an Android device is connected”."
     },
     "Tether will quit by itself when this is done. If you quit now, a change on the device may be left unfinished." : {
       "comment" : "Text of a message while the app waits for a phone before it quits. “Tether” is the app’s name."
@@ -1597,6 +1680,9 @@
     "This storage was removed" : {
       "comment" : "Title in place of the file list, when an SD card was taken out of the phone."
     },
+    "This takes a few seconds." : {
+      "comment" : "In the welcome window, above the steps for connecting a phone."
+    },
     "This video is open in its own window." : {
       "comment" : "In the inspector."
     },
@@ -1675,11 +1761,20 @@
     "Waiting…" : {
       "comment" : "State of a transfer that comes after others."
     },
+    "Welcome to Tether" : {
+      "comment" : "Title of the window that is shown at the first start. “Tether” is the app’s name."
+    },
     "WhatsApp Media" : {
       "comment" : "Folder with pictures and videos from WhatsApp in the sidebar."
     },
+    "When a file already exists" : {
+      "comment" : "Setting with the choices Ask every time, Keep Both, Skip and Replace."
+    },
     "Where" : {
       "comment" : "Detail of a file: the folder that it is in."
+    },
+    "You can change this anytime in Settings." : {
+      "comment" : "In the welcome window, below the choice of the language."
     },
     "You can copy files from this folder, but not save files in it." : {
       "comment" : "Shown for a folder that can only be read."
@@ -1708,11 +1803,17 @@
     "macOS can’t play this video. Copy it to the Mac to open it with another app." : {
       "comment" : "Instead of a video that is on the phone."
     },
+    "macOS didn’t accept this change. Try again." : {
+      "comment" : "Below the setting “Open Tether when an Android device is connected”."
+    },
     "macOS doesn’t allow this. Check in the Finder whether it is locked, or belongs to someone else." : {
       "comment" : "Why a file or folder on the Mac couldn’t be changed."
     },
     "macOS doesn’t let Tether open this folder. Choose it again, or choose another one." : {
       "comment" : "Why a folder can’t be used. “Tether” is the app’s name."
+    },
+    "macOS only lets Tether open folders you choose. Pick the ones you want to copy to and from, or skip this and decide later." : {
+      "comment" : "In the welcome window. “Tether” is the app’s name."
     },
     "macOS only lets Tether open the folders you choose." : {
       "comment" : "Why a folder can’t be opened. “Tether” is the app’s name."

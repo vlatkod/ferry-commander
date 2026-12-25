@@ -128,8 +128,11 @@ final class CopyStarterTests {
 
         chooser.answers = [photos, photos]
         await copies.copyToMac(all, from: place, moves: false)
+        copies.onTaken = { .keepBoth }
         await copies.copyToMac(all, from: place, moves: true)
         #expect(queue.added.map(\.moves) == [false, true])
+        // Asking is the default. The settings have others.
+        #expect(queue.added.map(\.onConflict) == [nil, .keepBoth])
         guard case .toMac(let original, .file(size: 5), nil, photos) = queue.added[0].items[0] else {
             Issue.record("something else was added")
             return

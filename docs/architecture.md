@@ -18,9 +18,9 @@ tables below say which parts exist. The behaviour each part must have is in
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
-| `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes, the transfer queue, previews and imports. The Mac app doesn't use the previews yet |
+| `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes, the transfer queue, previews and imports. |
 | `hardware-kit/` | Rust: runs the [hardware tests](hardware-kit.md) on real phones. For development only, never released | Exists. No results from real phones yet |
-| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones and chosen folders on the Mac in one or two panes, copies and moves between them, imports new photos, and has folder access in Settings. No other changes to files yet |
+| `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones and chosen folders on the Mac in one or two panes, copies and moves between them, renames, deletes, imports new photos, shows previews and plays videos. Has a welcome and settings |
 | `.github/` | Workflows, website link check, issue and pull request templates | Started. Switched off until the repository is public. The release workflow has never run |
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
@@ -426,6 +426,17 @@ the same.
 transfer runs, waits for its turn, asks something or goes to the Finder, the app asks before
 all that. The app has one main window. When it is closed, the menu bar item and the transfers
 go on. Commands about files then do nothing, and a problem opens the window again.
+
+### The first start and the settings
+
+The welcome window comes with the main window until the user has closed it once, and "Welcome to Tether" in the app menu opens
+it again. `BrowsePreferences` holds the settings. The language is macOS's own setting for the app
+(`AppleLanguages`), so a change needs a restart, which the window says.
+
+**Open when a phone is connected** starts Tether at login with `SMAppService`, only as a menu bar
+item. The main window opens when a phone appears that wasn't there before. The user can switch
+this off in System Settings too, so the settings always show what macOS says. `LoginItem` stands
+in for it in tests, which must never change the login items of whoever runs them.
 
 ### Changing files in the Mac app
 

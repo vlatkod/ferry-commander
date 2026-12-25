@@ -24,6 +24,8 @@ final class CopyStarter {
     @ObservationIgnored private let access: FolderAccess
     @ObservationIgnored private let chooser: any FolderChooser
     @ObservationIgnored let deliveries: Deliveries
+    /// What the user has chosen in the settings for names that are taken. `nil` asks.
+    @ObservationIgnored var onTaken: @MainActor () -> Answer? = { nil }
 
     init(
         transfers: TransferList, access: FolderAccess, chooser: any FolderChooser, deliveries: Deliveries = Deliveries()
@@ -56,7 +58,8 @@ final class CopyStarter {
                     device: folder.device, storage: folder.storage, moves: moves,
                     items: items.map {
                         .toDevice(original: PathNames.join(PathNames.split(path) + [$0.entry.name]), folder: folder.path)
-                    }
+                    },
+                    onConflict: onTaken()
                 ))
             case (.phone, .phone), (.mac, .mac):
                 assertionFailure("Ask `canCopy` first")
@@ -89,7 +92,8 @@ final class CopyStarter {
                     original: try folder.path.child(name: item.entry.name), kind: item.entry.kind,
                     modified: item.entry.modified, folder: path
                 )
-            }
+            },
+            onConflict: onTaken()
         )
     }
 
@@ -124,7 +128,9 @@ final class CopyStarter {
             }
             guard !items.isEmpty else { return }
             try await transfers.add(
-                NewTransfers(device: folder.device, storage: folder.storage, moves: false, items: items)
+                NewTransfers(
+                    device: folder.device, storage: folder.storage, moves: false, items: items, onConflict: onTaken()
+                )
             )
         } catch {
             problem = Self.problem(error)

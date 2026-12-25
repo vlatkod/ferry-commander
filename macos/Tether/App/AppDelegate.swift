@@ -22,7 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "Tether")
         browser = BrowserModel(
             core: core, access: access, chooser: panel, defaults: .standard,
-            queueFolder: folder.path(percentEncoded: false), notifications: notifications
+            queueFolder: folder.path(percentEncoded: false), notifications: notifications,
+            language: AppLanguage(domain: Bundle.main.bundleIdentifier), loginItem: MacLoginItem()
         ) { text in
             AccessibilityNotification.Announcement(text).post()
         }
@@ -32,12 +33,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { MenuRefresh.before($0) }
+        let preferences = browser.preferences
+        preferences.onAppearance = Self.show
+        Self.show(preferences.appearance)
         // The menu bar item needs it, even if macOS doesn't open the window again.
         browser.start()
+        browser.offersWelcome = true
+        if Self.wasStartedAtLogin { stayInMenuBar() }
+    }
+
+    private static func show(_ appearance: BrowsePreferences.Appearance) {
+        NSApp.appearance = switch appearance {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+
+    /// Whether macOS has started the app, see `OpenOnConnect`.
+    private static var wasStartedAtLogin: Bool {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        return event?.eventID == AEEventID(kAEOpenApplication)
+            && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+    }
+
+    /// SwiftUI always opens the window. There is no icon in the Dock until the user wants it.
+    private func stayInMenuBar() {
+        NSApp.setActivationPolicy(.accessory)
+        browser.hideFirstWindow()
     }
 
     func applicationDidBecomeActive(_: Notification) {
         browser.becameActive()
+    }
+
+    /// When the user opens the app again. SwiftUI would show the window, but after a start at
+    /// login there would be no icon in the Dock and no menus.
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        guard browser.window?.isVisible != true else { return true }
+        browser.showWindow()
+        return false
     }
 
     /// The menu bar item stays.

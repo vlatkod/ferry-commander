@@ -79,7 +79,7 @@ struct InspectorView: View {
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
         DetailRows(
-            title: Text("General", bundle: #bundle, comment: "Heading in the inspector above the kind, size and date of a file."),
+            title: Text("General", bundle: #bundle, comment: "Heading in Settings, and in the inspector above the kind, size and date of a file."),
             rows: PreviewWording.general(item, place: browser.pane.pathNames.joined(separator: " › "))
         )
         let media = PreviewWording.media(browser.video.isShown(item) ? browser.video.details : preview.details)

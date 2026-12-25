@@ -27,7 +27,10 @@ struct TetherApp: App {
         .menuBarExtraStyle(.window)
 
         Settings {
-            SettingsView(access: delegate.access)
+            SettingsView(
+                access: delegate.access, preferences: delegate.browser.preferences, language: delegate.browser.language,
+                openOnConnect: delegate.browser.openOnConnect
+            )
         }
     }
 }
