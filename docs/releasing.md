@@ -61,7 +61,8 @@ This needs a paid membership in the Apple Developer Program.
 3. **Provisioning profile** of the kind "Mac App Store Connect", for this App ID and the
    "Apple Distribution" certificate.
 4. **App record** in App Store Connect: a new macOS app with this bundle identifier. The
-   first version also needs the listing before it can be submitted.
+   first version also needs the listing before it can be submitted. Drafts are in
+   [app-store](app-store/README.md).
 5. **API key** in App Store Connect, under Users and Access, Integrations, App Store
    Connect API: a **team key** with the role **Developer**. Keys of a single person can't
    notarise. The key can be downloaded only once.

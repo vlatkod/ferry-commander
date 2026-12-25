@@ -1,0 +1,46 @@
+## Name
+
+Tether Commander
+
+## Subtitle
+
+Fichiers Android sur votre Mac
+
+## Promotional Text
+
+Copiez photos, vidéos et dossiers entre votre téléphone Android et votre Mac par câble USB. Gratuit, sans compte, sans publicité et sans suivi.
+
+## Keywords
+
+transfert,usb,mtp,téléphone,photos,vidéo,importer,copier,sauvegarde,fichiers,câble,dossier
+
+## Description
+
+Tether Commander transfère des fichiers entre votre téléphone Android et votre Mac par câble USB. Connectez le téléphone, déverrouillez-le et choisissez Transfert de fichiers : ses dossiers s’ouvrent dans une fenêtre qui fonctionne comme le reste de votre Mac.
+
+PARCOURIR ET COPIER
+• Affichez les dossiers du téléphone en liste ou en icônes, avec des aperçus
+• Faites glisser des fichiers et des dossiers vers le Finder et depuis le Finder
+• Affichez deux volets côte à côte, le téléphone d’un côté et le Mac de l’autre
+• Renommez et supprimez des fichiers, créez des dossiers
+• Lisez les vidéos compatibles depuis le téléphone sans les copier d’abord
+
+IMPORTER DES PHOTOS ET VIDÉOS
+• Retrouvez les photos et vidéos que vous n’avez pas encore importées
+• Classez-les dans un dossier par jour si vous le souhaitez
+• Supprimez-les du téléphone après l’importation uniquement si vous activez cette option
+
+ATTENTIF À VOS FICHIERS
+• Chaque copie est vérifiée avant qu’un original soit supprimé
+• Si le câble se débranche, le transfert attend et reprend dès que vous le rebranchez
+• Les fichiers supprimés sur le Mac vont dans la corbeille
+
+PRIVÉ ET GRATUIT
+• Les fichiers passent directement par le câble. Rien n’est envoyé en ligne
+• Sans compte, sans publicité, sans suivi et sans achats intégrés
+• Le code source est public
+
+CE QU’IL VOUS FAUT
+Un téléphone ou une tablette Android qui propose le transfert de fichiers (MTP), et un câble USB qui transmet les données. Certains câbles ne font que charger. Une seule app à la fois peut utiliser le téléphone : quittez d’abord Photos et Transfert d’images.
+
+Android est une marque de Google LLC. Tether Commander est un projet indépendant, sans lien avec Google.
