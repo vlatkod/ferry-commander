@@ -35,6 +35,8 @@ tether-core.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
+clap_complete.workspace = true
+clap_mangen.workspace = true
 mtp-rs.workspace = true
 rustix = { workspace = true, features = ["pty", "termios"] }
 tempfile.workspace = true

@@ -1,0 +1,78 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH tether-push 1  Tether Tether
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+tether\-push \- Copy files and folders from the Mac to a phone
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBtether push\fR [\fB\-\-on\-conflict\fR] [\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-\-wait\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIMAC FILE\fR> <\fIPHONE PATH\fR> 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Copy files and folders from the Mac to a phone
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-\-on\-conflict\fR \fI<CHOICE>\fR [default: skip]
+What to do with a file whose name is taken at the target
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+skip: Leave the file out
+.IP \(bu 2
+replace: Replace the old file once the new one is complete. The old one is gone then
+.IP \(bu 2
+keep\-both: Keep the old file, and give the copy a number
+.RE
+.TP
+\fB\-\-dry\-run\fR
+Only say what would happen, and change nothing
+.TP
+\fB\-\-json\fR
+Print one JSON object per line
+.TP
+\fB\-\-wait\fR
+Wait for the phone to be connected or unlocked
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIMAC FILE\fR>
+Files and folders on the Mac
+.TP
+<\fIPHONE PATH\fR>
+The folder on the phone to copy them into. It must exist
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NOTES
+A phone path is the phone\*(Aqs name or ID, a colon and the full path: "Pixel 9 Pro:/Download".
+For another storage than the internal one, add its name: "b81c/SD card:/Movies".
+`tether devices` shows the names and IDs.
+
+Examples:
+  tether push ~/Music/Album "Pixel 9 Pro:/Music"
+      Copies the folder Album with everything in it to /Music/Album on the phone
+  tether push *.jpg "4f2a:/Pictures"
+      Copies all these photos
+  tether push \-\- \-draft.txt "4f2a:/Download"
+      After \-\-, a name can begin with \-
+
+Only copies: nothing is ever deleted or changed on the Mac. Files get their names once
+they are complete. Links inside of folders are left out. After an interruption, run the
+same command again.
+
+Exit codes:
+    0  Everything was copied or skipped
+    1  Something was not copied
+    2  Wrong command or option
+    3  No phone found, or it was disconnected
+    4  Phone locked or not ready
+    5  Phone in use by another app
+  130  Stopped with Control\-C

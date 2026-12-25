@@ -21,6 +21,14 @@ All of them accept these options:
 | `--json` | Prints one JSON object per line, described [below](#json-output) |
 | `--wait` | Waits for a phone to be connected or unlocked. Without it, commands never wait. |
 
+The Homebrew formula also installs completions for zsh, bash and fish, and the manual pages
+(`man tether`, `man tether-pull`). They are made from the commands themselves and are in
+[`tui/generated/`](../tui/generated). After changing a command, write them again:
+
+```sh
+UPDATE_GENERATED=1 cargo test -p tether-cli --lib generated
+```
+
 `tether devices --wait` ends as soon as one phone is ready, and `tether import --wait`
 waits for the phone that it imports from: the one named with `--phone`, or else the one
 that is connected. The other commands wait

@@ -22,6 +22,8 @@ tether-core = { path = "core" }
 mtp-rs = "=0.43.1"
 
 crossterm = { version = "0.29.0", default-features = false, features = ["bracketed-paste", "events"] }
+clap_complete = "4.6"
+clap_mangen = "0.3"
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
 futures-channel = { version = "0.3.34", default-features = false, features = ["std"] }
 futures-executor = "0.3"
