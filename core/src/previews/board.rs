@@ -119,12 +119,21 @@ impl Board {
             .jobs
             .iter()
             .enumerate()
-            .filter(|(_, job)| job.due <= now);
+            .filter(|(_, job)| job.due <= now && !self.is_on_its_way(job));
         // The first of those that are equally urgent.
         match ready.min_by_key(|(_, job)| job.urgency()) {
             Some((index, _)) => Next::Run(Box::new(self.jobs.remove(index))),
             None => Next::Sleep,
         }
+    }
+
+    /// Whether somebody else has begun to load the same file. It will be in the cache then.
+    fn is_on_its_way(&self, job: &Job) -> bool {
+        matches!(job.stage, Stage::File(None))
+            && self
+                .jobs
+                .iter()
+                .any(|other| matches!(other.stage, Stage::File(Some(_))) && other.key == job.key)
     }
 
     /// When the first job may begin.

@@ -38,9 +38,9 @@ tether pull --json "4f2a:/DCIM" . | jq .result       # one JSON object for each 
 Files whose name is taken are skipped, unless you say otherwise. The exit code tells a
 script [what went wrong](docs/cli.md#exit-codes).
 
-The Mac app has only its first screen, which explains how to connect a phone. It
-does not look for phones yet: it contains the Rust core, but no screen uses it. To see the plan for the rest, open the prototype
-`design/index.html` in a browser.
+The Mac app browses the phone and the Mac, copies, imports photos, renames, deletes and shows
+previews. Playing videos from the phone, settings and translations are still missing. The
+prototype `design/index.html` shows the plan; open it in a browser.
 
 The tests use a virtual phone. How real phones behave is still to be measured
 with the [hardware tests](docs/requirements.md#hardware-tests). If you try it

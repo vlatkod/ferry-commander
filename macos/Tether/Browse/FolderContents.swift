@@ -62,7 +62,7 @@ final class FolderContents {
     // MARK: On the Mac
 
     /// Keeps the access open while the folder is shown. Empty until it is read.
-    @ObservationIgnored private(set) var location: FolderLocation?
+    private(set) var location: FolderLocation?
     private(set) var free: UInt64?
 
     /// Where an item on the Mac is.

@@ -13,14 +13,20 @@ import SwiftUI
 @MainActor
 final class QuickLook: NSObject {
     /// One file in the panel.
+    @MainActor
     private final class Item: NSObject, QLPreviewItem {
-        /// Until there is one, the panel says that it is loading.
+        let file: FileItem
+        /// Keeps the file and the access to it. Until there is one, the panel says that it is
+        /// loading.
+        var source: FilePreview.Source? { didSet { previewItemURL = source?.url } }
         nonisolated(unsafe) var previewItemURL: URL?
         let previewItemTitle: String?
 
-        init(_ url: URL?, _ title: String) {
-            previewItemURL = url
-            previewItemTitle = title
+        init(_ file: FileItem, _ source: FilePreview.Source?) {
+            self.file = file
+            self.source = source
+            previewItemURL = source?.url
+            previewItemTitle = file.shownName
         }
     }
 
@@ -32,12 +38,24 @@ final class QuickLook: NSObject {
     private let announce: @MainActor (String) -> Void
 
     private var files: [FileItem] = []
-    private var shown: [Item] = []
+    /// The folder of the files. Another one can be active while they are still shown.
+    private var origin: FolderContents?
+    private var revision = 0
+    /// Made when the panel asks for them, because thousands can be selected.
+    private var items: [Int: Item] = [:]
+    /// Loaded from a phone, the last one at the end. Older ones are let go, so that the cache
+    /// can't grow without limit.
+    private var loaded: [Item] = []
+    private static let mostLoaded = 8
+
     private weak var panel: QLPreviewPanel?
+    private var moves: NSKeyValueObservation?
     /// Pictures with a text, for files that can't be shown. Only as long as the panel is open.
     private var cards: URL?
     /// Tells which file the preview was last asked for.
     private var watching = 0
+    /// Tells which opening of the panel it is.
+    private var opening = 0
 
     init(
         core: any PhoneCore, contents: @escaping @MainActor () -> FolderContents?,
@@ -59,10 +77,17 @@ final class QuickLook: NSObject {
             return true
         }
         guard canShow, let panel = QLPreviewPanel.shared() else { return false }
-        // The panel looks for whoever fills it, beginning at the list.
+        // The panel looks for whoever fills it, beginning at the view with the keyboard.
         panel.updateController()
         panel.makeKeyAndOrderFront(nil)
         return true
+    }
+
+    /// Another view has the keyboard. The panel only looks for who fills it when the window
+    /// changes.
+    static func focusChanged() {
+        guard QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible else { return }
+        panel.updateController()
     }
 
     // MARK: Filling the panel
@@ -71,41 +96,60 @@ final class QuickLook: NSObject {
         self.panel = panel
         panel.dataSource = self
         panel.delegate = self
-        update()
+        // With several files, the panel goes from one to the next by itself.
+        moves = panel.observe(\.currentPreviewItemIndex) { [weak self] _, _ in
+            Task { @MainActor in self?.load() }
+        }
+        opening += 1
+        followSelection(opening)
     }
 
     func end(_ panel: QLPreviewPanel) {
         if panel.dataSource === self { panel.dataSource = nil }
         if panel.delegate === self { panel.delegate = nil }
+        moves = nil
         self.panel = nil
+        opening += 1
         watching += 1
         files = []
-        shown = []
+        items = [:]
+        loaded = []
+        origin = nil
         preview.clear()
         if let cards { try? FileManager.default.removeItem(at: cards) }
         cards = nil
     }
 
-    /// Something else is selected, or the folder was read again.
-    func selectionChanged() {
-        guard panel != nil else { return }
-        update()
+    /// Updates the panel each time that something else is selected or the folder was read again.
+    private func followSelection(_ number: Int) {
+        guard number == opening else { return }
+        withObservationTracking { update() } onChange: { [weak self] in
+            Task { @MainActor in self?.followSelection(number) }
+        }
     }
 
     /// The items in the panel. Not private, for tests.
-    var urls: [URL?] { shown.map(\.previewItemURL) }
+    var urls: [URL?] { files.indices.map { item(at: $0)?.previewItemURL } }
 
     /// Not private, for tests, which open no panel.
     func update() {
         guard let contents = contents() else { return }
         let new = contents.selectedItems
-        // The panel stays as it is while nothing is selected, like in the Finder.
-        guard !new.isEmpty, !Self.isSame(new, files) else { return }
+        let revision = contents.timesForgotten
+        // The panel stays as it is while nothing is selected, like in the Finder. A folder on
+        // the Mac that the user comes back to can't be opened before it is read again.
+        guard !new.isEmpty, contents.folder != nil || contents.location != nil else { return }
+        guard contents !== origin || revision != self.revision || !Self.isSame(new, files) else { return }
+        watching += 1
+        let current = files.indices.contains(index) ? files[index].id : nil
+        origin = contents
+        self.revision = revision
         files = new
-        shown = new.map { Item(contents.file($0), $0.shownName) }
+        items = [:]
+        loaded = []
         preview.clear()
         panel?.reloadData()
-        panel?.currentPreviewItemIndex = 0
+        panel?.currentPreviewItemIndex = new.firstIndex { $0.id == current } ?? 0
         load()
     }
 
@@ -113,56 +157,69 @@ final class QuickLook: NSObject {
         one.count == other.count && zip(one, other).allSatisfy { $0.id == $1.id && $0.entry == $1.entry }
     }
 
-    /// Loads the file in the panel, if it is on a phone.
-    private func load(_ index: Int = 0) {
-        guard files.indices.contains(index), shown[index].previewItemURL == nil, let contents = contents() else { return }
-        watching += 1
-        let item = files[index]
-        if item.isFolder {
-            showCard(item, "", at: index)
-            return
-        }
-        preview.show(item, in: contents)
-        follow(item, index, watching)
+    private var index: Int { panel?.currentPreviewItemIndex ?? 0 }
+
+    private func item(at index: Int) -> Item? {
+        guard files.indices.contains(index), let origin else { return nil }
+        if let item = items[index] { return item }
+        let item = Item(files[index], FilePreview.Source(onMac: files[index], in: origin))
+        items[index] = item
+        return item
     }
 
-    private func follow(_ item: FileItem, _ index: Int, _ number: Int) {
+    /// Loads the file in the panel, if it is on a phone.
+    private func load() {
+        guard let origin, let item = item(at: index), item.source == nil else { return }
+        watching += 1
+        if item.file.isFolder {
+            showCard(item, "")
+            return
+        }
+        preview.show(item.file, in: origin)
+        follow(item, watching)
+    }
+
+    private func follow(_ item: Item, _ number: Int) {
         guard number == watching else { return }
         let stage = withObservationTracking { preview.stage } onChange: { [weak self] in
-            Task { @MainActor in self?.follow(item, index, number) }
+            Task { @MainActor in self?.follow(item, number) }
         }
         guard stage.isOver else { return }
         if let file = preview.file {
-            shown[index].previewItemURL = file.url
-            refresh(index)
+            show(item, file)
+            loaded.append(item)
+            if loaded.count > Self.mostLoaded { loaded.removeFirst().source = nil }
+        } else if stage == .ready {
+            // macOS can't open it, but there is a picture.
+            showCard(item, "")
         } else {
-            showCard(item, PreviewWording.text(stage, canLoad: false) ?? PreviewWording.text(.nothing, canLoad: false), at: index)
+            showCard(item, PreviewWording.text(stage, canLoad: false) ?? PreviewWording.text(.nothing, canLoad: false))
         }
     }
 
-    private func refresh(_ index: Int) {
-        if panel?.currentPreviewItemIndex == index { panel?.refreshCurrentPreviewItem() }
+    private func show(_ item: Item, _ source: FilePreview.Source) {
+        item.source = source
+        if panel?.currentPreviewItem === item { panel?.refreshCurrentPreviewItem() }
     }
 
     /// The panel can only show files, and would say “loading” forever.
-    private func showCard(_ item: FileItem, _ text: String, at index: Int) {
+    private func showCard(_ item: Item, _ text: String) {
         let card = QuickLookCard(
-            picture: preview.picture.map { NSImage(cgImage: $0, size: .zero) }, icon: FileIcons.icon(for: item),
-            name: item.shownName, text: text
+            picture: preview.picture.map { NSImage(cgImage: $0, size: .zero) }, icon: FileIcons.icon(for: item.file),
+            name: item.file.shownName, text: text
         )
         let renderer = ImageRenderer(content: card)
         renderer.scale = 2
         if !text.isEmpty { announce(text) }
         guard let image = renderer.cgImage else { return }
         do {
-            let folder = try cards ?? FileManager.default.url(
-                for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: .temporaryDirectory, create: true
-            )
+            // If the app quits, the next start removes it.
+            let folder = cards ?? URL(filePath: "\(CopyStarter.passage)/\(UUID().uuidString)", directoryHint: .isDirectory)
             cards = folder
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appending(path: "\(UUID().uuidString).png")
             try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
-            shown[index].previewItemURL = url
-            refresh(index)
+            show(item, FilePreview.Source(url: url))
         } catch {
             // The panel goes on saying that it is loading, but the text was spoken, and the
             // inspector has it too.
@@ -171,15 +228,10 @@ final class QuickLook: NSObject {
 }
 
 extension QuickLook: @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate {
-    func numberOfPreviewItems(in _: QLPreviewPanel!) -> Int { shown.count }
+    func numberOfPreviewItems(in _: QLPreviewPanel!) -> Int { files.count }
 
     func previewPanel(_: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
-        guard shown.indices.contains(index) else { return nil }
-        // With several files, the panel asks for the one that it goes to.
-        if index == panel?.currentPreviewItemIndex, shown[index].previewItemURL == nil, preview.item?.id != files[index].id {
-            Task { @MainActor [weak self] in self?.load(index) }
-        }
-        return shown[index]
+        item(at: index)
     }
 
     /// The arrow keys go through the folder, if only one file is selected. Otherwise the panel

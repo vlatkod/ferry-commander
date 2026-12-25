@@ -29,7 +29,19 @@ final class FilePreview {
     struct Source: Sendable {
         let url: URL
         /// The access to the folder on the Mac, or the copy in the cache.
-        fileprivate let keeper: any Sendable
+        private let keeper: (any Sendable)?
+
+        init(url: URL, keeper: (any Sendable)? = nil) {
+            self.url = url
+            self.keeper = keeper
+        }
+
+        /// `nil` if it is on a phone, or if the folder isn't open.
+        @MainActor
+        init?(onMac item: FileItem, in contents: FolderContents) {
+            guard let location = contents.location, let url = contents.file(item) else { return nil }
+            self.init(url: url, keeper: location)
+        }
     }
 
     private(set) var item: FileItem?
@@ -46,6 +58,9 @@ final class FilePreview {
     @ObservationIgnored private var wanted = PreviewWanted.best
     @ObservationIgnored private var place: Place?
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// Where the file is from, and how often that was forgotten.
+    @ObservationIgnored private weak var origin: FolderContents?
+    @ObservationIgnored private var revision = 0
 
     private enum Place {
         case phone(PhoneFolder)
@@ -61,14 +76,17 @@ final class FilePreview {
 
     /// Shows a file of a folder. Nothing happens if it is shown already.
     func show(_ item: FileItem, in contents: FolderContents) {
-        if let shown = self.item, shown.id == item.id, shown.entry == item.entry, stage != .nothing { return }
+        if let shown = self.item, shown.id == item.id, shown.entry == item.entry, stage != .nothing,
+           origin === contents, revision == contents.timesForgotten { return }
         clear()
+        origin = contents
+        revision = contents.timesForgotten
         self.item = item
         guard !item.isFolder else { return }
         if let folder = contents.folder {
             place = .phone(folder)
-        } else if let location = contents.location, let url = contents.file(item) {
-            place = .mac(Source(url: url, keeper: location))
+        } else if let source = Source(onMac: item, in: contents) {
+            place = .mac(source)
         } else {
             return
         }
@@ -129,12 +147,16 @@ final class FilePreview {
 
     private func load(_ source: Source, _ item: FileItem) async {
         file = source
-        await loadPicture(source, item)
+        let picture = await PreviewDecoder.picture(of: source.url)
         guard !Task.isCancelled else { return }
+        self.picture = picture
         stage = picture == nil ? .unavailable(.nothing) : .ready
+        let details = await PreviewDecoder.detailsInTurn(of: source.url, item.kind.type)
+        guard !Task.isCancelled else { return }
+        self.details.add(details)
     }
 
-    private func loadPicture(_ source: Source, _ item: FileItem) async {
+    private func loadCopy(_ source: Source, _ item: FileItem) async {
         let picture = await PreviewDecoder.picture(of: source.url)
         guard !Task.isCancelled else { return }
         self.picture = picture ?? self.picture
@@ -158,7 +180,7 @@ final class FilePreview {
         case .file(let copy):
             if let path = copy.path(), file == nil {
                 let source = Source(url: URL(filePath: path, directoryHint: .notDirectory), keeper: copy)
-                await loadPicture(source, item)
+                await loadCopy(source, item)
                 guard !Task.isCancelled else { return }
                 file = source
             }

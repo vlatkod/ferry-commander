@@ -112,7 +112,11 @@ final class BrowserModel {
         devices.onChange { all.forEach { $0.devicesChanged() } }
         for (side, focus) in focuses {
             focus.isActive = { [weak self] in self?.active == side }
-            focus.gained = { [weak self] in self?.activate(side) }
+            focus.gained = { [weak self] in
+                self?.activate(side)
+                // Only after this does the view have it.
+                Task { @MainActor in QuickLook.focusChanged() }
+            }
             focus.switchPane = { [weak self] in self?.switchPane() ?? false }
             focus.makeFolder = { [weak self] in self?.makeFolder() }
             focus.rename = { [weak self] in self?.renameSelection() }
@@ -227,6 +231,18 @@ final class BrowserModel {
     /// So that everything in the window has room.
     var leastWidth: CGFloat { preferences.showsInspector ? 640 + InspectorView.narrowest : 640 }
 
+    // MARK: Inspector
+
+    /// Shows the preview of the selected file, but only if somebody can see it: SwiftUI also
+    /// keeps the view of a closed inspector up to date.
+    func updatePreview() {
+        if preferences.showsInspector, let contents = pane.contents, contents.selectedItems.count == 1 {
+            preview.show(contents.selectedItems[0], in: contents)
+        } else {
+            preview.clear()
+        }
+    }
+
     // MARK: Quick Look
 
     /// For F3. The panel has the keyboard while it is open, and closes then.
@@ -234,7 +250,12 @@ final class BrowserModel {
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared()?.isVisible == true {
             quickLook.toggle()
         } else {
-            ifInFront { quickLook.toggle() }
+            ifInFront {
+                // The search field or the sidebar can have the keyboard, and the panel asks
+                // the view that has it.
+                guard focus(of: active).take() else { return }
+                quickLook.toggle()
+            }
         }
     }
 

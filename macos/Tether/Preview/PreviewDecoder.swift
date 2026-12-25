@@ -69,6 +69,28 @@ enum PreviewDecoder {
         }
     }
 
+    @MainActor private static var last: Task<MediaDetails, Never>?
+
+    /// For files anywhere on the Mac, one after another: if a drive doesn't answer, only one
+    /// thread waits for it.
+    @MainActor
+    static func detailsInTurn(of file: URL, _ type: UTType) async -> MediaDetails {
+        let before = last
+        let task = Task {
+            _ = await before?.value
+            // Reading a file that is only in iCloud would download it.
+            guard !Task.isCancelled, await offMain({ isHere(file) }) else { return MediaDetails() }
+            return await details(of: file, type)
+        }
+        last = task
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
+    private static func isHere(_ file: URL) -> Bool {
+        let values = try? file.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
+        return values?.isUbiquitousItem != true || values?.ubiquitousItemDownloadingStatus != .notDownloaded
+    }
+
     static func details(of file: URL, _ type: UTType) async -> MediaDetails {
         if type.conforms(to: .image) {
             return await offMain {
@@ -80,7 +102,7 @@ enum PreviewDecoder {
         let asset = AVURLAsset(url: file)
         var details = MediaDetails()
         if let duration = try? await asset.load(.duration), duration.isNumeric, duration.seconds > 0 {
-            details.duration = duration.seconds
+            details.duration = max(duration.seconds.rounded(), 1)
         }
         if let track = try? await asset.loadTracks(withMediaType: .video).first,
            let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) {
@@ -152,7 +174,7 @@ struct MediaDetails: Equatable, Sendable {
 
     /// Many models begin with the name of the maker already.
     mutating func setCamera(maker: String?, model: String?) {
-        let parts = [maker, model].map { ($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        let parts = [maker, model].map { String(($0 ?? "").prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines) }
         let isRepeated = parts[1].lowercased().hasPrefix(parts[0].lowercased())
         let text = (isRepeated ? [parts[1]] : parts).filter { !$0.isEmpty }.joined(separator: " ")
         camera = text.isEmpty ? nil : SafeText.shown(text)

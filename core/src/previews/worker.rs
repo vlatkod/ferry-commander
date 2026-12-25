@@ -361,6 +361,12 @@ impl Step<'_> {
                 } else {
                     let extension = extension(name(&slot.source.path));
                     let cache = &self.shared.cache;
+                    // Somebody else may have loaded it in the meantime.
+                    if let Some(file) = cache.file(&job.key, &extension, &|| slot.is_cancelled()) {
+                        slot.show(Preview::File(Arc::new(file)));
+                        slot.end(PreviewState::Ready);
+                        return Ok(None);
+                    }
                     Box::new(cache.start_file(job.key.clone(), &extension)?)
                 };
                 let from = incoming.len();

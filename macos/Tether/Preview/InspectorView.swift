@@ -16,6 +16,9 @@ struct InspectorView: View {
         let ids: [ItemID]
         let entries: [FolderEntry]
         let revision: Int
+        /// A folder on the Mac can only be used once it was read.
+        let isOpen: Bool
+        let isVisible: Bool
     }
 
     private var items: [FileItem] { browser.pane.contents?.selectedItems ?? [] }
@@ -23,7 +26,11 @@ struct InspectorView: View {
     private var shown: Shown {
         // Comparing thousands of names each time would be slow, and only one has a preview.
         let few = items.count == 1 ? items : []
-        return Shown(ids: few.map(\.id), entries: few.map(\.entry), revision: browser.pane.contents?.timesForgotten ?? 0)
+        let contents = browser.pane.contents
+        return Shown(
+            ids: few.map(\.id), entries: few.map(\.entry), revision: contents?.timesForgotten ?? 0,
+            isOpen: contents?.location != nil, isVisible: browser.preferences.showsInspector
+        )
     }
 
     var body: some View {
@@ -45,16 +52,8 @@ struct InspectorView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(PreviewText.inspector)
-        .onChange(of: shown, initial: true) { follow() }
+        .onChange(of: shown, initial: true) { browser.updatePreview() }
         .onDisappear { preview.clear() }
-    }
-
-    private func follow() {
-        if items.count == 1, let item = items.first, let contents = browser.pane.contents {
-            preview.show(item, in: contents)
-        } else {
-            preview.clear()
-        }
     }
 
     @ViewBuilder

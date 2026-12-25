@@ -110,7 +110,6 @@ struct BrowserView: View {
         .modifier(ChangeSheet(changes: browser.changes))
         .overlay(alignment: .topTrailing) { NoticeBanners(notices: browser.notices, showTransfers: browser.showTransfers) }
         .background(WindowReader { browser.window = $0 })
-        .onChange(of: browser.pane.contents?.selectedItems.map(\.id)) { browser.quickLook.selectionChanged() }
         .task { browser.start() }
     }
 

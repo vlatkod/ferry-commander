@@ -145,6 +145,8 @@ struct PreviewTests {
         let rows = PreviewWording.media(details, format: format)
         #expect(rows.first?.value == "40 × 60" && rows.last?.value == "1/120 s · f/1.8 · ISO 50")
         var same = MediaDetails()
+        same.setCamera(maker: nil, model: String(repeating: "x", count: 200_000))
+        #expect(same.camera?.count == 80)
         same.setCamera(maker: "Canon", model: "Canon EOS R5")
         #expect(same.camera == "Canon EOS R5")
     }
@@ -208,7 +210,9 @@ struct PreviewTests {
         let preview = FilePreview(core: core, patience: .zero)
         preview.show(try item("a.jpg", in: contents), in: contents)
         try await waitUntil { preview.stage.isOver }
-        #expect(preview.stage == .ready && preview.picture != nil && preview.details.width == 64)
+        #expect(preview.stage == .ready && preview.picture != nil)
+        // These come later, because a slow drive must not keep the picture waiting.
+        try await waitUntil { preview.details.width == 64 }
         #expect(preview.file?.url.lastPathComponent == "a.jpg" && core.previews.isEmpty)
         withExtendedLifetime(browser) {}
     }
@@ -228,6 +232,85 @@ struct PreviewTests {
         contents.select(Set(contents.shown.map(\.id)))
         browser.quickLook.update()
         #expect(browser.quickLook.urls.count == 3)
+    }
+
+    @Test("A closed inspector loads nothing, and closing it ends what was loading")
+    func closedInspector() async throws {
+        let (contents, browser) = try await macContents()
+        let item = try item("a.jpg", in: contents)
+        contents.select([item.id])
+        browser.preferences.showsInspector = false
+        browser.updatePreview()
+        #expect(browser.preview.item == nil)
+        browser.preferences.showsInspector = true
+        browser.updatePreview()
+        #expect(browser.preview.stage == .loading(waitsForCopy: false))
+        browser.preferences.showsInspector = false
+        browser.updatePreview()
+        #expect(browser.preview.item == nil && browser.preview.stage == .nothing)
+    }
+
+    @Test("Coming back to a folder shows the selected file once the folder was read")
+    func comingBack() async throws {
+        let (contents, _) = try await macContents()
+        let item = try item("a.jpg", in: contents)
+        contents.select([item.id])
+        contents.stop()
+        let preview = FilePreview(core: core, patience: .zero)
+        let quickLook = QuickLook(core: core, contents: { contents }, list: { nil }, announce: { _ in })
+        preview.show(item, in: contents)
+        quickLook.update()
+        #expect(preview.stage == .nothing && quickLook.urls.isEmpty)
+        contents.read()
+        try await waitUntil { contents.isSettled }
+        let read = try self.item("a.jpg", in: contents)
+        preview.show(read, in: contents)
+        quickLook.update()
+        try await waitUntil { preview.stage == .ready }
+        #expect(quickLook.urls.map { $0?.lastPathComponent } == ["a.jpg"])
+    }
+
+    @Test("A file on the Mac isn't replaced by what a phone answers late")
+    func fromPhoneToMac() async throws {
+        let (mac, browser) = try await macContents()
+        let phone = try await contents([file("x.jpg")])
+        core.previewSnapshots["x.jpg"] = [snapshot(nil, .loading(waitsForCopy: false))]
+        core.heldPreviews = ["x.jpg"]
+        let active = Active(phone)
+        var spoken: [String] = []
+        let quickLook = QuickLook(core: core, contents: { active.contents }, list: { nil }, announce: { spoken.append($0) })
+        phone.select([try item("x.jpg", in: phone).id])
+        quickLook.update()
+        try await waitUntil { !core.previews.isEmpty }
+        active.contents = mac
+        // Nothing is selected there yet, so the panel stays as it is.
+        quickLook.update()
+        #expect(quickLook.urls == [nil])
+        mac.select([try item("a.jpg", in: mac).id])
+        quickLook.update()
+        try await waitUntil { core.endedPreviews == ["x.jpg"] }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(quickLook.urls.map { $0?.lastPathComponent } == ["a.jpg"] && spoken.isEmpty)
+        withExtendedLifetime(browser) {}
+    }
+
+    @Test("Space opens Quick Look, but not in the middle of a name")
+    func space() throws {
+        let focus = ListFocus()
+        var opened = 0
+        focus.quickLook = { opened += 1; return true }
+        func press(_ characters: String, at time: TimeInterval) throws -> Bool {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 0
+            ))
+            return focus.handles(event, in: NSView())
+        }
+        #expect(try press(" ", at: 10) && opened == 1)
+        #expect(try !press("m", at: 11) && !press("y", at: 11.2) && !press(" ", at: 11.4) && opened == 1)
+        #expect(try press(" ", at: 13) && opened == 2)
+        // An arrow key ends the typing.
+        #expect(try !press("m", at: 20) && !press("\u{F701}", at: 20.1) && press(" ", at: 20.2) && opened == 3)
     }
 
     @Test("Quick Look says why a file on the phone can't be shown, instead of loading forever")
@@ -252,4 +335,11 @@ struct PreviewTests {
         quickLook.end(panel)
         #expect(quickLook.urls.isEmpty && !FileManager.default.fileExists(atPath: card.path(percentEncoded: false)))
     }
+}
+
+/// The folder of the active pane.
+@MainActor
+private final class Active {
+    var contents: FolderContents
+    init(_ contents: FolderContents) { self.contents = contents }
 }

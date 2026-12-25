@@ -297,6 +297,9 @@ so both lists answer and pass it on. It can only show files. If a file on a phon
 gets a picture with the reason, because it would say "loading" forever otherwise. With one file, the
 arrow keys go to the list. With several, the panel goes through those.
 
+SwiftUI keeps the view of a closed inspector up to date, so `updatePreview` checks whether it is
+open. If the inspector and Quick Look want the same file, the core loads it once.
+
 ### The cache
 
 It is in `Previews.noindex` in the app's folder for caches, with 200 MB for small previews and
