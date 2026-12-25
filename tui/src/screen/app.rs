@@ -60,6 +60,8 @@ pub struct Job {
     pub copied: usize,
     pub skipped: usize,
     pub kept: usize,
+    /// Links and other things that are never copied.
+    pub left_out: usize,
     /// Why it has failed, as text to show.
     pub error: Option<String>,
 }
@@ -147,7 +149,6 @@ pub enum Effect {
     Release {
         device: DeviceId,
         location: u64,
-        service: Service,
     },
     /// End gently. [`Event::Finished`] comes when that is done.
     Quit,
@@ -159,6 +160,8 @@ pub enum Effect {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Overlay {
     Help,
+    /// Something that the user has to know before going on.
+    Notice(String),
     Info {
         item: Item,
         place: Place,
@@ -230,8 +233,13 @@ pub struct App {
     /// Operations that weren't over the last time.
     unfinished: BTreeSet<OperationId>,
     is_first_look: bool,
+    has_signal: bool,
+    ticks: u32,
     effects: Vec<Effect>,
 }
+
+/// While something is copied, folders are only read again after this many ticks.
+const BUSY_TICKS: u32 = 5;
 
 impl App {
     /// `here` is the folder that the left pane starts in.
@@ -259,6 +267,8 @@ impl App {
             names: HashMap::new(),
             unfinished: BTreeSet::new(),
             is_first_look: true,
+            has_signal: false,
+            ticks: 0,
             effects: Vec::new(),
         };
         app.read(0);
@@ -298,14 +308,22 @@ impl App {
             }
             Event::Released { device, has_worked } => {
                 self.releasing = None;
+                if self.message.text == words::RELEASING {
+                    self.say(Tone::Plain, "");
+                }
                 if !has_worked && self.is_in_use(&device) {
                     self.say(Tone::Bad, words::still_held(&self.name(&device)));
                 }
             }
-            Event::Signal => match self.ending {
-                Ending::No => self.quit(),
-                Ending::Soon | Ending::Now => self.leave(),
-            },
+            Event::Signal => {
+                // Closing the window sends one, also if this is ending already. Only another
+                // one means "at once".
+                if std::mem::replace(&mut self.has_signal, true) {
+                    self.leave();
+                } else if self.ending == Ending::No {
+                    self.quit();
+                }
+            }
             Event::Finished => self.ending = Ending::Now,
             Event::Broken => {
                 if self.ending == Ending::No {
@@ -315,8 +333,14 @@ impl App {
         }
     }
 
-    /// Every two seconds. Who uses a phone can change without any news about the phone.
+    /// Every two seconds.
     pub fn tick(&mut self) {
+        self.ticks = self.ticks.wrapping_add(1);
+        // Reading a large folder again and again would slow the copies down.
+        if !self.is_busy() || self.ticks.is_multiple_of(BUSY_TICKS) {
+            self.read_outdated();
+        }
+        // Who uses a phone can change without any news about the phone.
         for phone in &self.phones {
             if phone.status == Status::InUse {
                 self.effects.push(Effect::Look {
@@ -503,20 +527,17 @@ impl App {
                 self.say(Tone::Plain, words::TRYING_AGAIN);
             }
             (KeyCode::Char('x'), Some(phone)) => {
-                let Some(service) = self.uses.get(&phone.id).and_then(Use::releasable) else {
+                let usage = self.uses.get(&phone.id);
+                if usage.and_then(Use::releasable).is_none() {
                     return;
-                };
+                }
                 if self.releasing.is_some() {
                     return;
                 }
                 let (device, location) = (phone.id.clone(), phone.location);
                 self.say(Tone::Plain, words::RELEASING);
                 self.releasing = Some(device.clone());
-                self.effects.push(Effect::Release {
-                    device,
-                    location,
-                    service,
-                });
+                self.effects.push(Effect::Release { device, location });
             }
             _ => {}
         }
@@ -553,7 +574,7 @@ impl App {
             return;
         };
         match overlay {
-            Overlay::Help | Overlay::Info { .. } => self.overlay = None,
+            Overlay::Help | Overlay::Notice(_) | Overlay::Info { .. } => self.overlay = None,
             Overlay::Quit(_) => match key.code {
                 KeyCode::Char('y' | 'Y') => {
                     self.overlay = None;
@@ -634,14 +655,38 @@ impl App {
     }
 
     fn show_places(&mut self) {
-        let mut places = vec![Spot {
-            label: words::HOME.into(),
-            place: Place::Mac(self.home.clone()),
-        }];
-        places.push(Spot {
-            label: words::WHOLE_MAC.into(),
-            place: Place::Mac("/".into()),
+        let places = self.places();
+        let here = &self.pane().place;
+        let selected = places
+            .iter()
+            .position(|spot| is_same_spot(&spot.place, here));
+        self.overlay = Some(Overlay::Places {
+            places,
+            selected: selected.unwrap_or(0),
         });
+    }
+
+    /// Phones can come, go and be unlocked while the user looks at the list.
+    fn update_places(&mut self) {
+        let now = self.places();
+        let Some(Overlay::Places { places, selected }) = &mut self.overlay else {
+            return;
+        };
+        let old = places.get(*selected).map(|spot| &spot.place);
+        let same = |place: &Place| now.iter().position(|spot| is_same_spot(&spot.place, place));
+        *selected = old.and_then(same).unwrap_or(0);
+        *places = now;
+    }
+
+    fn places(&self) -> Vec<Spot> {
+        let mac = |label: &str, path: PathBuf| Spot {
+            label: label.into(),
+            place: Place::Mac(path),
+        };
+        let mut places = vec![
+            mac(words::HOME, self.home.clone()),
+            mac(words::WHOLE_MAC, "/".into()),
+        ];
         for phone in &self.phones {
             let place = |storage: Option<&Storage>| Place::Phone {
                 device: phone.id.clone(),
@@ -660,21 +705,7 @@ impl App {
                 });
             }
         }
-        let here = &self.pane().place;
-        let selected = places.iter().position(|spot| {
-            matches!((&spot.place, here), (Place::Mac(_), Place::Mac(_)))
-                || matches!(
-                    (&spot.place, here),
-                    (
-                        Place::Phone { device: a, storage: from, .. },
-                        Place::Phone { device: b, storage: to, .. },
-                    ) if a == b && (from.is_none() || from.as_ref().map(|s| s.id) == to.as_ref().map(|s| s.id))
-                )
-        });
-        self.overlay = Some(Overlay::Places {
-            places,
-            selected: selected.unwrap_or(0),
-        });
+        places
     }
 
     fn toggle_hidden(&mut self) {
@@ -688,23 +719,59 @@ impl App {
     // Reading folders
 
     fn read(&mut self, side: usize) {
-        let pane = &mut self.panes[side];
         // An answer to the last question isn't wanted any more.
-        pane.request += 1;
-        if self.ending != Ending::No {
+        self.panes[side].request += 1;
+        if self.ending != Ending::No || !self.find_storage(side) {
             return;
         }
-        if pane.place == Place::AnyPhone
-            || matches!(&pane.place, Place::Phone { storage: None, .. })
-        {
-            return;
-        }
+        let pane = &mut self.panes[side];
+        pane.is_outdated = false;
         pane.refresh();
         self.effects.push(Effect::Read {
             side,
             request: pane.request,
             place: pane.place.clone(),
         });
+    }
+
+    /// Finds the storage of a pane by what it is, because its number may belong to another one
+    /// by now. Returns whether the folder can be read.
+    fn find_storage(&mut self, side: usize) -> bool {
+        let Place::Phone {
+            device, storage, ..
+        } = &self.panes[side].place
+        else {
+            return self.panes[side].place != Place::AnyPhone;
+        };
+        let Some(Status::Ready(storages)) = self.phone(device).map(|phone| &phone.status) else {
+            return false;
+        };
+        let now = match storage {
+            Some(storage) => same_storage(storage, storages),
+            None => Storage::internal(storages),
+        };
+        let now = now.cloned();
+        let pane = &mut self.panes[side];
+        if now.is_none() {
+            pane.fail(words::STORAGE_GONE.into());
+            return false;
+        }
+        if let Place::Phone { storage, .. } = &mut pane.place {
+            *storage = now;
+        }
+        true
+    }
+
+    /// Reads folders in which something was copied. One that is still being read isn't
+    /// started again, or it might never be finished.
+    fn read_outdated(&mut self) {
+        for side in 0..2 {
+            let pane = &self.panes[side];
+            let is_reading = matches!(pane.reading, Reading::First | Reading::Again(_));
+            if pane.is_outdated && !is_reading && self.is_usable(side) {
+                self.read(side);
+            }
+        }
     }
 
     fn refresh_all(&mut self) {
@@ -753,6 +820,7 @@ impl App {
         for side in 0..2 {
             self.follow_phone(side, &old);
         }
+        self.update_places();
         if !self.is_usable(self.active) {
             // The keys that the pane names now have to work.
             self.is_filtering = false;
@@ -788,48 +856,40 @@ impl App {
             };
             self.panes[side].open(place, None);
         }
-        let Some(id) = self.panes[side].place.device() else {
-            return;
-        };
-        let Some(phone) = self.phone(id) else { return };
-        let Status::Ready(storages) = &phone.status else {
-            return;
-        };
-        let before = old.iter().find(|old| old.id == phone.id);
-        let was_ready = before.is_some_and(|old| {
-            matches!(old.status, Status::Ready(_)) && old.connections == phone.connections
-        });
         let Place::Phone {
-            device,
-            storage,
-            path,
+            device, storage, ..
         } = &self.panes[side].place
         else {
             return;
         };
-        let now = match storage {
-            Some(storage) => same_storage(storage, storages),
-            None => Storage::internal(storages),
+        let Some(phone) = self.phone(device) else {
+            return;
         };
-        let is_same = now.map(|s| s.id) == storage.as_ref().map(|s| s.id);
-        if let Some(now) = now {
-            if was_ready && is_same {
-                self.panes[side].free = Some(now.free);
-                return;
-            }
-            // The storages may have other numbers after a new connection.
-            let place = Place::Phone {
-                device: device.clone(),
-                storage: Some(now.clone()),
-                path: path.clone(),
-            };
-            self.panes[side].place = place;
-            self.read(side);
-        } else {
-            // The card was taken out. An answer about it would be about another one.
-            self.panes[side].request += 1;
-            self.panes[side].fail(words::STORAGE_GONE.into());
+        let Status::Ready(storages) = &phone.status else {
+            return;
+        };
+        let find = |all| {
+            storage
+                .as_ref()
+                .and_then(|storage| same_storage(storage, all))
+        };
+        let now = find(storages);
+        let before = old.iter().find(|old| old.id == phone.id);
+        let is_connected = before.is_some_and(|old| old.connections == phone.connections);
+        let was_there = before.is_some_and(|old| match &old.status {
+            Status::Ready(all) => find(all).map(|s| s.id) == now.map(|s| s.id),
+            _ => false,
+        });
+        let free = now.map(|storage| storage.free);
+        if is_connected && was_there && free.is_some() {
+            self.panes[side].free = free;
+            return;
         }
+        if !is_connected {
+            // It could be another phone that looks the same.
+            self.panes[side].start_over();
+        }
+        self.read(side);
     }
 
     // Copying
@@ -972,6 +1032,7 @@ impl App {
             let place = &self.panes[side].place;
             finished.iter().any(|job| touches(job, place))
         });
+        let is_over = !over.is_empty();
         for operation in over {
             let jobs: Vec<_> = (self.jobs.iter())
                 .filter(|job| job.operation == operation)
@@ -982,9 +1043,10 @@ impl App {
         }
         self.unfinished = unfinished;
         for side in changed {
-            if self.is_usable(side) {
-                self.read(side);
-            }
+            self.panes[side].is_outdated = true;
+        }
+        if is_over {
+            self.read_outdated();
         }
     }
 
@@ -1012,6 +1074,29 @@ impl App {
     fn leave(&mut self) {
         self.ending = Ending::Now;
         self.effects.push(Effect::Leave);
+    }
+}
+
+/// Whether two lines in the list of places, or a line and a pane, mean the same.
+fn is_same_spot(a: &Place, b: &Place) -> bool {
+    match (a, b) {
+        (Place::Mac(_), Place::Mac(_)) => true,
+        (
+            Place::Phone {
+                device: a,
+                storage: from,
+                ..
+            },
+            Place::Phone {
+                device: b,
+                storage: to,
+                ..
+            },
+        ) => {
+            let is_same = |(from, to): (&Storage, &Storage)| from.id == to.id;
+            a == b && from.as_ref().zip(to.as_ref()).is_none_or(is_same)
+        }
+        _ => false,
     }
 }
 

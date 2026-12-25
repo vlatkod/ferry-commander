@@ -106,11 +106,12 @@ fn every_row_is_as_wide_as_the_window_at_every_size() {
             let mut app = busy();
             press(&mut app, KeyCode::Char(key));
             let rows = rows(&mut app, width, height);
-            let is_right = |row: &&String| row.ends_with(['┃', '│', '┐', '┘', '┓', '┛']);
             let borders = rows[1..]
                 .iter()
                 .filter(|row| row.starts_with(['┏', '┃', '┗']));
-            for row in borders.filter(is_right) {
+            assert!(borders.clone().count() > 10);
+            for row in borders {
+                assert!(row.ends_with(['│', '┐', '┘']), "{row}");
                 assert_eq!(row.width(), usize::from(width), "{row}");
             }
             assert_eq!(rows.len(), usize::from(height));

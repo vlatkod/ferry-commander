@@ -828,6 +828,10 @@ Rules:
 - Unfinished transfers from last time are paused until the user presses `p`.
 - A file whose name is taken is skipped. Asking about it comes with the view of all transfers.
 - Marked items that a filter hides are never copied.
+- Only the watch connects to phones. Reading a folder uses the session that is there, because some
+  phones need a pause after a broken connection.
+- A folder that gets copies is read again at the end of the operation, and every ten seconds
+  before that. More often would slow the copies down.
 
 `release.rs` follows the rules of [Fix Connection](#fix-connection). The Mac app asks macOS
 directly, which takes unsafe code in Rust. So `tether` reads what `ioreg` and `ps` print. A phone

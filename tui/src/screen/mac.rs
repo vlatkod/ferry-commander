@@ -76,7 +76,13 @@ fn date(time: SystemTime, zone: &TimeZone) -> Option<DateTime> {
 fn explain(error: &io::Error) -> String {
     match error.kind() {
         io::ErrorKind::NotFound => "This folder isn't there any more.".into(),
-        io::ErrorKind::PermissionDenied => words::NO_ACCESS.into(),
+        // macOS itself says EPERM. EACCES comes from the permissions of the folder.
+        io::ErrorKind::PermissionDenied
+            if error.raw_os_error() == Some(rustix::io::Errno::PERM.raw_os_error()) =>
+        {
+            words::NO_ACCESS.into()
+        }
+        io::ErrorKind::PermissionDenied => words::NO_PERMISSION.into(),
         kind => format!("This folder can't be read ({kind})."),
     }
 }
@@ -112,6 +118,10 @@ mod tests {
         );
         assert_eq!(items[0].size(), 3);
         assert!(items[0].modified.is_some() && free(folder.path()).is_some());
+
+        let refused = |errno: rustix::io::Errno| explain(&errno.into());
+        assert_eq!(refused(rustix::io::Errno::PERM), words::NO_ACCESS);
+        assert_eq!(refused(rustix::io::Errno::ACCESS), words::NO_PERMISSION);
 
         let missing = read(&folder.path().join("none"), &mut |_| true);
         assert!(missing.unwrap_err().contains("isn't there"));

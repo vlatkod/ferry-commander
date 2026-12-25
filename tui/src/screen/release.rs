@@ -87,14 +87,26 @@ fn stop(service: Service) -> bool {
 
 /// Stops the service, and lets `connect` try to open the phone. macOS may start the service
 /// again, so there are three tries. `connect` returns whether to stop trying.
-pub fn release(location: u64, first: Service, connect: &mut dyn FnMut() -> bool) -> bool {
-    let mut next = Some(first);
+pub fn release(location: u64, connect: &mut dyn FnMut() -> bool) -> bool {
+    release_with(
+        &mut || look(location),
+        &mut |service| stop(service),
+        connect,
+    )
+}
+
+fn release_with(
+    look: &mut dyn FnMut() -> Use,
+    stop: &mut dyn FnMut(Service) -> bool,
+    connect: &mut dyn FnMut() -> bool,
+) -> bool {
     for _ in 0..3 {
-        if let Some(service) = next {
+        // Photos may have been opened since the user has seen who has the phone.
+        if let Some(service) = look().releasable() {
             stop(service);
             // It may have something to finish.
             for _ in 0..20 {
-                if look(location).holder != Holder::Service(service) {
+                if look().holder != Holder::Service(service) {
                     break;
                 }
                 thread::sleep(Duration::from_millis(100));
@@ -103,7 +115,6 @@ pub fn release(location: u64, first: Service, connect: &mut dyn FnMut() -> bool)
         if connect() {
             return true;
         }
-        next = look(location).releasable();
     }
     false
 }
@@ -328,6 +339,46 @@ mod tests {
             (importing.releasable(), importing.importers.len()),
             (None, 1)
         );
+    }
+
+    #[test]
+    fn every_try_looks_first_whether_the_service_may_be_stopped() {
+        let service = Service::stand_in(501);
+        let usage = |importers: &[&str]| Use {
+            holder: Holder::Service(service),
+            importers: importers.iter().map(|&name| name.into()).collect(),
+        };
+        let mut stopped = 0;
+        let mut stop = |_| {
+            stopped += 1;
+            true
+        };
+        // Photos was opened just before the key was pressed.
+        let has_worked = release_with(&mut || usage(&["Photos"]), &mut stop, &mut || false);
+        assert_eq!((has_worked, stopped), (false, 0));
+
+        // The service ends, but starts again. The second time, the phone is free.
+        let free = Use {
+            holder: Holder::Unknown,
+            importers: vec![],
+        };
+        let mut looks = [usage(&[]), free.clone(), usage(&[]), free].into_iter();
+        let mut stopped = 0;
+        let mut stop = |_| {
+            stopped += 1;
+            true
+        };
+        let mut tries = 0;
+        let mut connect = || {
+            tries += 1;
+            tries == 2
+        };
+        assert!(release_with(
+            &mut || looks.next().unwrap(),
+            &mut stop,
+            &mut connect
+        ));
+        assert_eq!(stopped, 2);
     }
 
     #[test]

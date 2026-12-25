@@ -415,6 +415,12 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
             lines.extend(words::HELP_END.map(Line::from));
             draw_box(frame, look, words::HELP_TITLE, lines);
         }
+        Some(Overlay::Notice(text)) => {
+            let mut lines: Vec<Line> = wrap(text, 60).into_iter().map(Line::from).collect();
+            lines.push(Line::default());
+            lines.push(Line::from(words::CLOSE));
+            draw_box(frame, look, words::NOTICE_TITLE, lines);
+        }
         Some(Overlay::Info { item, place }) => {
             let width = usize::from(area.width) - 20;
             let mut lines = Vec::new();

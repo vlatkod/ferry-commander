@@ -20,7 +20,8 @@ pub const UNNAMED: &str = "Android device";
 pub const PHONE: &str = "Phone";
 pub const HOME: &str = "Mac: home folder";
 pub const WHOLE_MAC: &str = "Mac: all folders and drives";
-pub const TRYING_AGAIN: &str = "Trying again…";
+pub const TRYING_AGAIN: &str =
+    "The phone is checked again. This pane opens by itself once it is ready.";
 pub const RELEASING: &str = "Asking macOS to let go of the phone…";
 pub const UNUSABLE_NAME: &str = "This name can't be used.";
 pub const STORAGE_GONE: &str = "This storage isn't in the phone any more.";
@@ -57,6 +58,8 @@ pub const FOLDER: &str = "DIR";
 pub const LINK: &str = "LINK";
 pub const COLUMNS: [&str; 3] = ["Name", "Size", "Changed"];
 pub const INFO_TITLE: &str = "Info";
+pub const NOTICE_TITLE: &str = "Please note";
+pub const NO_PERMISSION: &str = "You don't have permission to read this folder.";
 pub const PLACES_TITLE: &str = "Show in this pane";
 pub const PLACES_END: &str = "[Enter] open   [Esc] close";
 pub const CLOSE: &str = "Press any key to close.";
@@ -124,6 +127,14 @@ pub fn no_queue(error: &QueueError) -> String {
             format!("The list of transfers can't be opened, so nothing can be copied ({detail}).")
         }
     }
+}
+
+/// The list of transfers couldn't be read completely.
+pub fn damaged(kept: &Path) -> String {
+    let kept = printable(&kept.display().to_string());
+    format!(
+        "The list of transfers from last time was damaged, and some may be missing. What could be read is paused. The damaged file is kept: {kept}"
+    )
 }
 
 pub fn too_small(width: u16, height: u16) -> [String; 3] {
@@ -307,27 +318,35 @@ pub fn over(jobs: &[&Job]) -> Option<(Tone, String)> {
     if count(TransferState::Done) == 0 {
         return None;
     }
-    let (skipped, kept) = (sum(|job| job.skipped), sum(|job| job.kept));
+    let done = || jobs.iter().filter(|job| job.state == TransferState::Done);
+    let is_whole = |job: &Job| job.skipped + job.kept + job.left_out == 0;
+    let moved = done().filter(|job| job.moves && is_whole(job)).count();
     // An empty folder has no files, but was copied too.
-    let is_copied =
-        |job: &&&Job| job.state == TransferState::Done && (job.copied > 0 || job.skipped == 0);
-    let done = jobs.iter().filter(is_copied).count();
+    let copied = done().filter(|job| job.copied > 0 || job.skipped == 0);
+    let copied = copied.count() - moved;
     let mut parts = Vec::new();
-    if done > 0 {
-        let is_moved = jobs.iter().any(|job| job.moves) && kept == 0;
-        let verb = if is_moved { "moved" } else { "copied" };
-        parts.push(format!("{} {verb}.", items(done)));
+    for (count, verb) in [(moved, "moved"), (copied, "copied")] {
+        if count > 0 {
+            parts.push(format!("{} {verb}.", items(count)));
+        }
     }
+    let (skipped, kept) = (sum(|job| job.skipped), sum(|job| job.kept));
+    let left_out = sum(|job| job.left_out);
     if skipped > 0 {
         let files = plural(skipped, "file was", "files were");
         parts.push(format!("{files} skipped, because the name is taken there."));
+    }
+    if left_out > 0 {
+        let one = "link or special file was";
+        let links = plural(left_out, one, "links or special files were");
+        parts.push(format!("{links} left out."));
     }
     if kept > 0 {
         let one = "original stayed where it was";
         let originals = plural(kept, one, "originals stayed where they were");
         parts.push(format!("{originals}."));
     }
-    let is_complete = skipped == 0 && kept == 0;
+    let is_complete = done().all(|job| is_whole(job));
     let tone = if is_complete { Tone::Good } else { Tone::Plain };
     Some((tone, parts.join(" ")))
 }

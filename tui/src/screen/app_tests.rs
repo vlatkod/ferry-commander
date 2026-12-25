@@ -100,6 +100,7 @@ pub fn job(number: u64, state: TransferState) -> Job {
         copied: 0,
         skipped: 0,
         kept: 0,
+        left_out: 0,
         error: None,
     }
 }
@@ -345,6 +346,22 @@ fn the_end_of_an_operation_tells_what_was_not_copied() {
         let jobs: Vec<_> = jobs.iter().collect();
         assert_eq!(words::over(&jobs), Some((tone, text.into())));
     }
+    // Moving a folder with a link in it leaves the folder and the link where they were.
+    for moves in [false, true] {
+        let partly = Job {
+            left_out: 1,
+            moves,
+            ..done(1, 0, 0)
+        };
+        let text = "1 item copied. 1 link or special file was left out.";
+        assert_eq!(words::over(&[&partly]), Some((Tone::Plain, text.into())));
+    }
+    let moved = Job {
+        moves: true,
+        ..done(1, 0, 0)
+    };
+    let text = "1 item moved.";
+    assert_eq!(words::over(&[&moved]), Some((Tone::Good, text.into())));
     let canceled = job(1, TransferState::Canceled);
     assert_eq!(words::over(&[&canceled]), None);
 }
@@ -517,4 +534,97 @@ fn the_list_of_places_has_every_storage_and_every_phone() {
     assert!(!app.is_usable(0));
     phones(&mut app, vec![phone("a", ready()), phone("b", ready())]);
     assert_eq!(reads(&mut app), [(0, "Pixel b:/".into())]);
+}
+
+#[test]
+fn only_a_second_signal_leaves_at_once() {
+    // Closing the window: first nothing can be drawn, then the signal comes.
+    let mut app = app();
+    app.handle(Event::Broken);
+    app.handle(Event::Signal);
+    assert!(matches!(app.effects()[..], [Effect::Quit]));
+    app.handle(Event::Signal);
+    assert!(matches!(app.effects()[..], [Effect::Leave]));
+}
+
+#[test]
+fn finished_files_do_not_start_a_reading_folder_again() {
+    let mut app = app();
+    control(&mut app, 'l');
+    app.effects();
+    let request = app.panes[1].request;
+    // Two transfers of one operation, and the first is done.
+    let running = job(2, TransferState::Running);
+    jobs(
+        &mut app,
+        vec![job(1, TransferState::Running), running.clone()],
+    );
+    jobs(&mut app, vec![job(1, TransferState::Done), running]);
+    for _ in 0..BUSY_TICKS {
+        app.tick();
+    }
+    assert_eq!(app.panes[1].request, request);
+    answer(&mut app, 1, vec![]);
+
+    // While more is copied, only now and then.
+    let mut count = 0;
+    for _ in 0..BUSY_TICKS {
+        app.tick();
+        count += reads(&mut app).len();
+    }
+    assert_eq!(count, 1);
+    // At the end at once, or as soon as the last reading is over.
+    let done = [1, 2].map(|number| job(number, TransferState::Done));
+    jobs(&mut app, done.to_vec());
+    assert_eq!(reads(&mut app), []);
+    answer(&mut app, 1, vec![]);
+    app.tick();
+    assert_eq!(reads(&mut app), [(1, "Pixel a:/".into())]);
+}
+
+#[test]
+fn a_phone_that_is_unlocked_while_the_list_is_open_can_be_chosen() {
+    let mut app = app();
+    let locked = vec![phone("a", ready()), phone("b", Status::Locked)];
+    phones(&mut app, locked);
+    press(&mut app, KeyCode::Char('d'));
+    press(&mut app, KeyCode::Up);
+    phones(&mut app, vec![phone("a", ready()), phone("b", ready())]);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(reads(&mut app), [(0, "Pixel b:/".into())]);
+}
+
+#[test]
+fn another_card_with_the_same_number_is_not_shown_as_the_old_one() {
+    let mut app = app();
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Char('d'));
+    press(&mut app, KeyCode::Char('4'));
+    app.effects();
+    let internal = storage(1, "Internal", false);
+    let other = Status::Ready(vec![internal, storage(2, "Other card", true)]);
+    phones(&mut app, vec![phone("a", other)]);
+    control(&mut app, 'l');
+    let gone = Reading::Failed(words::STORAGE_GONE.into());
+    assert_eq!(app.pane().reading, gone);
+    assert_eq!(reads(&mut app), [(0, "~/here".into())]);
+    // The old one is back.
+    phones(&mut app, vec![phone("a", ready())]);
+    assert_eq!(reads(&mut app), [(1, "Pixel a/Card:/".into())]);
+}
+
+#[test]
+fn after_a_new_connection_nothing_old_can_be_copied() {
+    // Without a serial number, it can be another phone.
+    let mut app = app();
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Char('*'));
+    let mut back = phone("a", ready());
+    back.connections = 2;
+    phones(&mut app, vec![back]);
+    app.effects();
+    press(&mut app, KeyCode::Char('m'));
+    assert_eq!(app.message.text, words::NOTHING_CHOSEN);
+    answer(&mut app, 1, vec![folder("DCIM"), file("on phone.jpg")]);
+    assert_eq!(app.pane().marked().len(), 0);
 }

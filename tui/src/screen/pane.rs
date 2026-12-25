@@ -118,6 +118,8 @@ pub enum Reading {
 pub struct Pane {
     pub place: Place,
     pub reading: Reading,
+    /// Something was copied into it since.
+    pub is_outdated: bool,
     /// Tells answers to an older question apart.
     pub request: u64,
     pub filter: String,
@@ -144,6 +146,7 @@ impl Pane {
         Self {
             place,
             reading: Reading::First,
+            is_outdated: false,
             request: 0,
             filter: String::new(),
             unreadable: 0,
@@ -272,6 +275,7 @@ impl Pane {
         self.items.clear();
         self.marks.clear();
         self.filter.clear();
+        self.is_outdated = false;
         self.unreadable = 0;
         self.cursor = 0;
         self.top = 0;
@@ -280,13 +284,27 @@ impl Pane {
         self.reading = Reading::First;
     }
 
+    /// Nothing that is shown can be trusted any more.
+    pub fn start_over(&mut self) {
+        let here = self.current().map(|item| item.name.clone());
+        self.wanted = self.wanted.take().or(here);
+        self.clear();
+        self.reading = Reading::First;
+    }
+
+    /// What nobody can see isn't marked either.
+    fn clear(&mut self) {
+        self.items.clear();
+        self.marks.clear();
+        self.arrange();
+    }
+
     /// What is shown is about to be read again.
     pub fn refresh(&mut self) {
         self.reading = match self.reading {
             Reading::Done | Reading::Again(_) => Reading::Again(Vec::new()),
             Reading::First | Reading::Failed(_) => {
-                self.items.clear();
-                self.arrange();
+                self.clear();
                 Reading::First
             }
         };
@@ -319,8 +337,7 @@ impl Pane {
     }
 
     pub fn fail(&mut self, reason: String) {
-        self.items.clear();
-        self.arrange();
+        self.clear();
         self.reading = Reading::Failed(reason);
     }
 

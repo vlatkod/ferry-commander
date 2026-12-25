@@ -45,10 +45,9 @@ use tether_core::{
 use crate::failure::{FAILED, STOPPED};
 use crate::reason::Reason;
 use crate::text::printable;
-use app::{App, Effect, Ending, Event, Job, Listed, Phone, Status};
+use app::{App, Effect, Ending, Event, Job, Listed, Overlay, Phone, Status};
 use draw::Look;
 use pane::{Item, Place};
-use release::Service;
 
 /// The folder for the transfers in "Application Support". Tether for Mac has its own.
 const FOLDER: &str = "io.github.vlatkod.tether-terminal";
@@ -157,13 +156,18 @@ fn show(manager: DeviceManager, support: Option<&Path>, on_key: &mut dyn FnMut(c
         return End::Impossible(words::NEEDS_WATCH.into());
     };
     let mut app = App::new(here, home.unwrap_or_else(|| "/".into()), no_queue);
+    // First of all, because a signal would end the program without restoring the terminal.
+    if work.listen_to_signals().is_err() {
+        return End::Impossible(words::NEEDS_WATCH.into());
+    }
+    if let Some(kept) = work.queue.as_ref().and_then(|queue| queue.damaged_file()) {
+        app.overlay = Some(Overlay::Notice(words::damaged(kept)));
+    }
     let mut screen = match Screen::open() {
         Ok(screen) => screen,
         Err(error) => return End::Impossible(words::no_screen(&error.kind().to_string())),
     };
-    if work.listen().is_err() {
-        return End::Impossible(words::NEEDS_WATCH.into());
-    }
+    work.listen();
     let look = Look {
         has_colors: std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty()),
         year: crate::ls::current_year(),
@@ -212,12 +216,13 @@ fn show(manager: DeviceManager, support: Option<&Path>, on_key: &mut dyn FnMut(c
                     app.handle(event);
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {
-                app.tick();
-                next_tick = Instant::now() + TICK;
-            }
+            Err(RecvTimeoutError::Timeout) => {}
             // `work` has a sender, so this can't happen.
             Err(RecvTimeoutError::Disconnected) => return End::Broken,
+        }
+        if Instant::now() >= next_tick {
+            app.tick();
+            next_tick = Instant::now() + TICK;
         }
     }
 }
@@ -286,8 +291,7 @@ impl Work {
         Ok((work, no_queue))
     }
 
-    /// From now on, there are events.
-    fn listen(&self) -> io::Result<()> {
+    fn listen_to_signals(&self) -> io::Result<()> {
         let (mut signals, signal) = UnixStream::pair()?;
         for number in [SIGHUP, SIGINT, SIGTERM] {
             signal_hook::low_level::pipe::register(number, signal.try_clone()?)?;
@@ -303,6 +307,11 @@ impl Work {
                 }
             }
         });
+        Ok(())
+    }
+
+    /// From now on, there are other events too.
+    fn listen(&self) {
         self.shared.spawn(|shared| {
             loop {
                 shared.send(match crossterm::event::read() {
@@ -321,7 +330,6 @@ impl Work {
             let queue = Arc::clone(queue);
             self.shared.spawn(move |shared| shared.follow_jobs(&queue));
         }
-        Ok(())
     }
 
     /// Returns why it hasn't worked, if that is known at once.
@@ -356,14 +364,7 @@ impl Work {
             (Effect::Look { device, location }, _) => {
                 let _ = self.looks.send((device, location));
             }
-            (
-                Effect::Release {
-                    device,
-                    location,
-                    service,
-                },
-                _,
-            ) => shared.release(device, location, service),
+            (Effect::Release { device, location }, _) => shared.release(device, location),
             (Effect::Quit, queue) => {
                 shared.is_ending.store(true, Ordering::Release);
                 match queue {
@@ -459,13 +460,10 @@ impl Shared {
     // Reading folders
 
     fn read(self: &Arc<Self>, side: usize, request: u64, place: Place) {
-        let is_phone = place.device().is_some();
-        if is_phone {
-            self.reading.fetch_add(1, Ordering::AcqRel);
-        }
+        // Counts down in any case, also if the thread can't start or panics.
+        let reading = place.device().map(|_| Reading::new(self));
         self.spawn(move |shared| {
-            // Also if this panics.
-            let _reading = is_phone.then(|| Reading(shared));
+            let _reading = reading;
             let send = |listed| {
                 shared.send(Event::Listed {
                     side,
@@ -511,8 +509,9 @@ impl Shared {
         path: &DevicePath,
         add: &mut dyn FnMut(Vec<Item>) -> bool,
     ) -> Result<(usize, Option<u64>), Error> {
-        // The watch has opened it already.
-        let session = self.manager.open(device).await?;
+        // Only the watch connects. It knows how long a phone needs after a broken connection.
+        let session = self.manager.open_session(device).await;
+        let session = session.ok_or(Error::Disconnected)?;
         let mut listing = session.list(storage.id, path).await?;
         while let Some(page) = listing.next_page().await? {
             if !add(page.into_iter().map(item).collect()) {
@@ -548,10 +547,10 @@ impl Shared {
         looks
     }
 
-    fn release(self: &Arc<Self>, device: DeviceId, location: u64, service: Service) {
+    fn release(self: &Arc<Self>, device: DeviceId, location: u64) {
         self.spawn(move |shared| {
             let mut connect = || shared.connects(&device);
-            let has_worked = release::release(location, service, &mut connect);
+            let has_worked = release::release(location, &mut connect);
             shared.send(Event::Released { device, has_worked });
         });
     }
@@ -577,9 +576,16 @@ impl Shared {
 }
 
 /// Counts down when a folder has been read.
-struct Reading<'a>(&'a Shared);
+struct Reading(Arc<Shared>);
 
-impl Drop for Reading<'_> {
+impl Reading {
+    fn new(shared: &Arc<Shared>) -> Self {
+        shared.reading.fetch_add(1, Ordering::AcqRel);
+        Self(Arc::clone(shared))
+    }
+}
+
+impl Drop for Reading {
     fn drop(&mut self) {
         self.0.reading.fetch_sub(1, Ordering::AcqRel);
     }
@@ -637,6 +643,7 @@ fn job(transfer: &Transfer) -> Job {
         copied: outcome.copied,
         skipped: outcome.skipped,
         kept: outcome.kept,
+        left_out: outcome.left_out,
         error: outcome.error.as_ref().or(first).map(words::reason),
     }
 }
