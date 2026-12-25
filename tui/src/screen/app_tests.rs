@@ -76,7 +76,7 @@ pub fn press(app: &mut App, code: KeyCode) {
     app.handle(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
 }
 
-fn control(app: &mut App, c: char) {
+pub fn control(app: &mut App, c: char) {
     let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
     app.handle(Event::Key(key));
 }
@@ -86,6 +86,7 @@ pub fn job(number: u64, state: TransferState) -> Job {
         id: TransferId::stand_in(number),
         operation: OperationId::stand_in(1),
         device: DeviceId::stand_in("a"),
+        storage: storage(1, "Internal", false),
         name: format!("clip {number}.mp4"),
         route: Route::ToDevice {
             original: format!("/home/clip {number}.mp4").into(),
@@ -97,12 +98,16 @@ pub fn job(number: u64, state: TransferState) -> Job {
         bytes: 500,
         total_bytes: 1_000,
         speed: None,
-        copied: 0,
-        skipped: 0,
-        kept: 0,
-        left_out: 0,
+        question: None,
+        outcome: Arc::default(),
         error: None,
     }
+}
+
+pub fn outcome(change: impl FnOnce(&mut TransferOutcome)) -> Arc<TransferOutcome> {
+    let mut outcome = TransferOutcome::default();
+    change(&mut outcome);
+    Arc::new(outcome)
 }
 
 pub fn jobs(app: &mut App, jobs: Vec<Job>) {
@@ -128,7 +133,7 @@ pub fn app() -> App {
 }
 
 /// The folders that are to be read.
-fn reads(app: &mut App) -> Vec<(usize, String)> {
+pub fn reads(app: &mut App) -> Vec<(usize, String)> {
     let effects = app.effects();
     let reads = effects.into_iter().filter_map(|effect| match effect {
         Effect::Read { side, place, .. } => Some((side, app.place_name(&place))),
@@ -140,7 +145,16 @@ fn reads(app: &mut App) -> Vec<(usize, String)> {
 #[test]
 fn every_f_key_also_has_a_letter() {
     // TUI-2: not every terminal passes the F-keys on.
-    for (number, letter) in [(1, '?'), (3, 'v'), (5, 'c'), (6, 'm'), (10, 'q')] {
+    for (number, letter) in [
+        (1, '?'),
+        (2, 'r'),
+        (3, 'v'),
+        (5, 'c'),
+        (6, 'm'),
+        (7, 'n'),
+        (8, 'D'),
+        (10, 'q'),
+    ] {
         let [with_f, with_letter] = [KeyCode::F(number), KeyCode::Char(letter)].map(|code| {
             let mut app = app();
             press(&mut app, KeyCode::Down);
@@ -249,7 +263,7 @@ fn only_marked_items_that_are_shown_are_copied() {
     };
     assert_eq!(operation.items, [expected]);
     // Nothing is ever replaced without a question.
-    assert_eq!(operation.on_conflict, Some(OnConflict::Skip));
+    assert_eq!(operation.on_conflict, None);
     assert!(!operation.moves);
 }
 
@@ -302,7 +316,7 @@ fn a_folder_is_read_again_when_a_copy_into_it_is_done() {
     jobs(&mut app, vec![job(1, TransferState::Running)]);
     assert_eq!(reads(&mut app), []);
     let mut done = job(1, TransferState::Done);
-    done.copied = 1;
+    done.outcome = outcome(|outcome| outcome.copied = 1);
     jobs(&mut app, vec![done.clone()]);
     assert_eq!(reads(&mut app), [(1, "Pixel a:/".into())]);
     assert_eq!(app.message.text, "1 item copied.");
@@ -314,9 +328,9 @@ fn a_folder_is_read_again_when_a_copy_into_it_is_done() {
 #[test]
 fn the_end_of_an_operation_tells_what_was_not_copied() {
     let done = |copied, skipped, kept| Job {
-        copied,
-        skipped,
-        kept,
+        outcome: outcome(|outcome| {
+            (outcome.copied, outcome.skipped, outcome.kept) = (copied, skipped, kept);
+        }),
         moves: kept > 0,
         ..job(1, TransferState::Done)
     };
@@ -339,7 +353,7 @@ fn the_end_of_an_operation_tells_what_was_not_copied() {
         (
             vec![done(1, 0, 0), failed],
             Tone::Bad,
-            "“clip 2.mp4” wasn't copied completely: the original is gone.",
+            "“clip 2.mp4” wasn't copied completely: the original is gone. Press t.",
         ),
     ];
     for (jobs, tone, text) in cases {
@@ -349,7 +363,7 @@ fn the_end_of_an_operation_tells_what_was_not_copied() {
     // Moving a folder with a link in it leaves the folder and the link where they were.
     for moves in [false, true] {
         let partly = Job {
-            left_out: 1,
+            outcome: outcome(|outcome| (outcome.copied, outcome.left_out) = (1, 1)),
             moves,
             ..done(1, 0, 0)
         };
@@ -403,6 +417,14 @@ fn quitting_asks_only_while_something_is_copied() {
     assert!(busy.effects().is_empty());
     press(&mut busy, KeyCode::Char('n'));
     assert_eq!((busy.ending, busy.overlay.clone()), (Ending::No, None));
+
+    // What waits for its phone or an answer goes on by itself later, so it is asked about too.
+    for state in [TransferState::Interrupted, TransferState::Asking] {
+        let mut waiting = app();
+        jobs(&mut waiting, vec![job(1, state)]);
+        press(&mut waiting, KeyCode::Char('q'));
+        assert_eq!(waiting.overlay, Some(Overlay::Quit(1)));
+    }
 
     // Control-C asks too, then ends gently, then at once.
     control(&mut busy, 'c');

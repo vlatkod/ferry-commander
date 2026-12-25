@@ -258,6 +258,7 @@ pub fn main() -> ExitCode {
     let mut hooks = Hooks {
         on_progress: &mut |_| {},
         on_key: &mut |_| {},
+        trash: None,
     };
     main_with(DeviceManager::new(), support.as_deref(), &mut hooks)
 }
@@ -275,6 +276,8 @@ pub struct Hooks<'a> {
     pub on_progress: &'a mut (dyn FnMut(Progress) + Send),
     /// A character that was typed in the full-screen interface.
     pub on_key: &'a mut dyn FnMut(char),
+    /// Takes the place of the Trash, because tests must never use the real one.
+    pub trash: Option<fn(&Path) -> io::Result<()>>,
 }
 
 /// For tests: the whole program, with other phones, and another place for the import history
@@ -292,7 +295,7 @@ pub fn main_with(
     };
     let Some(command) = cli.command else {
         if screen::is_possible() {
-            return screen::run(manager, application_support, hooks.on_key);
+            return screen::run(manager, application_support, hooks);
         }
         let help = Cli::command().render_help();
         let _ = write!(err, "{help}\n{NO_SCREEN}\n");

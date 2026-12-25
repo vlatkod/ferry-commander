@@ -811,9 +811,12 @@ contain neither.
 |---|---|
 | `app.rs` | Decides. It gets events, such as a key or a phone, and returns effects, such as "read this folder". It never waits, so tests go through it step by step |
 | `pane.rs` | One pane: its folder, items, marks, filter and cursor |
+| `dialogs.rs` | What the app does with the dialogs: names, deleting, transfers, names that are taken, importing |
+| `line.rs` | A line of text that the user types |
 | `draw.rs` | Draws the app with `ratatui`. Tests compare the picture at 80 x 24 and check larger ones |
 | `mod.rs` | Does the work. Each thread waits for one thing: keys, signals, the phones, the queue, or one folder |
 | `mac.rs` | Reads folders on the Mac |
+| `change.rs` | Makes folders, renames and deletes, on the Mac and on phones |
 | `release.rs` | Finds out who uses a phone, and takes it back from macOS |
 | `words.rs` | All text |
 
@@ -826,7 +829,18 @@ Rules:
 - Transfers are in `~/Library/Application Support/io.github.vlatkod.tether-terminal`. Only one
   window can have them. A second one shows folders, but doesn't copy.
 - Unfinished transfers from last time are paused until the user presses `p`.
-- A file whose name is taken is skipped. Asking about it comes with the view of all transfers.
+- Before a file whose name is taken is replaced, the user is asked. The question comes by itself, so
+  keys count only after 0.7 seconds: `r` renames in the panes, but replaces in the question.
+- Files are renamed and deleted only if they still are what the list showed. What an unfinished
+  transfer copies is left alone. One change happens at a time, and nothing is copied meanwhile: a
+  file could be moved into a folder that is about to be deleted.
+- One answer can be for all names that are taken in the same copy, but not for another one.
+- On the Mac, everything that is deleted goes to the Trash. macOS offers that only to Objective-C
+  and Swift, and the program has no unsafe code. So it calls `NSFileManager` in a short script for
+  `osascript`, with the paths as arguments. A drive without a Trash is an error, and nothing on it is
+  deleted. Tests give another function, so they never use the real Trash.
+- An import can begin only when the photos were counted, and only on the same connection. Deleting
+  the originals is off each time.
 - Marked items that a filter hides are never copied.
 - Only the watch connects to phones. Reading a folder uses the session that is there, because some
   phones need a pause after a broken connection.

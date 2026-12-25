@@ -271,6 +271,9 @@ pub struct Transfer {
     pub device: DeviceId,
     /// The name that the device had, for when it isn't connected. It is untrusted text.
     pub device_name: Option<String>,
+    /// The storage on the device, as it was when the transfer was added. Its name is
+    /// untrusted text.
+    pub storage: Storage,
     /// What is copied, and where to. Paths are untrusted text, see
     /// [`Entry::name`](crate::Entry::name).
     pub route: Arc<Route>,

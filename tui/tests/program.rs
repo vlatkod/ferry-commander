@@ -1461,17 +1461,46 @@ fn screen(setup: &Setup, change: impl FnOnce(&mut Command)) -> Screen {
     }
 }
 
+/// A failed test must not leave its program running.
+impl Drop for Screen {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Leaves out spaces and commands such as those that move the cursor or set colors.
+fn without_commands(shown: &str) -> String {
+    let mut text = String::new();
+    let mut rest = shown.chars();
+    while let Some(c) = rest.next() {
+        match c {
+            '\u{1b}' if rest.next() == Some('[') => {
+                rest.find(|c| matches!(c, '@'..='~'));
+            }
+            '\u{1b}' | ' ' => {}
+            _ => text.push(c),
+        }
+    }
+    text
+}
+
 impl Screen {
-    /// Waits for a word that is new on the screen. Between words, only the cursor may move.
+    /// Waits for text that is new on the screen. Between words, the cursor may just move, so
+    /// spaces don't count.
     fn wait_for(&mut self, text: &str) {
+        let start = Instant::now();
+        let wanted = text.replace(' ', "");
         let mut bytes = std::mem::take(&mut self.all).into_bytes();
         loop {
             let all = String::from_utf8_lossy(&bytes);
-            if all.contains(text) {
+            if without_commands(&all).contains(&wanted) {
                 self.all = all.into_owned();
                 return;
             }
-            match self.shown.recv_timeout(Duration::from_secs(20)) {
+            // The program draws all the time while the cursor is shown.
+            let left = Duration::from_secs(20).saturating_sub(start.elapsed());
+            match self.shown.recv_timeout(left) {
                 Ok(more) => bytes.extend(more),
                 Err(error) => panic!("no “{text}” in {all:?}: {error}"),
             }
@@ -1486,7 +1515,20 @@ impl Screen {
     /// Waits for the end, and checks that the terminal is as before (TUI-9). Returns what was
     /// written after the screen was left.
     fn finish(mut self, code: i32) -> String {
-        let end = self.child.wait().unwrap();
+        let start = Instant::now();
+        let end = loop {
+            if let Some(end) = self.child.try_wait().unwrap() {
+                break end;
+            }
+            if start.elapsed() > Duration::from_secs(30) {
+                self.child.kill().unwrap();
+                self.all.extend(
+                    (self.shown.try_iter()).map(|more| String::from_utf8_lossy(&more).into_owned()),
+                );
+                panic!("the program doesn't end: {:?}", self.all);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
         self.other_end.write_all(b"the end").unwrap();
         self.wait_for("the end");
         assert_eq!(end.code(), Some(code), "{:?}", self.all);
@@ -1518,6 +1560,107 @@ fn files_can_be_copied_in_the_full_screen_interface() {
     screen.press("\t\x1b[B\x1b[Bc");
     screen.wait_for("copied.");
     assert_eq!(fs::read(setup.mac("photo.jpg")).unwrap(), b"photo");
+    screen.press("q");
+    assert_eq!(screen.finish(0), "");
+}
+
+#[test]
+fn files_can_be_changed_in_the_full_screen_interface() {
+    let setup = setup();
+    write(&setup.phone("old.txt"), "old");
+    write(&setup.mac("notes.txt"), "notes");
+    let mut screen = screen(&setup, |_| {});
+    screen.wait_for("notes.txt");
+    screen.wait_for("old.txt");
+    // On the Mac: rename, then to the Trash. In these tests, that is a folder.
+    screen.press("\x1b[B\x1b[Br");
+    screen.wait_for("New name for");
+    screen.press("\x15mine.txt\r");
+    screen.wait_for("Renamed to");
+    assert_eq!(fs::read(setup.mac("mine.txt")).unwrap(), b"notes");
+    screen.press("n");
+    screen.wait_for("Create in");
+    screen.press("\x15made\r");
+    screen.wait_for("Created");
+    assert!(setup.mac("made").is_dir());
+    screen.press("D");
+    screen.wait_for("[y]");
+    screen.press("y");
+    screen.wait_for("Trash.");
+    assert!(!setup.mac("made").exists());
+    assert!(setup.support.path().join("Trash/made").is_dir());
+
+    // On the phone.
+    screen.press("\tn");
+    screen.wait_for("Create in");
+    screen.press("\x15there\r");
+    screen.wait_for("Created");
+    assert!(setup.phone("there").is_dir());
+    screen.press("r");
+    screen.wait_for("New name for");
+    screen.press("\x15here\r");
+    screen.wait_for("Renamed to");
+    assert!(setup.phone("here").is_dir());
+    screen.press("D");
+    screen.wait_for("recovered.");
+    screen.press("y");
+    screen.wait_for("Deleted");
+    assert!(!setup.phone("here").exists());
+    assert!(setup.phone("old.txt").exists());
+    screen.press("q");
+    assert_eq!(screen.finish(0), "");
+}
+
+#[test]
+fn a_taken_name_is_asked_about_in_the_full_screen_interface() {
+    let setup = setup();
+    write(&setup.phone("notes.txt"), "from the phone");
+    write(&setup.mac("notes.txt"), "from the Mac");
+    let mut screen = screen(&setup, |_| {});
+    screen.wait_for("notes.txt");
+    screen.wait_for("ready.");
+    screen.press("\t\x1b[Bc");
+    screen.wait_for("[k] keep both");
+    assert_eq!(fs::read(setup.mac("notes.txt")).unwrap(), b"from the Mac");
+    // A key right after it has come up doesn't count.
+    std::thread::sleep(Duration::from_secs(1));
+    screen.press("k");
+    screen.wait_for("copied.");
+    assert_eq!(fs::read(setup.mac("notes.txt")).unwrap(), b"from the Mac");
+    assert_eq!(
+        fs::read(setup.mac("notes 2.txt")).unwrap(),
+        b"from the phone"
+    );
+    screen.press("t");
+    screen.wait_for("1 done");
+    screen.press("tq");
+    assert_eq!(screen.finish(0), "");
+}
+
+#[test]
+fn photos_can_be_imported_in_the_full_screen_interface() {
+    let setup = setup();
+    photo(&setup.phone("DCIM/Camera/1.jpg"), "one", 1);
+    photo(&setup.phone("DCIM/Camera/2.mp4"), "two", 2);
+    let into = tempfile::tempdir().unwrap();
+    let mut screen = screen(&setup, |_| {});
+    screen.wait_for("ready.");
+    screen.press("i");
+    screen.wait_for("1 photo, 1 video");
+    // Never the pictures of whoever runs the tests.
+    screen.press("o");
+    screen.wait_for("Folder on this Mac");
+    screen.press(&format!("\x15{}\r", into.path().to_str().unwrap()));
+    screen.wait_for("[Enter] import");
+    std::thread::sleep(Duration::from_secs(1));
+    screen.press("x\r");
+    screen.wait_for("moved.");
+    assert_eq!(fs::read(into.path().join("1.jpg")).unwrap(), b"one");
+    assert_eq!(fs::read(into.path().join("2.mp4")).unwrap(), b"two");
+    assert!(!setup.phone("DCIM/Camera/1.jpg").exists());
+    screen.press("i");
+    screen.wait_for("New");
+    screen.press("q");
     screen.press("q");
     assert_eq!(screen.finish(0), "");
 }

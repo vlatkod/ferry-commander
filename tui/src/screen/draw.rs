@@ -10,11 +10,11 @@ use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
-use tether_core::TransferState;
+use tether_core::{TransferId, TransferState};
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Job, Overlay, Status, Tone};
-use super::pane::{Item, Pane, Reading};
+use super::app::{App, Job, Overlay, Status, Tone, Typing};
+use super::pane::{Item, Pane, Place, Reading};
 use super::words;
 use crate::text::{self, printable};
 
@@ -31,6 +31,11 @@ const TALL: u16 = 30;
 /// A window from this width on has room for more keys and for bars.
 const WIDE: u16 = 110;
 const BAR: u64 = 24;
+
+/// Text in a dialog isn't wider than this.
+const DIALOG_WIDTH: usize = 66;
+/// So many lines tell more about a transfer.
+const DETAILS: usize = 5;
 
 const MAX_MESSAGE_LINES: usize = 3;
 
@@ -150,14 +155,17 @@ fn draw_filter(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_keys(frame: &mut Frame, look: Look, area: Rect) {
-    let is_wide = area.width >= WIDE;
+    let (quit, name) = words::QUIT_KEY;
+    let width = |key: &str, name: &str| key.width() + name.width() + 3;
+    let mut room = usize::from(area.width).saturating_sub(quit.width() + 1 + name.width());
+    let fitting = words::KEYS.iter().take_while(|(key, name)| {
+        let is_fitting = width(key, name) <= room;
+        room = room.saturating_sub(width(key, name));
+        is_fitting
+    });
     let mut line = Line::default();
-    let keys = words::KEYS.iter().filter(|(_, _, extra)| is_wide || !extra);
-    for (key, name) in keys
-        .map(|(key, name, _)| (*key, *name))
-        .chain([words::QUIT_KEY])
-    {
-        line.push_span(Span::styled(key, look.color(Color::Cyan).patch(BOLD)));
+    for (key, name) in fitting.chain([&words::QUIT_KEY]) {
+        line.push_span(Span::styled(*key, look.color(Color::Cyan).patch(BOLD)));
         line.push_span(format!(" {name}  "));
     }
     frame.render_widget(line, area);
@@ -205,7 +213,10 @@ fn job_line(job: &Job, width: usize) -> String {
         TransferState::Running | TransferState::Verifying => "›",
         TransferState::Paused | TransferState::Interrupted | TransferState::Locked => "‖",
         TransferState::Asking | TransferState::EarlierCopyMissing => "?",
-        _ => "·",
+        TransferState::Failed => "!",
+        TransferState::Done => "✓",
+        TransferState::Canceled => "-",
+        TransferState::Queued => "·",
     };
     let part = |of: u64| {
         let done = u128::from(job.bytes) * u128::from(of);
@@ -465,8 +476,31 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
             lines.push(Line::from(words::PLACES_END));
             draw_box(frame, look, words::PLACES_TITLE, lines);
         }
+        Some(Overlay::Typing(typing)) => draw_typing(frame, app, look, typing),
+        Some(Overlay::Delete { place, items }) => {
+            let is_mac = place.device().is_none();
+            let (title, text) = words::delete(items, &app.place_name(place), is_mac);
+            let lines = text
+                .into_iter()
+                .chain([String::new(), words::DELETE_KEYS.into()]);
+            draw_dialog(frame, look, &title, lines);
+        }
+        Some(Overlay::Question(question)) => {
+            if let Some(job) = app.asked_job(question) {
+                let others = (!question.others.is_empty())
+                    .then(|| (app.other_names(question), question.is_for_all));
+                let lines = words::question(job, others, &app.target(job));
+                draw_dialog(frame, look, words::QUESTION_TITLE, lines);
+            }
+        }
+        Some(Overlay::Import(import)) => {
+            let into = app.place_name(&Place::Mac(app.import_folder.clone()));
+            let lines = words::import(import, &app.name(&import.device), &into);
+            draw_dialog(frame, look, words::IMPORT_TITLE, lines);
+        }
+        Some(Overlay::Transfers(selected)) => draw_transfers(frame, app, look, *selected),
         Some(Overlay::Quit(count)) => {
-            let [title, text, keys] = words::quit(*count);
+            let [title, text, keys] = words::quit(*count, app.is_changing_files());
             let mut lines: Vec<Line> = wrap(&text, 60).into_iter().map(Line::from).collect();
             lines.push(Line::default());
             lines.push(Line::styled(keys, BOLD));
@@ -475,7 +509,102 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
     }
 }
 
-fn draw_box(frame: &mut Frame, look: Look, title: &str, lines: Vec<Line>) {
+fn draw_typing(frame: &mut Frame, app: &App, look: Look, typing: &Typing) {
+    let (title, label) = words::typing(&typing.what, |place| app.place_name(place));
+    let width = 60;
+    let (before, after) = typing.line.parts();
+    let before = end_of(before, width - 10);
+    let after = fit_end(after, (width - 1).saturating_sub(before.width()));
+    let typed = format!("{before}{after}");
+    let mut lines: Vec<Line> = wrap(&label, width).into_iter().map(Line::from).collect();
+    let row = lines.len();
+    let style = Style::new().add_modifier(Modifier::UNDERLINED);
+    lines.push(Line::styled(pad(&typed, width), style));
+    if let Some(problem) = &typing.problem {
+        let style = look.color(Color::Red).patch(BOLD);
+        let problem = wrap(&format!("! {problem}"), width);
+        lines.extend(problem.into_iter().map(|line| Line::styled(line, style)));
+    }
+    lines.push(Line::default());
+    lines.push(Line::from(words::TYPING_END));
+    let inside = draw_box(frame, look, title, lines);
+    let column = u16::try_from(before.width()).unwrap_or(0);
+    let row = u16::try_from(row).unwrap_or(0);
+    frame.set_cursor_position(Position::new(inside.x + column, inside.y + row));
+}
+
+/// Shows sentences. Those that start with `!` are important.
+fn draw_dialog(
+    frame: &mut Frame,
+    look: Look,
+    title: &str,
+    lines: impl IntoIterator<Item = String>,
+) {
+    let mut shown = Vec::new();
+    for line in lines {
+        let style = if line.starts_with('!') {
+            look.color(Color::Red).patch(BOLD)
+        } else {
+            Style::new()
+        };
+        if line.is_empty() {
+            shown.push(Line::default());
+        } else if line.width() <= DIALOG_WIDTH {
+            // Keeps the spaces of a table.
+            shown.push(Line::styled(line, style));
+        } else {
+            let parts = wrap(&line, DIALOG_WIDTH).into_iter();
+            shown.extend(parts.map(|part| Line::styled(part, style)));
+        }
+    }
+    draw_box(frame, look, title, shown);
+}
+
+fn draw_transfers(frame: &mut Frame, app: &App, look: Look, selected: Option<TransferId>) {
+    let area = frame.area();
+    let width = usize::from(area.width) - 8;
+    let mut lines = vec![Line::styled(words::transfer_counts(&app.jobs), DIM)];
+    if app.jobs.is_empty() {
+        lines = vec![Line::from(words::NO_TRANSFERS)];
+    } else {
+        // The box is always the same, whatever there is to say about a transfer.
+        let height = usize::from(area.height) - 15;
+        let row = app.jobs.iter().position(|job| Some(job.id) == selected);
+        let row = row.unwrap_or(0);
+        let start = (row + 1).saturating_sub(height);
+        for index in start..start + height {
+            let Some(job) = app.jobs.get(index) else {
+                lines.push(Line::default());
+                continue;
+            };
+            let mut style = match job.state {
+                TransferState::Failed => look.color(Color::Red),
+                TransferState::Done => look.color(Color::Green),
+                _ => Style::new(),
+            };
+            if index == row {
+                style = style.add_modifier(Modifier::REVERSED);
+            }
+            lines.push(Line::styled(job_line(job, width), style));
+        }
+        lines.push(Line::default());
+        let details = words::transfer_details(&app.jobs[row], &app.target(&app.jobs[row]));
+        let details = details.iter().flat_map(|line| wrap(line, width));
+        let mut details: Vec<_> = details.collect();
+        if details.len() > DETAILS {
+            details.truncate(DETAILS);
+            details[DETAILS - 1] = fit_end(&format!("{} …", details[DETAILS - 1]), width);
+        }
+        details.resize(DETAILS, String::new());
+        lines.extend(details.into_iter().map(Line::from));
+    }
+    lines.push(Line::default());
+    lines.extend(words::TRANSFERS_KEYS.map(Line::from));
+    draw_box(frame, look, words::TRANSFERS_TITLE, lines);
+}
+
+/// Returns where the lines are.
+fn draw_box(frame: &mut Frame, look: Look, title: &str, lines: Vec<Line>) -> Rect {
     let area = frame.area();
     let width = lines.iter().map(Line::width).max().unwrap_or(0);
     let width = width.max(title.width() + 2) + 4;
@@ -494,7 +623,9 @@ fn draw_box(frame: &mut Frame, look: Look, title: &str, lines: Vec<Line>) {
         .title(Span::styled(format!(" {title} "), BOLD))
         .padding(ratatui::widgets::Padding::horizontal(1));
     frame.render_widget(Clear, place);
+    let inside = block.inner(place);
     frame.render_widget(Paragraph::new(lines).block(block), place);
+    inside
 }
 
 // Text that fits (TUI-11)
@@ -517,7 +648,7 @@ fn start(characters: &[String], width: usize) -> usize {
 }
 
 /// Shortens a name in the middle, because its end says what kind of file it is.
-fn fit(text: &str, width: usize) -> String {
+pub fn fit(text: &str, width: usize) -> String {
     if text.width() <= width {
         return text.to_owned();
     }

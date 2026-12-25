@@ -32,22 +32,31 @@ pub fn read(folder: &Path, add: &mut dyn FnMut(Vec<Item>) -> bool) -> Result<usi
             unreadable += 1;
             continue;
         };
-        page.push(Item {
-            name,
-            kind: if info.is_dir() {
-                EntryKind::Folder
-            } else {
-                EntryKind::File { size: info.len() }
-            },
-            modified: info.modified().ok().and_then(|time| date(time, &zone)),
-            is_link: info.is_symlink(),
-        });
+        page.push(describe(name, &info, &zone));
         if page.len() == PAGE && !add(std::mem::take(&mut page)) {
             return Ok(unreadable);
         }
     }
     add(page);
     Ok(unreadable)
+}
+
+/// Describes one item, whose link wasn't followed for `info`.
+pub fn item(name: String, info: &fs::Metadata) -> Item {
+    describe(name, info, &TimeZone::system())
+}
+
+fn describe(name: String, info: &fs::Metadata, zone: &TimeZone) -> Item {
+    Item {
+        name,
+        kind: if info.is_dir() {
+            EntryKind::Folder
+        } else {
+            EntryKind::File { size: info.len() }
+        },
+        modified: info.modified().ok().and_then(|time| date(time, zone)),
+        is_link: info.is_symlink(),
+    }
 }
 
 pub fn free(folder: &Path) -> Option<u64> {
