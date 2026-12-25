@@ -1,5 +1,8 @@
 # Commands for scripts
 
+`tether` alone opens the full-screen interface. Press `?` there to see its keys. Without a
+terminal, it prints the help and exits with code 2.
+
 `tether` followed by a command does one job and exits. Results go to the standard
 output. Messages and errors go to the error output.
 

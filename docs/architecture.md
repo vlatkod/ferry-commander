@@ -14,7 +14,7 @@ tables below say which parts exist. The behaviour each part must have is in
 |---|---|---|
 | `Cargo.toml` | Rust workspace root | Exists |
 | `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Loads previews and keeps them in a cache. Finds new photos, imports them and remembers them |
-| `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. The commands `devices`, `ls`, `pull`, `push` and `import`. No full-screen interface yet |
+| `tui/` | Rust: command line and full-screen terminal app, builds the `tether` command | Started. The commands `devices`, `ls`, `pull`, `push` and `import`, and a full-screen interface to browse and copy |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
@@ -802,6 +802,38 @@ separately.
 
 Only the user can read the file, because it holds names and serial numbers. Its errors
 contain neither.
+
+## The full-screen terminal interface
+
+`tether` without a command opens it, if there is a terminal. It is in `tui/src/screen/`:
+
+| File | Does |
+|---|---|
+| `app.rs` | Decides. It gets events, such as a key or a phone, and returns effects, such as "read this folder". It never waits, so tests go through it step by step |
+| `pane.rs` | One pane: its folder, items, marks, filter and cursor |
+| `draw.rs` | Draws the app with `ratatui`. Tests compare the picture at 80 x 24 and check larger ones |
+| `mod.rs` | Does the work. Each thread waits for one thing: keys, signals, the phones, the queue, or one folder |
+| `mac.rs` | Reads folders on the Mac |
+| `release.rs` | Finds out who uses a phone, and takes it back from macOS |
+| `words.rs` | All text |
+
+Rules:
+
+- The screen is left before anything else is written, also after a crash. A panic hook keeps
+  the message until then, because it would be lost on the screen.
+- Quitting stops the queue, waits until no phone is asked anything, and closes the phones. Another
+  `q` or Control-C leaves at once.
+- Transfers are in `~/Library/Application Support/io.github.vlatkod.tether-terminal`. Only one
+  window can have them. A second one shows folders, but doesn't copy.
+- Unfinished transfers from last time are paused until the user presses `p`.
+- A file whose name is taken is skipped. Asking about it comes with the view of all transfers.
+- Marked items that a filter hides are never copied.
+
+`release.rs` follows the rules of [Fix Connection](#fix-connection). The Mac app asks macOS
+directly, which takes unsafe code in Rust. So `tether` reads what `ioreg` and `ps` print. A phone
+can put any text into its name there, so nothing in it is believed except a process number, and
+only a process of the user at the path `/usr/libexec/ptpcamerad` is ever stopped. Whether this works
+with a real phone isn't verified yet.
 
 ## The two Mac app versions
 

@@ -17,6 +17,7 @@ mod pull;
 mod push;
 mod reason;
 mod report;
+mod screen;
 mod text;
 mod wait;
 
@@ -25,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use tether_core::{Device, DeviceManager, DeviceStatus, Progress};
 
 use failure::Failure;
@@ -33,12 +34,17 @@ use interrupt::Interrupt;
 use wait::Meant;
 
 /// Move files between Android and Mac over USB.
+///
+/// Without a command, tether opens a full-screen interface. The commands do the same for
+/// scripts and for screen readers.
 #[derive(Parser)]
-#[command(name = "tether", version, arg_required_else_help = true)]
+#[command(name = "tether", version)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
+
+const NO_SCREEN: &str = "The full-screen interface needs a terminal. Here, name a command.";
 
 const PHONE_PATHS: &str = "\
 A phone path is the phone's name or ID, a colon and the full path: \"Pixel 9 Pro:/Download\".
@@ -249,7 +255,11 @@ impl Terminal<'_> {
 /// Runs the command that the program was started with.
 pub fn main() -> ExitCode {
     let support = application_support();
-    main_with(DeviceManager::new(), support.as_deref(), &mut |_| {})
+    let mut hooks = Hooks {
+        on_progress: &mut |_| {},
+        on_key: &mut |_| {},
+    };
+    main_with(DeviceManager::new(), support.as_deref(), &mut hooks)
 }
 
 /// The folder "Application Support" of the user, which Tether for Mac uses too.
@@ -258,18 +268,35 @@ fn application_support() -> Option<PathBuf> {
     home.map(|home| home.join("Library/Application Support"))
 }
 
-/// For tests: the whole program, with other phones, another place for the import history,
-/// and with something to do for each progress of a copy.
+/// What tests want to hear about.
+#[doc(hidden)]
+pub struct Hooks<'a> {
+    /// The progress of a copy with a command.
+    pub on_progress: &'a mut (dyn FnMut(Progress) + Send),
+    /// A character that was typed in the full-screen interface.
+    pub on_key: &'a mut dyn FnMut(char),
+}
+
+/// For tests: the whole program, with other phones, and another place for the import history
+/// and the transfers.
 #[doc(hidden)]
 pub fn main_with(
     manager: DeviceManager,
     application_support: Option<&Path>,
-    on_progress: &mut (dyn FnMut(Progress) + Send),
+    hooks: &mut Hooks,
 ) -> ExitCode {
     let mut err = io::stderr();
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) => return wrong_use(&error),
+    };
+    let Some(command) = cli.command else {
+        if screen::is_possible() {
+            return screen::run(manager, application_support, hooks.on_key);
+        }
+        let help = Cli::command().render_help();
+        let _ = write!(err, "{help}\n{NO_SCREEN}\n");
+        return ExitCode::from(failure::WRONG_USE);
     };
     let interrupt = Interrupt::default();
     // Without it, Control-C still ends the program, only less gently.
@@ -278,13 +305,13 @@ pub fn main_with(
     ExitCode::from(run(
         manager,
         application_support,
-        cli.command,
+        command,
         &mut Terminal {
             out: &mut io::stdout().lock(),
             shows_progress: err.is_terminal() && !is_dumb,
             err: &mut err,
             interrupt,
-            on_progress,
+            on_progress: hooks.on_progress,
         },
     ))
 }
@@ -514,7 +541,7 @@ mod tests {
         let code = run(
             manager,
             Some(support.path()),
-            cli.command,
+            cli.command.unwrap(),
             &mut Terminal {
                 out: &mut out,
                 err: &mut err,
@@ -711,7 +738,6 @@ mod tests {
 
     #[test]
     fn the_help_can_be_shown() {
-        use clap::CommandFactory;
         Cli::command().debug_assert();
     }
 

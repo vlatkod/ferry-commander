@@ -23,7 +23,11 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+crossterm.workspace = true
 futures-executor.workspace = true
+jiff.workspace = true
+ratatui.workspace = true
+rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
@@ -32,7 +36,7 @@ unicode-width.workspace = true
 
 [dev-dependencies]
 mtp-rs.workspace = true
-rustix = { workspace = true, features = ["process", "pty", "termios"] }
+rustix = { workspace = true, features = ["pty", "termios"] }
 tempfile.workspace = true
 tether-core = { workspace = true, features = ["stand-ins"] }
 

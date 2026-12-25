@@ -1401,3 +1401,210 @@ fn import_waits_for_a_phone_and_goes_on_once_it_is_connected() {
         assert_eq!(names(&setup.mac("to")), ["pixel.jpg"]);
     }
 }
+
+/// The full-screen interface in a terminal of 100 by 30.
+struct Screen {
+    child: Child,
+    /// The side of the user.
+    terminal: fs::File,
+    /// The side of the program. Kept open, so that nothing that was written gets lost.
+    other_end: fs::File,
+    before: rustix::termios::Termios,
+    shown: std::sync::mpsc::Receiver<Vec<u8>>,
+    all: String,
+}
+
+fn screen(setup: &Setup, change: impl FnOnce(&mut Command)) -> Screen {
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+    use rustix::termios::{Winsize, tcgetattr, tcsetwinsize};
+
+    let terminal = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&terminal).unwrap();
+    unlockpt(&terminal).unwrap();
+    let path = ptsname(&terminal, Vec::new()).unwrap();
+    let mut options = fs::File::options();
+    let options = options.read(true).write(true);
+    let other_end = options.open(path.to_str().unwrap()).unwrap();
+    let size = Winsize {
+        ws_row: 30,
+        ws_col: 100,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    tcsetwinsize(&other_end, size).unwrap();
+    let before = tcgetattr(&other_end).unwrap();
+    let mut command = setup.command::<&str>([]);
+    command
+        .stdin(other_end.try_clone().unwrap())
+        .stdout(other_end.try_clone().unwrap())
+        .stderr(other_end.try_clone().unwrap());
+    change(&mut command);
+    let child = command.spawn().unwrap();
+    let terminal = fs::File::from(terminal);
+    let mut reader = terminal.try_clone().unwrap();
+    let (send, shown) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut more = [0; 4096];
+        while let Ok(count @ 1..) = reader.read(&mut more) {
+            if send.send(more[..count].to_vec()).is_err() {
+                return;
+            }
+        }
+    });
+    Screen {
+        child,
+        terminal,
+        other_end,
+        before,
+        shown,
+        all: String::new(),
+    }
+}
+
+impl Screen {
+    /// Waits for a word that is new on the screen. Between words, only the cursor may move.
+    fn wait_for(&mut self, text: &str) {
+        let mut bytes = std::mem::take(&mut self.all).into_bytes();
+        loop {
+            let all = String::from_utf8_lossy(&bytes);
+            if all.contains(text) {
+                self.all = all.into_owned();
+                return;
+            }
+            match self.shown.recv_timeout(Duration::from_secs(20)) {
+                Ok(more) => bytes.extend(more),
+                Err(error) => panic!("no “{text}” in {all:?}: {error}"),
+            }
+        }
+    }
+
+    fn press(&mut self, keys: &str) {
+        self.all.clear();
+        self.terminal.write_all(keys.as_bytes()).unwrap();
+    }
+
+    /// Waits for the end, and checks that the terminal is as before (TUI-9). Returns what was
+    /// written after the screen was left.
+    fn finish(mut self, code: i32) -> String {
+        let end = self.child.wait().unwrap();
+        self.other_end.write_all(b"the end").unwrap();
+        self.wait_for("the end");
+        assert_eq!(end.code(), Some(code), "{:?}", self.all);
+        let after = rustix::termios::tcgetattr(&self.other_end).unwrap();
+        assert_eq!(format!("{after:?}"), format!("{:?}", self.before));
+        let (screen, rest) = self.all.rsplit_once("\u{1b}[?1049l").unwrap();
+        assert!(screen.contains("\u{1b}[?2004l"), "{screen:?}");
+        let rest = rest.strip_suffix("the end").unwrap();
+        let rest = rest.strip_prefix("\u{1b}[?25h").unwrap();
+        rest.replace("\u{1b}[?25h", "")
+    }
+}
+
+#[test]
+fn files_can_be_copied_in_the_full_screen_interface() {
+    let setup = setup();
+    write(&setup.phone("DCIM/photo.jpg"), "photo");
+    write(&setup.mac("notes.txt"), "notes");
+    let mut screen = screen(&setup, |_| {});
+    screen.wait_for("notes.txt");
+    screen.wait_for("DCIM/");
+    // To the phone: into the folder that the other pane shows.
+    screen.press("\t\r");
+    screen.wait_for("photo.jpg");
+    screen.press("\t\x1b[Bc");
+    screen.wait_for("copied.");
+    assert_eq!(fs::read(setup.phone("DCIM/notes.txt")).unwrap(), b"notes");
+    // And back. The first row leads up, and the second one has the copy.
+    screen.press("\t\x1b[B\x1b[Bc");
+    screen.wait_for("copied.");
+    assert_eq!(fs::read(setup.mac("photo.jpg")).unwrap(), b"photo");
+    screen.press("q");
+    assert_eq!(screen.finish(0), "");
+}
+
+#[test]
+fn the_terminal_is_restored_after_a_crash() {
+    let setup = setup();
+    let mut screen = screen(&setup, |command| {
+        command.env("TETHER_TEST_CRASH", "1");
+    });
+    screen.wait_for("ready.");
+    screen.press("!");
+    let text = screen.finish(1);
+    assert!(text.contains("a mistake in the program"), "{text:?}");
+    // What the crash says could have names from the phone in it.
+    assert!(text.contains("a crash␛[2J for a test"), "{text:?}");
+}
+
+#[test]
+fn the_terminal_is_restored_when_something_ends_the_program() {
+    for signal in [Signal::TERM, Signal::HUP, Signal::INT] {
+        let setup = setup();
+        let mut screen = screen(&setup, |_| {});
+        screen.wait_for("ready.");
+        kill_process(Pid::from_child(&screen.child), signal).unwrap();
+        assert_eq!(screen.finish(130), "");
+    }
+    let setup = setup();
+    let mut screen = screen(&setup, |_| {});
+    screen.wait_for("ready.");
+    screen.press("\x03");
+    assert_eq!(screen.finish(0), "");
+}
+
+#[test]
+fn a_second_window_can_look_but_not_copy() {
+    let setup = setup();
+    write(&setup.mac("notes.txt"), "notes");
+    let mut first = screen(&setup, |_| {});
+    first.wait_for("ready.");
+    let mut second = screen(&setup, |_| {});
+    second.wait_for("notes.txt");
+    second.wait_for("Another");
+    second.press("q");
+    second.finish(0);
+    first.press("q");
+    first.finish(0);
+}
+
+#[test]
+fn a_pane_explains_why_its_phone_cannot_be_used() {
+    for (refusal, text) in [("not ready", "Unlock"), ("in use", "adb")] {
+        let setup = setup();
+        let mut screen = screen(&setup, |command| {
+            command.env("TETHER_TEST_REFUSAL", refusal);
+        });
+        screen.wait_for(text);
+        screen.press("q");
+        screen.finish(0);
+    }
+}
+
+#[test]
+fn colors_can_be_turned_off() {
+    let has_colors = |value: Option<&str>| {
+        let setup = setup();
+        let mut screen = screen(&setup, |command| {
+            command
+                .env_remove("NO_COLOR")
+                .envs(value.map(|v| ("NO_COLOR", v)));
+        });
+        screen.wait_for("ready.");
+        // Cyan is number 6 of the terminal's own colors.
+        let has_cyan = screen.all.contains("38;5;6") || screen.all.contains("\u{1b}[36");
+        screen.press("q");
+        screen.finish(0);
+        has_cyan
+    };
+    assert!(has_colors(None) && has_colors(Some("")));
+    assert!(!has_colors(Some("1")));
+}
+
+#[test]
+fn without_a_terminal_or_a_command_there_is_only_help() {
+    let setup = setup();
+    let ran = setup.run::<&str>([]).expect(2);
+    assert_eq!(ran.out, "");
+    assert!(ran.err.contains("Usage: tether"), "{ran:?}");
+    assert!(ran.err.contains("needs a terminal"), "{ran:?}");
+}
