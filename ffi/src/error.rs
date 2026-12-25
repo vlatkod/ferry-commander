@@ -67,7 +67,7 @@ pub enum DeviceError {
         /// What the device or the connection said.
         detail: Arc<Detail>,
     },
-    /// A mistake in Tether itself, or the system is out of threads.
+    /// A mistake in Ferry itself, or the system is out of threads.
     Internal,
 }
 
@@ -154,7 +154,7 @@ pub enum NameError {
 /// Returns why the name can't be used.
 #[uniffi::export]
 pub async fn check_name(name: String, others: Vec<String>) -> Result<(), NameError> {
-    tether_core::check_name(&name, others.iter().map(String::as_str))?;
+    ferry_core::check_name(&name, others.iter().map(String::as_str))?;
     Ok(())
 }
 
@@ -162,9 +162,9 @@ pub(crate) fn detail(text: String) -> Arc<Detail> {
     Arc::new(Detail(text))
 }
 
-impl From<tether_core::Error> for DeviceError {
-    fn from(error: tether_core::Error) -> Self {
-        use tether_core::Error;
+impl From<ferry_core::Error> for DeviceError {
+    fn from(error: ferry_core::Error) -> Self {
+        use ferry_core::Error;
 
         match error {
             Error::Discovery { detail: text } => Self::Discovery {
@@ -195,9 +195,9 @@ impl From<Lost> for DeviceError {
     }
 }
 
-impl From<tether_core::ChangeError> for ChangeError {
-    fn from(error: tether_core::ChangeError) -> Self {
-        use tether_core::ChangeError as Change;
+impl From<ferry_core::ChangeError> for ChangeError {
+    fn from(error: ferry_core::ChangeError) -> Self {
+        use ferry_core::ChangeError as Change;
 
         match error {
             Change::Name(reason) => Self::Name {
@@ -235,9 +235,9 @@ impl From<Lost> for ChangeError {
     }
 }
 
-impl From<tether_core::NameError> for NameError {
-    fn from(error: tether_core::NameError) -> Self {
-        use tether_core::NameError as Name;
+impl From<ferry_core::NameError> for NameError {
+    fn from(error: ferry_core::NameError) -> Self {
+        use ferry_core::NameError as Name;
 
         match error {
             Name::Empty => Self::Empty,
@@ -254,7 +254,7 @@ impl From<tether_core::NameError> for NameError {
 
 #[cfg(test)]
 mod tests {
-    use tether_core::{ChangeError as Change, Error};
+    use ferry_core::{ChangeError as Change, Error};
 
     use super::*;
 
@@ -275,7 +275,7 @@ mod tests {
         assert!(may_have_changed(Lost::Panicked.into()));
 
         for unchanged in [
-            Change::Name(tether_core::NameError::Taken),
+            Change::Name(ferry_core::NameError::Taken),
             Change::ReadOnly,
             Change::Unsupported,
             Change::StorageRoot,

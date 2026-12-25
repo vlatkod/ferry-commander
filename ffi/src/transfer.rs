@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use tether_core::{NewOperation, OnConflict, QueueLeftover, Route, TransferOutcome};
+use ferry_core::{NewOperation, OnConflict, QueueLeftover, Route, TransferOutcome};
 
 use crate::error::{Detail, detail};
 use crate::queue::TransferQuestion;
@@ -58,12 +58,12 @@ impl NewTransfers {
     /// Adds what the core wants to know about the device to recognise it later.
     pub(crate) fn on(
         self,
-        devices: Option<&tether_core::DeviceSnapshot>,
+        devices: Option<&ferry_core::DeviceSnapshot>,
     ) -> Result<NewOperation, QueueAddError> {
         let devices = devices.map_or(&[][..], |snapshot| &snapshot.devices);
         let device = devices.iter().find(|d| d.device.id == self.device.0);
         let device = &device.ok_or(QueueAddError::NotConnected)?.device;
-        let tether_core::DeviceStatus::Ready { storages } = &device.status else {
+        let ferry_core::DeviceStatus::Ready { storages } = &device.status else {
             return Err(QueueAddError::NotConnected);
         };
         let storage = storages.iter().find(|s| s.id == self.storage.0);
@@ -186,7 +186,7 @@ impl Transfer {
         id: u64,
         operation: u64,
         question: Option<Arc<TransferQuestion>>,
-        transfer: &tether_core::Transfer,
+        transfer: &ferry_core::Transfer,
     ) -> Self {
         let (name, is_to_device, device_folder, mac_folder) = match &*transfer.route {
             Route::ToMac { original, into, .. } => {
@@ -232,12 +232,12 @@ impl Transfer {
     }
 }
 
-fn parent(path: &tether_core::DevicePath) -> (tether_core::DevicePath, String) {
+fn parent(path: &ferry_core::DevicePath) -> (ferry_core::DevicePath, String) {
     let names: Vec<_> = path.components().collect();
     let Some((name, folders)) = names.split_last() else {
         return (path.clone(), path.to_string());
     };
-    let folder = tether_core::DevicePath::new(&format!("/{}", folders.join("/")));
+    let folder = ferry_core::DevicePath::new(&format!("/{}", folders.join("/")));
     (folder.unwrap_or_else(|_| path.clone()), (*name).to_owned())
 }
 
@@ -262,7 +262,7 @@ pub enum TransferState {
     Queued,
     /// Names are taken, and the user has to say what to do.
     Asking,
-    /// The user has said "Replace", but the file in the way could be one that Tether has
+    /// The user has said "Replace", but the file in the way could be one that Ferry has
     /// copied before, and the drive or folder with that copy isn't there. "Replace" does
     /// nothing here. `retry` helps once it is back.
     EarlierCopyMissing,
@@ -284,9 +284,9 @@ pub enum TransferState {
     Done,
 }
 
-impl From<tether_core::TransferState> for TransferState {
-    fn from(state: tether_core::TransferState) -> Self {
-        use tether_core::TransferState as State;
+impl From<ferry_core::TransferState> for TransferState {
+    fn from(state: ferry_core::TransferState) -> Self {
+        use ferry_core::TransferState as State;
 
         match state {
             State::Queued => Self::Queued,
@@ -354,7 +354,7 @@ pub struct KeptOriginal {
     pub reason: KeptReason,
 }
 
-/// A file that a copy has left. Tether doesn't delete it, because it could be needed.
+/// A file that a copy has left. Ferry doesn't delete it, because it could be needed.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct LeftoverFile {
     /// Its complete path.
@@ -391,8 +391,8 @@ impl From<&TransferOutcome> for TransferDetails {
                 path: path.to_string(),
                 is_on_device: true,
                 kind: match kind {
-                    tether_core::LeftoverKind::Incomplete => LeftoverKind::Incomplete,
-                    tether_core::LeftoverKind::Unnamed => LeftoverKind::Unnamed,
+                    ferry_core::LeftoverKind::Incomplete => LeftoverKind::Incomplete,
+                    ferry_core::LeftoverKind::Unnamed => LeftoverKind::Unnamed,
                     // The core may add kinds. Until they have a wording of their own,
                     // nobody should be told that the file is of no use.
                     _ => LeftoverKind::Replaced,
@@ -437,9 +437,9 @@ pub enum KeptReason {
     Unknown,
 }
 
-impl From<tether_core::KeptReason> for KeptReason {
-    fn from(reason: tether_core::KeptReason) -> Self {
-        use tether_core::KeptReason as Reason;
+impl From<ferry_core::KeptReason> for KeptReason {
+    fn from(reason: ferry_core::KeptReason) -> Self {
+        use ferry_core::KeptReason as Reason;
 
         match reason {
             Reason::Changed => Self::Changed,
@@ -507,13 +507,13 @@ pub enum TransferError {
         /// What the system said.
         detail: Arc<Detail>,
     },
-    /// A mistake in Tether itself.
+    /// A mistake in Ferry itself.
     Internal,
 }
 
-impl From<tether_core::TransferError> for TransferError {
-    fn from(error: tether_core::TransferError) -> Self {
-        use tether_core::TransferError as Error;
+impl From<ferry_core::TransferError> for TransferError {
+    fn from(error: ferry_core::TransferError) -> Self {
+        use ferry_core::TransferError as Error;
 
         match error {
             Error::OriginalMissing => Self::OriginalMissing,
@@ -550,22 +550,22 @@ impl From<tether_core::TransferError> for TransferError {
 #[uniffi::export(Eq, Hash)]
 #[error("{self:?}")]
 pub enum QueueOpenError {
-    /// Another copy of Tether is running and uses it.
+    /// Another copy of Ferry is running and uses it.
     InUse,
-    /// A newer version of Tether has saved it. Nothing was changed.
+    /// A newer version of Ferry has saved it. Nothing was changed.
     Newer,
     /// Its files can't be read or created.
     Disk {
         /// What the system said.
         detail: Arc<Detail>,
     },
-    /// A mistake in Tether itself, the system is out of threads, or the app quits.
+    /// A mistake in Ferry itself, the system is out of threads, or the app quits.
     Internal,
 }
 
-impl From<tether_core::QueueError> for QueueOpenError {
-    fn from(error: tether_core::QueueError) -> Self {
-        use tether_core::QueueError as Error;
+impl From<ferry_core::QueueError> for QueueOpenError {
+    fn from(error: ferry_core::QueueError) -> Self {
+        use ferry_core::QueueError as Error;
 
         match error {
             Error::InUse => Self::InUse,
@@ -595,13 +595,13 @@ pub enum QueueAddError {
     NotSaved,
     /// The app is quitting.
     Stopped,
-    /// A mistake in Tether itself.
+    /// A mistake in Ferry itself.
     Internal,
 }
 
-impl From<tether_core::AddError> for QueueAddError {
-    fn from(error: tether_core::AddError) -> Self {
-        use tether_core::AddError as Error;
+impl From<ferry_core::AddError> for QueueAddError {
+    fn from(error: ferry_core::AddError) -> Self {
+        use ferry_core::AddError as Error;
 
         match error {
             Error::InvalidPath => Self::InvalidPath,

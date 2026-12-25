@@ -4,9 +4,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use ferry_core::{DeviceManager, DeviceWatch, Previews, Session};
 use futures_util::stream::{self, AbortHandle, Abortable, BoxStream};
 use futures_util::{StreamExt, lock};
-use tether_core::{DeviceManager, DeviceWatch, Previews, Session};
 
 use crate::error::DeviceError;
 use crate::preview::CorePreviews;
@@ -257,7 +257,7 @@ impl CoreDevices {
 pub struct CoreUpdates {
     pub(crate) watch: Arc<DeviceWatch>,
     /// Locked while someone waits, so a second caller gets the snapshot after that.
-    snapshots: lock::Mutex<Abortable<BoxStream<'static, tether_core::DeviceSnapshot>>>,
+    snapshots: lock::Mutex<Abortable<BoxStream<'static, ferry_core::DeviceSnapshot>>>,
     end: AbortHandle,
 }
 
@@ -287,7 +287,7 @@ impl CoreUpdates {
     /// # Errors
     ///
     /// Returns `Internal` if following the devices failed because of a mistake in
-    /// Tether. `updates` then starts afresh.
+    /// Ferry. `updates` then starts afresh.
     pub async fn next(&self) -> Result<Option<DeviceSnapshot>, DeviceError> {
         let snapshot = self.snapshots.lock().await.next().await;
         if snapshot.is_none() && !self.end.is_aborted() && self.watch.has_failed() {

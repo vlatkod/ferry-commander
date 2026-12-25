@@ -3,13 +3,13 @@
 ## Report a problem privately
 
 Use GitHub's private vulnerability reporting:
-[report a vulnerability](https://github.com/vlatkod/tether-commander/security/advisories/new)
+[report a vulnerability](https://github.com/vlatkod/ferry-commander/security/advisories/new)
 (on the repository page, **Security and quality**, then **Report a vulnerability**). Only the
 maintainers can see the report.
 
 Please do not open a public issue, discussion or pull request for a security
 problem. If the form is not available, open a
-[feature request](https://github.com/vlatkod/tether-commander/issues/new?template=feature-request.yml)
+[feature request](https://github.com/vlatkod/ferry-commander/issues/new?template=feature-request.yml)
 that only asks the maintainers for a private way to reach them. It has one
 required field. Give no details of the problem.
 
@@ -23,11 +23,11 @@ For example:
 
 - a file name or other data from a phone that runs commands, writes outside the
   chosen folder or crashes the app
-- any way to make Tether lose, overwrite or expose a user's files
+- any way to make Ferry lose, overwrite or expose a user's files
 - a weakness in how the project is built or released
 
 A bug that loses files but that nobody can trigger on purpose can be reported as
-an ordinary [issue](https://github.com/vlatkod/tether-commander/issues).
+an ordinary [issue](https://github.com/vlatkod/ferry-commander/issues).
 
 ## Supported versions
 

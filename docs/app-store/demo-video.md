@@ -11,7 +11,7 @@ numbers or notifications should be visible, on the phone or on the Mac.
 
 | | Show | Say or caption |
 |---|---|---|
-| 0 | Not in the video: choose the folder with the test files in Tether, so that no dialog interrupts step 5 | |
+| 0 | Not in the video: choose the folder with the test files in Ferry, so that no dialog interrupts step 5 | |
 | 1 | Start the app without a phone | The app explains how to connect |
 | 2 | Plug in the phone, unlock it, choose File transfer | The phone appears by itself |
 | 3 | Open the camera folder, select a photo, press Space | Preview |
@@ -40,5 +40,5 @@ The first three matter most, because they can be seen without scrolling:
 5. A video from the phone, playing
 6. The list view in dark mode
 
-Take each in all eight languages: choose the language in Tether's settings. Use invented file
+Take each in all eight languages: choose the language in Ferry's settings. Use invented file
 names and photos of your own without people. In Arabic, the window is mirrored.

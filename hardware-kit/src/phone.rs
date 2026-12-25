@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+use ferry_core::{DeviceId, DeviceManager, Session};
+#[cfg(any(test, feature = "virtual-phone"))]
+use ferry_core::{list_virtual_devices as list_devices, open_virtual_device as open_device};
 use futures_executor::block_on;
 use mtp_rs::{ByteRange, DEFAULT_CANCEL_TIMEOUT, MtpDevice, MtpDeviceInfo, ObjectHandle, UsbSpeed};
-use tether_core::{DeviceId, DeviceManager, Session};
-#[cfg(any(test, feature = "virtual-phone"))]
-use tether_core::{list_virtual_devices as list_devices, open_virtual_device as open_device};
 
 use crate::code::Code;
 use crate::interrupt::Interrupt;
@@ -53,8 +53,8 @@ impl Identity {
 #[cfg(test)]
 impl Identity {
     pub fn for_tests(vendor: u16, serial: Option<&str>, name: &str) -> Self {
+        use ferry_core::{register_virtual_device, unregister_virtual_device};
         use mtp_rs::virtual_device::VirtualDeviceConfig;
-        use tether_core::{register_virtual_device, unregister_virtual_device};
         // Only the core can make an ID.
         let info = register_virtual_device(&VirtualDeviceConfig {
             model: "For An Identity".into(),
@@ -380,7 +380,7 @@ impl Reader {
                     copying.time = start.elapsed();
                     let _ = begun.try_send(());
                     if is_over(copying.time) {
-                        // Reads the current part to its end, as Tether does.
+                        // Reads the current part to its end, as Ferry does.
                         download.cancel(DEFAULT_CANCEL_TIMEOUT).await?;
                         return Ok(());
                     }

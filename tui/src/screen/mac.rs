@@ -9,9 +9,9 @@ use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
+use ferry_core::{DateTime, EntryKind};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use tether_core::{DateTime, EntryKind};
 
 use super::pane::Item;
 use super::words;

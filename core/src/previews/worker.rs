@@ -90,7 +90,7 @@ pub(super) fn look_up(shared: &Arc<Shared>, slot: Arc<Slot>) {
     }
     state.new.push_back(slot);
     if !state.is_looking {
-        state.is_looking = spawn(shared, &mut state, "tether-preview-cache", |shared| {
+        state.is_looking = spawn(shared, &mut state, "ferry-preview-cache", |shared| {
             loop {
                 let slot = {
                     let mut state = shared.state();
@@ -182,7 +182,7 @@ pub(super) fn ask(shared: &Arc<Shared>, slot: &Arc<Slot>, key: Key, stage: Stage
         alarm: Arc::clone(&alarm),
     });
     let session = Arc::clone(&slot.session);
-    let is_started = spawn(shared, &mut all, "tether-preview", move |shared| {
+    let is_started = spawn(shared, &mut all, "ferry-preview", move |shared| {
         let _ = alarm.thread.set(thread::current());
         work(shared, &session, &alarm);
     });

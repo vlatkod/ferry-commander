@@ -6,7 +6,7 @@
 //!
 //! The words are part of the promise in `docs/cli.md`.
 
-use tether_core::{Error, LeftOut, NameError, PullError, PushError};
+use ferry_core::{Error, LeftOut, NameError, PullError, PushError};
 
 use crate::text::{self, printable};
 

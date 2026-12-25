@@ -11,14 +11,14 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use futures_executor::block_on;
-use futures_util::FutureExt;
-use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
-use tether_core::{
+use ferry_core::{
     DeviceManager, DevicePath, LeftoverKind, MacFolder, OnConflict, Progress, PushError,
     PushReport, PushRequest, PushResult, Session, Stop, StorageId, register_virtual_device,
     unregister_virtual_device,
 };
+use futures_executor::block_on;
+use futures_util::FutureExt;
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -143,7 +143,7 @@ fn copies_folders_with_structure_contents_and_dates() {
     write(&trip.join("写真 😀/nothing"), b"");
 
     let folder = tempfile::tempdir().unwrap();
-    for config in phones("tether-push-folder", folder.path()) {
+    for config in phones("ferry-push-folder", folder.path()) {
         with_phone(&config, async |session, storage| {
             let report = push(&session, storage, &trip, OnConflict::Skip, None).await;
             let report = report.unwrap();
@@ -183,7 +183,7 @@ fn a_stopped_or_dropped_copy_leaves_only_the_old_file() {
     write(&path, &video);
     let folder = tempfile::tempdir().unwrap();
     let old = folder.path().join("video.mp4");
-    for config in phones("tether-push-stop", folder.path()) {
+    for config in phones("ferry-push-stop", folder.path()) {
         // Without a date the file goes in parts, wherever that is possible.
         for is_dated in [true, false] {
             fs::write(&old, "old").unwrap();
@@ -235,7 +235,7 @@ fn a_phone_without_enough_space_gets_nothing() {
     let path = mac.path().join("video.mp4");
     File::create(&path).unwrap().set_len(1025 * MIB).unwrap();
     with_phone(
-        &phone("tether-push-full", folder.path()),
+        &phone("ferry-push-full", folder.path()),
         async |session, storage| {
             let result = push(&session, storage, &path, OnConflict::Skip, None).await;
             assert!(matches!(result, Err(PushError::NotEnoughSpace { .. })));
@@ -254,7 +254,7 @@ fn a_pipe_that_takes_the_place_of_a_file_is_not_opened() {
     write(&trip.join("a.jpg"), b"a");
     write(&trip.join("z.jpg"), b"z");
     with_phone(
-        &phone("tether-push-pipe", folder.path()),
+        &phone("ferry-push-pipe", folder.path()),
         async |session, storage| {
             let pipe = trip.join("z.jpg");
             let mut progress = |_: Progress| {

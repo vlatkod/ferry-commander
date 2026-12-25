@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `tether import`
+//! `ferry import`
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use tether_core::{
+use ferry_core::{
     DeviceManager, Error, HistoryError, ImportError, ImportHistory, ImportItem, ImportPlan,
     ImportReport, ImportResult, ImportTarget, MacFolder, PullError, mac_name_key,
 };
@@ -286,11 +286,11 @@ pub fn explain(error: &ImportError, phone: &str, history: &ImportHistory) -> Fai
 fn explain_history(error: &HistoryError, history: &ImportHistory) -> Failure {
     let message = match error {
         HistoryError::InUse => {
-            "the import history is in use by another app or another tether command. Try again in a moment."
+            "the import history is in use by another app or another ferry command. Try again in a moment."
                 .into()
         }
         HistoryError::Newer => {
-            "the import history was saved by a newer version of Tether. Update tether, then try again."
+            "the import history was saved by a newer version of Ferry. Update ferry, then try again."
                 .into()
         }
         HistoryError::Disk { detail } => format!(
@@ -314,7 +314,7 @@ mod tests {
         };
         for (error, words) in [
             (HistoryError::InUse, "in use"),
-            (HistoryError::Newer, "Update tether"),
+            (HistoryError::Newer, "Update ferry"),
             (disk, "full␛"),
         ] {
             let failure = explain(&error.into(), "Pixel", &history);

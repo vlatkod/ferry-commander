@@ -12,9 +12,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use ferry_core::{register_virtual_device, unregister_virtual_device};
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, force_operation_wedge};
 use tempfile::TempDir;
-use tether_core::{register_virtual_device, unregister_virtual_device};
 
 use crate::interrupt::Interrupt;
 use crate::phone::{Identity, Which};

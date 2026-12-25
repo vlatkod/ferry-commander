@@ -9,12 +9,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use futures_executor::block_on;
-use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, rekey_virtual_object};
-use tether_core::{
+use ferry_core::{
     Abilities, ChangeError, DateTime, DeviceManager, DevicePath, EntryKind, Error, NameError,
     Session, StorageId, register_virtual_device, unregister_virtual_device,
 };
+use futures_executor::block_on;
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, rekey_virtual_object};
 
 /// Every file and folder below `root`, with the contents of the files.
 #[expect(clippy::unwrap_used, reason = "a failed setup should fail the test")]
@@ -128,7 +128,7 @@ fn changed(removed: &[&str], added: &[&str]) -> Vec<String> {
 #[test]
 fn creates_folders() {
     with_phone(
-        "tether-new",
+        "ferry-new",
         |_| {},
         async |phone| {
             let session = &phone.session;
@@ -161,7 +161,7 @@ fn creates_folders() {
 #[test]
 fn renames_without_overwriting() {
     with_phone(
-        "tether-rename",
+        "ferry-rename",
         |_| {},
         async |phone| {
             let session = &phone.session;
@@ -216,7 +216,7 @@ fn renames_without_overwriting() {
 #[test]
 fn moves_without_overwriting() {
     with_phone(
-        "tether-move",
+        "ferry-move",
         |_| {},
         async |phone| {
             let session = &phone.session;
@@ -269,7 +269,7 @@ fn moves_without_overwriting() {
 #[test]
 fn the_capital_sharp_s_does_not_hide_an_existing_file() {
     with_phone(
-        "tether-sharp-s",
+        "ferry-sharp-s",
         |_| {},
         async |phone| {
             let session = &phone.session;
@@ -294,7 +294,7 @@ fn the_capital_sharp_s_does_not_hide_an_existing_file() {
 #[test]
 fn deletes_files_and_folders() {
     with_phone(
-        "tether-delete",
+        "ferry-delete",
         |_| {},
         async |phone| {
             let session = &phone.session;
@@ -316,7 +316,7 @@ fn deletes_files_and_folders() {
 #[test]
 fn deletes_only_what_was_seen() {
     with_phone(
-        "tether-delete-seen",
+        "ferry-delete-seen",
         |_| {},
         async |phone| {
             let session = &phone.session;
@@ -353,7 +353,7 @@ fn deletes_only_what_was_seen() {
 #[test]
 fn a_storage_root_is_never_changed() {
     with_phone(
-        "tether-root",
+        "ferry-root",
         |_| {},
         async |phone| {
             let session = &phone.session;
@@ -371,7 +371,7 @@ fn a_storage_root_is_never_changed() {
 #[test]
 fn finds_items_again_after_the_phone_renumbered_them() {
     with_phone(
-        "tether-change-rekey",
+        "ferry-change-rekey",
         |_| {},
         async |phone| {
             let session = &phone.session;
@@ -379,7 +379,7 @@ fn finds_items_again_after_the_phone_renumbered_them() {
             let missing = session.delete(storage, &path("/A/none")).await;
             assert_eq!(missing, Err(Error::NotFound.into()));
             for name in ["A", "A/a.txt"] {
-                rekey_virtual_object("tether-change-rekey", Path::new(name)).unwrap();
+                rekey_virtual_object("ferry-change-rekey", Path::new(name)).unwrap();
             }
             session.delete(storage, &path("/A/a.txt")).await.unwrap();
             assert_eq!(phone.files(), changed(&["A/a.txt=a"], &[]));
@@ -393,7 +393,7 @@ fn a_folder_that_was_only_partly_deleted_is_reported() {
     use std::os::unix::fs::PermissionsExt;
 
     with_phone(
-        "tether-partly",
+        "ferry-partly",
         |_| {},
         async |phone| {
             // What is in a folder without write permission can't be removed.
@@ -414,7 +414,7 @@ fn a_folder_that_was_only_partly_deleted_is_reported() {
 #[test]
 fn a_read_only_storage_is_reported_and_left_alone() {
     let read_only = |config: &mut VirtualDeviceConfig| config.storages[0].read_only = true;
-    with_phone("tether-read-only", read_only, async |phone| {
+    with_phone("ferry-read-only", read_only, async |phone| {
         let session = &phone.session;
         let storage = phone.storage;
         let abilities = session.abilities(storage).await.unwrap();
@@ -442,7 +442,7 @@ fn a_read_only_storage_is_reported_and_left_alone() {
 #[test]
 fn a_phone_that_cannot_rename_says_so_first() {
     let no_rename = |config: &mut VirtualDeviceConfig| config.supports_rename = false;
-    with_phone("tether-no-rename", no_rename, async |phone| {
+    with_phone("ferry-no-rename", no_rename, async |phone| {
         let session = &phone.session;
         let storage = phone.storage;
         let abilities = session.abilities(storage).await.unwrap();

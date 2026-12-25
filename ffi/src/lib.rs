@@ -4,9 +4,9 @@
 
 //! The interface between the core and the Mac app, turned into Swift by UniFFI.
 //!
-//! This crate only translates. Everything it does is done by [`tether_core`], which
+//! This crate only translates. Everything it does is done by [`ferry_core`], which
 //! knows nothing about Swift or UniFFI. The app doesn't use the objects called
-//! `Core…` directly but through the types in `macos/Tether/Core/`.
+//! `Core…` directly but through the types in `macos/Ferry/Core/`.
 //!
 //! To add an operation, follow [`CoreSession::storages`] if it only reads, or
 //! [`CoreSession::rename`] if it changes something:

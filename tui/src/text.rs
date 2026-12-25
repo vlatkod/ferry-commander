@@ -4,7 +4,7 @@
 
 //! Safe, aligned text for the terminal.
 
-use tether_core::DateTime;
+use ferry_core::DateTime;
 use unicode_width::UnicodeWidthStr;
 
 /// Makes control characters and invisible ones visible.

@@ -1,6 +1,6 @@
 ## Name
 
-Tether Commander
+Ferry Commander
 
 ## Subtitle
 
@@ -16,7 +16,7 @@ Android スマートフォンと Mac の間で、写真、ビデオ、フォル�
 
 ## Description
 
-Tether Commander は、USB ケーブルで Android スマートフォンと Mac の間のファイルを転送します。スマートフォンを接続してロックを解除し、「ファイル転送」を選ぶと、Mac らしい操作のウインドウにフォルダが表示されます。
+Ferry Commander は、USB ケーブルで Android スマートフォンと Mac の間のファイルを転送します。スマートフォンを接続してロックを解除し、「ファイル転送」を選ぶと、Mac らしい操作のウインドウにフォルダが表示されます。
 
 ブラウズとコピー
 • スマートフォンのフォルダをリストまたはアイコンで表示し、コピーする前にファイルをプレビュー
@@ -43,4 +43,4 @@ Tether Commander は、USB ケーブルで Android スマートフォンと Mac 
 必要なもの
 「ファイル転送」（MTP）に対応した Android スマートフォンまたはタブレットと、データ転送ができる USB ケーブル。充電専用のケーブルもあります。スマートフォンを使用できるアプリは一度に 1 つだけなので、先に「写真」と「イメージキャプチャ」を終了してください。
 
-Android は Google LLC の商標です。Tether Commander は独立したプロジェクトであり、Google とは提携していません。
+Android は Google LLC の商標です。Ferry Commander は独立したプロジェクトであり、Google とは提携していません。

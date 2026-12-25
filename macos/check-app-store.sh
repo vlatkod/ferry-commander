@@ -5,7 +5,7 @@
 
 # Looks for "Fix Connection" in the App Store version.
 #
-#   macos/check-app-store.sh <App Store Tether.app> <Homebrew Tether.app>
+#   macos/check-app-store.sh <App Store Ferry.app> <Homebrew Ferry.app>
 #
 # This proves that the app has none of the names, texts and paths below, and doesn't link
 # the usual ways to end another process: signals, starting a tool such as killall, and
@@ -20,12 +20,12 @@ fail() {
   exit 1
 }
 
-[[ $# == 2 ]] || fail "usage: $0 <App Store Tether.app> <Homebrew Tether.app>"
+[[ $# == 2 ]] || fail "usage: $0 <App Store Ferry.app> <Homebrew Ferry.app>"
 app_store=$1
 homebrew=$2
 # The bash of macOS goes on after a failed [[ … ]], also with "set -e".
 for app in "$app_store" "$homebrew"; do
-  [[ -f $app/Contents/MacOS/Tether ]] || fail "there is no app at $app."
+  [[ -f $app/Contents/MacOS/Ferry ]] || fail "there is no app at $app."
 done
 
 # Whether a file in the app has this text. Names of functions and types are in there too.
@@ -38,7 +38,7 @@ contains() {
 
 # The functions and classes that the program takes from macOS, one per line.
 imports() {
-  nm -u "$1/Contents/MacOS/Tether" | sed 's/^ *//' | sort -u
+  nm -u "$1/Contents/MacOS/Ferry" | sed 's/^ *//' | sort -u
 }
 
 result=0

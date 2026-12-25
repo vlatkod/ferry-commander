@@ -35,16 +35,16 @@ pub(crate) use read::{Copied, MacItem, Original, is_same_date};
 
 /// The extended attribute of a temporary file that says what it is a copy of.
 #[cfg(target_vendor = "apple")]
-const RECORD: &str = "dev.tether.unfinished-copy";
+const RECORD: &str = "dev.ferry.unfinished-copy";
 /// Linux only allows names that start like this. The tests also run there.
 #[cfg(not(target_vendor = "apple"))]
-const RECORD: &str = "user.dev.tether.unfinished-copy";
+const RECORD: &str = "user.dev.ferry.unfinished-copy";
 
 /// The tags that the Finder shows, in the form in which it stores them.
 #[cfg(target_vendor = "apple")]
 const TAGS: &str = "com.apple.metadata:_kMDItemUserTags";
 #[cfg(not(target_vendor = "apple"))]
-const TAGS: &str = "user.dev.tether.tags";
+const TAGS: &str = "user.dev.ferry.tags";
 
 /// Far more than any real list of tags needs, in bytes.
 const MAX_TAGS: usize = 64 * 1024;
@@ -581,7 +581,7 @@ impl Source {
 }
 
 fn temporary_name(place: u64, number: u32) -> String {
-    format!(".tether-{place:016x}-{number}.partial")
+    format!(".ferry-{place:016x}-{number}.partial")
 }
 
 /// A copy that isn't complete yet, under a temporary name.

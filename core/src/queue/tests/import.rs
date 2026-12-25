@@ -60,7 +60,7 @@ impl World {
         }
     }
 
-    /// Imports with the `tether` command, which has the phone for itself meanwhile.
+    /// Imports with the `ferry` command, which has the phone for itself meanwhile.
     fn import_in_terminal(&self) -> Vec<ImportResult> {
         let session = block_on(self.manager.open(&id(0))).unwrap();
         let (history, stop) = (self.history(), Stop::new());
@@ -629,7 +629,7 @@ impl Run {
         if let Some(old) = old
             && !copies
                 .iter()
-                .any(|(path, copy)| !path.contains(".tether-") && *copy == old)
+                .any(|(path, copy)| !path.contains(".ferry-") && *copy == old)
         {
             self.expected.remove(&old);
         }
@@ -752,7 +752,7 @@ impl Run {
         let context = || format!("run {seed}: {:#?}", self.log);
         let phone = self.world.phone_files();
         let mac = self.world.mac_files();
-        let copies = mac.iter().filter(|(path, _)| !path.contains(".tether-"));
+        let copies = mac.iter().filter(|(path, _)| !path.contains(".ferry-"));
         let copies: Vec<_> = copies.map(|(_, contents)| contents).collect();
         for expected in &self.expected {
             let count = copies.iter().filter(|copy| **copy == expected).count();

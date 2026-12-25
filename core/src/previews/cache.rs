@@ -38,7 +38,7 @@ use crate::{DateTime, Session};
 const FOLDER: &str = "Previews.noindex";
 
 /// Has to change with everything that is saved. Entries with another one are not used.
-const FORMAT: &str = "tether-preview-1";
+const FORMAT: &str = "ferry-preview-1";
 
 /// More than an entry can have besides its bytes: MTP names have a limit.
 const MAX_HEADER: u64 = 256 * 1024;

@@ -7,8 +7,8 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
+use ferry_core::{DevicePath, EntryKind, Storage};
 use futures_executor::block_on;
-use tether_core::{DevicePath, EntryKind, Storage};
 
 use crate::catalogue::Q;
 use crate::code::Code;
@@ -610,7 +610,7 @@ fn kept_on_mac(kit: &Kit) -> Result<u64, End> {
 pub fn interrupted_push(kit: &mut Kit) -> Result<(), End> {
     kit.report.conclude(
         Q::UploadContinues,
-        Verdict::not_tested("Tether starts such a file again, so there is nothing to test"),
+        Verdict::not_tested("Ferry starts such a file again, so there is nothing to test"),
     );
     kit.check_space()?;
     let rounds = kit.plan.hand_rounds;
@@ -685,7 +685,7 @@ fn left_by_push(kit: &mut Kit) -> Result<(String, bool), End> {
             looks_complete = size != kit.plan.big;
             left.push(format!("{:.1} MB with the final name", megabytes(size)));
             kit.delete(BIG)?;
-        } else if entry.name.starts_with(".tether-") || entry.name.starts_with(".mtp-rs-") {
+        } else if entry.name.starts_with(".ferry-") || entry.name.starts_with(".mtp-rs-") {
             left.push(format!("{:.1} MB with a temporary name", megabytes(size)));
             kit.delete(&entry.name)?;
         }
@@ -1388,7 +1388,7 @@ fn change_files(
     let session = kit.connect()?;
     let [first, renamed, second, third] = CHANGES;
     for name in [first, second, third] {
-        std::fs::write(kit.work()?.join(name), "A test file of Tether\n")?;
+        std::fs::write(kit.work()?.join(name), "A test file of Ferry\n")?;
         kit.push_to(&session, storage.id, folder, name, &mut alone)?
             .result?;
         std::fs::remove_file(kit.work()?.join(name))?;
@@ -1396,7 +1396,7 @@ fn change_files(
     let moved = folder.child(MOVED)?;
     block_on(session.create_folder(storage.id, folder, MOVED))?;
 
-    let mut note = |change: Result<(), tether_core::ChangeError>, start: Instant| {
+    let mut note = |change: Result<(), ferry_core::ChangeError>, start: Instant| {
         times.push(start.elapsed());
         change
     };

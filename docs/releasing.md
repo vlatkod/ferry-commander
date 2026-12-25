@@ -4,8 +4,8 @@ One version tag releases all three downloads from the same commit:
 
 | Download | Goes to |
 |---|---|
-| Mac app, Homebrew version | `Tether-1.2.3.dmg` in the GitHub Release, and the cask `tether` in the tap |
-| Terminal app, with shell completions and manual pages | `tether-cli-1.2.3.zip` in the GitHub Release, and the formula `tether-cli` in the tap |
+| Mac app, Homebrew version | `Ferry-1.2.3.dmg` in the GitHub Release, and the cask `ferry` in the tap |
+| Terminal app, with shell completions and manual pages | `ferry-cli-1.2.3.zip` in the GitHub Release, and the formula `ferry-cli` in the tap |
 | Mac app, App Store version | App Store Connect. Submitting it for review is done by hand |
 
 Everything runs in [release.yml](../.github/workflows/release.yml), with the scripts in
@@ -45,9 +45,9 @@ The workflow checks the first two and stops if they are missing.
 
 ### 3. Homebrew tap
 
-1. Check that Homebrew's main list still has no cask `tether` and no formula `tether-cli`.
+1. Check that Homebrew's main list still has no cask `ferry` and no formula `ferry-cli`.
 2. Create the public repository `vlatkod/homebrew-tap` with a README, so that it has a
-   branch. The workflow creates `Casks/tether.rb` and `Formula/tether-cli.rb`.
+   branch. The workflow creates `Casks/ferry.rb` and `Formula/ferry-cli.rb`.
 
 ### 4. Apple
 
@@ -57,7 +57,7 @@ This needs a paid membership in the Apple Developer Program.
    on [developer.apple.com](https://developer.apple.com/account/resources/certificates):
    "Developer ID Application", "Apple Distribution" and "Mac Installer Distribution".
    Choose the G2 intermediary for the first if you are asked.
-2. **App ID** `io.github.vlatkod.tether`, under Identifiers. It needs no capabilities.
+2. **App ID** `io.github.vlatkod.ferry`, under Identifiers. It needs no capabilities.
 3. **Provisioning profile** of the kind "Mac App Store Connect", for this App ID and the
    "Apple Distribution" certificate.
 4. **App record** in App Store Connect: a new macOS app with this bundle identifier. The
@@ -110,7 +110,7 @@ versions keep working.
 
    ```sh
    git fetch origin
-   git tag -a v1.2.3 -m "Tether 1.2.3" origin/main
+   git tag -a v1.2.3 -m "Ferry 1.2.3" origin/main
    git push origin v1.2.3
    ```
 
@@ -130,7 +130,7 @@ versions keep working.
    is in its address:
 
    ```sh
-   gh run download 1234567890 --repo vlatkod/tether-commander --name symbols --dir symbols-1.2.3
+   gh run download 1234567890 --repo vlatkod/ferry-commander --name symbols --dir symbols-1.2.3
    ```
 
 For the first release, also turn on the commands in `site/config.js`.
@@ -162,8 +162,8 @@ that sets the version, and note phones, Android versions and Macs.
 - [ ] **Folder access** in both versions: allowed, removed, folder moved or deleted, drive
       away, and after a restart of the app.
 - [ ] **Terminal app:** in Terminal and in another terminal app, in tmux and over SSH.
-- [ ] **A clean Mac**, on which Tether never ran: download both files from a candidate with a
-      browser. The app opens after the usual question. `./tether --version` runs too. Do the
+- [ ] **A clean Mac**, on which Ferry never ran: download both files from a candidate with a
+      browser. The app opens after the usual question. `./ferry --version` runs too. Do the
       second while online: the proof of notarisation can't be attached to a plain program, so
       macOS asks Apple.
 - [ ] **The App Store version** connects a phone inside its sandbox.

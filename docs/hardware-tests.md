@@ -1,6 +1,6 @@
 # Hardware tests: results
 
-Some of Tether's plans depend on how real phones behave. These tests measure that.
+Some of Ferry's plans depend on how real phones behave. These tests measure that.
 [hardware-kit.md](hardware-kit.md) says how to run them. The tests come from
 [requirements.md](requirements.md#hardware-tests), which also says what happens if one
 fails.
@@ -66,8 +66,8 @@ button stops the service that does this, for all devices.
 If `adb` is running, quit Android Studio and similar apps, and end it with `killall adb`.
 
 1. **Without other apps.** Quit Photos and Image Capture. Unlock the phone, plug it in and
-   choose File transfer. Wait 15 seconds. If Tether connects, unplug the phone and try up to
-   five times. Note what Tether says when it doesn't connect.
+   choose File transfer. Wait 15 seconds. If Ferry connects, unplug the phone and try up to
+   five times. Note what Ferry says when it doesn't connect.
 2. **Compare.** If it says that the phone is in use, run this and note the names after
    `pid`. "macOS is using …" is right only if `ptpcamerad` holds the part called MTP:
 
@@ -76,14 +76,14 @@ If `adb` is running, quit Android Studio and similar apps, and end it with `kill
    ```
 
 3. **The button.** Run `pgrep -l ptpcamerad`, click "Fix Connection", and run it again at
-   once and after 10 seconds. Note whether Tether connects, how long it takes, and whether
+   once and after 10 seconds. Note whether Ferry connects, how long it takes, and whether
    there is a new number. Repeat this five times, unplugging the phone in between.
-4. **Afterwards.** Quit Tether. Open Image Capture, then Photos. Note whether each one
+4. **Afterwards.** Quit Ferry. Open Image Capture, then Photos. Note whether each one
    shows the phone, at once or after plugging it in again.
-5. **With Photos.** Open Photos, plug the phone in and open Tether. There must be no "Fix
-   Connection", only the advice to quit Photos. Quit it. Note whether Tether connects
+5. **With Photos.** Open Photos, plug the phone in and open Ferry. There must be no "Fix
+   Connection", only the advice to quit Photos. Quit it. Note whether Ferry connects
    by itself. Do the same with Image Capture.
-6. **With adb.** Turn on USB debugging and run `adb devices`, which starts `adb` again. Note whether Tether connects,
+6. **With adb.** Turn on USB debugging and run `adb devices`, which starts `adb` again. Note whether Ferry connects,
    and what it says if it doesn't.
 
 ## The tests
@@ -116,7 +116,7 @@ If `adb` is running, quit Android Studio and similar apps, and end it with `kill
 
 ### 2. When macOS or another app holds the phone (needs your hands)
 
-**Measures:** Which program takes the phone after it is plugged in, whether Tether notices, and whether the steps that Tether shows free it again.
+**Measures:** Which program takes the phone after it is plugged in, whether Ferry notices, and whether the steps that Ferry shows free it again.
 
 **How:** You plug the phone in with Photos and Image Capture closed, then with Photos open, then with Image Capture open. For 10 seconds the tool only looks at what macOS says about who uses the phone. Then it tries to connect once a second, up to 30 times. If the phone is still in use, you quit the other apps, and if that doesn't help, plug the phone in again. The tool never stops a program.
 
@@ -166,7 +166,7 @@ If `adb` is running, quit Android Studio and similar apps, and end it with `kill
 | Question | Passed | Failed | Not decided |
 |---|---|---|---|
 | Is there never a file that only looks complete, and does copying again work? | Every time | An incomplete file had its final name, or the second copy failed or was different | The copy was already complete when the phone was unplugged |
-| Can the copy go on where it stopped? | - | - | Always "not tested": Tether starts such a file again |
+| Can the copy go on where it stopped? | - | - | Always "not tested": Ferry starts such a file again |
 
 ### 6. Previews and folders during a copy
 
@@ -214,7 +214,7 @@ If `adb` is running, quit Android Studio and similar apps, and end it with `kill
 
 ### 9. Locking the phone during a copy (needs your hands)
 
-**Measures:** What Tether sees when the phone is locked during a copy, compared with unplugging it.
+**Measures:** What Ferry sees when the phone is locked during a copy, compared with unplugging it.
 
 **How:** You lock the phone while the 4.4 GB file is copied to the Mac, and unlock it 20 seconds later. A copy that is complete within 10 seconds of locking shows nothing and doesn't count. The tool notes whether the copy goes on, what the phone answers, and whether macOS still lists it. It compares this with what it saw when you unplugged the phone, in tests 4 and 5 or here.
 
@@ -238,7 +238,7 @@ If `adb` is running, quit Android Studio and similar apps, and end it with `kill
 | Would it play without waiting? | Every time | In more than half of the rounds a player would have had to wait | In some rounds, but not in more than half, or there were fewer than 3 |
 | Would it go on within 3 seconds after jumping ahead? | Every time | More than half took longer | There were fewer than 3 measurements, or they are on both sides of the limit |
 | Would it also start in time and play without waiting during a copy? (Not needed to pass) | Every time | In more than half of the rounds it wouldn't | In some rounds, but not in more than half, or there were fewer than 3 |
-| Does a real video play in Tether? | - | - | Always "not tested": the tool plays nothing |
+| Does a real video play in Ferry? | - | - | Always "not tested": the tool plays nothing |
 
 ### 11. Two apps and one phone
 

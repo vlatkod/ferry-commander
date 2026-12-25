@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const c = window.TETHER_SITE || {};
+  const c = window.FERRY_SITE || {};
   const all = s => Array.from(document.querySelectorAll(s));
   if (c.repo) all("[data-repo]").forEach(a => { a.href = c.repo + a.dataset.repo; });
 
@@ -17,7 +17,7 @@
 
   if (c.appStore || c.homebrew || c.terminal) {
     all("[data-status]").forEach(el => { el.hidden = true; });
-    all("[data-main]").forEach(a => { a.href = "#install"; a.textContent = "Get Tether"; });
+    all("[data-main]").forEach(a => { a.href = "#install"; a.textContent = "Get Ferry"; });
   }
 
   all(".copy").forEach(copy => copy.addEventListener("click", async () => {

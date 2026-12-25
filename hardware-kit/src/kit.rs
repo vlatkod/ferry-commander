@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use futures_executor::block_on;
-use tether_core::{
+use ferry_core::{
     DeviceManager, DevicePath, Entry, EntryKind, FileResult, MacFolder, OnConflict, Progress,
     PullRequest, PushRequest, PushResult, Session, Storage,
 };
+use futures_executor::block_on;
 
 use crate::catalogue::TESTS;
 use crate::code::Code;
@@ -674,7 +674,7 @@ impl Kit<'_> {
     pub fn push_to(
         &mut self,
         session: &Arc<Session>,
-        storage: tether_core::StorageId,
+        storage: ferry_core::StorageId,
         into: &DevicePath,
         name: &str,
         during: &mut During,
@@ -1011,7 +1011,7 @@ fn in_use_hint(holder: Option<&str>) -> String {
         ),
         Some(name) => format!("{} uses the phone. Quit it. {again}", printable(name)),
         None => format!(
-            "Something else uses the phone. Quit Tether, Photos, Image Capture and Android tools. {again}"
+            "Something else uses the phone. Quit Ferry, Photos, Image Capture and Android tools. {again}"
         ),
     }
 }
@@ -1044,7 +1044,7 @@ pub fn internal(session: &Arc<Session>) -> Result<Storage, End> {
 /// be missing.
 pub async fn list(
     session: &Arc<Session>,
-    storage: tether_core::StorageId,
+    storage: ferry_core::StorageId,
     path: &DevicePath,
 ) -> Result<Vec<Entry>, Code> {
     let mut listing = session.list(storage, path).await?;
@@ -1114,7 +1114,7 @@ struct Left {
 async fn folders_like(
     session: &Arc<Session>,
     is_wanted: impl Fn(&str) -> bool,
-) -> Result<Vec<(tether_core::StorageId, DevicePath, String)>, Code> {
+) -> Result<Vec<(ferry_core::StorageId, DevicePath, String)>, Code> {
     let top = DevicePath::new("/")?;
     let mut folders = Vec::new();
     for storage in session.storages().await? {
@@ -1246,8 +1246,8 @@ mod unit {
     fn paths_on_the_screen_do_not_name_the_person() {
         let home = std::env::home_dir().unwrap();
         assert_eq!(
-            short(&home.join("Tether Hardware Test")),
-            "~/Tether Hardware Test"
+            short(&home.join("Ferry Hardware Test")),
+            "~/Ferry Hardware Test"
         );
         assert_eq!(short(Path::new("/tmp/x")), "/tmp/x");
     }

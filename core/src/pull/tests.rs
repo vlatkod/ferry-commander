@@ -127,9 +127,7 @@ fn all_names(folder: &Path) -> (Vec<String>, Vec<String>) {
         names.push(name);
     }
     names.sort();
-    names
-        .into_iter()
-        .partition(|name| name.contains(".tether-"))
+    names.into_iter().partition(|name| name.contains(".ferry-"))
 }
 
 fn only(mut report: PullReport) -> FileResult {

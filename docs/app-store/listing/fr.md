@@ -1,6 +1,6 @@
 ## Name
 
-Tether Commander
+Ferry Commander
 
 ## Subtitle
 
@@ -16,7 +16,7 @@ transfert,usb,mtp,téléphone,photos,vidéo,importer,copier,fichiers,câble,doss
 
 ## Description
 
-Tether Commander transfère des fichiers entre votre téléphone Android et votre Mac par câble USB. Connectez le téléphone, déverrouillez-le et choisissez Transfert de fichiers : ses dossiers s’ouvrent dans une fenêtre qui fonctionne comme le reste de votre Mac.
+Ferry Commander transfère des fichiers entre votre téléphone Android et votre Mac par câble USB. Connectez le téléphone, déverrouillez-le et choisissez Transfert de fichiers : ses dossiers s’ouvrent dans une fenêtre qui fonctionne comme le reste de votre Mac.
 
 PARCOURIR ET COPIER
 • Affichez les dossiers du téléphone en liste ou en icônes, et prévisualisez un fichier avant de le copier
@@ -43,4 +43,4 @@ PRIVÉ ET GRATUIT
 CE QU’IL VOUS FAUT
 Un téléphone ou une tablette Android qui propose le transfert de fichiers (MTP), et un câble USB qui transmet les données. Certains câbles ne font que charger. Une seule app à la fois peut utiliser le téléphone : quittez d’abord Photos et Transfert d’images.
 
-Android est une marque de Google LLC. Tether Commander est un projet indépendant, sans lien avec Google.
+Android est une marque de Google LLC. Ferry Commander est un projet indépendant, sans lien avec Google.

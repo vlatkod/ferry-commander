@@ -116,7 +116,7 @@ impl DeviceWatch {
         let shared = Arc::<Shared>::default();
         let watch = Self(Arc::clone(&shared));
         thread::Builder::new()
-            .name("tether-watch".into())
+            .name("ferry-watch".into())
             .spawn(move || run(manager, wants, &shared))
             .map_err(|error| Error::Discovery {
                 detail: error.to_string(),

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use tether_core::{EntryKind, OperationId, TransferId};
+use ferry_core::{EntryKind, OperationId, TransferId};
 
 use super::*;
 

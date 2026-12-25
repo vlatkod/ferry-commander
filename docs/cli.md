@@ -1,18 +1,18 @@
 # Commands for scripts
 
-`tether` alone opens the full-screen interface. Press `?` there to see its keys. Without a
+`ferry` alone opens the full-screen interface. Press `?` there to see its keys. Without a
 terminal, it prints the help and exits with code 2.
 
-`tether` followed by a command does one job and exits. Results go to the standard
+`ferry` followed by a command does one job and exits. Results go to the standard
 output. Messages and errors go to the error output.
 
 | Command | Does |
 | --- | --- |
-| `tether devices` | Lists connected phones with a short ID, status, storages and free space |
-| `tether ls "Pixel 9 Pro:/Download"` | Lists a folder, newest first |
-| `tether pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures` | [Copies to the Mac](#copying) |
-| `tether push ~/Music/Album "Pixel 9 Pro:/Music"` | [Copies to the phone](#copying) |
-| `tether import --to ~/Pictures/Tether` | [Copies the photos and videos that haven't been imported yet](#importing) |
+| `ferry devices` | Lists connected phones with a short ID, status, storages and free space |
+| `ferry ls "Pixel 9 Pro:/Download"` | Lists a folder, newest first |
+| `ferry pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures` | [Copies to the Mac](#copying) |
+| `ferry push ~/Music/Album "Pixel 9 Pro:/Music"` | [Copies to the phone](#copying) |
+| `ferry import --to ~/Pictures/Ferry` | [Copies the photos and videos that haven't been imported yet](#importing) |
 
 All of them accept these options:
 
@@ -22,14 +22,14 @@ All of them accept these options:
 | `--wait` | Waits for a phone to be connected or unlocked. Without it, commands never wait. |
 
 The Homebrew formula also installs completions for zsh, bash and fish, and the manual pages
-(`man tether`, `man tether-pull`). They are made from the commands themselves and are in
+(`man ferry`, `man ferry-pull`). They are made from the commands themselves and are in
 [`tui/generated/`](../tui/generated). After changing a command, write them again:
 
 ```sh
-UPDATE_GENERATED=1 cargo test -p tether-cli --lib generated
+UPDATE_GENERATED=1 cargo test -p ferry-cli --lib generated
 ```
 
-`tether devices --wait` ends as soon as one phone is ready, and `tether import --wait`
+`ferry devices --wait` ends as soon as one phone is ready, and `ferry import --wait`
 waits for the phone that it imports from: the one named with `--phone`, or else the one
 that is connected. The other commands wait
 for the phone in the path, and leave other phones alone. None of them waits for another
@@ -41,20 +41,20 @@ phone is unplugged during a copy, they end.
 A phone path is the phone's name or ID, a colon and the full path:
 
 ```sh
-tether ls "Pixel 9 Pro:/Download"
-tether ls "4f2a:/Download"
+ferry ls "Pixel 9 Pro:/Download"
+ferry ls "4f2a:/Download"
 ```
 
 Without a storage name, the path is on the internal storage. For another storage,
-add its name, as shown by `tether devices`:
+add its name, as shown by `ferry devices`:
 
 ```sh
-tether ls "b81c/SD card:/Movies"
+ferry ls "b81c/SD card:/Movies"
 ```
 
 - Names must match exactly, including upper and lower case. An accented letter can be
   stored in two ways that look the same, so if a name isn't found, copy it from
-  `tether ls`.
+  `ferry ls`.
 - If two connected phones have the same name, the command stops and asks for the
   ID. An ID always wins over a name.
 - Folder names may contain `:`. The first `:/` after the name of a connected phone
@@ -64,8 +64,8 @@ tether ls "b81c/SD card:/Movies"
 ## Copying
 
 ```sh
-tether pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures
-tether push *.jpg "4f2a:/Pictures"
+ferry pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures
+ferry push *.jpg "4f2a:/Pictures"
 ```
 
 `pull` and `push` take one or more files and folders, and last the folder to copy them
@@ -103,12 +103,12 @@ file is not listed itself. For `pull`, it takes names in one
 folder for the same if a usual Mac disk does, such as `Straße` and `STRASSE`. A disk that
 tells them apart, such as a case-sensitive one, gets both.
 
-To keep the Mac awake during a long copy, use `caffeinate -i tether pull …`.
+To keep the Mac awake during a long copy, use `caffeinate -i ferry pull …`.
 
 ### Interruptions
 
 A file only gets its name when it is complete. Until then it has a hidden name that
-starts with `.tether-`. So whatever happens, no incomplete file looks complete.
+starts with `.ferry-`. So whatever happens, no incomplete file looks complete.
 
 After an interruption, run the same command again. It skips the files that are finished.
 A file that was cut off continues on the Mac, and starts from the beginning on the phone.
@@ -117,13 +117,13 @@ copied a second time, so name only what is missing.
 
 **Control-C** lets the phone finish its current request, which takes about two seconds,
 then cleans up. The exit code is 130. A second Control-C leaves at once. An unfinished
-copy may then stay on the phone, with a name that starts with `.tether-`. If that was in the
+copy may then stay on the phone, with a name that starts with `.ferry-`. If that was in the
 moment when `push` replaced a file, the complete old file may be left with a name like
-`photo.tether-old.jpg`. Some phones have to be unplugged before they answer again. A shell script goes on with its next command after code 130, so check for it:
+`photo.ferry-old.jpg`. Some phones have to be unplugged before they answer again. A shell script goes on with its next command after code 130, so check for it:
 
 ```sh
 for folder in DCIM Download; do
-  tether pull "4f2a:/$folder" ~/Phone || exit
+  ferry pull "4f2a:/$folder" ~/Phone || exit
 done
 ```
 
@@ -154,13 +154,13 @@ Failed files, the summary and the progress go to the error output. The progress 
 only in a terminal. The lines of a source are written when all of it is done, not one by
 one.
 
-If the reader of the output goes away, as in `tether pull … | head`, the copy goes on.
+If the reader of the output goes away, as in `ferry pull … | head`, the copy goes on.
 
 ## Importing
 
 ```sh
-tether import --to ~/Pictures/Tether
-tether import --to ~/Pictures/Tether --by-day --dry-run
+ferry import --to ~/Pictures/Ferry
+ferry import --to ~/Pictures/Ferry --by-day --dry-run
 ```
 
 `import` copies the photos and videos in the camera folder of the phone that weren't
@@ -170,7 +170,7 @@ ever deleted or changed on the phone, and no command does that.
 | Option | Does |
 | --- | --- |
 | `--to <Mac folder>` | Where the copies go. The folder must exist. Needed |
-| `--phone <name or ID>` | The phone to import from, as shown by `tether devices` |
+| `--phone <name or ID>` | The phone to import from, as shown by `ferry devices` |
 | `--by-day` | Makes a folder in it for each day, such as `2026-07-01` |
 | `--dry-run` | Says what would be copied, and the free space. Nothing is written, not even the history |
 
@@ -198,14 +198,14 @@ Lines, messages, [interruptions](#interruptions) and Control-C are like those of
 
 ### The import history
 
-The terminal app and the Homebrew version of Tether for Mac share one history, so a photo
+The terminal app and the Homebrew version of Ferry for Mac share one history, so a photo
 isn't offered twice. The App Store version keeps its own. It is the file
-`~/Library/Application Support/io.github.vlatkod.tether-import-history/imported.jsonl`.
+`~/Library/Application Support/io.github.vlatkod.ferry-import-history/imported.jsonl`.
 To forget all imports, delete that folder. The next import then copies everything again.
 
 If parts of the file are damaged, the command says so, and may copy some photos again. If
-a newer version of Tether has written something that this one can't understand, nothing is
-imported until `tether` is updated.
+a newer version of Ferry has written something that this one can't understand, nothing is
+imported until `ferry` is updated.
 
 ## Folder listings
 
@@ -228,7 +228,7 @@ removed. Ignore fields you don't know. Names and values stay in English.
 Characters that could control the terminal are written as `\u` escapes, so every
 name can be read back exactly.
 
-### `tether devices --json`
+### `ferry devices --json`
 
 One object for each phone:
 
@@ -246,7 +246,7 @@ One object for each phone:
 | `storages[].capacity` | Total size in bytes |
 | `storages[].free` | Free space in bytes |
 
-### `tether ls --json`
+### `ferry ls --json`
 
 One object for each file or folder:
 
@@ -261,7 +261,7 @@ One object for each file or folder:
 | `bytes` | Size in bytes, or `null` for a folder |
 | `modified` | Date in ISO 8601, or `null` if unknown. Most phones report their local time without a UTC offset. |
 
-### `tether pull --json` and `tether push --json`
+### `ferry pull --json` and `ferry push --json`
 
 One object for each file, also with `--dry-run`:
 
@@ -271,7 +271,7 @@ One object for each file, also with `--dry-run`:
 
 | Field | Meaning |
 | --- | --- |
-| `name` | Name of the original without the path, as in `tether ls` |
+| `name` | Name of the original without the path, as in `ferry ls` |
 | `type` | `file`, `folder`, `leftover` or `null` if nobody could look at it. More types may be added. A folder is only listed if something in it is missing |
 | `bytes` | Size in bytes, or `null` if it wasn't looked at. That includes skipped files, except in a dry run |
 | `source` | The original: a path on the phone without the name of the phone, or a path on the Mac as it was given. `null` for a `leftover` |
@@ -314,7 +314,7 @@ One object for each file, also with `--dry-run`:
 
 More results and reasons may be added within 1.x. Treat an unknown result as failed.
 
-### `tether import --json`
+### `ferry import --json`
 
 One object for each file, in the same form as for `pull`, also with `--dry-run`. `source`
 is the path on the phone, without the name of the storage. In a dry run, `target` is `null`
@@ -325,7 +325,7 @@ for `would_keep_both`. After an import, each file has one more field:
 | `remembered` | `true` if the file won't be offered again. `false` if it will be: it wasn't copied, the phone gives no date for it, or the history couldn't be written. Not there in a dry run, or for a folder |
 
 A folder that couldn't be read has a line with the type `folder`. The summary has the
-fields of [`pull`](#tether-pull---json-and-tether-push---json), and these:
+fields of [`pull`](#ferry-pull---json-and-ferry-push---json), and these:
 
 | Field | Meaning |
 | --- | --- |
@@ -363,7 +363,7 @@ place of what isn't text. Such a file is never copied.
 | 2 | Wrong command or option, a phone path that is invalid or matches several phones, or `import` with several phones connected and none or several of them meant |
 | 3 | No phone found, or not the one in the path, or it was unplugged |
 | 4 | Phone locked or not ready |
-| 5 | Phone in use by another app or another `tether` command |
+| 5 | Phone in use by another app or another `ferry` command |
 | 130 | Stopped with Control-C |
 
-`tether devices` succeeds if any phone is connected, even one that isn't ready.
+`ferry devices` succeeds if any phone is connected, even one that isn't ready.

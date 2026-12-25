@@ -11,12 +11,12 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use futures_executor::block_on;
-use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
-use tether_core::{
+use ferry_core::{
     DeviceManager, DevicePath, FileResult, MacFolder, OnConflict, Progress, PullError, PullReport,
     PullRequest, Session, Stop, StorageId, register_virtual_device, unregister_virtual_device,
 };
+use futures_executor::block_on;
+use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -97,8 +97,8 @@ fn hidden(folder: &Path) -> usize {
     entries
         .filter(|entry| {
             let name = entry.as_ref().unwrap().file_name();
-            // Also the attributes, which some disks keep in "._.tether-…".
-            name.to_string_lossy().contains(".tether-")
+            // Also the attributes, which some disks keep in "._.ferry-…".
+            name.to_string_lossy().contains(".ferry-")
         })
         .count()
 }
@@ -114,7 +114,7 @@ fn copies_folders_with_structure_contents_and_dates() {
     write(&camera.join("写真 😀/a:b.jpg"), b"photo", date());
     write(&camera.join("写真 😀/nothing"), b"", date());
 
-    let config = phone("tether-pull-folder", folder.path());
+    let config = phone("ferry-pull-folder", folder.path());
     with_phone(&config, async |session, storage| {
         let report = pull(&session, storage, "/DCIM/Camera", mac.path(), None).await;
         let report = report.unwrap();
@@ -154,9 +154,9 @@ fn a_stopped_copy_continues_and_the_phone_still_answers() {
     let whole_files_only = VirtualDeviceConfig {
         supports_partial_object: false,
         supports_partial_object_64: false,
-        ..phone("tether-pull-whole", folder.path())
+        ..phone("ferry-pull-whole", folder.path())
     };
-    for config in [phone("tether-pull-stop", folder.path()), whole_files_only] {
+    for config in [phone("ferry-pull-stop", folder.path()), whole_files_only] {
         with_phone(&config, async |session, storage| {
             let path = "/video.mp4";
             let report = pull(&session, storage, path, mac.path(), Some(1)).await;
@@ -191,7 +191,7 @@ fn a_file_over_4_gb_continues_after_4_gb() {
     original.write_all(b"end").unwrap();
     original.set_modified(date()).unwrap();
 
-    let config = phone("tether-pull-4gb", folder.path());
+    let config = phone("ferry-pull-4gb", folder.path());
     with_phone(&config, async |session, storage| {
         let stopped = pull(&session, storage, "/film.mp4", mac.path(), Some(1)).await;
         assert!(!stopped.unwrap().is_complete());
@@ -204,9 +204,9 @@ fn a_file_over_4_gb_continues_after_4_gb() {
         file.set_len(THERE).unwrap();
         let mut note = [0; 256];
         let attribute = if cfg!(target_vendor = "apple") {
-            "dev.tether.unfinished-copy"
+            "dev.ferry.unfinished-copy"
         } else {
-            "user.dev.tether.unfinished-copy"
+            "user.dev.ferry.unfinished-copy"
         };
         let len = rustix::fs::fgetxattr(&file, attribute, &mut note).unwrap();
         let note = String::from_utf8(note[..len].to_vec()).unwrap();
@@ -297,7 +297,7 @@ fn with_disk(format: &str, test: impl FnOnce(&Path)) {
     };
     let (image, mount) = (image.to_str().unwrap(), disk.to_str().unwrap());
     hdiutil(&[
-        "create", "-quiet", "-size", "40m", "-fs", format, "-volname", "Tether", image,
+        "create", "-quiet", "-size", "40m", "-fs", format, "-volname", "Ferry", image,
     ]);
     hdiutil(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount, image]);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&disk)));
@@ -325,7 +325,7 @@ fn copies_to_other_file_systems_and_to_a_disk_that_fills_up() {
         // There, "._pair" is where macOS keeps the attributes of "pair".
         let has_companions = ["ExFAT", "MS-DOS FAT32"].contains(&format);
         with_disk(format, |disk| {
-            let config = phone(&format!("tether-pull-{format}"), folder.path());
+            let config = phone(&format!("ferry-pull-{format}"), folder.path());
             with_phone(&config, async |session, storage| {
                 let stopped = pull(&session, storage, "/video.mp4", disk, Some(1)).await;
                 assert!(!stopped.unwrap().is_complete());

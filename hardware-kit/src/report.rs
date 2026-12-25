@@ -103,7 +103,7 @@ impl Report {
         } else {
             String::new()
         };
-        let _ = writeln!(out, "# Tether hardware test{mark}\n");
+        let _ = writeln!(out, "# Ferry hardware test{mark}\n");
         if self.ended_early {
             out.push_str("This run was ended early, so parts are missing.\n\n");
         }

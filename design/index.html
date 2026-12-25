@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tether Commander — macOS prototype</title>
+<title>Ferry Commander — macOS prototype</title>
 <style>
 /* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
    Put this @layer first; product CSS outside the layer wins ordinary layout rules.
@@ -648,7 +648,7 @@ dialog.player{ width: min(820px, calc(100vw - 32px)); margin-top: 48px; max-heig
 
 <!-- macOS menu bar -->
 <div class="menubar" role="menubar" aria-label="Menu bar">
-  <button class="mb-item mb-app" type="button" data-menu="app" aria-haspopup="menu" aria-expanded="false" data-i18n="app.name">Tether</button>
+  <button class="mb-item mb-app" type="button" data-menu="app" aria-haspopup="menu" aria-expanded="false" data-i18n="app.name">Ferry</button>
   <button class="mb-item" type="button" data-menu="file" aria-haspopup="menu" aria-expanded="false" data-i18n="menu.file">File</button>
   <button class="mb-item" type="button" data-menu="view" aria-haspopup="menu" aria-expanded="false" data-i18n="menu.view">View</button>
   <button class="mb-item" type="button" data-menu="go" aria-haspopup="menu" aria-expanded="false" data-i18n="menu.go">Go</button>
@@ -665,7 +665,7 @@ dialog.player{ width: min(820px, calc(100vw - 32px)); margin-top: 48px; max-heig
 
 <div class="desktop">
   <div class="closed" id="closed" hidden>
-    <img src="icon/tether-icon.svg" alt="">
+    <img src="icon/ferry-icon.svg" alt="">
     <p data-i18n="qt.closed"></p>
     <button class="btn lg" type="button" id="btnReopen" data-i18n="qt.open"></button>
   </div>
@@ -952,8 +952,8 @@ dialog.player{ width: min(820px, calc(100vw - 32px)); margin-top: 48px; max-heig
 <!-- About -->
 <dialog class="sheet" id="dlgAbout" aria-labelledby="abTitle">
   <div class="sheet-body" style="text-align:center">
-    <img class="about-logo" src="icon/tether-icon.svg" alt="">
-    <h2 id="abTitle">Tether Commander</h2>
+    <img class="about-logo" src="icon/ferry-icon.svg" alt="">
+    <h2 id="abTitle">Ferry Commander</h2>
     <p data-i18n="ab.version"></p>
     <p data-i18n="ab.body"></p>
     <p class="free-note" style="justify-content:center"><span data-i18n="st.free"></span></p>
@@ -968,7 +968,7 @@ dialog.player{ width: min(820px, calc(100vw - 32px)); margin-top: 48px; max-heig
   <div class="sheet-body">
     <p class="wl-step" id="wlStep"></p>
     <section class="wl-sec" data-wl="0">
-      <div class="wl-hero"><img class="about-logo" src="icon/tether-icon.svg" alt=""><h2 id="wlH0" data-i18n="wl.title"></h2><p data-i18n="wl.sub"></p></div>
+      <div class="wl-hero"><img class="about-logo" src="icon/ferry-icon.svg" alt=""><h2 id="wlH0" data-i18n="wl.title"></h2><p data-i18n="wl.sub"></p></div>
       <div class="field">
         <label for="wlLang" data-i18n="wl.lang"></label>
         <select id="wlLang"></select>

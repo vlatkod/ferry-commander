@@ -52,7 +52,7 @@ stay_awake() {
 }
 
 build() {
-  cargo build --locked --quiet --package tether-hardware-kit --target-dir target "$@" ||
+  cargo build --locked --quiet --package ferry-hardware-kit --target-dir target "$@" ||
     fail "the tool could not be built. See the messages above."
 }
 
@@ -65,14 +65,14 @@ package() {
   mkdir -p "$app/Contents/MacOS"
   # Not copied over the old one, because macOS remembers its signature.
   cp "$built" "$app/Contents/MacOS/new"
-  mv -f "$app/Contents/MacOS/new" "$app/Contents/MacOS/tether-hardware-kit"
+  mv -f "$app/Contents/MacOS/new" "$app/Contents/MacOS/ferry-hardware-kit"
   cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>tether-hardware-kit</string>
+	<string>ferry-hardware-kit</string>
 	<key>CFBundleIdentifier</key>
 	<string>$identifier</string>
 	<key>CFBundleName</key>
@@ -95,7 +95,7 @@ PLIST
   diff <(codesign --display --entitlements - --xml "$app" 2>/dev/null | plutil -convert json -r -o - -) \
     <(plutil -convert json -r -o - "$entitlements") >/dev/null ||
     fail "the sandboxed build doesn't have the permissions of the App Store version."
-  program="$root/$app/Contents/MacOS/tether-hardware-kit"
+  program="$root/$app/Contents/MacOS/ferry-hardware-kit"
 }
 
 # Runs the packaged tool, `$program`. macOS keeps the files of sandboxed apps where nobody
@@ -104,7 +104,7 @@ PLIST
 # If it could never use the phone, the sandbox can be the reason. `outside`, the build
 # without it, finds that out, and its report goes on top of the other one.
 run_sandboxed() {
-  local folder="$HOME/Tether Hardware Test" number=1 status=0 checked=
+  local folder="$HOME/Ferry Hardware Test" number=1 status=0 checked=
   mkdir -p "$folder"
   while [[ -e "$folder/report-sandboxed-$number.md" ]]; do number=$((number + 1)); done
   local name="report-sandboxed-$number.md"
@@ -112,7 +112,7 @@ run_sandboxed() {
   local new="$folder/.$name.new"
   # The tilde is only shown to people, so it isn't expanded.
   # shellcheck disable=SC2088
-  TETHER_KIT_COPY="~/Tether Hardware Test/$name" "$program" "$@" 3>"$new" || status=$?
+  FERRY_KIT_COPY="~/Ferry Hardware Test/$name" "$program" "$@" 3>"$new" || status=$?
   # 3 means that it never used the phone. From 101 on, it crashed or macOS ended it, except
   # for 130, which is Ctrl+C.
   if [[ $status == 3 ]] || ((status >= 101 && status != 130)); then
@@ -130,7 +130,7 @@ run_sandboxed() {
         fi
       } >"$new.2" && mv -f "$new.2" "$new"
       rm -f "$new.2"
-      echo "The result is on top of the report ~/Tether Hardware Test/$name"
+      echo "The result is on top of the report ~/Ferry Hardware Test/$name"
     fi
   fi
   if [[ -s $new ]]; then
@@ -146,7 +146,7 @@ run_sandboxed() {
 # report, and options for the build without the sandbox.
 check_stand_in() {
   local answer=$1 first=$2 expected=$3 report
-  outside=(scripts/without-usb.sh target/debug/tether-hardware-kit --virtual "${@:4}")
+  outside=(scripts/without-usb.sh target/debug/ferry-hardware-kit --virtual "${@:4}")
   program="$HOME/stand-in"
   cat >"$program" <<SCRIPT
 #!/bin/bash
@@ -155,9 +155,9 @@ if [[ \$1 == can-connect ]]; then echo "$answer"; exit; fi
 exit $first
 SCRIPT
   chmod +x "$program"
-  rm -rf "$HOME/Tether Hardware Test"
+  rm -rf "$HOME/Ferry Hardware Test"
   run_sandboxed --only 1 && [[ $first != 0 ]] && fail "the exit status was lost."
-  report=$(cat "$HOME/Tether Hardware Test/report-sandboxed-1.md") || fail "there is no report."
+  report=$(cat "$HOME/Ferry Hardware Test/report-sandboxed-1.md") || fail "there is no report."
   grep -qF "$expected" <<<"$report" || fail "\"$expected\" is not in this report: $report"
   [[ $first == 137 ]] || grep -q "^report of the run$" <<<"$report" || fail "the first report is gone."
   if [[ $first != 0 ]]; then
@@ -165,7 +165,7 @@ SCRIPT
   elif [[ $report != "report of the run" ]]; then
     fail "a report was changed without need."
   fi
-  [[ $(ls -A "$HOME/Tether Hardware Test") == report-sandboxed-1.md ]] || fail "something is left."
+  [[ $(ls -A "$HOME/Ferry Hardware Test") == report-sandboxed-1.md ]] || fail "something is left."
 }
 
 identifier=$(sed -n 's/^PRODUCT_BUNDLE_IDENTIFIER = //p' macos/Config/Shared.xcconfig).hardware-test
@@ -175,29 +175,29 @@ case $mode in
     shift
     announce
     build --release
-    package target/release/tether-hardware-kit "Tether Hardware Test" "$identifier"
+    package target/release/ferry-hardware-kit "Ferry Hardware Test" "$identifier"
     [[ " $*" == *" --only"* ]] || set -- --only 0,1,2,11 "$@"
     stay_awake
-    outside=(target/release/tether-hardware-kit)
+    outside=(target/release/ferry-hardware-kit)
     run_sandboxed "$@"
     ;;
   second-app)
-    if [[ ! -x target/release/tether-hardware-kit ]]; then
+    if [[ ! -x target/release/ferry-hardware-kit ]]; then
       announce >&2
       build --release
     fi
-    exec target/release/tether-hardware-kit second-app
+    exec target/release/ferry-hardware-kit second-app
     ;;
   check)
     build --features virtual-phone
     # This build has no code that looks at USB. To be sure, macOS ends it if it does. Only the
     # runs inside the App Sandbox have to do without that, because the two can't be combined.
-    report=$(scripts/without-usb.sh target/debug/tether-hardware-kit --virtual) || fail "the run failed: $report"
+    report=$(scripts/without-usb.sh target/debug/ferry-hardware-kit --virtual) || fail "the run failed: $report"
     echo "$report"
     grep -q '^Passed: .* Failed: 0,' <<<"$report" || fail "a test failed."
-    package target/debug/tether-hardware-kit "Tether Hardware Test Check" "$identifier-check"
+    package target/debug/ferry-hardware-kit "Ferry Hardware Test Check" "$identifier-check"
     copy=$(mktemp)
-    report=$(TETHER_KIT_COPY="the copy" "$program" --virtual --only 0,1 3>"$copy") ||
+    report=$(FERRY_KIT_COPY="the copy" "$program" --virtual --only 0,1 3>"$copy") ||
       fail "the sandboxed build failed: $report"
     echo "$report"
     grep -q '^| App Sandbox | on |$' "$copy" || fail "the report was not copied out of the sandbox."
@@ -227,6 +227,6 @@ case $mode in
     announce
     build --release
     stay_awake
-    exec target/release/tether-hardware-kit "$@"
+    exec target/release/ferry-hardware-kit "$@"
     ;;
 esac

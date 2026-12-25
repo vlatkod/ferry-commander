@@ -388,6 +388,72 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "ferry-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "clap_complete",
+ "clap_mangen",
+ "crossterm",
+ "ferry-core",
+ "futures-executor",
+ "jiff",
+ "mtp-rs",
+ "ratatui",
+ "rustix",
+ "serde",
+ "serde_json",
+ "signal-hook 0.4.6",
+ "tempfile",
+ "unicode-width",
+]
+
+[[package]]
+name = "ferry-core"
+version = "0.1.0"
+dependencies = [
+ "ferry-core",
+ "futures-executor",
+ "futures-util",
+ "jiff",
+ "mtp-rs",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "ferry-ffi"
+version = "0.1.0"
+dependencies = [
+ "ferry-core",
+ "futures-channel",
+ "futures-executor",
+ "futures-util",
+ "mtp-rs",
+ "tempfile",
+ "thiserror",
+ "uniffi",
+]
+
+[[package]]
+name = "ferry-hardware-kit"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ferry-core",
+ "futures-executor",
+ "mtp-rs",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1432,72 +1498,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
-]
-
-[[package]]
-name = "tether-cli"
-version = "0.1.0"
-dependencies = [
- "clap",
- "clap_complete",
- "clap_mangen",
- "crossterm",
- "futures-executor",
- "jiff",
- "mtp-rs",
- "ratatui",
- "rustix",
- "serde",
- "serde_json",
- "signal-hook 0.4.6",
- "tempfile",
- "tether-core",
- "unicode-width",
-]
-
-[[package]]
-name = "tether-core"
-version = "0.1.0"
-dependencies = [
- "futures-executor",
- "futures-util",
- "jiff",
- "mtp-rs",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "tether-core",
- "thiserror",
- "unicode-normalization",
-]
-
-[[package]]
-name = "tether-ffi"
-version = "0.1.0"
-dependencies = [
- "futures-channel",
- "futures-executor",
- "futures-util",
- "mtp-rs",
- "tempfile",
- "tether-core",
- "thiserror",
- "uniffi",
-]
-
-[[package]]
-name = "tether-hardware-kit"
-version = "0.1.0"
-dependencies = [
- "clap",
- "futures-executor",
- "mtp-rs",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "tether-core",
 ]
 
 [[package]]

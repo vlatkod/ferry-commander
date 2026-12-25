@@ -54,7 +54,7 @@ fi
 
 build() {
   local result=0
-  cargo rustc --locked --quiet --package tether-ffi --lib --crate-type staticlib \
+  cargo rustc --locked --quiet --package ferry-ffi --lib --crate-type staticlib \
     --target-dir target "$@" 9>&- || result=$?
   # Also after a mistake, because a part was compiled. Cargo has made the folder.
   [[ ! -d target ]] || echo "$MACOSX_DEPLOYMENT_TARGET" >"$made_for"
@@ -65,13 +65,13 @@ case $flavour in
   app)
     build --release --target aarch64-apple-darwin
     build --release --target x86_64-apple-darwin
-    libraries=(target/{aarch64,x86_64}-apple-darwin/release/libtether_ffi.a)
-    lib="$out/TetherCore.xcframework/macos-arm64_x86_64"
+    libraries=(target/{aarch64,x86_64}-apple-darwin/release/libferry_ffi.a)
+    lib="$out/FerryCore.xcframework/macos-arm64_x86_64"
     ;;
   tests)
     triple=$(rustc --version --verbose | sed -n 's/^host: //p')
     build --features virtual-phone --target "$triple"
-    libraries=("target/$triple/debug/libtether_ffi.a")
+    libraries=("target/$triple/debug/libferry_ffi.a")
     lib="$out/lib"
     ;;
   *)
@@ -97,14 +97,14 @@ fi
 
 new="$out.new"
 rm -rf "$new"
-mkdir -p "$new/Headers/TetherCoreFFI" "$out"
-cargo run --locked --quiet --package tether-ffi --features bindgen --bin uniffi-bindgen-swift \
+mkdir -p "$new/Headers/FerryCoreFFI" "$out"
+cargo run --locked --quiet --package ferry-ffi --features bindgen --bin uniffi-bindgen-swift \
   --target-dir target -- "${libraries[0]}" "$new" --config ffi/uniffi.toml \
   --swift-sources --headers --modulemap \
-  --module-name TetherCoreFFI --modulemap-filename module.modulemap 9>&- ||
+  --module-name FerryCoreFFI --modulemap-filename module.modulemap 9>&- ||
   fail "the Swift code for the core could not be generated. See the messages above."
 # In a folder of its own, so that it can't clash with another library's.
-mv "$new/TetherCoreFFI.h" "$new/module.modulemap" "$new/Headers/TetherCoreFFI/"
+mv "$new/FerryCoreFFI.h" "$new/module.modulemap" "$new/Headers/FerryCoreFFI/"
 
 rm -f "$out/state"
 # Xcode goes by the dates of files. If only the inside of the core changed, the old
@@ -112,13 +112,13 @@ rm -f "$out/state"
 if diff -r "$new/Headers" "$lib/Headers" >/dev/null 2>&1; then
   mv "$lib/Headers" "$new/unchanged"
 fi
-cmp -s "$new/TetherCore.swift" "$out/TetherCore.swift" || mv "$new/TetherCore.swift" "$out/"
+cmp -s "$new/FerryCore.swift" "$out/FerryCore.swift" || mv "$new/FerryCore.swift" "$out/"
 
 if [[ $flavour == app ]]; then
-  lipo -create "${libraries[@]}" -output "$new/libtether_ffi.a"
-  rm -rf "$out/TetherCore.xcframework"
-  xcodebuild -create-xcframework -library "$new/libtether_ffi.a" -headers "$new/Headers" \
-    -output "$out/TetherCore.xcframework" >/dev/null
+  lipo -create "${libraries[@]}" -output "$new/libferry_ffi.a"
+  rm -rf "$out/FerryCore.xcframework"
+  xcodebuild -create-xcframework -library "$new/libferry_ffi.a" -headers "$new/Headers" \
+    -output "$out/FerryCore.xcframework" >/dev/null
 else
   rm -rf "$lib"
   mkdir "$lib"

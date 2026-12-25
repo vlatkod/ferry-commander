@@ -37,7 +37,7 @@ WITHOUT_PLURAL = {
     "Items you dragged to the Finder will be canceled (%lld). The originals stay on the phone.",
     "The first one is “%@”. Your answer is for all %lld files.",
     "Unfinished transfers will be canceled (%lld). The originals stay where they are.",
-    "Unfinished transfers will stop (%lld). Tether saves the list and continues next time you open it.",
+    "Unfinished transfers will stop (%lld). Ferry saves the list and continues next time you open it.",
     "and %lld more",
 }
 
@@ -109,7 +109,7 @@ def problems(catalog):
 
 
 def main(paths):
-    paths = paths or sorted((Path(__file__).resolve().parent / "Tether").rglob("*.xcstrings"))
+    paths = paths or sorted((Path(__file__).resolve().parent / "Ferry").rglob("*.xcstrings"))
     if not paths:
         sys.exit("error: there are no String Catalogs.")
     count = 0

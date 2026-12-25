@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `tether ls`
+//! `ferry ls`
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tether_core::{DeviceManager, Entry, EntryKind};
+use ferry_core::{DeviceManager, Entry, EntryKind};
 
 use crate::failure::{FAILED, Failure};
 use crate::interrupt::Interrupt;

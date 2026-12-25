@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use tether_core::{DeviceId, DeviceManager, DevicePath, Session, Storage};
+use ferry_core::{DeviceId, DeviceManager, DevicePath, Session, Storage};
 
 use crate::failure::{FAILED, Failure, NO_PHONE, WRONG_USE};
 use crate::phone_path::{self, Phone, Problem};
@@ -108,7 +108,7 @@ impl Connector {
             _ => {
                 return Err(Failure::new(
                     WRONG_USE,
-                    "more than one phone is connected. Add --phone with the name or ID from `tether devices`.",
+                    "more than one phone is connected. Add --phone with the name or ID from `ferry devices`.",
                 ));
             }
         };
@@ -145,14 +145,14 @@ fn explain(problem: &Problem) -> Failure {
         Problem::NoSuchPhone(name) => Failure::new(
             NO_PHONE,
             format!(
-                "“{}” is not connected. Run `tether devices` to see the names and IDs.",
+                "“{}” is not connected. Run `ferry devices` to see the names and IDs.",
                 printable(name)
             ),
         ),
         Problem::SharedName(name) => Failure::new(
             WRONG_USE,
             format!(
-                "more than one connected phone is called “{}”. Use the ID from `tether devices` instead.",
+                "more than one connected phone is called “{}”. Use the ID from `ferry devices` instead.",
                 printable(name)
             ),
         ),

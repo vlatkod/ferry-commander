@@ -47,7 +47,7 @@ impl DeviceManager {
         panic!(
             "this build is for tests and never looks at USB. In a test, use \
              DeviceManager::for_virtual_phones(). To use a real phone, build the program without \
-             the tests, for example with `cargo run -p tether-cli`"
+             the tests, for example with `cargo run -p ferry-cli`"
         );
         #[cfg(not(feature = "stand-ins"))]
         Self::with_transport(Box::new(crate::usb::Usb::default()))

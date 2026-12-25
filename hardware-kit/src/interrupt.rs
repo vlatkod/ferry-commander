@@ -11,7 +11,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tether_core::Stop;
+use ferry_core::Stop;
 
 #[derive(Clone, Default)]
 pub struct Interrupt(Arc<Inner>);

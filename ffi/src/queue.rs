@@ -15,13 +15,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use futures_channel::oneshot;
-use futures_util::stream::{self, AbortHandle, Abortable, BoxStream};
-use futures_util::{StreamExt, lock};
-use tether_core::{
+use ferry_core::{
     DeviceManager, DeviceWatch, ImportHistory, OperationId, QuestionId, Queue, QueueApp,
     QueueError, QueueOptions, QueueSnapshot, TransferId,
 };
+use futures_channel::oneshot;
+use futures_util::stream::{self, AbortHandle, Abortable, BoxStream};
+use futures_util::{StreamExt, lock};
 
 use crate::error::DeviceError;
 use crate::import::Searches;
@@ -233,7 +233,7 @@ impl CoreQueue {
         let (commands, waiting) = mpsc::channel::<Command>();
         let worker = Arc::clone(&inner);
         thread::Builder::new()
-            .name("tether-queue-commands".into())
+            .name("ferry-queue-commands".into())
             .spawn(move || {
                 for command in waiting {
                     // A mistake in one must not disable all buttons.
@@ -379,7 +379,7 @@ impl CoreQueueUpdates {
     ///
     /// # Errors
     ///
-    /// Returns `Internal` if the queue stopped because of a mistake in Tether. Open it
+    /// Returns `Internal` if the queue stopped because of a mistake in Ferry. Open it
     /// again then.
     pub async fn next(&self) -> Result<Option<QueueChange>, DeviceError> {
         let change = self.changes.lock().await.next().await;

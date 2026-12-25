@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use tether_core::{
+use ferry_core::{
     DeviceId, DevicePath, NewOperation, OnConflict, OperationId, QuestionId, Route, Storage,
     TransferId, TransferOutcome, TransferState,
 };

@@ -17,13 +17,13 @@ use std::task::{Poll, Waker};
 use std::thread;
 use std::time::Duration;
 
-use tether_core::Stop;
+use ferry_core::Stop;
 
 use crate::failure::{Failure, STOPPED};
 
 const STOPPING: &str = "Stopping, as soon as the phone has finished its current request. Press Control-C again to leave at once.";
 
-const LEFT: &str = "Left at once. An unfinished copy may stay behind, with a name that starts with “.tether-”. If a file was being replaced on the phone, the old one may now have a name like “photo.tether-old.jpg”.";
+const LEFT: &str = "Left at once. An unfinished copy may stay behind, with a name that starts with “.ferry-”. If a file was being replaced on the phone, the old one may now have a name like “photo.ferry-old.jpg”.";
 
 /// How long the last message may take.
 const PATIENCE: Duration = Duration::from_millis(200);

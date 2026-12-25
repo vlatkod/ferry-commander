@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What `tether pull` and `tether push` say about each file.
+//! What `ferry pull` and `ferry push` say about each file.
 
+use ferry_core::SpaceNeeded;
 use serde::Serialize;
-use tether_core::SpaceNeeded;
 
 use crate::failure::{self, FAILED, Failure};
 use crate::reason::{End, Reason, no_space};

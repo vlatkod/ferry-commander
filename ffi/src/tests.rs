@@ -524,7 +524,7 @@ fn an_import_copies_what_was_counted_and_remembers_it() {
         assert!(phone.folder.join("outside.jpg").exists());
         assert!(
             mac.path()
-                .join("io.github.vlatkod.tether-import-history")
+                .join("io.github.vlatkod.ferry-import-history")
                 .exists()
         );
         let left = find().await.unwrap().summary();

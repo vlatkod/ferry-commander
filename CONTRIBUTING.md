@@ -1,6 +1,6 @@
-# Contributing to Tether
+# Contributing to Ferry
 
-Thank you for helping. Tether is at an early stage: see the
+Thank you for helping. Ferry is at an early stage: see the
 [README](README.md#what-works-today) for what works and
 [architecture.md](docs/architecture.md) for what is planned.
 
@@ -15,10 +15,10 @@ replacing or deleting needs a test that fails when the protection is broken.
 ## Ways to help
 
 - **Try your phone.** Run the [hardware tests](docs/hardware-kit.md), or send a
-  [device report](https://github.com/vlatkod/tether-commander/issues/new?template=device-report.yml).
+  [device report](https://github.com/vlatkod/ferry-commander/issues/new?template=device-report.yml).
   No programming needed.
 - **Fix or build something.** Look through the
-  [open issues](https://github.com/vlatkod/tether-commander/issues). Comment on
+  [open issues](https://github.com/vlatkod/ferry-commander/issues). Comment on
   one before you start, so two people don't do the same work. Open an issue
   before a large change.
 - **Report a security problem** privately, as described in
@@ -63,7 +63,7 @@ To try a single thing faster:
 
 ```sh
 cargo fmt                            # fixes the formatting
-cargo test --locked -p tether-core   # tests one part
+cargo test --locked -p ferry-core   # tests one part
 scripts/check.sh mac                 # only the Mac app
 ```
 
@@ -77,19 +77,19 @@ time.
 [core/tests/devices.rs](core/tests/devices.rs) shows how to set one up:
 
 ```sh
-cargo test --locked -p tether-core --test devices
+cargo test --locked -p ferry-core --test devices
 ```
 
 **The tests never touch a connected phone.** You can leave yours plugged in. In a build for
-tests, `tether-core` has the feature `stand-ins`. It brings the virtual device and takes out
+tests, `ferry-core` has the feature `stand-ins`. It brings the virtual device and takes out
 the code that looks at USB. Your test gets its phones from `register_virtual_device` in
-`tether_core` and its manager from `DeviceManager::for_virtual_phones()`. With
+`ferry_core` and its manager from `DeviceManager::for_virtual_phones()`. With
 `DeviceManager::new()` it fails. Don't call functions of `mtp-rs` that find or open devices:
 Clippy refuses them, and `scripts/check.sh` runs the Rust tests with
 [scripts/without-usb.sh](scripts/without-usb.sh), which ends a program that uses them.
 
-`cargo test` therefore leaves a `target/debug/tether` that only says that it is for tests. To try
-the real one, use `cargo run -p tether-cli`.
+`cargo test` therefore leaves a `target/debug/ferry` that only says that it is for tests. To try
+the real one, use `cargo run -p ferry-cli`.
 
 The virtual device cannot show how real phones connect, lock or how fast they
 are. If your change depends on that, mark the assumption in a comment and say in
@@ -106,14 +106,14 @@ It never looks at USB either. Without `check`, the script uses a real phone.
 
 ## The Mac app
 
-Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
-`Tether-Homebrew`, and run it. Xcode signs it for your Mac only.
+Open `macos/Ferry.xcodeproj`, choose the scheme `Ferry-AppStore` or
+`Ferry-Homebrew`, and run it. Xcode signs it for your Mac only.
 
-- **Files:** put app code in `macos/Tether/` and tests in `macos/TetherTests/`.
+- **Files:** put app code in `macos/Ferry/` and tests in `macos/FerryTests/`.
   Xcode picks up new files by itself, so `project.pbxproj` does not change.
 - **Build settings** belong in the `.xcconfig` files in `macos/Config/`, not in the
   project. If Xcode writes one into `project.pbxproj`, move it.
-- **The Rust core:** use the types in `macos/Tether/Core/`, and not the generated ones
+- **The Rust core:** use the types in `macos/Ferry/Core/`, and not the generated ones
   called `Core…`. The generated code is in `build/core/`. To see it, or to find out why
   it can't be built, run `macos/build-core.sh app`.
 - **The two versions:** code asks `Distribution.current` which one it is part of.
@@ -124,19 +124,19 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
   [requirements.md](docs/requirements.md) lists. Explain any addition in the pull
   request.
 - **Tests** use Swift Testing. They compile the app's files themselves instead of
-  starting the app, so no window opens. They therefore need no `import Tether`, and
-  can't use `TetherApp.swift`. `Bundle.main` is then Apple's test tool, not Tether:
+  starting the app, so no window opens. They therefore need no `import Ferry`, and
+  can't use `FerryApp.swift`. `Bundle.main` is then Apple's test tool, not Ferry:
   text and other resources looked up there are not found, and text silently falls
   back to its key. Pass `bundle: #bundle`, which is right in the app and in tests.
   Pass in a settings store too: `UserDefaults.standard` would keep values between
   test runs.
-- **Tests with a phone:** [CoreTests.swift](macos/TetherTests/CoreTests.swift) shows how
+- **Tests with a phone:** [CoreTests.swift](macos/FerryTests/CoreTests.swift) shows how
   to connect a virtual one. Only the tests have it. The app must build without it.
-  [StandInCore.swift](macos/TetherTests/StandInCore.swift) replaces the whole core, for
+  [StandInCore.swift](macos/FerryTests/StandInCore.swift) replaces the whole core, for
   states such as "locked" that the virtual one doesn't have.
 - **Text:** write English text in the code with `bundle: #bundle` and a `comment`
   for translators, as in `Text("Unlock the device.", bundle: #bundle, comment: "…")`.
-  Xcode adds it to `macos/Tether/Localizable.xcstrings` when it builds. If the catalog
+  Xcode adds it to `macos/Ferry/Localizable.xcstrings` when it builds. If the catalog
   is out of date, `scripts/check.sh` updates it and stops. Commit it and run it again.
   Texts of "Fix Connection" have [their own catalog](docs/architecture.md#fix-connection),
   which only `scripts/check.sh` keeps up to date.
@@ -152,7 +152,7 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
 `ffi/` turns the core into Swift with [UniFFI](https://mozilla.github.io/uniffi-rs/).
 The comment at the top of [ffi/src/lib.rs](ffi/src/lib.rs) says how to add something,
 and [architecture.md](docs/architecture.md#from-rust-to-swift) why it is built this way.
-Keep it small, and leave decisions to the core. `cargo test -p tether-ffi` tests it
+Keep it small, and leave decisions to the core. `cargo test -p ferry-ffi` tests it
 without Xcode.
 
 ## Code

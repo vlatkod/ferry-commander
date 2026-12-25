@@ -7,7 +7,7 @@
 use std::io::Write;
 use std::time::Instant;
 
-use tether_core::Progress;
+use ferry_core::Progress;
 
 use crate::text;
 

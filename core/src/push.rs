@@ -7,7 +7,7 @@
 //! A file is sent under a temporary name. Once the device confirms its size, it is
 //! renamed. MTP can't replace a file in one step, so to replace one:
 //!
-//! 1. The old file gets another name, such as `photo.tether-old.jpg`.
+//! 1. The old file gets another name, such as `photo.ferry-old.jpg`.
 //! 2. The new file gets the final name, and the device is asked about it again.
 //! 3. The old file is deleted.
 //!
@@ -1099,27 +1099,27 @@ fn check_stop(stop: &Stop) -> Result<(), PushError> {
 fn temporary_name() -> String {
     // The standard library's only source of random numbers.
     let number = RandomState::new().hash_one(std::process::id());
-    format!(".tether-{number:016x}.partial")
+    format!(".ferry-{number:016x}.partial")
 }
 
 /// Whether a name is a temporary one, from a copy in either direction.
 fn is_temporary(name: &str) -> bool {
-    name.starts_with(".tether-") && name.ends_with(".partial")
+    name.starts_with(".ferry-") && name.ends_with(".partial")
 }
 
 /// What a replaced file is called until it is deleted. It keeps its extension, so
 /// that it can still be opened, and isn't hidden, so that it can be found.
 fn old_name(name: &str, number: u32) -> String {
     let suffix = match number {
-        1 => ".tether-old".into(),
-        number => format!(".tether-old-{number}"),
+        1 => ".ferry-old".into(),
+        number => format!(".ferry-old-{number}"),
     };
     with_suffix(name, &suffix, MAX_NAME)
 }
 
 /// The name that a file had before it got this [`old_name`]. `None` if that isn't certain.
 fn name_before(aside: &str) -> Option<String> {
-    let (start, rest) = aside.rsplit_once(".tether-old")?;
+    let (start, rest) = aside.rsplit_once(".ferry-old")?;
     let digits = rest.strip_prefix('-').map_or("", |rest| {
         let end = rest.find(|c: char| !c.is_ascii_digit());
         &rest[..end.unwrap_or(rest.len())]
@@ -1140,7 +1140,7 @@ fn recognise(name: &str) -> Option<LeftoverKind> {
         return Some(LeftoverKind::Incomplete);
     }
     let is_old = name.split('.').skip(1).any(|part| {
-        part.strip_prefix("tether-old").is_some_and(|rest| {
+        part.strip_prefix("ferry-old").is_some_and(|rest| {
             rest.is_empty()
                 || rest
                     .strip_prefix('-')

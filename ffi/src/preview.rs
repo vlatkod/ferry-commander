@@ -9,9 +9,9 @@
 
 use std::sync::Arc;
 
+use ferry_core::Previews;
 use futures_util::lock;
 use futures_util::stream::Abortable;
-use tether_core::Previews;
 
 use crate::error::{Detail, DeviceError, detail};
 use crate::requests::{DropElsewhere, Requests};
@@ -83,7 +83,7 @@ impl CorePreviews {
 /// Somebody waits for a preview, until this is cancelled or released.
 #[derive(uniffi::Object)]
 pub struct CorePreviewRequest {
-    request: DropElsewhere<tether_core::PreviewRequest>,
+    request: DropElsewhere<ferry_core::PreviewRequest>,
     /// The revision that was returned last. Locked while someone waits.
     last: lock::Mutex<u64>,
 }
@@ -121,7 +121,7 @@ pub struct PreviewSource {
     pub modified: Option<DeviceDate>,
 }
 
-impl From<PreviewSource> for tether_core::PreviewSource {
+impl From<PreviewSource> for ferry_core::PreviewSource {
     fn from(file: PreviewSource) -> Self {
         Self {
             storage: file.storage.0,
@@ -135,7 +135,7 @@ impl From<PreviewSource> for tether_core::PreviewSource {
 /// A file on a phone that a player reads in any order. What was read is kept until it is
 /// closed.
 #[derive(uniffi::Object)]
-pub struct CoreMediaStream(DropElsewhere<tether_core::MediaStream>);
+pub struct CoreMediaStream(DropElsewhere<ferry_core::MediaStream>);
 
 #[uniffi::export]
 impl CoreMediaStream {
@@ -188,12 +188,12 @@ pub enum StreamError {
     },
 }
 
-impl From<tether_core::StreamError> for StreamError {
-    fn from(error: tether_core::StreamError) -> Self {
+impl From<ferry_core::StreamError> for StreamError {
+    fn from(error: ferry_core::StreamError) -> Self {
         match error {
-            tether_core::StreamError::WholeFilesOnly => Self::WholeFilesOnly,
-            tether_core::StreamError::Closed => Self::Closed,
-            tether_core::StreamError::Failed(reason) => Self::Failed {
+            ferry_core::StreamError::WholeFilesOnly => Self::WholeFilesOnly,
+            ferry_core::StreamError::Closed => Self::Closed,
+            ferry_core::StreamError::Failed(reason) => Self::Failed {
                 reason: reason.into(),
             },
         }
@@ -257,7 +257,7 @@ impl std::fmt::Debug for PreviewContent {
 
 /// A copy of a file in the cache. Once this is released, the copy can be removed at any time.
 #[derive(uniffi::Object)]
-pub struct PreviewFile(Arc<tether_core::PreviewFile>);
+pub struct PreviewFile(Arc<ferry_core::PreviewFile>);
 
 #[uniffi::export]
 impl PreviewFile {
@@ -325,11 +325,11 @@ pub enum PreviewError {
         /// What the system said.
         detail: Arc<Detail>,
     },
-    /// A mistake in Tether itself.
+    /// A mistake in Ferry itself.
     Internal,
 }
 
-impl From<PreviewWanted> for tether_core::Wanted {
+impl From<PreviewWanted> for ferry_core::Wanted {
     fn from(wanted: PreviewWanted) -> Self {
         match wanted {
             PreviewWanted::Thumbnail => Self::Thumbnail,
@@ -339,9 +339,9 @@ impl From<PreviewWanted> for tether_core::Wanted {
     }
 }
 
-impl From<tether_core::PreviewSnapshot> for PreviewSnapshot {
-    fn from(snapshot: tether_core::PreviewSnapshot) -> Self {
-        use tether_core::{Preview as Shown, PreviewLack as Lack, PreviewState as State};
+impl From<ferry_core::PreviewSnapshot> for PreviewSnapshot {
+    fn from(snapshot: ferry_core::PreviewSnapshot) -> Self {
+        use ferry_core::{Preview as Shown, PreviewLack as Lack, PreviewState as State};
 
         Self {
             preview: snapshot.preview.map(|preview| match preview {
@@ -374,9 +374,9 @@ impl From<tether_core::PreviewSnapshot> for PreviewSnapshot {
     }
 }
 
-impl From<tether_core::PreviewError> for PreviewError {
-    fn from(error: tether_core::PreviewError) -> Self {
-        use tether_core::PreviewError as Problem;
+impl From<ferry_core::PreviewError> for PreviewError {
+    fn from(error: ferry_core::PreviewError) -> Self {
+        use ferry_core::PreviewError as Problem;
 
         match error {
             Problem::Device(reason) => Self::Device {

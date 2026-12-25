@@ -5,7 +5,7 @@
 //! Measures what previews cost a copy. It takes a minute, so it only runs when asked:
 //!
 //! ```sh
-//! cargo test -p tether-core --lib measure -- --ignored --nocapture
+//! cargo test -p ferry-core --lib measure -- --ignored --nocapture
 //! ```
 //!
 //! The phone here is one that answers as fast as a real one over USB 2, by rough numbers from

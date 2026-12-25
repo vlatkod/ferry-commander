@@ -11,11 +11,11 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MPL-2.0"
-repository = "https://github.com/vlatkod/tether-commander"
+repository = "https://github.com/vlatkod/ferry-commander"
 publish = false
 
 [workspace.dependencies]
-tether-core = { path = "core" }
+ferry-core = { path = "core" }
 
 # Exact on purpose: its interface changes between releases, so every upgrade is
 # a deliberate change that gets tested on real phones.
