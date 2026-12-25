@@ -16,6 +16,7 @@ mod release;
 mod words;
 
 use std::io::{self, IsTerminal, Read, Write};
+use std::mem::ManuallyDrop;
 use std::os::unix::net::UnixStream;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -120,12 +121,16 @@ pub fn run(
 }
 
 /// The terminal as a screen. It is as before when this is dropped (TUI-9).
-struct Screen(Terminal<CrosstermBackend<io::Stdout>>);
+///
+/// The inner one is never dropped, because it would print an error if the window is gone.
+struct Screen(ManuallyDrop<Terminal<CrosstermBackend<io::Stdout>>>);
 
 impl Screen {
     fn open() -> io::Result<Self> {
         // First, so that it is dropped whatever fails after it.
-        let screen = Self(Terminal::new(CrosstermBackend::new(io::stdout()))?);
+        let screen = Self(ManuallyDrop::new(Terminal::new(CrosstermBackend::new(
+            io::stdout(),
+        ))?));
         enable_raw_mode()?;
         // `Terminal::clear` would ask where the cursor is, and not every terminal answers.
         crossterm::execute!(
