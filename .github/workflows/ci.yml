@@ -166,6 +166,8 @@ jobs:
         run: |
           macos/sync-text.sh
           git diff --exit-code -- '*.xcstrings'
+      - name: Check that every text is translated
+        run: python3 -I macos/check-translations.py
       - name: Build both versions of the Mac app as released
         run: |
           for version in AppStore Homebrew; do

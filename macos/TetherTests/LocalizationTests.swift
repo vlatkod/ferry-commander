@@ -27,4 +27,20 @@ struct LocalizationTests {
         #expect(PaneModel.Notice.unreadable(1).text(locale: english) == "1 item couldn’t be read and is missing here.")
         #expect(PaneModel.Notice.unreadable(2).text(locale: english) == "2 items couldn’t be read and are missing here.")
     }
+
+    @Test("The app has all its languages, and each one is used (LOC-2)", arguments: ["ar", "de", "es", "fr", "ja", "pt-BR", "zh-Hans"])
+    @MainActor
+    func languages(code: String) throws {
+        let app = Bundle(for: BrowserModel.self)
+        let folder = try #require(app.url(forResource: code, withExtension: "lproj"))
+        let bundle = try #require(Bundle(url: folder))
+        for key in ["Transfers", "This folder is empty"] {
+            #expect(bundle.localizedString(forKey: key, value: nil, table: nil) != key)
+        }
+    }
+
+    @Test("A path stays in its order inside Arabic text (LOC-4)")
+    func paths() {
+        #expect(SafeText.path("/DCIM/Camera") == "\u{2066}/DCIM/Camera\u{2069}")
+    }
 }

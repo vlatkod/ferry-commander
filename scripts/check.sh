@@ -120,6 +120,7 @@ check_mac() {
   app test -scheme Tether-Homebrew -destination "platform=macOS,arch=$(uname -m)"
 
   step "Text for translators"
+  python3 -I macos/check-translations.py
   local before
   before=$(catalogs)
   macos/sync-text.sh

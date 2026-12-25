@@ -29,6 +29,11 @@ enum SafeText {
         "\u{2068}\(shown(text))\u{2069}"
     }
 
+    /// A path. In Arabic, the slash at its start would move to the other end.
+    static func path(_ text: String) -> String {
+        "\u{2066}\(shown(text))\u{2069}"
+    }
+
     private static func replacement(for scalar: Unicode.Scalar) -> Unicode.Scalar? {
         switch scalar.value {
         case 0...0x1F: Unicode.Scalar(0x2400 + scalar.value)

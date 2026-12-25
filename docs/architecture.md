@@ -438,6 +438,17 @@ item. The main window opens when a phone appears that wasn't there before. The u
 this off in System Settings too, so the settings always show what macOS says. `LoginItem` stands
 in for it in tests, which must never change the login items of whoever runs them.
 
+### Languages
+
+The translations are in the String Catalogs. `macos/check-translations.py` fails if one is missing
+or has other variables or plural forms than it needs. So a change of a text needs all languages
+at once. Whether a translation is good, only a native speaker can say, and none has looked yet.
+
+Names inside a sentence go through `SafeText.quoted`, and paths through `SafeText.path`. Both keep
+them in one piece in Arabic. An Arabic text that starts with a Latin word or a variable needs an
+invisible right-to-left mark (U+200F) before it, or the whole line runs the wrong way. Everything else mirrors by itself, as long as views say "leading" and
+"trailing" instead of left and right.
+
 ### Changing files in the Mac app
 
 `FileChanges` in `macos/Tether/Changes/` makes folders, renames and deletes, one dialog at a time.

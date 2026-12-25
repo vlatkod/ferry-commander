@@ -33,7 +33,7 @@ struct SettingsView: View {
                     Text("Import destination", bundle: #bundle, comment: "Setting: the folder for imported photos.")
                     // Two folders can have the same name. Below, the list says if one can't be used.
                     if let folder = access.folders.first(where: { $0.id == preferences.importFolder }) {
-                        Text(verbatim: SafeText.shown(folder.path))
+                        Text(verbatim: SafeText.path(folder.path))
                     }
                 }
                 Picker(selection: $preferences.onTaken) {
