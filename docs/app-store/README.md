@@ -13,7 +13,7 @@ Drafts for App Store Connect. Nothing here has been submitted.
 ## Before submitting
 
 - [ ] The name is decided. "Tether Commander" is a placeholder until then. The name is in every
-      file here.
+      file here. The app on the Mac is called "Tether", and guideline 2.3.8 asks for similar names.
 - [ ] Every sentence is true for the submitted version. The hardware checklist in
       [releasing.md](../releasing.md#hardware-checklist) is done.
 - [ ] Native speakers have read the translations. They were written together with the
@@ -42,7 +42,21 @@ The files are named after the languages of the app. In App Store Connect, `en` i
 
 ## Other companies' names
 
-Apple's guideline 2.3.10 allows names of other mobile platforms only when the app really works
-with them. Tether does, and says so in the review notes. So "Android" is in the subtitle and the
-description, but no logo or picture of Android is used. The keywords contain no names of other
-apps or companies (guideline 2.3.7).
+Apple's guideline 2.3.10 forbids names of other mobile platforms in the listing "unless there is
+specific, approved interactive functionality". Tether exchanges files with Android phones, and the
+review notes say so, but **Apple can still refuse the word**. The subtitle is the riskiest place.
+If that happens, use these instead:
+
+| Language | Subtitle without "Android" |
+|---|---|
+| `en` | Phone files on your Mac |
+| `de` | Handy-Dateien auf dem Mac |
+| `es` | Archivos del móvil en tu Mac |
+| `fr` | Fichiers mobiles sur votre Mac |
+| `pt-BR` | Arquivos do celular no Mac |
+| `ja` | スマホのファイルを Mac で |
+| `zh-Hans` | 在 Mac 上管理手机文件 |
+| `ar` | ملفات الهاتف على الـ Mac |
+
+No logo or picture of Android is used, and the keywords contain no names of other platforms, apps
+or companies (guideline 2.3.7).

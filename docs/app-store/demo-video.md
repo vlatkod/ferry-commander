@@ -11,12 +11,13 @@ numbers or notifications should be visible, on the phone or on the Mac.
 
 | | Show | Say or caption |
 |---|---|---|
+| 0 | Not in the video: choose the folder with the test files in Tether, so that no dialog interrupts step 5 | |
 | 1 | Start the app without a phone | The app explains how to connect |
 | 2 | Plug in the phone, unlock it, choose File transfer | The phone appears by itself |
 | 3 | Open the camera folder, select a photo, press Space | Preview |
 | 4 | Drag a photo to the Finder | Copy to the Mac |
 | 5 | Drag a file from the Finder to a folder on the phone. Open it on the phone | Copy to the phone |
-| 6 | Copy a large video, unplug the cable, plug it in again | The copy waits and continues |
+| 6 | Copy a large video from the phone to the Mac, unplug the cable, plug it in again | The copy waits and continues |
 | 7 | Import photos and videos, with deleting off | Import. Nothing is removed from the phone |
 | 8 | Play a video from the phone | It plays without being copied first |
 | 9 | Eject the phone | |
@@ -31,8 +32,9 @@ Apple takes 1 to 10 for each language, as PNG or JPEG without transparency, in 1
 
 The first three matter most, because they can be seen without scrolling:
 
-1. A phone's camera folder as icons, with the inspector
-2. Two panes, with the phone on one side and the Mac on the other
+1. Two panes, with the phone on one side and the Mac on the other
+2. A phone's camera folder as a list, with a photo in the inspector. The icon view shows only the
+   kind of each file, not a small picture of it
 3. The transfers with one running copy
 4. Importing photos and videos
 5. A video from the phone, playing

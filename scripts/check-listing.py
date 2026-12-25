@@ -42,20 +42,22 @@ def check_listing(name, text):
     for word in words:
         if word != word.strip() or len(word) < 3:
             yield f"{name}: the keyword “{word}” is too short or has spaces around it"
+    if re.search("[，、،;]", fields["Keywords"]):
+        yield f"{name}: keywords are separated by a plain comma"
     if len(set(words)) != len(words):
         yield f"{name}: a keyword is there twice"
 
 
 def main():
     problems = []
-    catalog = json.loads((ROOT / "macos/Tether/Localizable.xcstrings").read_text())
+    catalog = json.loads((ROOT / "macos/Tether/Localizable.xcstrings").read_text(encoding="utf-8"))
     wanted = {"en"}.union(*(entry.get("localizations", {}) for entry in catalog["strings"].values()))
     files = {path.stem: path for path in (FOLDER / "listing").glob("*.md")}
     if set(files) != wanted:
         problems.append(f"the languages of the app and the listing differ: {', '.join(sorted(set(files) ^ wanted))}")
     for name, path in sorted(files.items()):
-        problems += check_listing(name, path.read_text())
-    _, line, notes = (FOLDER / "review-notes.md").read_text().partition("\n---\n")
+        problems += check_listing(name, path.read_text(encoding="utf-8"))
+    _, line, notes = (FOLDER / "review-notes.md").read_text(encoding="utf-8").partition("\n---\n")
     size = len(notes.strip().encode())
     if not line or not size or size > NOTES:
         problems.append(f"review-notes.md: the notes have {size} bytes, 1 to {NOTES} are allowed")

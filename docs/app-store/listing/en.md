@@ -12,21 +12,21 @@ Copy photos, videos and folders between your Android phone and your Mac over a U
 
 ## Keywords
 
-transfer,usb,mtp,phone,photos,video,import,copy,backup,files,manager,cable,sync,folder,dual pane
+transfer,usb,mtp,phone,photos,video,import,copy,files,manager,cable,folder,browser,dual pane
 
 ## Description
 
 Tether Commander moves files between your Android phone and your Mac over a USB cable. Connect the phone, unlock it, choose File transfer, and its folders open in a window that works like the rest of your Mac.
 
 BROWSE AND COPY
-• See the phone's folders as a list or as icons, with previews
+• See the phone's folders as a list or as icons, and preview a file before you copy it
 • Drag files and folders to and from the Finder
 • Show two panes next to each other, with the phone on one side and the Mac on the other
 • Rename and delete files, and create folders
 • Play supported videos from the phone without copying them first
 
 IMPORT PHOTOS AND VIDEOS
-• Find the photos and videos you haven't imported yet
+• Find the photos and videos in the camera folder that you haven't imported yet
 • Sort them into one folder per day if you like
 • Delete them from the phone after the import only if you turn that on
 

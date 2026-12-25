@@ -12,21 +12,21 @@ Copiez photos, vidéos et dossiers entre votre téléphone Android et votre Mac 
 
 ## Keywords
 
-transfert,usb,mtp,téléphone,photos,vidéo,importer,copier,sauvegarde,fichiers,câble,dossier
+transfert,usb,mtp,téléphone,photos,vidéo,importer,copier,fichiers,câble,dossier
 
 ## Description
 
 Tether Commander transfère des fichiers entre votre téléphone Android et votre Mac par câble USB. Connectez le téléphone, déverrouillez-le et choisissez Transfert de fichiers : ses dossiers s’ouvrent dans une fenêtre qui fonctionne comme le reste de votre Mac.
 
 PARCOURIR ET COPIER
-• Affichez les dossiers du téléphone en liste ou en icônes, avec des aperçus
+• Affichez les dossiers du téléphone en liste ou en icônes, et prévisualisez un fichier avant de le copier
 • Faites glisser des fichiers et des dossiers vers le Finder et depuis le Finder
 • Affichez deux volets côte à côte, le téléphone d’un côté et le Mac de l’autre
 • Renommez et supprimez des fichiers, créez des dossiers
 • Lisez les vidéos compatibles depuis le téléphone sans les copier d’abord
 
 IMPORTER DES PHOTOS ET VIDÉOS
-• Retrouvez les photos et vidéos que vous n’avez pas encore importées
+• Retrouvez les photos et vidéos du dossier de l’appareil photo que vous n’avez pas encore importées
 • Classez-les dans un dossier par jour si vous le souhaitez
 • Supprimez-les du téléphone après l’importation uniquement si vous activez cette option
 
