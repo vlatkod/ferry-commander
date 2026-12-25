@@ -22,6 +22,7 @@ final class BrowsePreferences {
         }
     }
     var showsTwoPanes: Bool { didSet { defaults.set(showsTwoPanes, forKey: "showsTwoPanes") } }
+    var showsInspector: Bool { didSet { defaults.set(showsInspector, forKey: "showsInspector") } }
     var sort: ItemSort {
         didSet {
             defaults.set(sort.key.rawValue, forKey: "sortKey")
@@ -41,6 +42,7 @@ final class BrowsePreferences {
         viewMode = defaults.string(forKey: "viewMode").flatMap(ViewMode.init) ?? .list
         showsHidden = defaults.bool(forKey: "showsHiddenFiles")
         showsTwoPanes = defaults.bool(forKey: "showsTwoPanes")
+        showsInspector = defaults.bool(forKey: "showsInspector")
         let key = defaults.string(forKey: "sortKey").flatMap(ItemSort.Key.init)
         sort = key.map { ItemSort($0, isAscending: defaults.bool(forKey: "sortIsAscending")) } ?? ItemSort()
         importFolder = defaults.string(forKey: "importFolder").flatMap(UUID.init)

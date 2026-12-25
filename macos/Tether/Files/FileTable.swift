@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import Quartz
 
 /// The list view. `NSTableView` and not SwiftUI's `Table`, because it stays fast with 10,000
 /// files: see `ListBenchmark`.
@@ -227,6 +228,23 @@ final class FileTableView: NSTableView {
             guard column.headerCell.alignment != alignment else { continue }
             column.headerCell.alignment = alignment
             headerView?.needsDisplay = true
+        }
+    }
+
+    // `Quartz` declares these for all objects, without the main actor.
+    override nonisolated func acceptsPreviewPanelControl(_: QLPreviewPanel!) -> Bool {
+        MainActor.assumeIsolated { focus?.panel() != nil }
+    }
+
+    override nonisolated func beginPreviewPanelControl(_: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            if let panel = QLPreviewPanel.shared() { focus?.panel()?.begin(panel) }
+        }
+    }
+
+    override nonisolated func endPreviewPanelControl(_: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            if let panel = QLPreviewPanel.shared() { focus?.panel()?.end(panel) }
         }
     }
 

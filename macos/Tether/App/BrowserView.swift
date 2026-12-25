@@ -66,6 +66,10 @@ struct BrowserView: View {
                 .navigationTitle(Text(verbatim: browser.pane.pathNames.last ?? "Tether"))
                 .navigationSubtitle(Text(verbatim: subtitle))
                 .toolbar { BrowserToolbar(browser: browser) }
+                .inspector(isPresented: Bindable(browser.preferences).showsInspector) {
+                    InspectorView(browser: browser, preview: browser.preview)
+                        .inspectorColumnWidth(min: InspectorView.narrowest, ideal: 280, max: 420)
+                }
                 .searchable(
                     text: Binding(get: { browser.pane.query }, set: { browser.pane.query = $0 }),
                     isPresented: $browser.isSearching,

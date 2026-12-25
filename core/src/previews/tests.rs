@@ -618,6 +618,25 @@ fn a_large_file_arrives_in_parts_and_is_kept() {
     assert_eq!(setup.asked(), asked);
 }
 
+#[test]
+fn a_file_that_two_places_show_is_loaded_once() {
+    let setup = setup();
+    let video = bytes(5_000_000);
+    let source = setup.put(5, "a.mp4", &video);
+    setup.list();
+    setup.phone.state().stuck = true;
+    let first = setup.ask(&source, Wanted::Best);
+    until(|| setup.asked() == 1);
+    let second = setup.ask(&source, Wanted::Best);
+    until(|| !setup.previews.0.state().is_looking);
+    setup.phone.state().stuck = false;
+    assert_file(&last(&first), &video);
+    assert_file(&last(&second), &video);
+    let parts = setup.phone.state().parts.clone();
+    let read: u64 = parts.iter().map(|part| u64::from(part.2)).sum();
+    assert_eq!(read, 5_000_000, "{parts:?}");
+}
+
 fn connect_again(phone: &FakePhone) -> Arc<Session> {
     phone.state().connected = 0;
     connect(phone)

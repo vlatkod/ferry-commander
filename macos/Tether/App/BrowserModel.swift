@@ -4,6 +4,7 @@
 
 import AppKit
 import Observation
+import Quartz
 
 /// Where a pane is. In right-to-left languages, the leading one is on the right.
 enum PaneSide: CaseIterable, Sendable {
@@ -45,6 +46,9 @@ final class BrowserModel {
     #if HOMEBREW
         let fix: FixConnection
     #endif
+    /// For the inspector.
+    let preview: FilePreview
+    @ObservationIgnored private(set) var quickLook: QuickLook!
     /// The search field is in use.
     var isSearching = false
 
@@ -65,6 +69,7 @@ final class BrowserModel {
         announce: @escaping @MainActor (String) -> Void
     ) {
         devices = DeviceList(core: core)
+        preview = FilePreview(core: core)
         self.access = access
         self.confirm = confirm
         transfers = TransferList(patience: patience) { [gate = access.gate] in
@@ -96,6 +101,10 @@ final class BrowserModel {
             devices.onChange { [fix] in fix.devicesChanged() }
         #endif
 
+        quickLook = QuickLook(
+            core: core, contents: { [weak self] in self?.pane.contents },
+            list: { [weak self] in self.flatMap { $0.focus(of: $0.active).newest } }, announce: announce
+        )
         let all = Array(panes.values)
         preferences.onChange = { all.forEach { $0.preferencesChanged() } }
         access.onChange = { all.forEach { $0.foldersChanged() } }
@@ -103,11 +112,17 @@ final class BrowserModel {
         devices.onChange { all.forEach { $0.devicesChanged() } }
         for (side, focus) in focuses {
             focus.isActive = { [weak self] in self?.active == side }
-            focus.gained = { [weak self] in self?.activate(side) }
+            focus.gained = { [weak self] in
+                self?.activate(side)
+                // Only after this does the view have it.
+                Task { @MainActor in QuickLook.focusChanged() }
+            }
             focus.switchPane = { [weak self] in self?.switchPane() ?? false }
             focus.makeFolder = { [weak self] in self?.makeFolder() }
             focus.rename = { [weak self] in self?.renameSelection() }
             focus.delete = { [weak self] in self?.deleteSelection() }
+            focus.quickLook = { [weak self] in self?.quickLook.toggle() ?? false }
+            focus.panel = { [weak self] in self?.quickLook }
         }
         devices.onChange { [shortcuts] in shortcuts.devicesChanged() }
         devices.onChange { [weak self] in self?.tellNews() }
@@ -211,6 +226,37 @@ final class BrowserModel {
     /// Other apps may have changed the folders on the Mac. Nothing tells Tether.
     func becameActive() {
         for side in sides where pane(side).isOnMac { pane(side).refresh() }
+    }
+
+    /// So that everything in the window has room.
+    var leastWidth: CGFloat { preferences.showsInspector ? 640 + InspectorView.narrowest : 640 }
+
+    // MARK: Inspector
+
+    /// Shows the preview of the selected file, but only if somebody can see it: SwiftUI also
+    /// keeps the view of a closed inspector up to date.
+    func updatePreview() {
+        if preferences.showsInspector, let contents = pane.contents, contents.selectedItems.count == 1 {
+            preview.show(contents.selectedItems[0], in: contents)
+        } else {
+            preview.clear()
+        }
+    }
+
+    // MARK: Quick Look
+
+    /// For F3. The panel has the keyboard while it is open, and closes then.
+    func toggleQuickLook() {
+        if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared()?.isVisible == true {
+            quickLook.toggle()
+        } else {
+            ifInFront {
+                // The search field or the sidebar can have the keyboard, and the panel asks
+                // the view that has it.
+                guard focus(of: active).take() else { return }
+                quickLook.toggle()
+            }
+        }
     }
 
     // MARK: Changing files

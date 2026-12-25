@@ -21,6 +21,13 @@ final class ListFocus {
     var makeFolder: () -> Void = {}
     var rename: () -> Void = {}
     var delete: () -> Void = {}
+    /// Returns `false` if nothing is selected.
+    var quickLook: () -> Bool = { false }
+    /// Fills the panel of Quick Look for this pane.
+    var panel: () -> QuickLook? = { nil }
+
+    /// When a character of a name was typed last.
+    private var typed = -TimeInterval.infinity
 
     /// Call this before a view moves to another window, or to none.
     func leaving(_ old: NSView, for new: NSWindow?) {
@@ -58,6 +65,16 @@ final class ListFocus {
             return true
         }
         guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return false }
+        if modifiers.isEmpty, event.characters == " " {
+            // Holding it would open and close the panel again and again.
+            // While typing the start of a name, it is a part of that.
+            if event.timestamp - typed < 1 {
+                typed = event.timestamp
+                return false
+            }
+            return event.isARepeat || quickLook()
+        }
+        typed = event.isText ? event.timestamp : -.infinity
         switch event.specialKey {
         case .tab where !event.modifierFlags.contains(.shift):
             return switchPane()
@@ -67,5 +84,13 @@ final class ListFocus {
         default:
             return false
         }
+    }
+}
+
+extension NSEvent {
+    /// Whether it types something that can be seen.
+    fileprivate var isText: Bool {
+        guard specialKey == nil, let first = characters?.unicodeScalars.first else { return false }
+        return first.properties.generalCategory != .control
     }
 }

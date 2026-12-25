@@ -141,6 +141,32 @@ final class StandInCore: PhoneCore {
 
     private func noteDeleter() { deleters += 1 }
 
+    /// Every preview that was asked for, such as “a.jpg best”, and those that were given up.
+    private(set) var previews: [String] = []
+    private(set) var endedPreviews: [String] = []
+    /// What there is for a file, in order. After that, the preview is over.
+    var previewSnapshots: [String: [PreviewSnapshot]] = [:]
+    /// These wait for more until nobody wants it any more.
+    var heldPreviews: Set<String> = []
+    var previewErrors: [String: any Error] = [:]
+
+    nonisolated func preview(
+        of file: FolderEntry, in _: PhoneFolder, wanted: PreviewWanted,
+        _ receive: @MainActor @Sendable (PreviewSnapshot) async -> Void
+    ) async throws {
+        for snapshot in try await begin(file.name, wanted) { await receive(snapshot) }
+        if await heldPreviews.contains(file.name) { try? await Task.sleep(for: .seconds(3600)) }
+        await end(file.name)
+    }
+
+    private func begin(_ name: String, _ wanted: PreviewWanted) throws -> [PreviewSnapshot] {
+        previews.append("\(name) \(wanted)")
+        if let error = previewErrors[name] { throw error }
+        return previewSnapshots[name] ?? []
+    }
+
+    private func end(_ name: String) { endedPreviews.append(name) }
+
     nonisolated func close(_ id: DeviceId) async throws {
         try await noteClosed(id)
     }

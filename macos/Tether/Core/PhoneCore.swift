@@ -31,6 +31,13 @@ protocol PhoneCore: Sendable {
     /// the app quit goes on. Throws `QueueOpenError`.
     func openQueue(in folder: String, folders: any MacFolders) async throws -> any TransferQueue
 
+    /// Hands over the preview of a file as it gets better, until there won't be a better one or
+    /// the task is cancelled. Then the phone isn't asked any more.
+    func preview(
+        of file: FolderEntry, in folder: PhoneFolder, wanted: PreviewWanted,
+        _ receive: @MainActor @Sendable (PreviewSnapshot) async -> Void
+    ) async throws
+
     func close(_ id: DeviceId) async throws
     /// Stops the queue first, and then the phones.
     func shutDown() async throws
@@ -63,6 +70,23 @@ extension DeviceManager: PhoneCore {
     func deleter(in folder: PhoneFolder) async throws -> Deleter {
         let session = try await open(folder.device)
         return { try await session.delete($0, in: folder.path, on: folder.storage) }
+    }
+
+    func preview(
+        of file: FolderEntry, in folder: PhoneFolder, wanted: PreviewWanted,
+        _ receive: @MainActor @Sendable (PreviewSnapshot) async -> Void
+    ) async throws {
+        guard case .file(let size) = file.kind else { return }
+        let session = try await open(folder.device)
+        let source = PreviewSource(
+            storage: folder.storage, path: try folder.path.child(name: file.name), size: size, modified: file.modified
+        )
+        let request = previews.request(session: session.core, file: source, wanted: wanted)
+        await withTaskCancellationHandler {
+            while let snapshot = await request.next() { await receive(snapshot) }
+        } onCancel: {
+            request.cancel()
+        }
     }
 
     func openQueue(in folder: String, folders: any MacFolders) async throws -> any TransferQueue {

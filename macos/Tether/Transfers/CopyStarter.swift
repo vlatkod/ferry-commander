@@ -164,7 +164,7 @@ final class CopyStarter {
     /// Finder gives access to this one file, and only now. So the copy goes to a folder of the
     /// app first, and is moved from there once it is checked. See `Delivery`.
     func deliver(_ item: FileItem, from folder: PhoneFolder, to place: URL) async throws {
-        let staging = "\(FolderGate.ownFolder)/\(Self.launch)/\(UUID().uuidString)"
+        let staging = "\(Self.passage)/\(UUID().uuidString)"
         try await offMain {
             try FileManager.default.createDirectory(atPath: staging, withIntermediateDirectories: true)
         }
@@ -212,8 +212,10 @@ final class CopyStarter {
 
     /// Each time the app is opened, it uses another folder in its own one.
     private nonisolated static let launch = UUID().uuidString
+    /// For files that are only needed until the app quits.
+    nonisolated static let passage = "\(FolderGate.ownFolder)/\(launch)"
 
-    /// Removes what was on its way to the Finder when the app quit.
+    /// Removes what was on its way to the Finder, or in Quick Look, when the app quit.
     nonisolated static func removeAbandonedFiles() {
         let folders = try? FileManager.default.contentsOfDirectory(atPath: FolderGate.ownFolder)
         for folder in folders ?? [] where folder != launch {
