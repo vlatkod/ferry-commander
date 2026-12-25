@@ -118,10 +118,10 @@ struct OpenOnConnectToggle: View {
                     Text("Open System Settings…", bundle: #bundle, comment: "Button that opens the list of login items in the System Settings of macOS.")
                 }
             } label: {
-                Text("Allow Tether under Login Items in System Settings.", bundle: #bundle, comment: "Below a setting that macOS has to allow. “Login Items” is a page there: use Apple’s wording.")
+                Text(verbatim: OpenOnConnect.allowText)
             }
         } else if openOnConnect.hasFailed {
-            Text("macOS didn’t accept this change. Try again.", bundle: #bundle, comment: "Below the setting “Open Tether when an Android device is connected”.")
+            Text(verbatim: OpenOnConnect.failedText)
         }
     }
 }

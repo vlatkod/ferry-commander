@@ -114,6 +114,7 @@ struct BrowserCommands: Commands {
             Button(action: browser.showImportIfInFront) { BrowserText.importPhotos }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(browser.importSource == nil)
+            Button { browser.ifWindowInFront { Task { await browser.pane.chooseFolder() } } } label: { ChooseFolderLabel() }
             Divider()
             // A function key alone never acts while text is edited or a dialog is open, see
             // `MenuRefresh` and `copySelectionToOther`.

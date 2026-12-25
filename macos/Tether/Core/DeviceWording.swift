@@ -67,6 +67,13 @@ enum DeviceWording {
         }
     }
 
+    static var cannotList: String {
+        String(
+            localized: "macOS can’t list USB devices right now.", bundle: #bundle,
+            comment: "Shown near the connected phones, or in place of them."
+        )
+    }
+
     static func disconnected(_ name: String) -> String {
         String(
             localized: "\(SafeText.quoted(name)) was disconnected", bundle: #bundle,

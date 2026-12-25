@@ -318,11 +318,60 @@ struct PaneModelTests {
 
         core.set(folder("/DCIM"), .init(pages: [], error: .AccessDenied))
         pane.open(.phone(folder("/DCIM")))
-        #expect(pane.spokenProblem == nil)
+        #expect(pane.spokenState == .undecided)
         try await waitUntil { pane.screen == .failed(.AccessDenied) }
         // VoiceOver says it (A11Y-2).
-        #expect(pane.spokenProblem?.isEmpty == false)
+        if case .problem = pane.spokenState {} else { Issue.record("nothing is said") }
         #expect(pane.notice == nil)
+    }
+
+    @Test("A problem is spoken once, also if the folder is read again (A11Y-2)")
+    func spokenOnce() {
+        let problems = SpokenProblems(), place = FolderPlace.phone(folder("/"))
+        func say(_ state: SpokenProblems.State, attempts: Int = 0, isActive: Bool = true, others: [String] = []) -> [String] {
+            problems.news(.init(panes: [.init(side: .leading, place: place, attempts: attempts, state: state, isActive: isActive)], others: others))
+        }
+        #expect(say(.undecided).isEmpty)
+        #expect(say(.problem("a")) == ["a"])
+        #expect(say(.undecided).isEmpty && say(.problem("a")).isEmpty)
+        // The user wants to know.
+        #expect(say(.undecided, attempts: 1).isEmpty && say(.problem("a"), attempts: 1) == ["a"])
+        #expect(say(.fine, attempts: 1).isEmpty && say(.problem("a"), attempts: 1) == ["a"])
+        #expect(say(.problem("b"), attempts: 1, isActive: false).first?.hasSuffix(": b") == true)
+        #expect(say(.fine, others: ["c"]) == ["c"] && say(.fine, others: ["c"]).isEmpty)
+        #expect(say(.fine).isEmpty && say(.fine, others: ["c"]) == ["c"])
+    }
+
+    @Test("What is missing in a folder is spoken only when all of it was read")
+    func spokenAtTheEnd() async throws {
+        try await connect(phone())
+        try await settled("/")
+        #expect(pane.spokenState == .fine)
+        core.set(folder("/DCIM"), .init(pages: [[file("a")], [file("b")]], unreadable: 2))
+        pane.open(.phone(folder("/DCIM")))
+        var states: [SpokenProblems.State] = []
+        try await waitUntil { states.append(pane.spokenState); return pane.contents?.isSettled == true && pane.notice != nil }
+        let problem = SpokenProblems.State.problem(PaneModel.Notice.unreadable(2).text())
+        #expect(states.allSatisfy { $0 == .undecided || $0 == problem } && states.last == problem)
+        // The phone itself is told by others.
+        core.set(folder("/DCIM"), .init(pages: [[file("a")]], error: .NotReady))
+        pane.refresh()
+        try await waitUntil { pane.notice == .interrupted }
+        #expect(pane.spokenState == .undecided)
+    }
+
+    @Test("“Try Again” is answered for VoiceOver if it didn't help")
+    func triedInVain() async throws {
+        var spoken: [String] = []
+        let core = StandInCore()
+        let browser = BrowserModel(core: core, defaults: defaults.defaults) { spoken.append($0) }
+        browser.start()
+        core.send([phone(.notReady)])
+        try await waitUntil { spoken.count == 1 }
+        browser.devices.tryAgain()
+        core.send([phone(.notReady, checks: 9)])
+        try await waitUntil { spoken.count == 2 }
+        #expect(spoken[0] == spoken[1])
     }
 
     @Test("The order and hidden files are remembered")

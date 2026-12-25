@@ -26,6 +26,8 @@ final class DeviceList {
     @ObservationIgnored private var listeners: [@MainActor () -> Void] = []
     /// The check that the user is waiting for, for each device.
     private var requestedChecks: [DeviceId: UInt64] = [:]
+    /// The last check whose result only the screen would tell.
+    @ObservationIgnored private var lastToTell: UInt64 = 0
     private var ejecting: Set<DeviceId> = []
     /// Asks about unfinished work and ends it (CON-6). The device stays if this is `false`.
     @ObservationIgnored var beforeEject: (@MainActor (DeviceId) async -> Bool)?
@@ -117,11 +119,26 @@ final class DeviceList {
     // MARK: Actions
 
     /// Looks at the devices again. The core does so by itself too, only not at once.
-    func tryAgain() {
+    /// `tellsResult` is `false` for those who tell it themselves.
+    func lookAgain(tellsResult: Bool) {
         start()
         let check = core.checkNow()
         guard check > 0 else { return }
+        if tellsResult { lastToTell = check }
         for device in devices { requestedChecks[device.id] = check }
+    }
+
+    func tryAgain() { lookAgain(tellsResult: true) }
+
+    /// The last “Try Again” of the user, for devices that it didn't help.
+    var failedChecks: [DeviceId: UInt64] {
+        requestedChecks.filter { id, check in
+            guard check == lastToTell, stillFails(id) else { return false }
+            return switch status(of: id) {
+            case .notReady, .inUse, .unavailable: true
+            case .ready, .connecting, .closed, nil: false
+            }
+        }
     }
 
     /// The user chose “Try Again”, and the device hasn't been looked at since.

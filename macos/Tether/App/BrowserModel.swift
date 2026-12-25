@@ -72,6 +72,7 @@ final class BrowserModel {
     /// Speaks a text to people who use VoiceOver.
     @ObservationIgnored private let announce: @MainActor (String) -> Void
     @ObservationIgnored private var announced: [Device] = []
+    @ObservationIgnored private var failedChecks: [DeviceId: UInt64] = [:]
     @ObservationIgnored private let confirm: @MainActor (NSAlert) -> NSApplication.ModalResponse
     @ObservationIgnored private let keepAwake = KeepAwake()
     /// What has to end before the app quits. Needs no turn of the main actor.
@@ -87,7 +88,7 @@ final class BrowserModel {
         announce: @escaping @MainActor (String) -> Void
     ) {
         devices = DeviceList(core: core)
-        preview = FilePreview(core: core)
+        preview = FilePreview(core: core, announce: announce)
         video = VideoPlayer(core: core, announce: announce)
         self.access = access
         self.confirm = confirm
@@ -98,7 +99,7 @@ final class BrowserModel {
             return queue
         }
         self.language = language ?? AppLanguage(defaults: defaults, domain: nil)
-        openOnConnect = OpenOnConnect(defaults: defaults, item: loginItem)
+        openOnConnect = OpenOnConnect(defaults: defaults, item: loginItem, announce: announce)
         copies = CopyStarter(transfers: transfers, access: access, chooser: chooser, deliveries: deliveries)
         changes = FileChanges(core: core, access: access, announce: announce)
         notices = Notices(system: notifications)
@@ -495,9 +496,18 @@ final class BrowserModel {
         TransferActions(transfers: transfers, devices: devices, copies: copies)
     }
 
-    /// What VoiceOver says when it changes.
-    var spokenProblem: String? { pane.spokenProblem }
-    func speak(_ problem: String?) { if let problem { announce(problem) } }
+    @ObservationIgnored private let problems = SpokenProblems()
+
+    var problemsNow: SpokenProblems.Now {
+        SpokenProblems.Now(panes: sides.map { side in
+            let pane = pane(side)
+            return SpokenProblems.Pane(
+                side: side, place: pane.contents?.place, attempts: pane.attempts, state: pane.spokenState, isActive: side == active
+            )
+        }, others: [TransferWording.banner(transfers)?.text, devices.hasProblem ? DeviceWording.cannotList : nil].compactMap(\.self))
+    }
+
+    func speakProblems() { problems.news(problemsNow).forEach(announce) }
 
     private func tell(_ news: TransferList.News) {
         if let text = TransferWording.announcement(news) { announce(text) }
@@ -570,6 +580,13 @@ final class BrowserModel {
         let news = DeviceWording.news(from: announced, to: now) { devices.name(of: $0) }
         announced = now
         news.forEach(announce)
+        // “Try Again” changes nothing on the screen, or only a line of text.
+        let failed = devices.failedChecks
+        for device in now where failed[device.id] != nil && failed[device.id] != failedChecks[device.id] {
+            let message = PaneMessage(.device(device.status), device: devices.name(of: device), stillFails: true)
+            if let text = message?.result ?? message?.title { announce(text) }
+        }
+        failedChecks = failed
     }
 
     func refresh() {
