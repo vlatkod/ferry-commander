@@ -5,65 +5,679 @@
       "comment" : "Title in place of the file list. The first variable is the name of a phone, the second the name of an app.",
       "extractionState" : "manual",
       "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏%1$@ قيد الاستخدام في %2$@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@“ wird von „%2$@“ verwendet"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ is in use by %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ está usando %1$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %1$@ » est utilisé par %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ は %2$@ で使用中です"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ está em uso por %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”正被“%2$@”使用"
           }
         }
       }
     },
     "%@ is in use by the Android tool adb" : {
       "comment" : "Title in place of the file list. The variable is the name of a phone. “adb” is the name of a tool for developers.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏%@ قيد الاستخدام بواسطة أداة أندرويد adb"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wird vom Android-Werkzeug adb verwendet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La herramienta de Android adb está usando %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est utilisé par l’outil Android adb"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は Android のツール adb で使用中です"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está em uso pela ferramenta adb do Android"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”正被 Android 工具 adb 使用"
+          }
+        }
+      }
     },
     "%@ is in use by the terminal app" : {
       "comment" : "Title in place of the file list. The variable is the name of a phone. The terminal app is Tether’s own.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏%@ قيد الاستخدام في تطبيق الوحدة الطرفية"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wird von der Terminal-App verwendet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La app de terminal está usando %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est utilisé par l’app de terminal"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ はターミナル版で使用中です"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está em uso pelo app de terminal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”正被终端 App 使用"
+          }
+        }
+      }
     },
     "An import may be running. When it’s finished, quit %@. Tether then connects by itself, or offers to fix the connection." : {
       "comment" : "Below “macOS is using …”. The variable is “Photos”, “Image Capture”, or both, as in “Photos and Image Capture”. “Tether” is the app’s name.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ربما يوجد استيراد جارٍ. عند انتهائه، أنهِ %@. سيتصل Tether بعد ذلك تلقائيًا أو يعرض إصلاح الاتصال."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vielleicht läuft gerade ein Import. Beende %@, wenn er fertig ist. Tether verbindet sich dann von selbst oder bietet an, die Verbindung zu reparieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puede que haya una importación en curso. Cuando termine, sal de %@. Después, Tether se conecta solo u ofrece reparar la conexión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une importation est peut-être en cours. Quand elle est terminée, quittez %@. Tether se connecte alors automatiquement ou propose de réparer la connexion."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込みが実行中の可能性があります。終わったら %@ を終了してください。その後、Tether が自動的に接続するか、接続の修復を提案します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma importação pode estar em andamento. Quando ela terminar, encerre %@. O Tether então se conecta sozinho ou oferece a correção da conexão."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能正在导入。导入完成后，请退出%@。随后 Tether 会自动连接，或提供修复连接的选项。"
+          }
+        }
+      }
     },
     "Fix Connection" : {
       "comment" : "Button that stops the macOS service that uses a phone, so that Tether can connect to it.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إصلاح الاتصال"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung reparieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reparar conexión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réparer la connexion"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続を修復"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corrigir Conexão"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修复连接"
+          }
+        }
+      }
     },
-    "If it’s still in use, run “adb kill-server” in Terminal. The Android tool adb has the device open too." : {
-      "comment" : "Last step for a phone that another app uses. “adb kill-server” is a command and stays as it is.",
-      "extractionState" : "manual"
+    "If it’s still in use, run “killall adb” in Terminal. The Android tool adb has the device open too." : {
+      "comment" : "Last step for a phone that another app uses. “killall adb” is a command and stays as it is.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إذا كان لا يزال قيد الاستخدام، فشغّل «killall adb» في الوحدة الطرفية. أداة أندرويد adb تفتح الجهاز أيضًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn es noch verwendet wird, führe „killall adb“ im Terminal aus. Auch das Android-Werkzeug adb hat das Gerät geöffnet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si sigue en uso, ejecuta «killall adb» en el Terminal. La herramienta de Android adb también tiene abierto el dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’il est toujours utilisé, exécutez « killall adb » dans le Terminal. L’outil Android adb utilise aussi l’appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まだ使用中の場合は、ターミナルで「killall adb」を実行します。Android のツール adb もデバイスを開いています。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ainda estiver em uso, execute “killall adb” no Terminal. A ferramenta adb do Android também está com o dispositivo aberto."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果仍在使用中，请在“终端”中运行“killall adb”。Android 工具 adb 也打开了该设备。"
+          }
+        }
+      }
     },
     "Only one app can use the device at a time. Quit %@, and Tether connects by itself." : {
       "comment" : "Below “… is in use by …”. The variable is the name of the other app. “Tether” is the app’s name.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. أنهِ %@، وسيتصل Tether تلقائيًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur eine App kann das Gerät gleichzeitig verwenden. Beende %@, dann verbindet sich Tether von selbst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo una app puede usar el dispositivo a la vez. Sal de %@ y Tether se conectará solo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une seule app peut utiliser l’appareil à la fois. Quittez %@, et Tether se connecte automatiquement."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイスを同時に使えるアプリは 1 つだけです。%@ を終了すると、Tether が自動的に接続します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apenas um app pode usar o dispositivo por vez. Encerre %@, e o Tether se conecta sozinho."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次只能有一个 App 使用设备。退出%@后，Tether 会自动连接。"
+          }
+        }
+      }
     },
     "Only one app can use the device at a time. Quit Tether in your terminal, and this app connects by itself." : {
       "comment" : "Below “… is in use by the terminal app”. “Tether” is the name of both apps.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. أنهِ Tether في الوحدة الطرفية، وسيتصل هذا التطبيق تلقائيًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur eine App kann das Gerät gleichzeitig verwenden. Beende Tether im Terminal, dann verbindet sich diese App von selbst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo una app puede usar el dispositivo a la vez. Sal de Tether en el terminal y esta app se conectará sola."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une seule app peut utiliser l’appareil à la fois. Quittez Tether dans votre terminal, et cette app se connecte automatiquement."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイスを同時に使えるアプリは 1 つだけです。ターミナルで Tether を終了すると、このアプリが自動的に接続します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apenas um app pode usar o dispositivo por vez. Encerre o Tether no terminal, e este app se conecta sozinho."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次只能有一个 App 使用设备。退出终端中的 Tether 后，此 App 会自动连接。"
+          }
+        }
+      }
     },
-    "Quit Android Studio and similar tools. If that doesn’t help, run “adb kill-server” in Terminal. Tether then connects by itself." : {
-      "comment" : "Below “… is in use by the Android tool adb”. “adb kill-server” is a command and stays as it is. “Tether” is the app’s name.",
-      "extractionState" : "manual"
+    "Quit Android Studio and similar tools. If that doesn’t help, run “killall adb” in Terminal. Tether then connects by itself." : {
+      "comment" : "Below “… is in use by the Android tool adb”. “killall adb” is a command and stays as it is. “Tether” is the app’s name.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنهِ Android Studio والأدوات المشابهة. إذا لم يفد ذلك، فشغّل «killall adb» في الوحدة الطرفية. سيتصل Tether بعد ذلك تلقائيًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beende Android Studio und ähnliche Programme. Wenn das nicht hilft, führe „killall adb“ im Terminal aus. Tether verbindet sich dann von selbst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sal de Android Studio y herramientas similares. Si no sirve, ejecuta «killall adb» en el Terminal. Después, Tether se conecta solo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quittez Android Studio et les outils similaires. Si cela ne suffit pas, exécutez « killall adb » dans le Terminal. Tether se connecte alors automatiquement."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Android Studio などのツールを終了してください。それでも解決しない場合は、ターミナルで「killall adb」を実行します。その後、Tether が自動的に接続します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encerre o Android Studio e ferramentas parecidas. Se não adiantar, execute “killall adb” no Terminal. O Tether então se conecta sozinho."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 Android Studio 和类似工具。如果仍无法解决，请在“终端”中运行“killall adb”。随后 Tether 会自动连接。"
+          }
+        }
+      }
     },
     "That didn’t help. The device is still in use. Try the steps above instead." : {
       "comment" : "Appears after “Fix Connection” didn’t help. The device is a phone. Three steps are shown above it.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يفد ذلك. لا يزال الجهاز قيد الاستخدام. جرّب الخطوات أعلاه بدلًا من ذلك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das hat nicht geholfen. Das Gerät wird noch verwendet. Versuche stattdessen die Schritte oben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ha servido. El dispositivo sigue en uso. Prueba los pasos de arriba."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela n’a pas suffi. L’appareil est toujours utilisé. Essayez plutôt les étapes ci-dessus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解決しませんでした。デバイスはまだ使用中です。代わりに上の手順をお試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não adiantou. O dispositivo ainda está em uso. Tente os passos acima."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能解决问题。设备仍在使用中。请改为尝试上面的步骤。"
+          }
+        }
+      }
     },
     "The device is still in use." : {
       "comment" : "Appears after “Try Again” if another app still uses the phone. The text above says which app to quit.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يزال الجهاز قيد الاستخدام."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Gerät wird noch verwendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dispositivo sigue en uso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appareil est toujours utilisé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイスはまだ使用中です。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O dispositivo ainda está em uso."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备仍在使用中。"
+          }
+        }
+      }
     },
     "The macOS service didn’t stop. Try the steps above instead." : {
       "comment" : "Appears after “Fix Connection” didn’t help. Three steps are shown above it.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم تتوقف خدمة macOS. جرّب الخطوات أعلاه بدلًا من ذلك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der macOS-Dienst wurde nicht beendet. Versuche stattdessen die Schritte oben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servicio de macOS no se detuvo. Prueba los pasos de arriba."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le service macOS ne s’est pas arrêté. Essayez plutôt les étapes ci-dessus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS のサービスが停止しませんでした。代わりに上の手順をお試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O serviço do macOS não parou. Tente os passos acima."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 服务未停止。请改为尝试上面的步骤。"
+          }
+        }
+      }
     },
     "macOS is using %@" : {
       "comment" : "Title in place of the file list. The variable is the name of a phone.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم macOS ‏%@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS verwendet „%@“"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS está usando %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS utilise « %@ »"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS が %@ を使用中です"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O macOS está usando %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 正在使用“%@”"
+          }
+        }
+      }
     },
     "“Fix Connection” stops the macOS service that imports photos, and any import that is running." : {
       "comment" : "Says what the button “Fix Connection” will do, before the user clicks it. Use the same words as the button.",
-      "extractionState" : "manual"
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يوقف «إصلاح الاتصال» خدمة macOS التي تستورد الصور وأي استيراد جارٍ."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Verbindung reparieren“ beendet den macOS-Dienst, der Fotos importiert, und jeden laufenden Import."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Reparar conexión» detiene el servicio de macOS que importa fotos y cualquier importación en curso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Réparer la connexion » arrête le service macOS qui importe les photos, ainsi que toute importation en cours."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「接続を修復」は、写真を読み込む macOS のサービスと、実行中の読み込みを停止します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Corrigir Conexão” encerra o serviço do macOS que importa fotos e qualquer importação em andamento."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“修复连接”会停止导入照片的 macOS 服务以及任何正在进行的导入。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

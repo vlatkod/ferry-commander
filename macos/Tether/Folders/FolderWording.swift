@@ -17,13 +17,13 @@ extension FolderChoiceRequest {
         let name = (wanted.path as NSString).lastPathComponent
         let need = if wanted.forWriting {
             String(
-                localized: "To save here, Tether needs access to “\(name)”.",
+                localized: "To save here, Tether needs access to “\(SafeText.quoted(name))”.",
                 bundle: #bundle,
                 comment: "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name. The variable is the name of a folder."
             )
         } else {
             String(
-                localized: "Tether can’t open “\(name)” yet.",
+                localized: "Tether can’t open “\(SafeText.quoted(name))” yet.",
                 bundle: #bundle,
                 comment: "Explanation in the macOS dialog for choosing a folder. “Tether” is the app’s name. The variable is the name of a folder."
             )
@@ -69,7 +69,7 @@ extension FolderProblem {
             )
         case let .driveNotConnected(name):
             String(
-                localized: "“\(name)” is not connected. Connect it, or choose another folder.",
+                localized: "“\(SafeText.quoted(name))” is not connected. Connect it, or choose another folder.",
                 bundle: #bundle,
                 comment: "Why a folder can’t be used. The variable is the name of an external drive or a network drive."
             )

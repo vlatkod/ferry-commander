@@ -51,7 +51,7 @@ struct SidebarView: View {
             Section {
                 ForEach(browser.access.folders) { folder in
                     Label { Text(verbatim: SafeText.shown(folder.name)).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: "folder") }
-                        .help(Text(verbatim: folder.path))
+                        .help(Text(verbatim: SafeText.path(folder.path)))
                         .tag(BrowserModel.Place.mac(MacFolder(root: folder.id)))
                 }
                 Button { Task { await browser.pane.chooseFolder() } } label: { ChooseFolderLabel() }

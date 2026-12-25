@@ -39,7 +39,8 @@ Files whose name is taken are skipped, unless you say otherwise. The exit code t
 script [what went wrong](docs/cli.md#exit-codes).
 
 The Mac app browses the phone and the Mac, copies, imports photos, renames, deletes, shows
-previews and plays videos from the phone. Translations are still missing. The
+previews and plays videos from the phone. It speaks
+eight languages, which native speakers haven't reviewed yet. The
 prototype `design/index.html` shows the plan; open it in a browser.
 
 The tests use a virtual phone. How real phones behave is still to be measured

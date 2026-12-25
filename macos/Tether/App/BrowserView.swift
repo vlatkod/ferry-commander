@@ -208,7 +208,7 @@ struct FunctionBar: View {
                 Text(verbatim: key)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                label.lineLimit(1)
+                label.lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity)
         }

@@ -337,7 +337,7 @@ struct TransferWording {
             }
             if let file = transfers.damagedFile {
                 return Banner(text: String(
-                    localized: "The saved list was damaged. What could be read is here, and paused. The damaged file is \(SafeText.quoted(file)).",
+                    localized: "The saved list was damaged. What could be read is here, and paused. The damaged file is \(SafeText.path(file)).",
                     bundle: #bundle, comment: "Above the list of transfers. The variable is the path of a file."
                 ))
             }

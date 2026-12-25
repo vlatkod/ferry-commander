@@ -110,12 +110,12 @@ struct ImportView: View {
             }
             // Two folders can have the same name.
             if let folder = access.folders.first(where: { $0.id == model.destination }) {
-                Text(verbatim: SafeText.shown(folder.path))
+                Text(verbatim: SafeText.path(folder.path))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(Text(verbatim: SafeText.shown(folder.path)))
+                    .help(Text(verbatim: SafeText.path(folder.path)))
             }
         }
     }

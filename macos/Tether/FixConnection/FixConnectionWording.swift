@@ -59,9 +59,9 @@ enum FixConnectionWording {
                 comment: "Title in place of the file list. The variable is the name of a phone. “adb” is the name of a tool for developers."
             )
             message.text = String(
-                localized: "Quit Android Studio and similar tools. If that doesn’t help, run “adb kill-server” in Terminal. Tether then connects by itself.",
+                localized: "Quit Android Studio and similar tools. If that doesn’t help, run “killall adb” in Terminal. Tether then connects by itself.",
                 table: "FixConnection", bundle: #bundle,
-                comment: "Below “… is in use by the Android tool adb”. “adb kill-server” is a command and stays as it is. “Tether” is the app’s name."
+                comment: "Below “… is in use by the Android tool adb”. “killall adb” is a command and stays as it is. “Tether” is the app’s name."
             )
         case .terminalApp:
             message.title = String(
@@ -77,9 +77,9 @@ enum FixConnectionWording {
             message = usual
             guard adbHasDevice else { break }
             message.steps.append(String(
-                localized: "If it’s still in use, run “adb kill-server” in Terminal. The Android tool adb has the device open too.",
+                localized: "If it’s still in use, run “killall adb” in Terminal. The Android tool adb has the device open too.",
                 table: "FixConnection", bundle: #bundle,
-                comment: "Last step for a phone that another app uses. “adb kill-server” is a command and stays as it is."
+                comment: "Last step for a phone that another app uses. “killall adb” is a command and stays as it is."
             ))
         }
         if let problem = fix.problems[id] {

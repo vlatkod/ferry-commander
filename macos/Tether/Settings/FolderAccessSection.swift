@@ -84,14 +84,14 @@ private struct FolderAccessRow: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: folder.name)
+                Text(verbatim: SafeText.shown(folder.name))
                     .lineLimit(1)
-                Text(verbatim: folder.path)
+                Text(verbatim: SafeText.path(folder.path))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(Text(verbatim: folder.path))
+                    .help(Text(verbatim: SafeText.path(folder.path)))
                 if let note {
                     Text(verbatim: note)
                         .font(.callout)
@@ -109,7 +109,7 @@ private struct FolderAccessRow: View {
                     )
                 }
                 .accessibilityLabel(Text(
-                    "Choose \(folder.name) again",
+                    "Choose \(SafeText.quoted(folder.name)) again",
                     bundle: #bundle,
                     comment: "Spoken by VoiceOver for the button “Choose Again…”. The variable is the name of a folder."
                 ))
@@ -118,7 +118,7 @@ private struct FolderAccessRow: View {
                 Text("Remove", bundle: #bundle, comment: "Button that takes a folder off the list. The folder itself stays.")
             }
             .accessibilityLabel(Text(
-                "Remove access to \(folder.name)",
+                "Remove access to \(SafeText.quoted(folder.name))",
                 bundle: #bundle,
                 comment: "Spoken by VoiceOver for the button “Remove”. The variable is the name of a folder."
             ))
