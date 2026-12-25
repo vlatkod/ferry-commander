@@ -204,10 +204,13 @@ cli() {
     certificate=$(identity "Developer ID Application")
     connect_key
   fi
-  # Issue #34 adds the completions and the manual page here, and to the formula in release.py.
   folder="$temporary/$name"
   mkdir -p "$folder" "$downloads"
   cp "$unsigned/tether" LICENSE "$folder/"
+  # From the repository, not from the build. A test compares them with the commands.
+  mkdir "$folder/completions" "$folder/man"
+  cp tui/generated/{_tether,tether.bash,tether.fish} "$folder/completions/"
+  cp tui/generated/*.1 "$folder/man/"
   sign_code "$certificate" "$folder/tether" --options runtime --identifier "$bundle-cli"
   check_hardened "$folder/tether"
   rm -f "$zip"

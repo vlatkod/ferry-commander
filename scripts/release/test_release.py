@@ -23,6 +23,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -621,6 +622,7 @@ class Signing(Quiet):
             "PRODUCT_BUNDLE_IDENTIFIER = an.app\nMARKETING_VERSION = 1.2.3\n"
         )
         (project / "LICENSE").write_text("MPL")
+        shutil.copytree(release.ROOT / "tui/generated", project / "tui/generated")
         self.script(project / "macos/check-app-store.sh", "")
         # Everything from the build leaves a mark if it is ever started.
         self.mark = self.folder / "started"
@@ -683,6 +685,22 @@ class Signing(Quiet):
                 self.assertFalse(self.mark.exists(), "something from the build was started")
         # The keychain is gone before the upload.
         self.assertRegex(self.calls, r"(?s)delete-keychain.*release\.py upload")
+
+    def test_the_terminal_app_comes_with_completions_and_manual(self):
+        self.assertEqual(self.package().returncode, 0)
+        with zipfile.ZipFile(self.project / "build/release/downloads/tether-cli-1.2.3.zip") as file:
+            names = {name.partition("/")[2] for name in file.namelist() if not name.endswith("/")}
+        pages = {path.name for path in (release.ROOT / "tui/generated").glob("*.1")}
+        self.assertIn("tether.1", pages)
+        # Whatever the formula installs has to be there.
+        self.assertEqual(names, {
+            "tether", "LICENSE", "completions/_tether", "completions/tether.bash",
+            "completions/tether.fish", *(f"man/{page}" for page in pages),
+        })  # fmt: skip
+        formula = release.render_formula("1.2.3", "0" * 64)
+        for name in re.findall(r'"(completions/[^"]+)"', formula):
+            self.assertIn(name, names)
+        self.assertIn('man1.install Dir["man/*.1"]', formula)
 
     def test_the_mark_works(self):
         result = self.package(SIGN="dry-run")

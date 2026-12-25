@@ -5,7 +5,7 @@ One version tag releases all three downloads from the same commit:
 | Download | Goes to |
 |---|---|
 | Mac app, Homebrew version | `Tether-1.2.3.dmg` in the GitHub Release, and the cask `tether` in the tap |
-| Terminal app | `tether-cli-1.2.3.zip` in the GitHub Release, and the formula `tether-cli` in the tap |
+| Terminal app, with shell completions and manual pages | `tether-cli-1.2.3.zip` in the GitHub Release, and the formula `tether-cli` in the tap |
 | Mac app, App Store version | App Store Connect. Submitting it for review is done by hand |
 
 Everything runs in [release.yml](../.github/workflows/release.yml), with the scripts in

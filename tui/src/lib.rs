@@ -6,6 +6,8 @@
 
 mod copy;
 mod failure;
+#[cfg(test)]
+mod generated;
 mod import;
 mod interrupt;
 mod json;
@@ -26,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, ValueHint};
 use tether_core::{Device, DeviceManager, DeviceStatus, Progress};
 
 use failure::Failure;
@@ -104,8 +106,9 @@ Examples:
       Takes them from this phone, if several are connected
 
 Copies what is in the camera folder (DCIM) of the connected phone and wasn't imported
-before. With more than one phone connected, name one with --phone. Nothing is ever deleted or changed on the phone, and no
-file on the Mac is replaced: if a name is taken, the copy gets a number.
+before. With more than one phone connected, name one with --phone. Nothing is ever
+deleted or changed on the phone, and no file on the Mac is replaced: if a name is taken,
+the copy gets a number.
 
 The terminal app and the Homebrew version of Tether for Mac share one import history, so
 a photo isn't offered twice. The App Store version keeps its own.
@@ -130,7 +133,7 @@ enum Command {
     #[command(after_help = PHONE_PATHS)]
     Ls {
         /// The folder on the phone
-        #[arg(value_name = "PHONE PATH")]
+        #[arg(value_name = "PHONE PATH", value_hint = ValueHint::Other)]
         path: String,
         #[command(flatten)]
         options: Options,
@@ -139,10 +142,10 @@ enum Command {
     #[command(after_help = format!("{PHONE_PATHS}\n\n{PULL_HELP}"))]
     Pull {
         /// Files and folders on the phone
-        #[arg(value_name = "PHONE PATH", required = true)]
+        #[arg(value_name = "PHONE PATH", required = true, value_hint = ValueHint::Other)]
         sources: Vec<String>,
         /// The folder on the Mac to copy them into. It must exist
-        #[arg(value_name = "MAC FOLDER")]
+        #[arg(value_name = "MAC FOLDER", value_hint = ValueHint::DirPath)]
         target: PathBuf,
         #[command(flatten)]
         options: CopyOptions,
@@ -154,7 +157,7 @@ enum Command {
         #[arg(value_name = "MAC FILE", required = true)]
         sources: Vec<PathBuf>,
         /// The folder on the phone to copy them into. It must exist
-        #[arg(value_name = "PHONE PATH")]
+        #[arg(value_name = "PHONE PATH", value_hint = ValueHint::Other)]
         target: String,
         #[command(flatten)]
         options: CopyOptions,
@@ -192,10 +195,10 @@ struct CopyOptions {
 #[derive(Args)]
 struct ImportOptions {
     /// The folder on the Mac to copy them into. It must exist
-    #[arg(long, value_name = "MAC FOLDER")]
+    #[arg(long, value_name = "MAC FOLDER", value_hint = ValueHint::DirPath)]
     to: PathBuf,
     /// The phone to import from, by its name or ID. Needed if several are connected
-    #[arg(long, value_name = "NAME OR ID")]
+    #[arg(long, value_name = "NAME OR ID", value_hint = ValueHint::Other)]
     phone: Option<String>,
     /// Make one folder per day
     #[arg(long)]
@@ -213,7 +216,7 @@ enum OnTaken {
     Skip,
     /// Replace the old file once the new one is complete. The old one is gone then
     Replace,
-    /// Give the copy a number, such as "photo 2.jpg"
+    /// Keep the old file, and give the copy a number
     KeepBoth,
 }
 
