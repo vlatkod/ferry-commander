@@ -16,19 +16,37 @@ struct DiagnosticsTests {
         core.send([
             phone(.ready(storages: [storage(name: "\(secret) card")]), key: "\(secret)-serial", name: "Pixel 9 Pro"),
             phone(.unavailable(detail: standInDetail(text: secret)), key: "\(secret)-other", name: nil),
-        ])
+        ], error: .Discovery(detail: standInDetail(text: secret)))
         try await waitUntil { browser.devices.devices.count == 2 }
         let queue = core.queue
         queue.knownDetails = TransferDetails(
             failures: [FailedItem(path: "/\(secret)/\(secret).jpg", error: .device(detail: standInDetail(text: secret)))],
-            kept: [KeptOriginal(path: "/\(secret).jpg", reason: .changed)], leftovers: []
+            kept: [KeptOriginal(path: "/\(secret).jpg", reason: .changed)],
+            leftovers: [LeftoverFile(path: "/\(secret)", isOnDevice: true, kind: .incomplete)]
         )
-        queue.send([transfer(1, .failed, name: "\(secret).jpg", deviceFolder: "/\(secret)", macFolder: "/Users/\(secret)", failed: 1, deviceName: secret)])
+        queue.send([
+            transfer(1, .failed, name: "\(secret).jpg", deviceFolder: "/\(secret)", macFolder: "/Users/\(secret)", failed: 1, deviceName: secret),
+            // It has failed as a whole, so nothing is said about single items.
+            transfer(2, .failed, name: secret, error: .disk(detail: standInDetail(text: secret))),
+        ])
         try await waitUntil { !browser.transfers.items.isEmpty }
-        let text = browser.diagnostics
+        let text = browser.diagnostics + Diagnostics.text(
+            devices: [], listError: nil,
+            folderErrors: [
+                DeviceError.Device(detail: standInDetail(text: secret)), FolderProblem.moved(to: secret),
+                FolderProblem.driveNotConnected(name: secret),
+            ], transfers: browser.transfers
+        )
         #expect(!text.contains(secret))
+        // Every line has to be there, or the test proves nothing.
+        for line in [
+            "Listing devices: Discovery", "Reading a folder: Device", "Reading a folder: moved",
+            "Reading a folder: driveNotConnected", "from device, copy, failed: disk", "original kept: changed", "left over: incomplete",
+        ] {
+            #expect(text.contains(line), "\(line)")
+        }
         #expect(text.contains("Pixel 9 Pro: ready, connections: 1") && text.contains("no model name: unavailable"))
-        #expect(text.contains("1 × from device, copy, failed") && text.contains("1 × not copied: device"))
+        #expect(text.contains("1 × from device, copy, failed") && text.contains(" × not copied: device"))
         #expect(text.contains("Tether ") && text.contains("macOS "))
     }
 
@@ -44,6 +62,6 @@ struct DiagnosticsTests {
     @Test("The licences of the libraries are in the app")
     func licenses() throws {
         let text = try #require(AboutText.licenses)
-        #expect(text.contains("uniffi_core") && text.contains("Mozilla Public License Version 2.0"))
+        #expect(text.contains("uniffi_core") && text.contains("gimli") && text.contains("Mozilla Public License Version 2.0"))
     }
 }

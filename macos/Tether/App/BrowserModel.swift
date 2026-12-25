@@ -289,8 +289,12 @@ final class BrowserModel {
     func showDiagnostics() { diagnosticsWindow.open(AboutText.diagnostics, DiagnosticsView(report: diagnostics)) }
 
     var diagnostics: String {
-        let errors = panes.values.compactMap { pane -> DeviceError? in
-            if case .failed(let error) = pane.contents?.reading { error } else { nil }
+        let errors = panes.values.compactMap { pane -> (any Error)? in
+            switch pane.contents?.reading {
+            case .failed(let error): error
+            case .unavailable(let problem): problem
+            case .complete, .underway, .notRead, nil: nil
+            }
         }
         return Diagnostics.text(devices: devices.devices, listError: devices.problem, folderErrors: errors, transfers: transfers)
     }

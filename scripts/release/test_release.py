@@ -703,6 +703,8 @@ class Signing(Quiet):
         for name in re.findall(r'"(completions/[^"]+)"', formula):
             self.assertIn(name, names)
         self.assertIn('man1.install Dir["man/*.1"]', formula)
+        # Homebrew only finds LICENSE by itself.
+        self.assertIn('prefix.install "Licenses.txt"', formula)
 
     def test_the_mark_works(self):
         result = self.package(SIGN="dry-run")

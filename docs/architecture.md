@@ -458,6 +458,7 @@ errors that are added later. Android doesn't tell its version over USB, so the u
 
 **The About window** shows `Licenses.txt`, which `scripts/licenses.py` makes from the packages in
 the released programs. After a change of dependencies, run it again: the checks fail otherwise.
+After an update of Rust, run it with `--rust`, for the notices of the standard library.
 The terminal app comes with the same file.
 
 ### Accessibility

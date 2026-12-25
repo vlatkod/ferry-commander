@@ -232,6 +232,7 @@ def render_formula(version, sha256):
     bash_completion.install "completions/tether.bash" => "tether"
     fish_completion.install "completions/tether.fish"
     man1.install Dir["man/*.1"]
+    prefix.install "Licenses.txt"
   end
 
   test do

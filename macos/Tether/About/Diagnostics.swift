@@ -26,7 +26,7 @@ enum Diagnostics {
     }
 
     static func text(
-        app: App = App(), devices: [Device], listError: DeviceError?, folderErrors: [DeviceError], transfers: TransferList
+        app: App = App(), devices: [Device], listError: DeviceError?, folderErrors: [any Error], transfers: TransferList
     ) -> String {
         var lines = [
             "Tether \(app.version) (\(app.build)), \(app.source), language: \(app.language)",
@@ -47,12 +47,18 @@ enum Diagnostics {
         lines += folderErrors.map { "Reading a folder: \(code($0))" }
 
         lines += ["", "Transfers: \(transfers.items.count), list: \(code(transfers.stage))"]
-        lines += counted(transfers.items.map { "\($0.transfer.isToDevice ? "to" : "from") device, \($0.transfer.moves ? "move" : "copy"), \(code($0.transfer.state))" })
+        lines += counted(transfers.items.map { "\($0.transfer.isToDevice ? "to" : "from") device, \($0.transfer.moves ? "move" : "copy"), \(state($0))" })
         let details = transfers.items.compactMap(transfers.details)
         lines += counted(details.flatMap(\.failures).map { "not copied: \(code($0.error))" })
         lines += counted(details.flatMap(\.kept).map { "original kept: \(code($0.reason))" })
         lines += counted(details.flatMap(\.leftovers).map { "left over: \(code($0.kind))" })
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    private static func state(_ item: TransferItem) -> String {
+        // A dragged file can fail after the queue is done with it.
+        if case .failed(let problem) = item.delivery { return "failed on the way to its place: \(problem.known.map { code($0) } ?? "other")" }
+        return code(item.transfer.state) + (item.transfer.error.map { ": \(code($0))" } ?? "")
     }
 
     /// Android doesn't tell its version over USB, so the user can add it.

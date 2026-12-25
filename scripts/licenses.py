@@ -7,11 +7,15 @@
 
 Usage: python3 -I scripts/licenses.py          writes macos/Tether/About/Licenses.txt
        python3 -I scripts/licenses.py --check  fails if it is out of date
+       python3 -I scripts/licenses.py --rust   first writes scripts/rust-licenses.txt again, from
+                                               the documentation that comes with Rust. Do this
+                                               after an update of Rust.
 
 The Mac app shows the file, and the terminal app comes with it. Both use nearly the same
 code, so there is one file for both. deny.toml says which licences are allowed.
 """
 
+import html
 import json
 import re
 import subprocess
@@ -20,6 +24,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "macos/Tether/About/Licenses.txt"
+RUST = ROOT / "scripts/rust-licenses.txt"
+# The libraries of others inside the standard library, as lib/rustlib/*/lib/*.rlib shows them.
+IN_RUST = [
+    "addr2line", "adler2", "cfg-if", "gimli", "hashbrown", "libc", "memchr", "miniz_oxide", "object", "rustc-demangle",
+]  # fmt: skip
 TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
 # With a choice, the first one of these is used.
 PREFERRED = ["MIT", "Apache-2.0", "MPL-2.0", "Unicode-3.0", "Zlib"]
@@ -29,6 +38,7 @@ FILES = {
     "Unicode-3.0": ["LICENSE-UNICODE*", "LICENSE*UNICODE*"],
     "Zlib": ["LICENSE-ZLIB*", "LICENSE*"],
 }
+LINE = "\n\n" + "-" * 60 + "\n\n"
 # How to recognise the texts.
 PHRASES = {
     "MIT": "without restriction",
@@ -103,6 +113,39 @@ def text(package, licence):
     sys.exit(f"error: {package['name']} has no text of its licence {licence}.")
 
 
+def rust_version():
+    return re.search(r'channel = "(.+?)"', (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")).group(1)
+
+
+def rust_document():
+    """The notices of the standard library. Only some installations of Rust have them, so the result is kept."""
+    root = subprocess.run(["rustc", "--print", "sysroot"], cwd=ROOT, capture_output=True, text=True, check=True)
+    folder = Path(root.stdout.strip()) / "share/doc/rust"
+    # Not COPYRIGHT-library.html, which lacks some of them.
+    page = (folder / "COPYRIGHT.html").read_text(encoding="utf-8")
+    parts = [
+        f"The standard library of Rust {rust_version()}\nhttps://github.com/rust-lang/rust\n\n"
+        f"MIT License\n\nCopyright (c) The Rust Project Contributors\n\n{MIT}"
+    ]
+    for name, title in (("Unicode-3.0", "Tables of Unicode in the standard library"), ("Apache-2.0", "Code of LLVM in the standard library")):
+        body = (folder / "licenses" / f"{name}.txt").read_text(encoding="utf-8").strip()
+        if name == "Apache-2.0":
+            body = "Copyright 2003-2019 University of Illinois at Urbana-Champaign\n\n" + body
+            body += "\n\n" + (folder / "licenses/LLVM-exception.txt").read_text(encoding="utf-8").strip()
+        parts.append(f"{title}\n\n{body}")
+    for name in IN_RUST:
+        texts = []
+        for block in re.findall(rf"<h3>📦 {re.escape(name)}-\d.*?(?=<h3>📦|\Z)", page, re.DOTALL):
+            for file, body in re.findall(r"<summary><code>(.*?)</code></summary>\s*<pre>(.*?)</pre>", block, re.DOTALL):
+                body = "\n".join(line.rstrip() for line in html.unescape(body).strip().splitlines())
+                if "MIT" in file and body not in texts:
+                    texts.append(body)
+        if not texts:
+            sys.exit(f"error: Rust has no notice for {name}.")
+        parts.append(f"{name}, in the standard library of Rust\nhttps://crates.io/crates/{name}\n\n" + "\n\n".join(texts))
+    return LINE.join(parts) + "\n"
+
+
 def document():
     wanted = used()
     packages = json.loads(cargo("metadata", "--locked", "--format-version", "1"))["packages"]
@@ -117,17 +160,20 @@ def document():
         licences = chosen(package["license"] or "")
         lines = [f"{package['name']} {package['version']}", package["repository"] or package["homepage"] or ""]
         parts.append("\n".join(filter(None, lines)) + "\n\n" + "\n\n".join(text(package, one) for one in licences))
-    parts.append(
-        "The standard library of Rust\nhttps://github.com/rust-lang/rust\n\n"
-        f"MIT License\n\nCopyright (c) The Rust Project Contributors\n\n{MIT}"
-    )
+    rust = RUST.read_text(encoding="utf-8").strip()
+    if not rust.startswith(f"The standard library of Rust {rust_version()}\n"):
+        sys.exit("error: scripts/rust-licenses.txt is about another version of Rust. Run: python3 -I scripts/licenses.py --rust")
+    parts.append(rust)
     parts.append((ROOT / "LICENSE").read_text(encoding="utf-8").strip())
-    return ("\n\n" + "-" * 60 + "\n\n").join(parts) + "\n"
+    return LINE.join(parts) + "\n"
 
 
 def main(arguments):
-    if arguments not in ([], ["--check"]):
+    if arguments not in ([], ["--check"], ["--rust"]):
         sys.exit(__doc__)
+    if arguments == ["--rust"]:
+        RUST.write_text(rust_document(), encoding="utf-8")
+        arguments = []
     new = document()
     if not arguments:
         OUTPUT.write_text(new, encoding="utf-8")
