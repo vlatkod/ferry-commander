@@ -1633,8 +1633,7 @@ fn a_taken_name_is_asked_about_in_the_full_screen_interface() {
     );
     screen.press("t");
     screen.wait_for("1 done");
-    screen.press("\x1bq");
-    screen.press("q");
+    screen.press("tq");
     assert_eq!(screen.finish(0), "");
 }
 
@@ -1653,6 +1652,7 @@ fn photos_can_be_imported_in_the_full_screen_interface() {
     screen.wait_for("Folder on this Mac");
     screen.press(&format!("\x15{}\r", into.path().to_str().unwrap()));
     screen.wait_for("[Enter] import");
+    std::thread::sleep(Duration::from_secs(1));
     screen.press("x\r");
     screen.wait_for("moved.");
     assert_eq!(fs::read(into.path().join("1.jpg")).unwrap(), b"one");

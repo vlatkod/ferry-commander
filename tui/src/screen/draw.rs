@@ -487,7 +487,8 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
         }
         Some(Overlay::Question(question)) => {
             if let Some(job) = app.asked_job(question) {
-                let others = app.other_questions(question);
+                let others = (!question.others.is_empty())
+                    .then(|| (app.other_names(question), question.is_for_all));
                 let lines = words::question(job, others, &app.target(job));
                 draw_dialog(frame, look, words::QUESTION_TITLE, lines);
             }
@@ -499,7 +500,7 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
         }
         Some(Overlay::Transfers(selected)) => draw_transfers(frame, app, look, *selected),
         Some(Overlay::Quit(count)) => {
-            let [title, text, keys] = words::quit(*count);
+            let [title, text, keys] = words::quit(*count, app.is_changing_files());
             let mut lines: Vec<Line> = wrap(&text, 60).into_iter().map(Line::from).collect();
             lines.push(Line::default());
             lines.push(Line::styled(keys, BOLD));
@@ -589,7 +590,11 @@ fn draw_transfers(frame: &mut Frame, app: &App, look: Look, selected: Option<Tra
         lines.push(Line::default());
         let details = words::transfer_details(&app.jobs[row], &app.target(&app.jobs[row]));
         let details = details.iter().flat_map(|line| wrap(line, width));
-        let mut details: Vec<_> = details.take(DETAILS).collect();
+        let mut details: Vec<_> = details.collect();
+        if details.len() > DETAILS {
+            details.truncate(DETAILS);
+            details[DETAILS - 1] = fit_end(&format!("{} …", details[DETAILS - 1]), width);
+        }
         details.resize(DETAILS, String::new());
         lines.extend(details.into_iter().map(Line::from));
     }

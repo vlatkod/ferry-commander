@@ -86,6 +86,7 @@ pub fn job(number: u64, state: TransferState) -> Job {
         id: TransferId::stand_in(number),
         operation: OperationId::stand_in(1),
         device: DeviceId::stand_in("a"),
+        storage: storage(1, "Internal", false),
         name: format!("clip {number}.mp4"),
         route: Route::ToDevice {
             original: format!("/home/clip {number}.mp4").into(),

@@ -206,28 +206,199 @@ fn a_question_comes_by_itself_and_ignores_keys_that_were_meant_for_the_panes() {
 }
 
 #[test]
-fn an_answer_can_be_for_all_but_never_replaces_what_may_be_an_own_copy() {
+fn an_answer_can_be_for_others_of_the_same_operation_only() {
     let mut app = quick();
-    let all = vec![
-        asking(1, TransferState::Asking),
-        asking(2, TransferState::EarlierCopyMissing),
-        asking(3, TransferState::Asking),
+    let named = |number, state, names| Job {
+        outcome: outcome(|outcome| outcome.conflicts = names),
+        ..asking(number, state)
+    };
+    let mut elsewhere = named(4, TransferState::Asking, 500);
+    elsewhere.operation = tether_core::OperationId::stand_in(2);
+    elsewhere.device = tether_core::DeviceId::stand_in("b");
+    let mut all = vec![
+        named(1, TransferState::Asking, 1),
+        named(2, TransferState::EarlierCopyMissing, 1),
+        named(3, TransferState::Asking, 7),
+        elsewhere,
     ];
     jobs(&mut app, all.clone());
-    press(&mut app, KeyCode::Char('R'));
+    let Some(Overlay::Question(question)) = app.overlay.clone() else {
+        panic!("{:?}", app.overlay);
+    };
+    assert_eq!(app.other_names(&question), 7);
+    // Caps Lock doesn't answer for more than a small letter does.
+    let mut plain = quick();
+    jobs(&mut plain, all.clone());
+    press(&mut plain, KeyCode::Char('R'));
+    let effects = plain.effects();
+    assert!(matches!(&effects[..], [Effect::Decide(all, OnConflict::Replace)] if all.len() == 1));
+
+    press(&mut app, KeyCode::Char('a'));
+    press(&mut app, KeyCode::Char('r'));
     let effects = app.effects();
     let [Effect::Decide(answered, OnConflict::Replace)] = &effects[..] else {
         panic!("{effects:?}");
     };
     let numbers = [1, 3].map(|n| (TransferId::stand_in(n), QuestionId::stand_in(n)));
     assert_eq!(answered[..], numbers);
-    // The one that is left asks for itself.
+
+    // The next one asks for itself, and can't be replaced: it may be an own copy.
     assert!(matches!(&app.overlay, Some(Overlay::Question(q)) if q.id == QuestionId::stand_in(2)));
     press(&mut app, KeyCode::Char('r'));
     assert!(app.effects().is_empty());
     press(&mut app, KeyCode::Char('k'));
     let effects = app.effects();
     assert!(matches!(&effects[..], [Effect::Decide(all, OnConflict::KeepBoth)] if all.len() == 1));
+
+    // One that comes while the user reads isn't answered with the others.
+    let mut app = quick();
+    let late = all.remove(2);
+    jobs(
+        &mut app,
+        vec![all[0].clone(), asking(5, TransferState::Asking)],
+    );
+    press(&mut app, KeyCode::Char('a'));
+    jobs(
+        &mut app,
+        vec![all[0].clone(), asking(5, TransferState::Asking), late],
+    );
+    let question = match &app.overlay {
+        Some(Overlay::Question(question)) => question.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert!(!question.is_for_all && question.others.len() == 2);
+}
+
+#[test]
+fn nothing_is_copied_while_files_are_being_deleted() {
+    let mut app = quick();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('D'));
+    press(&mut app, KeyCode::Char('y'));
+    the_change(&mut app);
+    jobs(&mut app, vec![job(1, TransferState::Failed)]);
+    app.effects();
+    for key in ['c', 'm'] {
+        press(&mut app, KeyCode::Char(key));
+        assert_eq!(app.message.text, words::STILL_CHANGING);
+    }
+    press(&mut app, KeyCode::Char('t'));
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('i'));
+    let request = search(&mut app);
+    found(&mut app, request, 1);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.effects().is_empty());
+    press(&mut app, KeyCode::Esc);
+    // It would stop in the middle, so quitting asks.
+    press(&mut app, KeyCode::Char('q'));
+    assert_eq!(app.overlay, Some(Overlay::Quit(0)));
+}
+
+#[test]
+fn nothing_is_changed_before_it_is_known_what_is_copied() {
+    let mut app = quick();
+    press(&mut app, KeyCode::Down);
+    let refuses = |app: &mut App| {
+        for key in ['r', 'D'] {
+            press(app, KeyCode::Char(key));
+            assert_eq!(
+                (&app.overlay, &*app.message.text),
+                (&None, words::STILL_ADDING)
+            );
+        }
+    };
+    press(&mut app, KeyCode::Char('c'));
+    refuses(&mut app);
+    app.effects();
+    app.added(vec![job(1, TransferState::Queued).operation]);
+    // The queue tells about something older first.
+    jobs(&mut app, vec![]);
+    refuses(&mut app);
+    jobs(&mut app, vec![job(1, TransferState::Queued)]);
+    press(&mut app, KeyCode::Char('r'));
+    assert!(matches!(app.overlay, Some(Overlay::Typing(_))));
+
+    // It begins while the user types.
+    let mut copy = job(1, TransferState::Queued);
+    copy.route = Route::ToDevice {
+        original: "/home/here/sub".into(),
+        into: DevicePath::new("/").unwrap(),
+    };
+    jobs(&mut app, vec![copy]);
+    retype(&mut app, "new");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.message.text, words::CHANGED_MEANWHILE);
+    assert!(app.effects().is_empty());
+}
+
+#[test]
+fn a_name_that_was_left_as_it_is_stays() {
+    let mut app = app();
+    app.panes[0].refresh();
+    answer(&mut app, 0, vec![folder("a "), folder("b\u{200e}")]);
+    for _ in 0..2 {
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('r'));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.overlay, None);
+        assert!(
+            app.effects()
+                .iter()
+                .all(|effect| !matches!(effect, Effect::Change(_)))
+        );
+    }
+}
+
+#[test]
+fn a_held_key_and_control_do_not_go_through_dialogs() {
+    let mut app = app();
+    let all = [1, 2, 3].map(|number| job(number, TransferState::Failed));
+    jobs(&mut app, all.to_vec());
+    app.effects();
+    press(&mut app, KeyCode::Char('t'));
+    for _ in 0..5 {
+        press(&mut app, KeyCode::Char('x'));
+    }
+    assert_eq!(app.effects().len(), 1);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('D'));
+    control(&mut app, 'y');
+    assert!(matches!(app.overlay, Some(Overlay::Delete { .. })));
+    assert!(app.effects().is_empty());
+}
+
+#[test]
+fn nothing_is_said_to_be_unchanged_if_nobody_knows() {
+    let changed = |is_uncertain| Changed {
+        change: Change {
+            place: Place::Mac("/".into()),
+            what: What::Delete(vec![file("a"), file("b")]),
+        },
+        done: 1,
+        problem: Some(Problem {
+            name: "a".into(),
+            reason: "Why.".into(),
+            is_uncertain,
+        }),
+    };
+    assert_eq!(
+        words::changed(&changed(true)).1,
+        "“a”: Why. (1 of 2 deleted)"
+    );
+    let text = "“a” wasn't deleted: Why. (1 of 2 deleted)";
+    assert_eq!(words::changed(&changed(false)).1, text);
+}
+
+#[test]
+fn a_transfer_names_the_card_it_goes_to() {
+    let app = app();
+    let mut copy = job(1, TransferState::Asking);
+    assert_eq!(app.target(&copy), "Pixel a:/");
+    copy.storage = super::super::tests::storage(2, "Card", true);
+    assert_eq!(app.target(&copy), "Pixel a/Card:/");
 }
 
 #[test]
@@ -267,6 +438,8 @@ fn single_transfers_are_retried_canceled_and_cleared() {
     let id = TransferId::stand_in;
     press(&mut app, KeyCode::Char('r'));
     assert!(matches!(&app.effects()[..], [Effect::Retry(ids)] if *ids == [id(2)]));
+    jobs(&mut app, all(TransferState::Failed));
+    app.effects();
     press(&mut app, KeyCode::Char('x'));
     assert!(matches!(&app.effects()[..], [Effect::Clear(ids)] if *ids == [id(2)]));
     press(&mut app, KeyCode::Char('c'));
@@ -306,6 +479,16 @@ fn search(app: &mut App) -> u64 {
     }
 }
 
+#[test]
+fn enter_does_not_count_before_the_number_can_be_read() {
+    let mut app = app();
+    press(&mut app, KeyCode::Char('i'));
+    let request = search(&mut app);
+    found(&mut app, request, 5);
+    press(&mut app, KeyCode::Enter);
+    assert!(app.effects().is_empty());
+}
+
 fn found(app: &mut App, request: u64, items: usize) {
     app.handle(Event::Found {
         request,
@@ -319,7 +502,7 @@ fn found(app: &mut App, request: u64, items: usize) {
 
 #[test]
 fn an_import_begins_only_once_its_size_is_known() {
-    let mut app = app();
+    let mut app = quick();
     press(&mut app, KeyCode::Char('i'));
     let old = search(&mut app);
     press(&mut app, KeyCode::Enter);
@@ -342,6 +525,7 @@ fn an_import_begins_only_once_its_size_is_known() {
         creates_folder: true,
         by_day: true,
         deletes: true,
+        to_come: vec![],
     };
     assert!(matches!(&app.effects()[..], [Effect::Import(import)] if *import == expected));
 
@@ -352,7 +536,7 @@ fn an_import_begins_only_once_its_size_is_known() {
 
 #[test]
 fn the_folder_for_photos_must_be_there() {
-    let mut app = app();
+    let mut app = quick();
     press(&mut app, KeyCode::Char('i'));
     let request = search(&mut app);
     press(&mut app, KeyCode::Char('o'));
@@ -379,7 +563,7 @@ fn the_folder_for_photos_must_be_there() {
 
 #[test]
 fn an_import_ends_with_the_connection_it_was_counted_on() {
-    let mut app = app();
+    let mut app = quick();
     press(&mut app, KeyCode::Char('i'));
     let request = search(&mut app);
     found(&mut app, request, 5);

@@ -223,7 +223,11 @@ fn every_dialog_fits_into_the_smallest_window() {
     other.question = Some(tether_core::QuestionId::stand_in(2));
     jobs(&mut app, vec![asks, other]);
     let text = dialog(&mut app, 24);
-    for part in ["6 other names", "[Esc] later", "1 other transfer"] {
+    for part in [
+        "6 other names",
+        "[Esc] later",
+        "[a] ( ) the same answer for 7 other names",
+    ] {
         assert!(text.contains(part), "{part}: {text}");
     }
     assert!(!text.contains("[r] replace"), "{text}");

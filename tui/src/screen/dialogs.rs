@@ -41,8 +41,18 @@ pub struct Changed {
     pub change: Change,
     /// How many items were changed.
     pub done: usize,
-    /// The name of the first item with a problem, and the problem as text to show.
-    pub problem: Option<(String, String)>,
+    pub problem: Option<Problem>,
+}
+
+/// Why an item wasn't changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// Its name.
+    pub name: String,
+    /// Text to show.
+    pub reason: String,
+    /// It may have been changed, or a part of it.
+    pub is_uncertain: bool,
 }
 
 /// A text that the user types.
@@ -50,8 +60,22 @@ pub struct Changed {
 pub struct Typing {
     pub what: Typed,
     pub line: Line,
+    /// The text at first. Invisible characters of a name are missing in it, so leaving it as it
+    /// is must not rename anything.
+    pub before: String,
     /// Why the text can't be used.
     pub problem: Option<String>,
+}
+
+impl Typing {
+    fn new(what: Typed, line: Line) -> Self {
+        Self {
+            what,
+            before: line.text().to_owned(),
+            line,
+            problem: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +93,8 @@ pub struct Import {
     /// Tells answers to an older question apart.
     pub request: u64,
     pub search: Search,
+    /// When the number of photos came. Nobody has read it at once.
+    pub since: Option<Instant>,
     pub by_day: bool,
     /// Never remembered (IMP-4).
     pub deletes: bool,
@@ -110,15 +136,21 @@ pub struct Importing {
     pub creates_folder: bool,
     pub by_day: bool,
     pub deletes: bool,
+    /// What is still to be copied to the Mac: the folders, and the bytes.
+    pub to_come: Vec<(PathBuf, u64)>,
 }
 
 /// A name that is taken.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
     pub job: TransferId,
     pub id: QuestionId,
     /// It comes by itself, so a key that was meant for something else could answer it.
     pub since: Instant,
+    /// Others of the same operation with the same question, as they were shown.
+    pub others: Vec<(TransferId, QuestionId)>,
+    /// The answer is for the others too.
+    pub is_for_all: bool,
 }
 
 impl App {
@@ -128,15 +160,14 @@ impl App {
         if self.is_changing() {
             return;
         }
-        self.overlay = Some(Overlay::Typing(Typing {
-            what: Typed::NewFolder(self.pane().place.clone()),
-            line: Line::new(words::NEW_FOLDER),
-            problem: None,
-        }));
+        self.overlay = Some(Overlay::Typing(Typing::new(
+            Typed::NewFolder(self.pane().place.clone()),
+            Line::new(words::NEW_FOLDER),
+        )));
     }
 
     pub(super) fn type_new_name(&mut self) {
-        if self.is_changing() {
+        if self.is_changing() || self.is_too_early() {
             return;
         }
         let pane = self.pane();
@@ -154,11 +185,10 @@ impl App {
         } else {
             Line::for_file_name(&item.name)
         };
-        self.overlay = Some(Overlay::Typing(Typing {
-            what: Typed::NewName(place, item),
+        self.overlay = Some(Overlay::Typing(Typing::new(
+            Typed::NewName(place, item),
             line,
-            problem: None,
-        }));
+        )));
     }
 
     pub(super) fn typing_key(&mut self, key: KeyEvent) {
@@ -218,11 +248,16 @@ impl App {
             Typed::NewFolder(place) => (place, None),
             Typed::NewName(place, item) => (place, Some(item)),
         };
-        if !self.is_unchanged(place, item.as_slice()) {
+        let is_same = typing.line.text() == typing.before;
+        if item.is_some_and(|item| is_same || item.name == text) {
+            return;
+        }
+        let is_copied = item.is_some_and(|item| self.is_in_transfer(place, item));
+        if !self.is_unchanged(place, item.as_slice()) || is_copied {
             self.say(Tone::Bad, words::CHANGED_MEANWHILE);
             return;
         }
-        if item.is_some_and(|item| item.name == text) {
+        if item.is_some() && self.is_too_early() {
             return;
         }
         let own = item.map(|item| item.name.as_str());
@@ -262,6 +297,15 @@ impl App {
         self.changing
     }
 
+    /// Whether it isn't known yet what is going to be copied.
+    fn is_too_early(&mut self) -> bool {
+        let is_adding = self.is_adding();
+        if is_adding {
+            self.say(Tone::Bad, words::STILL_ADDING);
+        }
+        is_adding
+    }
+
     fn start(&mut self, change: Change) {
         self.changing = true;
         self.say(Tone::Plain, words::changing(&change.what));
@@ -293,7 +337,7 @@ impl App {
     }
 
     pub(super) fn ask_to_delete(&mut self) {
-        if self.is_changing() {
+        if self.is_changing() || self.is_too_early() {
             return;
         }
         let pane = self.pane();
@@ -324,6 +368,9 @@ impl App {
         };
         let is_unchanged = self.is_unchanged(&place, &items.iter().collect::<Vec<_>>());
         let is_in_transfer = items.iter().any(|item| self.is_in_transfer(&place, item));
+        if self.is_too_early() {
+            return;
+        }
         if !is_unchanged || is_in_transfer {
             self.say(Tone::Bad, words::CHANGED_MEANWHILE);
             return;
@@ -444,13 +491,29 @@ impl App {
                     TransferState::Failed | TransferState::EarlierCopyMissing
                 ) =>
             {
+                // What it copies into could be about to be deleted.
+                if self.is_changing() {
+                    return;
+                }
+                for other in &mut self.jobs {
+                    if other.id == job.id {
+                        other.state = TransferState::Queued;
+                    }
+                }
                 self.effects.push(Effect::Retry(vec![job.id]));
             }
-            // One that has failed leaves the list. There is nothing else to cancel.
-            KeyCode::Char('x') if job.state.is_finished() => {
-                self.effects.push(Effect::Clear(vec![job.id]));
+            KeyCode::Char('x') => {
+                let last = self.canceled_at.replace(Instant::now());
+                if last.is_some_and(|last| last.elapsed() < self.reading_time) {
+                    return;
+                }
+                // One that has failed leaves the list. There is nothing else to cancel.
+                if job.state.is_finished() {
+                    self.effects.push(Effect::Clear(vec![job.id]));
+                } else {
+                    self.effects.push(Effect::Cancel(vec![job.id]));
+                }
             }
-            KeyCode::Char('x') => self.effects.push(Effect::Cancel(vec![job.id])),
             KeyCode::Enter => self.ask_about(job),
             _ => {}
         }
@@ -460,20 +523,41 @@ impl App {
 
     fn ask_about(&mut self, job: &Job) {
         if let Some(question) = job.question {
+            let others = self.others_like(job);
             self.overlay = Some(Overlay::Question(Question {
                 job: job.id,
                 id: question,
                 since: Instant::now(),
+                others,
+                is_for_all: false,
             }));
         }
     }
 
+    /// Other transfers that one answer can be for. Not those of another operation: the user
+    /// may have started it for another reason, and with another phone.
+    fn others_like(&self, job: &Job) -> Vec<(TransferId, QuestionId)> {
+        let others = self.jobs.iter().filter(|other| {
+            other.id != job.id && other.operation == job.operation && other.state == job.state
+        });
+        others
+            .filter_map(|other| Some((other.id, other.question?)))
+            .collect()
+    }
+
     /// Asks the next question that the user hasn't seen, unless they are doing something else.
     pub(super) fn ask_next(&mut self) {
-        if let Some(Overlay::Question(question)) = &self.overlay
-            && self.asked_job(question).is_none()
-        {
-            self.overlay = None;
+        if let Some(Overlay::Question(mut question)) = self.overlay.clone() {
+            let others = self.asked_job(&question).map(|job| self.others_like(job));
+            self.overlay = others.map(|others| {
+                if others != question.others {
+                    // What the user has read isn't true any more.
+                    question.others = others;
+                    question.is_for_all = false;
+                    question.since = Instant::now();
+                }
+                Overlay::Question(question)
+            });
         }
         let is_free = self.overlay.is_none() && !self.is_filtering && self.is_visible;
         if !is_free || self.ending != Ending::No {
@@ -491,14 +575,15 @@ impl App {
         self.jobs.iter().find(is_asked)
     }
 
-    /// Transfers with a question besides this one.
-    pub fn other_questions(&self, question: &Question) -> usize {
-        let is_other = |job: &&Job| job.question.is_some_and(|id| id != question.id);
-        self.jobs.iter().filter(is_other).count()
+    /// How many names are taken in the others that an answer can be for.
+    pub fn other_names(&self, question: &Question) -> usize {
+        let is_other = |job: &&Job| question.others.iter().any(|(id, _)| *id == job.id);
+        let others = self.jobs.iter().filter(is_other);
+        others.map(|job| job.outcome.conflicts.max(1)).sum()
     }
 
     pub(super) fn question_key(&mut self, code: KeyCode) {
-        let Some(Overlay::Question(question)) = self.overlay else {
+        let Some(Overlay::Question(question)) = self.overlay.clone() else {
             return;
         };
         if question.since.elapsed() < self.reading_time {
@@ -508,13 +593,19 @@ impl App {
             self.overlay = None;
             return;
         };
-        let (answer, is_for_all) = match code {
-            KeyCode::Char('r') => (OnConflict::Replace, false),
-            KeyCode::Char('R') => (OnConflict::Replace, true),
-            KeyCode::Char('s') => (OnConflict::Skip, false),
-            KeyCode::Char('S') => (OnConflict::Skip, true),
-            KeyCode::Char('k') => (OnConflict::KeepBoth, false),
-            KeyCode::Char('K') => (OnConflict::KeepBoth, true),
+        let answer = match code {
+            // Large letters too, because Caps Lock may be on.
+            KeyCode::Char('r' | 'R') => OnConflict::Replace,
+            KeyCode::Char('s' | 'S') => OnConflict::Skip,
+            KeyCode::Char('k' | 'K') => OnConflict::KeepBoth,
+            KeyCode::Char('a' | 'A') => {
+                if let Some(Overlay::Question(question)) = &mut self.overlay
+                    && !question.others.is_empty()
+                {
+                    question.is_for_all = !question.is_for_all;
+                }
+                return;
+            }
             KeyCode::Esc => {
                 // `t` leads back to it.
                 self.seen.insert(question.id);
@@ -532,16 +623,13 @@ impl App {
             _ => return,
         };
         // Nobody can tell whether it would replace a copy that this program has made.
-        let allows = |job: &Job| {
-            answer != OnConflict::Replace || job.state != TransferState::EarlierCopyMissing
-        };
-        if !allows(&job) {
+        if answer == OnConflict::Replace && job.state == TransferState::EarlierCopyMissing {
             return;
         }
-        let answered: Vec<_> = (self.jobs.iter())
-            .filter(|other| (is_for_all || other.id == job.id) && allows(other))
-            .filter_map(|job| Some((job.id, job.question?)))
-            .collect();
+        let mut answered = vec![(question.job, question.id)];
+        if question.is_for_all {
+            answered.extend(&question.others);
+        }
         self.seen
             .extend(answered.iter().map(|(_, question)| *question));
         self.effects.push(Effect::Decide(answered, answer));
@@ -589,6 +677,7 @@ impl App {
             device,
             request,
             search: Search::Running,
+            since: None,
             by_day,
             deletes: false,
         }));
@@ -611,6 +700,7 @@ impl App {
             && import.request == request
         {
             import.search = result.map_or_else(Search::Failed, Search::Found);
+            import.since = Some(Instant::now());
         }
     }
 
@@ -634,11 +724,10 @@ impl App {
             KeyCode::Char('f') => import.by_day = !import.by_day,
             KeyCode::Char('x') => import.deletes = !import.deletes,
             KeyCode::Char('o') => {
-                let typing = Typing {
-                    what: Typed::ImportFolder(Box::new(import.clone())),
-                    line: Line::new(&words::mac_path(&self.import_folder, &self.home)),
-                    problem: None,
-                };
+                let typing = Typing::new(
+                    Typed::ImportFolder(Box::new(import.clone())),
+                    Line::new(&words::mac_path(&self.import_folder, &self.home)),
+                );
                 self.overlay = Some(Overlay::Typing(typing));
             }
             KeyCode::Char('s') => {
@@ -660,16 +749,31 @@ impl App {
                 let Search::Found(found) = &import.search else {
                     return;
                 };
-                if found.items == 0 {
+                let is_read = (import.since).is_some_and(|at| at.elapsed() >= self.reading_time);
+                if found.items == 0 || !is_read {
                     return;
                 }
+                if self.changing {
+                    // The folder could be about to be deleted.
+                    self.say(Tone::Bad, words::STILL_CHANGING);
+                    return;
+                }
+                let to_mac = self.jobs.iter().filter(|job| !job.state.is_finished());
+                let to_come = to_mac.filter_map(|job| match &job.route {
+                    Route::ToMac { into, .. } => {
+                        Some((into.clone(), job.total_bytes.saturating_sub(job.bytes)))
+                    }
+                    Route::ToDevice { .. } => None,
+                });
                 let importing = Importing {
                     request: import.request,
                     creates_folder: self.import_folder == import_folder(&self.home),
                     into: self.import_folder.clone(),
                     by_day: import.by_day,
                     deletes: import.deletes,
+                    to_come: to_come.collect(),
                 };
+                self.is_importing = true;
                 self.effects.push(Effect::Import(importing));
                 self.overlay = None;
             }

@@ -375,6 +375,7 @@ impl Entry {
             revision: self.revision,
             device: self.saved.device.clone(),
             device_name: self.saved.device_name.clone(),
+            storage: self.saved.storage.clone(),
             route: Arc::clone(&self.saved.route),
             moves: self.saved.moves,
             state: self.state,

@@ -19,6 +19,7 @@ mod words;
 
 use std::io::{self, IsTerminal, Read, Write};
 use std::mem::ManuallyDrop;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -42,8 +43,8 @@ use ratatui::backend::CrosstermBackend;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use tether_core::{
     AddError, ChangeError, DeviceId, DeviceManager, DevicePath, DeviceStatus, DeviceWatch, Entry,
-    Error, ImportHistory, ImportPlan, NewImport, Queue, QueueApp, QueueOptions, Route, Stop,
-    Storage, Transfer, WatchedDevice,
+    Error, ImportHistory, ImportPlan, ImportTarget, MacFolder, NewImport, OperationId, Queue,
+    QueueApp, QueueOptions, Route, Stop, Storage, Transfer, WatchedDevice,
 };
 
 use crate::Hooks;
@@ -52,9 +53,9 @@ use crate::reason::Reason;
 use crate::text::printable;
 use app::{
     App, Change, Changed, Effect, Ending, Event, Found, Importing, Job, Listed, Overlay, Phone,
-    Status, What,
+    Problem, Status, What,
 };
-use change::Trash;
+use change::{MacError, Trash};
 use draw::Look;
 use pane::{Item, Place};
 
@@ -190,8 +191,9 @@ fn show(manager: DeviceManager, support: Option<&Path>, hooks: &mut Hooks) -> En
             if matches!(effect, Effect::Leave) {
                 return End::Left;
             }
-            if let Some(reason) = work.run(effect) {
-                app.not_added(&reason);
+            match work.run(effect) {
+                Ok(operations) => app.added(operations),
+                Err(reason) => app.not_added(&reason),
             }
         }
         if app.ending == Ending::Now {
@@ -359,8 +361,9 @@ impl Work {
         }
     }
 
-    /// Returns why it hasn't worked, if that is known at once.
-    fn run(&self, effect: Effect) -> Option<String> {
+    /// Returns the operations that were added, or why something hasn't worked, if that is known
+    /// at once.
+    fn run(&self, effect: Effect) -> Result<Vec<OperationId>, String> {
         let shared = &self.shared;
         match (effect, &self.queue) {
             (
@@ -375,7 +378,8 @@ impl Work {
                 shared.read(side, request, place);
             }
             (Effect::Add(operation), Some(queue)) => {
-                return queue.add(operation).err().map(|error| {
+                let added = queue.add(operation).map(|operation| vec![operation]);
+                return added.map_err(|error| {
                     let text = match error {
                         AddError::InvalidPath => words::UNUSABLE_NAME,
                         AddError::NotSaved | AddError::Stopped => words::NOT_ADDED,
@@ -421,7 +425,7 @@ impl Work {
             // There is nothing without a queue, and `Leave` never gets here.
             (_, _) => {}
         }
-        None
+        Ok(Vec::new())
     }
 }
 
@@ -574,8 +578,9 @@ impl Shared {
     // Changing files
 
     fn change(self: &Arc<Self>, change: Change) {
-        // The phones aren't closed before this is over.
-        let reading = Reading::new(self);
+        // The phones aren't closed before this is over. A drive of the Mac may never answer, so
+        // nobody waits for it.
+        let reading = change.place.device().map(|_| Reading::new(self));
         self.spawn(move |shared| {
             let _reading = reading;
             let (done, problem) = shared.make(&change);
@@ -587,71 +592,65 @@ impl Shared {
         });
     }
 
-    fn make(&self, change: &Change) -> (usize, Option<(String, String)>) {
+    fn make(&self, change: &Change) -> (usize, Option<Problem>) {
         let may_go_on = || !self.is_ending.load(Ordering::Acquire);
-        let (name, result) = match (&change.place, &change.what) {
-            (Place::Mac(folder), What::Delete(items)) => {
-                let (done, problem) = change::trash(folder, items, &*self.trash, &may_go_on);
-                return (
-                    done,
-                    problem.map(|(name, error)| (name, words::mac_problem(&error))),
-                );
-            }
-            (Place::Mac(folder), What::Create(name)) => {
-                let result = change::create(folder, name);
-                (name, result.map_err(|error| words::mac_problem(&error)))
-            }
-            (Place::Mac(folder), What::Rename(item, name)) => {
-                let result = change::rename(folder, item, name);
-                (
-                    &item.name,
-                    result.map_err(|error| words::mac_problem(&error)),
-                )
-            }
-            (
-                Place::Phone {
-                    device,
-                    storage: Some(storage),
-                    path,
-                },
-                what,
-            ) => {
-                let Some(session) = block_on(self.manager.open_session(device)) else {
-                    let reason = ChangeError::Failed(Error::Disconnected);
-                    return (0, Some((name_of(what), words::phone_problem(&reason))));
-                };
-                match what {
+        let on_mac = |(name, error): (String, MacError)| Problem {
+            name,
+            reason: words::mac_problem(&error),
+            is_uncertain: false,
+        };
+        let on_phone = |(name, error): (String, ChangeError)| Problem {
+            name,
+            reason: words::phone_problem(&error),
+            is_uncertain: change::is_uncertain(&error),
+        };
+        let (device, storage, path) = match &change.place {
+            Place::Mac(folder) => {
+                let (name, result) = match &change.what {
                     What::Delete(items) => {
-                        let delete = change::delete(&session, storage.id, path, items, &may_go_on);
-                        let (done, problem) = block_on(delete);
-                        return (
-                            done,
-                            problem.map(|(name, error)| (name, words::phone_problem(&error))),
-                        );
+                        let (done, problem) =
+                            change::trash(folder, items, &*self.trash, &may_go_on);
+                        return (done, problem.map(on_mac));
                     }
-                    What::Create(name) => {
-                        let result = block_on(session.create_folder(storage.id, path, name));
-                        (name, result.map_err(|error| words::phone_problem(&error)))
-                    }
-                    What::Rename(item, name) => {
-                        let result = path.child(&item.name).map_err(ChangeError::from);
-                        let result = result
-                            .and_then(|path| block_on(session.rename(storage.id, &path, name)));
-                        (
-                            &item.name,
-                            result.map_err(|error| words::phone_problem(&error)),
-                        )
-                    }
-                }
+                    What::Create(name) => (name, change::create(folder, name)),
+                    What::Rename(item, name) => (&item.name, change::rename(folder, item, name)),
+                };
+                let problem = result.err().map(|error| on_mac((name.clone(), error)));
+                return (usize::from(problem.is_none()), problem);
             }
-            (Place::Phone { .. } | Place::AnyPhone, what) => {
-                return (0, Some((name_of(what), words::STORAGE_GONE.into())));
+            Place::Phone {
+                device,
+                storage: Some(storage),
+                path,
+            } => (device, storage.id, path),
+            Place::Phone { .. } | Place::AnyPhone => {
+                let error = ChangeError::Failed(Error::Disconnected);
+                return (0, Some(on_phone((name_of(&change.what), error))));
             }
         };
-        match result {
-            Ok(()) => (1, None),
-            Err(reason) => (0, Some((name.clone(), reason))),
-        }
+        block_on(async {
+            let Some(session) = self.manager.open_session(device).await else {
+                let error = ChangeError::Failed(Error::Disconnected);
+                return (0, Some(on_phone((name_of(&change.what), error))));
+            };
+            let (name, result) = match &change.what {
+                What::Delete(items) => {
+                    let (done, problem) =
+                        change::delete(&session, storage, path, items, &may_go_on).await;
+                    return (done, problem.map(on_phone));
+                }
+                What::Create(name) => (name, session.create_folder(storage, path, name).await),
+                What::Rename(item, name) => {
+                    let result = match path.child(&item.name) {
+                        Ok(path) => session.rename(storage, &path, name).await,
+                        Err(error) => Err(error.into()),
+                    };
+                    (&item.name, result)
+                }
+            };
+            let problem = result.err().map(|error| on_phone((name.clone(), error)));
+            (usize::from(problem.is_none()), problem)
+        })
     }
 
     // Importing
@@ -710,24 +709,7 @@ impl Shared {
                 shared.send(Event::Imported(Err(words::IMPORT_PHONE_GONE.into())));
                 return;
             };
-            let into = &importing.into;
-            let folder = if importing.creates_folder {
-                std::fs::create_dir_all(into)
-            } else {
-                Ok(())
-            };
-            let folder = folder.and_then(|()| std::fs::read_dir(into).map(drop));
-            let folder = folder.map_err(|error| words::no_import_folder(&error.kind().to_string()));
-            let result = folder.and_then(|()| {
-                let import = NewImport {
-                    into: importing.into,
-                    by_day: importing.by_day,
-                    delete_originals: importing.deletes,
-                };
-                let added = queue.import(&plan, &import);
-                let added = added.map(|_| plan.items().len());
-                added.map_err(|_| words::NOT_ADDED.into())
-            });
+            let result = add_import(&queue, &plan, importing);
             shared.send(Event::Imported(result));
         });
     }
@@ -839,6 +821,7 @@ fn job(transfer: &Transfer) -> Job {
         id: transfer.id,
         operation: transfer.operation,
         device: transfer.device.clone(),
+        storage: transfer.storage.clone(),
         name: original.unwrap_or_else(|| "/".into()),
         route: Route::clone(&transfer.route),
         moves: transfer.moves,
@@ -851,6 +834,44 @@ fn job(transfer: &Transfer) -> Job {
         outcome: Arc::clone(outcome),
         error: outcome.error.as_ref().or(first).map(words::reason),
     }
+}
+
+/// Makes the folder, and looks at the space before anything is copied (TRF-8).
+fn add_import(
+    queue: &Queue,
+    plan: &ImportPlan,
+    importing: Importing,
+) -> Result<Vec<OperationId>, String> {
+    let into = importing.into;
+    if importing.creates_folder {
+        std::fs::create_dir_all(&into)
+            .map_err(|error| words::no_import_folder(&error.kind().to_string()))?;
+    }
+    let explain = |error| words::no_import_folder(&crate::reason::Reason::from(&error).text);
+    let folder = MacFolder::open(&into).map_err(explain)?;
+    let target = ImportTarget {
+        into: &folder,
+        by_day: importing.by_day,
+    };
+    let space = plan.space(target).map_err(explain)?;
+    let drive = |path: &Path| std::fs::metadata(path).map(|info| info.dev()).ok();
+    let own = drive(&into);
+    let to_come = importing.to_come.iter();
+    let to_come = to_come.filter(|(path, _)| drive(path) == own);
+    let to_come: u64 = to_come.fold(0, |sum, (_, bytes)| sum.saturating_add(*bytes));
+    let needed = space.needed().saturating_add(to_come);
+    if needed > space.available() {
+        let text = crate::reason::no_space(needed, space.available());
+        return Err(format!("{}.", words::sentence(&text)));
+    }
+    let import = NewImport {
+        into,
+        by_day: importing.by_day,
+        delete_originals: importing.deletes,
+    };
+    queue
+        .import(plan, &import)
+        .map_err(|_| words::NOT_ADDED.into())
 }
 
 fn name_of(what: &What) -> String {

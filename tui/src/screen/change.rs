@@ -245,7 +245,7 @@ pub async fn delete(
     may_go_on: &dyn Fn() -> bool,
 ) -> (usize, Option<(String, ChangeError)>) {
     let mut done = 0;
-    let mut problem = None;
+    let mut problem: Option<(String, ChangeError)> = None;
     for item in items {
         if !may_go_on() {
             break;
@@ -261,7 +261,13 @@ pub async fn delete(
             Ok(()) => done += 1,
             Err(error) => {
                 let is_over = is_over(&error);
-                problem.get_or_insert((item.name.clone(), error));
+                // One that may be half gone is what the user has to know about most.
+                let is_worse = problem
+                    .as_ref()
+                    .is_none_or(|(_, first)| is_uncertain(&error) && !is_uncertain(first));
+                if is_worse {
+                    problem = Some((item.name.clone(), error));
+                }
                 if is_over {
                     break;
                 }
@@ -269,6 +275,14 @@ pub async fn delete(
         }
     }
     (done, problem)
+}
+
+/// Whether something may have changed nevertheless.
+pub fn is_uncertain(error: &ChangeError) -> bool {
+    matches!(
+        error,
+        ChangeError::Unknown(_) | ChangeError::PartlyDeleted(_)
+    )
 }
 
 /// Whether the phone won't do anything else either.

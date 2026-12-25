@@ -832,7 +832,9 @@ Rules:
 - Before a file whose name is taken is replaced, the user is asked. The question comes by itself, so
   keys count only after 0.7 seconds: `r` renames in the panes, but replaces in the question.
 - Files are renamed and deleted only if they still are what the list showed. What an unfinished
-  transfer copies is left alone. One change happens at a time, and quitting waits for it.
+  transfer copies is left alone. One change happens at a time, and nothing is copied meanwhile: a
+  file could be moved into a folder that is about to be deleted.
+- One answer can be for all names that are taken in the same copy, but not for another one.
 - On the Mac, everything that is deleted goes to the Trash. macOS offers that only to Objective-C
   and Swift, and the program has no unsafe code. So it calls `NSFileManager` in a short script for
   `osascript`, with the paths as arguments. A drive without a Trash is an error, and nothing on it is

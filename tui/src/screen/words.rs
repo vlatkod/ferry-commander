@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use tether_core::{
     ChangeError, DevicePath, EntryKind, Error, ImportError, KeptReason, NameError, QueueError,
-    QueueLeftover, Route, Storage, TransferError, TransferState,
+    QueueLeftover, Storage, TransferError, TransferState,
 };
 
 use super::app::{Changed, Found, Import, Job, Search, Status, Tone, Typed, What};
@@ -494,15 +494,26 @@ pub fn unreadable(count: usize) -> String {
     format!("! {} can't be shown", items(count))
 }
 
-pub fn quit(count: usize) -> [String; 3] {
-    [
-        "Quit during a transfer?".into(),
-        format!(
+pub fn quit(count: usize, is_changing: bool) -> [String; 3] {
+    let mut text = Vec::new();
+    if is_changing {
+        text.push("Files are still being changed. tether stops after the next one.".into());
+    }
+    if count > 0 {
+        text.push(format!(
             "{} unfinished. tether saves the list and offers it next time.",
             plural(count, "transfer is", "transfers are")
-        ),
-        "[y] quit   [n] keep copying".into(),
-    ]
+        ));
+    } else if !is_changing {
+        text.push("An import is just being added, and may get lost.".into());
+    }
+    let title = if count > 0 {
+        "Quit during a transfer?"
+    } else {
+        "Quit now?"
+    };
+    let keys = "[y] quit   [n] go on".into();
+    [title.into(), text.join(" "), keys]
 }
 
 /// Text for a dialog. It may take about two lines, or the keys at the end wouldn't fit.
@@ -517,6 +528,7 @@ pub const NOTHING_TO_RENAME: &str = "Nothing is selected. Go to a file or folder
 pub const CHANGED_MEANWHILE: &str =
     "Something here has changed in the meantime, so nothing was done. Look again.";
 pub const STILL_CHANGING: &str = "The last change isn't finished yet. Wait a moment.";
+pub const STILL_ADDING: &str = "Transfers are just being added. Wait a moment.";
 pub const NO_SUCH_FOLDER: &str = "There is no such folder on this Mac.";
 pub const TYPING_END: &str = "[Enter] confirm   [Esc] cancel";
 
@@ -613,8 +625,8 @@ pub fn changing(what: &What) -> String {
 pub fn changed(changed: &Changed) -> (Tone, String) {
     let is_mac = changed.change.place.device().is_none();
     let count = changed.done;
-    if let Some((name, reason)) = &changed.problem {
-        let name = printable(name);
+    if let Some(problem) = &changed.problem {
+        let (name, reason) = (printable(&problem.name), &problem.reason);
         let what = match &changed.change.what {
             What::Create(_) => "created",
             What::Rename(..) => "renamed",
@@ -624,7 +636,13 @@ pub fn changed(changed: &Changed) -> (Tone, String) {
             What::Delete(all) if all.len() > 1 => format!(" ({count} of {} deleted)", all.len()),
             _ => String::new(),
         };
-        return (Tone::Bad, format!("“{name}” wasn't {what}: {reason}{rest}"));
+        let text = if problem.is_uncertain {
+            // Nobody knows whether it was changed.
+            format!("“{name}”: {reason}{rest}")
+        } else {
+            format!("“{name}” wasn't {what}: {reason}{rest}")
+        };
+        return (Tone::Bad, text);
     }
     let text = match &changed.change.what {
         What::Create(name) => format!("Created “{}”.", printable(name)),
@@ -661,7 +679,7 @@ pub const QUESTION_TITLE: &str = "This name is taken";
 pub const ASKED_LATER: &str = "This transfer waits for an answer. Press t, then Enter.";
 
 /// The text about a name that is taken, and the keys.
-pub fn question(job: &Job, others: usize, to: &str) -> Vec<String> {
+pub fn question(job: &Job, others: Option<(usize, bool)>, to: &str) -> Vec<String> {
     let outcome = &job.outcome;
     let first = short(outcome.first_conflict.as_deref().unwrap_or(&job.name));
     let is_uncertain = job.state == TransferState::EarlierCopyMissing;
@@ -685,10 +703,11 @@ pub fn question(job: &Job, others: usize, to: &str) -> Vec<String> {
     }
     lines.push("[s] skip   [k] keep both, with a number".into());
     lines.push("[x] cancel this transfer   [Esc] later".into());
-    if others > 0 {
-        let others = plural(others, "other transfer", "other transfers");
+    if let Some((others, is_for_all)) = others {
+        let mark = if is_for_all { "x" } else { " " };
+        let others = plural(others, "other name", "other names");
         lines.push(format!(
-            "With Shift, the answer is also for {others} with a question."
+            "[a] ({mark}) the same answer for {others} in this copy"
         ));
     }
     lines
@@ -718,19 +737,6 @@ pub fn transfer_counts(jobs: &[Job]) -> String {
 pub fn transfer_details(job: &Job, to: &str) -> Vec<String> {
     let outcome = &job.outcome;
     let mut lines = vec![format!("To {}", short(to))];
-    if job.question.is_some() {
-        lines.push("? A name is taken. Press Enter to answer.".into());
-    }
-    if job.state == TransferState::Failed {
-        let reason = job.error.as_deref().unwrap_or("something went wrong.");
-        lines.push(format!("! {}", sentence(reason)));
-        if let Some(first) = outcome.failures.first() {
-            let path = printable(&first.path);
-            let failed = plural(outcome.failed.max(1), "file wasn't", "files weren't");
-            lines.push(format!("{failed} copied. The first is “{path}”."));
-        }
-        lines.push("What wasn't copied is still where it was.".into());
-    }
     if let Some(left) = outcome.leftovers.first() {
         let path = match left {
             QueueLeftover::OnDevice { path, .. } => path.to_string(),
@@ -738,8 +744,20 @@ pub fn transfer_details(job: &Job, to: &str) -> Vec<String> {
         };
         lines.push(format!(
             "A file was left behind and may be needed: {}",
-            printable(&path)
+            short(&path)
         ));
+    }
+    if job.question.is_some() {
+        lines.push("? A name is taken. Press Enter to answer.".into());
+    }
+    if job.state == TransferState::Failed {
+        let reason = job.error.as_deref().unwrap_or("something went wrong.");
+        lines.push(format!("! {}", sentence(reason)));
+        if let Some(first) = outcome.failures.first() {
+            let path = short(&first.path);
+            let failed = plural(outcome.failed.max(1), "file wasn't", "files weren't");
+            lines.push(format!("{failed} copied. The first is “{path}”."));
+        }
     }
     if outcome.skipped > 0 {
         let files = plural(outcome.skipped, "file was", "files were");
@@ -759,7 +777,7 @@ pub fn transfer_details(job: &Job, to: &str) -> Vec<String> {
             |first| {
                 format!(
                     "{kept}. “{}”: {}",
-                    printable(&first.path),
+                    short(&first.path),
                     kept_reason(first.reason)
                 )
             },
@@ -782,23 +800,15 @@ fn kept_reason(reason: KeptReason) -> &'static str {
     }
 }
 
-/// Where the copy goes.
-pub fn target(job: &Job, phone: &str, home: &Path) -> String {
-    match &job.route {
-        Route::ToMac { into, .. } => mac_path(into, home),
-        Route::ToDevice { into, .. } => phone_path(phone, None, into),
-    }
-}
-
 // Importing
 
 pub const IMPORT_TITLE: &str = "Import photos and videos";
 pub const NO_READY_PHONE: &str = "No phone is ready. Connect one and unlock it first.";
 pub const IMPORT_PHONE_GONE: &str = "The phone isn't ready any more. Press s to look again.";
 
-pub fn importing(count: usize) -> String {
-    format!("Importing {}. Press t to see them.", items(count))
-}
+pub const IMPORTING: &str =
+    "The photos and videos are in the list of transfers. Press t to see them.";
+pub const NOT_NEW: &str = "They were all in the list of transfers already. Nothing was added.";
 
 pub fn import(import: &Import, phone: &str, into: &str) -> Vec<String> {
     let mut lines = vec![format!("From   {}", short(phone))];

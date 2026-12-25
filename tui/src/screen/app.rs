@@ -11,7 +11,7 @@ mod dialogs;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use tether_core::{
@@ -23,7 +23,8 @@ use super::pane::{Item, Pane, Place, Reading};
 use super::release::{Holder, Service, Use};
 use super::words;
 pub use dialogs::{
-    Change, Changed, Found, Import, Importing, Question, Search, Typed, Typing, What, import_folder,
+    Change, Changed, Found, Import, Importing, Problem, Question, Search, Typed, Typing, What,
+    import_folder,
 };
 
 /// A connected phone.
@@ -56,6 +57,7 @@ pub struct Job {
     pub id: TransferId,
     pub operation: OperationId,
     pub device: DeviceId,
+    pub storage: Storage,
     /// To show, without control characters.
     pub name: String,
     pub route: Route,
@@ -128,8 +130,8 @@ pub enum Event {
         request: u64,
         result: Result<Found, String>,
     },
-    /// How many photos were added to the transfers, or why that hasn't worked.
-    Imported(Result<usize, String>),
+    /// The operations that were added, or why that hasn't worked.
+    Imported(Result<Vec<OperationId>, String>),
     /// Releasing a phone is over.
     Released {
         device: DeviceId,
@@ -274,6 +276,12 @@ pub struct App {
     unfinished: BTreeSet<OperationId>,
     /// Files are being changed. One change at a time.
     changing: bool,
+    /// An import is being added to the transfers.
+    is_importing: bool,
+    /// Operations that were added, but aren't in `jobs` yet.
+    awaited: BTreeSet<OperationId>,
+    /// When a transfer was last canceled with a key. Holding it must not cancel them all.
+    canceled_at: Option<Instant>,
     /// Questions that were answered or put off.
     seen: HashSet<QuestionId>,
     /// How long a question is there before a key can answer it.
@@ -317,6 +325,9 @@ impl App {
             names: HashMap::new(),
             unfinished: BTreeSet::new(),
             changing: false,
+            is_importing: false,
+            awaited: BTreeSet::new(),
+            canceled_at: None,
             seen: HashSet::new(),
             reading_time: Duration::from_millis(700),
             import_folder,
@@ -349,8 +360,21 @@ impl App {
             Event::Changed(changed) => self.changed(&changed),
             Event::Found { request, result } => self.found(request, result),
             Event::Imported(result) => match result {
-                Ok(count) => self.say(Tone::Plain, words::importing(count)),
-                Err(reason) => self.say(Tone::Bad, reason),
+                Ok(operations) => {
+                    self.is_importing = false;
+                    let is_new = !operations.is_empty();
+                    let text = if is_new {
+                        words::IMPORTING
+                    } else {
+                        words::NOT_NEW
+                    };
+                    self.say(Tone::Plain, text);
+                    self.added(operations);
+                }
+                Err(reason) => {
+                    self.is_importing = false;
+                    self.say(Tone::Bad, reason);
+                }
             },
             Event::Phones {
                 phones,
@@ -484,7 +508,14 @@ impl App {
 
     /// Where a transfer copies to.
     pub fn target(&self, job: &Job) -> String {
-        words::target(job, &self.name(&job.device), &self.home)
+        self.place_name(&match &job.route {
+            Route::ToMac { into, .. } => Place::Mac(into.clone()),
+            Route::ToDevice { into, .. } => Place::Phone {
+                device: job.device.clone(),
+                storage: Some(job.storage.clone()),
+                path: into.clone(),
+            },
+        })
     }
 
     pub fn unfinished(&self) -> usize {
@@ -500,6 +531,15 @@ impl App {
                 TransferState::Running | TransferState::Verifying | TransferState::Queued
             )
         })
+    }
+
+    /// Something would stop if the program ended.
+    fn has_work(&self) -> bool {
+        self.is_active() || self.is_changing_files() || self.is_adding()
+    }
+
+    pub fn is_changing_files(&self) -> bool {
+        self.changing
     }
 
     /// Something goes on by itself, now or as soon as its phone is there.
@@ -654,9 +694,15 @@ impl App {
     }
 
     fn overlay_key(&mut self, key: KeyEvent) {
+        let has_modifier = (key.modifiers).intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let is_typing = matches!(self.overlay, Some(Overlay::Typing(_)));
         let Some(overlay) = &mut self.overlay else {
             return;
         };
+        if has_modifier && !is_typing {
+            // Another command was meant, and a dialog could delete something.
+            return;
+        }
         match overlay {
             Overlay::Typing(_) => self.typing_key(key),
             Overlay::Delete { .. } => self.delete_key(key.code),
@@ -911,10 +957,17 @@ impl App {
         }
         self.update_places();
         let now = &self.phones;
+        // Also another card in the same phone.
         let connections = |all: &[Phone], id: &DeviceId| {
-            let phone = all.iter().find(|phone| phone.id == *id);
-            let ready = phone.filter(|phone| matches!(phone.status, Status::Ready(_)));
-            ready.map(|phone| phone.connections)
+            let phone = all.iter().find(|phone| phone.id == *id)?;
+            let Status::Ready(storages) = &phone.status else {
+                return None;
+            };
+            let same = |s: &Storage| (s.id, s.name.clone(), s.capacity);
+            Some((
+                phone.connections,
+                storages.iter().map(same).collect::<Vec<_>>(),
+            ))
         };
         let gone: Vec<_> = (old.iter().map(|phone| &phone.id))
             .filter(|id| connections(&old, id) != connections(now, id))
@@ -1005,6 +1058,10 @@ impl App {
         if let Some(reason) = &self.no_queue {
             return Err(reason.clone());
         }
+        if self.changing {
+            // The target could be about to be deleted.
+            return Err(words::STILL_CHANGING.into());
+        }
         let (from, to) = (&self.panes[self.active], &self.panes[other]);
         if from.place.device().is_some() == to.place.device().is_some()
             && to.place != Place::AnyPhone
@@ -1077,6 +1134,17 @@ impl App {
         Ok(())
     }
 
+    /// The transfers of these operations will soon be there.
+    pub fn added(&mut self, operations: Vec<OperationId>) {
+        self.awaited.extend(operations);
+    }
+
+    /// Whether there are transfers that aren't in `jobs` yet.
+    fn is_adding(&self) -> bool {
+        let is_add = |effect: &Effect| matches!(effect, Effect::Add(_));
+        self.is_importing || !self.awaited.is_empty() || self.effects.iter().any(is_add)
+    }
+
     /// Adding hasn't worked.
     pub fn not_added(&mut self, reason: &str) {
         self.say(Tone::Bad, reason);
@@ -1108,6 +1176,8 @@ impl App {
             .collect();
         let rows: Vec<_> = self.jobs.iter().map(|job| job.id).collect();
         self.jobs = jobs;
+        self.awaited
+            .retain(|operation| !self.jobs.iter().any(|job| job.operation == *operation));
         self.keep_row(&rows);
         let unfinished: BTreeSet<_> = (self.jobs.iter())
             .filter(|job| !job.state.is_finished())
@@ -1159,7 +1229,10 @@ impl App {
         match (self.ending, self.unfinished()) {
             (Ending::Soon | Ending::Now, _) => self.leave(),
             // Paused ones wait anyway.
-            (Ending::No, count) if self.is_active() && self.is_visible => {
+            (Ending::No, count) if self.is_visible && self.has_work() => {
+                if matches!(self.overlay, Some(Overlay::Import(_))) {
+                    self.effects.push(Effect::EndSearch);
+                }
                 self.overlay = Some(Overlay::Quit(count));
             }
             (Ending::No, _) => self.quit(),
