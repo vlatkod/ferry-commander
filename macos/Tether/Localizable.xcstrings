@@ -3507,7 +3507,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "اسمح لـ Tether ضمن عناصر تسجيل الدخول في إعدادات النظام."
+            "value" : "اسمح لـ Tether ضمن عناصر الدخول في إعدادات النظام."
           }
         },
         "de" : {
@@ -3537,7 +3537,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permita o Tether em Itens de Início, nos Ajustes do Sistema."
+            "value" : "Permita o Tether em Itens de Início de Sessão, nos Ajustes do Sistema."
           }
         },
         "zh-Hans" : {
@@ -3883,7 +3883,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يستخدم تطبيق آخر الهاتف. أغلقه وحاول مرة أخرى."
+            "value" : "يستخدم تطبيق آخر الهاتف. أنهِه وحاول مرة أخرى."
           }
         },
         "de" : {
@@ -3895,7 +3895,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otra app está usando el teléfono. Ciérrala e inténtalo de nuevo."
+            "value" : "Otra app está usando el teléfono. Sal de ella e inténtalo de nuevo."
           }
         },
         "fr" : {
@@ -3930,7 +3930,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "توجد نسخة أخرى مفتوحة من Tether تستخدم قائمة عمليات النقل. أغلقها ثم حاول مرة أخرى."
+            "value" : "توجد نسخة أخرى مفتوحة من Tether تستخدم قائمة عمليات النقل. أنهِها ثم حاول مرة أخرى."
           }
         },
         "de" : {
@@ -3942,7 +3942,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hay otra copia de Tether abierta que usa la lista de transferencias. Ciérrala e inténtalo de nuevo."
+            "value" : "Hay otra copia de Tether abierta que usa la lista de transferencias. Sal de ella e inténtalo de nuevo."
           }
         },
         "fr" : {
@@ -4720,7 +4720,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choisir à nouveau %@"
+            "value" : "Choisir à nouveau « %@ »"
           }
         },
         "ja" : {
@@ -4738,7 +4738,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新选取 %@"
+            "value" : "重新选取“%@”"
           }
         }
       }
@@ -7514,7 +7514,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "المجلد الأعلى"
+            "value" : "مجلد التضمين"
           }
         },
         "de" : {
@@ -7538,13 +7538,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "親フォルダ"
+            "value" : "内包しているフォルダ"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pasta Superior"
+            "value" : "Pasta Original"
           }
         },
         "zh-Hans" : {
@@ -9091,7 +9091,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "المُفتّش"
+            "value" : "المراقب"
           }
         },
         "de" : {
@@ -9379,7 +9379,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ستُلغى العناصر التي سحبتها إلى Finder (%lld). تبقى الملفات الأصلية على الهاتف."
+            "value" : "ستُلغى العناصر التي سحبتها إلى فايندر (%lld). تبقى الملفات الأصلية على الهاتف."
           }
         },
         "de" : {
@@ -9626,7 +9626,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tipo"
+            "value" : "Clase"
           }
         },
         "fr" : {
@@ -9673,7 +9673,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tipos"
+            "value" : "Clases"
           }
         },
         "fr" : {
@@ -11196,7 +11196,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Películas"
+            "value" : "Vídeos"
           }
         },
         "fr" : {
@@ -12753,7 +12753,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otros tipos"
+            "value" : "Otras clases"
           }
         },
         "fr" : {
@@ -13176,19 +13176,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lege sie wieder ein oder wähle einen anderen Ort in der Seitenleiste."
+            "value" : "Lege die Karte wieder ein oder wähle einen anderen Ort in der Seitenleiste."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vuelve a ponerla o elige otro lugar en la barra lateral."
+            "value" : "Vuelve a poner la tarjeta o elige otro lugar en la barra lateral."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remettez-la en place, ou choisissez un autre emplacement dans la barre latérale."
+            "value" : "Remettez la carte en place, ou choisissez un autre emplacement dans la barre latérale."
           }
         },
         "ja" : {
@@ -13264,7 +13264,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "نظرة سريعة"
+            "value" : "معاينة سريعة"
           }
         },
         "de" : {
@@ -13358,7 +13358,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "أغلق تطبيقَي الصور والتقاط الصور، وTether في الطرفية."
+            "value" : "أنهِ تطبيقَي الصور والتقاط الصور، وTether في الوحدة الطرفية."
           }
         },
         "de" : {
@@ -13370,7 +13370,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cierra Fotos, Captura de Imagen y Tether en el terminal."
+            "value" : "Sal de Fotos, Captura de Imagen y Tether en el terminal."
           }
         },
         "fr" : {
@@ -13658,7 +13658,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer l’accès à %@"
+            "value" : "Retirer l’accès à « %@ »"
           }
         },
         "ja" : {
@@ -13746,7 +13746,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cambiar nombre"
+            "value" : "Renombrar"
           }
         },
         "fr" : {
@@ -13758,7 +13758,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "名前を変更"
+            "value" : "名称変更"
           }
         },
         "pt-BR" : {
@@ -13840,7 +13840,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cambiar nombre…"
+            "value" : "Renombrar…"
           }
         },
         "fr" : {
@@ -13852,7 +13852,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "名前を変更…"
+            "value" : "名称変更…"
           }
         },
         "pt-BR" : {
@@ -14874,7 +14874,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Omitido"
+            "value" : "Omitida"
           }
         },
         "fr" : {
@@ -14892,7 +14892,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ignorado"
+            "value" : "Ignorada"
           }
         },
         "zh-Hans" : {
@@ -18634,7 +18634,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا توجد سلة مهملات على هذا القرص، ولا يحذف Tether ملفات الـ Mac نهائيًا أبدًا. استخدم Finder بدلًا من ذلك."
+            "value" : "لا توجد سلة مهملات على هذا القرص، ولا يحذف Tether ملفات الـ Mac نهائيًا أبدًا. استخدم فايندر بدلًا من ذلك."
           }
         },
         "de" : {
@@ -19809,7 +19809,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إلى Finder"
+            "value" : "إلى فايندر"
           }
         },
         "de" : {
@@ -21548,7 +21548,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يسمح macOS بذلك. تحقق في Finder مما إذا كان العنصر مقفلًا أو يخص شخصًا آخر."
+            "value" : "لا يسمح macOS بذلك. تحقق في فايندر مما إذا كان العنصر مقفلًا أو يخص شخصًا آخر."
           }
         },
         "de" : {
@@ -21736,7 +21736,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«%1$@» موجود بالفعل في «%2$@»"
+            "value" : "‏«%1$@» موجود بالفعل في «%2$@»"
           }
         },
         "de" : {
@@ -21930,7 +21930,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«%@» غير متصل. وصّله أو اختر مجلدًا آخر."
+            "value" : "‏«%@» غير متصل. وصّله أو اختر مجلدًا آخر."
           }
         },
         "de" : {

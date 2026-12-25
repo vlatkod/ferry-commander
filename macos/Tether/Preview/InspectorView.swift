@@ -80,7 +80,7 @@ struct InspectorView: View {
             .fixedSize(horizontal: false, vertical: true)
         DetailRows(
             title: Text("General", bundle: #bundle, comment: "Heading in Settings, and in the inspector above the kind, size and date of a file."),
-            rows: PreviewWording.general(item, place: browser.pane.pathNames.joined(separator: " › "))
+            rows: PreviewWording.general(item, place: browser.pane.pathNames.map { "\u{2068}\($0)\u{2069}" }.joined(separator: " › "))
         )
         let media = PreviewWording.media(browser.video.isShown(item) ? browser.video.details : preview.details)
         if !media.isEmpty, preview.item?.id == item.id {

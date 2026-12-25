@@ -143,6 +143,9 @@ Open `macos/Tether.xcodeproj`, choose the scheme `Tether-AppStore` or
 
   If the catalog has a merge conflict, keep the entries of both sides, then build
   and run the command. It does not bring back lost plural forms or translations.
+- **Translations:** a new or changed text needs all seven translations, or the checks
+  fail. `python3 -I macos/check-translations.py` lists what is missing. If you don't
+  speak a language, a machine translation is fine: say so in the pull request.
 
 ## The interface between Rust and Swift
 

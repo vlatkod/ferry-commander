@@ -174,9 +174,9 @@ struct TransferWording {
     }
 
     func lines(_ details: TransferDetails) -> [Detail] {
-        details.failures.map { Detail(path: SafeText.path($0.path), text: text($0.error)) }
-            + details.kept.map { Detail(path: SafeText.path($0.path), text: Self.text($0.reason)) }
-            + details.leftovers.map { Detail(path: SafeText.path($0.path), text: Self.text($0.kind, isOnDevice: $0.isOnDevice)) }
+        details.failures.map { Detail(path: SafeText.shown($0.path), text: text($0.error)) }
+            + details.kept.map { Detail(path: SafeText.shown($0.path), text: Self.text($0.reason)) }
+            + details.leftovers.map { Detail(path: SafeText.shown($0.path), text: Self.text($0.kind, isOnDevice: $0.isOnDevice)) }
     }
 
     /// Why an original is still there. That is the careful choice and no error.
@@ -337,7 +337,7 @@ struct TransferWording {
             }
             if let file = transfers.damagedFile {
                 return Banner(text: String(
-                    localized: "The saved list was damaged. What could be read is here, and paused. The damaged file is \(SafeText.quoted(file)).",
+                    localized: "The saved list was damaged. What could be read is here, and paused. The damaged file is \(SafeText.path(file)).",
                     bundle: #bundle, comment: "Above the list of transfers. The variable is the path of a file."
                 ))
             }

@@ -110,7 +110,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‏%@ قيد الاستخدام في تطبيق الطرفية"
+            "value" : "‏%@ قيد الاستخدام في تطبيق الوحدة الطرفية"
           }
         },
         "de" : {
@@ -158,7 +158,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ربما يوجد استيراد جارٍ. عند انتهائه، أغلق %@. سيتصل Tether بعد ذلك تلقائيًا أو يعرض إصلاح الاتصال."
+            "value" : "ربما يوجد استيراد جارٍ. عند انتهائه، أنهِ %@. سيتصل Tether بعد ذلك تلقائيًا أو يعرض إصلاح الاتصال."
           }
         },
         "de" : {
@@ -170,7 +170,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puede que haya una importación en curso. Cuando termine, cierra %@. Después, Tether se conecta solo u ofrece reparar la conexión."
+            "value" : "Puede que haya una importación en curso. Cuando termine, sal de %@. Después, Tether se conecta solo u ofrece reparar la conexión."
           }
         },
         "fr" : {
@@ -254,7 +254,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إذا كان لا يزال قيد الاستخدام، فشغّل «killall adb» في الطرفية. أداة أندرويد adb تفتح الجهاز أيضًا."
+            "value" : "إذا كان لا يزال قيد الاستخدام، فشغّل «killall adb» في الوحدة الطرفية. أداة أندرويد adb تفتح الجهاز أيضًا."
           }
         },
         "de" : {
@@ -302,7 +302,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. أغلق %@، وسيتصل Tether تلقائيًا."
+            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. أنهِ %@، وسيتصل Tether تلقائيًا."
           }
         },
         "de" : {
@@ -314,7 +314,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo una app puede usar el dispositivo a la vez. Cierra %@ y Tether se conectará solo."
+            "value" : "Solo una app puede usar el dispositivo a la vez. Sal de %@ y Tether se conectará solo."
           }
         },
         "fr" : {
@@ -350,7 +350,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. أغلق Tether في الطرفية، وسيتصل هذا التطبيق تلقائيًا."
+            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. أنهِ Tether في الوحدة الطرفية، وسيتصل هذا التطبيق تلقائيًا."
           }
         },
         "de" : {
@@ -362,7 +362,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo una app puede usar el dispositivo a la vez. Cierra Tether en el terminal y esta app se conectará sola."
+            "value" : "Solo una app puede usar el dispositivo a la vez. Sal de Tether en el terminal y esta app se conectará sola."
           }
         },
         "fr" : {
@@ -398,7 +398,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "أغلق Android Studio والأدوات المشابهة. إذا لم يفد ذلك، فشغّل «killall adb» في الطرفية. سيتصل Tether بعد ذلك تلقائيًا."
+            "value" : "أنهِ Android Studio والأدوات المشابهة. إذا لم يفد ذلك، فشغّل «killall adb» في الوحدة الطرفية. سيتصل Tether بعد ذلك تلقائيًا."
           }
         },
         "de" : {
@@ -410,7 +410,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cierra Android Studio y herramientas similares. Si no sirve, ejecuta «killall adb» en el Terminal. Después, Tether se conecta solo."
+            "value" : "Sal de Android Studio y herramientas similares. Si no sirve, ejecuta «killall adb» en el Terminal. Después, Tether se conecta solo."
           }
         },
         "fr" : {

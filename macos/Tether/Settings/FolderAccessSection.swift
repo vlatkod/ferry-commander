@@ -109,7 +109,7 @@ private struct FolderAccessRow: View {
                     )
                 }
                 .accessibilityLabel(Text(
-                    "Choose \(folder.name) again",
+                    "Choose \(SafeText.quoted(folder.name)) again",
                     bundle: #bundle,
                     comment: "Spoken by VoiceOver for the button “Choose Again…”. The variable is the name of a folder."
                 ))
@@ -118,7 +118,7 @@ private struct FolderAccessRow: View {
                 Text("Remove", bundle: #bundle, comment: "Button that takes a folder off the list. The folder itself stays.")
             }
             .accessibilityLabel(Text(
-                "Remove access to \(folder.name)",
+                "Remove access to \(SafeText.quoted(folder.name))",
                 bundle: #bundle,
                 comment: "Spoken by VoiceOver for the button “Remove”. The variable is the name of a folder."
             ))

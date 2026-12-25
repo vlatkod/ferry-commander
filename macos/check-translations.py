@@ -28,15 +28,31 @@ PLURALS = {
     "pt-BR": {"one", "other"},
     "zh-Hans": {"other"},
 }
-# An Arabic text that starts like this.
-WRONG_WAY = re.compile(r"[A-Za-z0-9%].*[\u0600-\u06ff]", re.DOTALL)
-VARIABLE = re.compile(r"%(?:(\d+)\$)?(@|lld|llu|%)")
+# Such as %@, %2$lld and %.1f. "%%" is a plain percent sign.
+VARIABLE = re.compile(r"%(?:(\d+)\$)?(@|(?:\.\d+)?f|d|lld|llu|%)")
+NUMBERS = {"d", "lld", "llu"}
+# Texts with a number that read the same for one, or are never about one.
+WITHOUT_PLURAL = {
+    "%lld items selected",
+    "Items you dragged to the Finder will be canceled (%lld). The originals stay on the phone.",
+    "The first one is “%@”. Your answer is for all %lld files.",
+    "Unfinished transfers will be canceled (%lld). The originals stay where they are.",
+    "Unfinished transfers will stop (%lld). Tether saves the list and continues next time you open it.",
+    "and %lld more",
+}
+
+
+def runs_wrong_way(text):
+    """Whether an Arabic text would run left to right, because its first letter is Latin."""
+    if not re.search(r"[\u0600-\u06ff]", text):
+        return False
+    # A variable can be anything. A name in it is isolated and doesn't count, but a size isn't.
+    first = re.search(r"[A-Za-z\u0600-\u06ff\u200e\u200f]|" + VARIABLE.pattern, text)
+    return first.group()[0] not in "\u200f" and not re.match(r"[\u0600-\u06ff]", first.group())
 
 
 def variables(text):
-    """The type of each variable, by its position. None if something else follows a "%"."""
-    if "%" in VARIABLE.sub("", text):
-        return None
+    """The type of each variable, by its position. A "%" before something else is only a sign."""
     found, place = {}, 0
     for position, kind in VARIABLE.findall(text):
         if kind != "%":
@@ -64,6 +80,10 @@ def problems(catalog):
             yield f"{key!r} has the unknown language {language}"
         expected = variables(key)
         has_forms = "variations" in there.get(catalog["sourceLanguage"], {})
+        if sum(kind in NUMBERS for kind in expected.values()) == 1 and not has_forms and key not in WITHOUT_PLURAL:
+            yield f"{key!r} needs plural forms, also in English"
+        if has_forms and texts(there[catalog["sourceLanguage"]]).keys() != {"one", "other"}:
+            yield f"{key!r} needs the English forms one and other"
         for language, plurals in PLURALS.items():
             if language not in there:
                 yield f"{key!r} is not translated: {language}"
@@ -76,15 +96,15 @@ def problems(catalog):
                 if unit.get("state") != "translated" or not unit.get("value", "").strip():
                     yield f"{key!r} is not translated: {where}"
                     continue
-                if language == "ar" and WRONG_WAY.match(unit["value"]):
+                if language == "ar" and runs_wrong_way(unit["value"]):
                     yield f"{key!r} needs U+200F at the start, or the line runs left to right: {where}"
                 found = variables(unit["value"])
                 # "one item" doesn't need the number.
                 may_lack = form in ("zero", "one", "two")
-                lacks = {} if found is None else dict(expected.items() - found.items())
-                if found is None or found.items() - expected.items():
+                lacks = dict(expected.items() - found.items())
+                if found.items() - expected.items():
                     yield f"{key!r} has wrong variables: {where}"
-                elif lacks and not (may_lack and set(lacks.values()) <= {"lld", "llu"}):
+                elif lacks and not (may_lack and set(lacks.values()) <= NUMBERS):
                     yield f"{key!r} lacks a variable: {where}"
 
 
