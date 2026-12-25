@@ -69,6 +69,9 @@ check_rust() {
   step "Dependencies"
   cargo-deny --config deny.toml --locked check
 
+  step "Licences in the About window"
+  python3 -I scripts/licenses.py --check
+
   step "Links in the website"
   python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/tether-commander/
 

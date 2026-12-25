@@ -63,6 +63,8 @@ final class BrowserModel {
     let video: VideoPlayer
     let videoWindow = ExtraWindow(NSSize(width: 800, height: 450), least: NSSize(width: 480, height: 270))
     let welcomeWindow = ExtraWindow(NSSize(width: 560, height: 520))
+    let aboutWindow = ExtraWindow(NSSize(width: 560, height: 560), least: NSSize(width: 480, height: 420))
+    let diagnosticsWindow = ExtraWindow(NSSize(width: 560, height: 420), least: NSSize(width: 480, height: 360))
     let language: AppLanguage
     let openOnConnect: OpenOnConnect
     @ObservationIgnored private(set) var quickLook: QuickLook!
@@ -279,6 +281,22 @@ final class BrowserModel {
         welcomeWindow.open(WelcomeView.title, WelcomeView(
             access: access, language: language, openOnConnect: openOnConnect, close: { [welcomeWindow] in welcomeWindow.close() }
         ))
+    }
+
+    // MARK: About
+
+    func showAbout() { aboutWindow.open(AboutText.title, AboutView()) }
+    func showDiagnostics() { diagnosticsWindow.open(AboutText.diagnostics, DiagnosticsView(report: diagnostics)) }
+
+    var diagnostics: String {
+        let errors = panes.values.compactMap { pane -> (any Error)? in
+            switch pane.contents?.reading {
+            case .failed(let error): error
+            case .unavailable(let problem): problem
+            case .complete, .underway, .notRead, nil: nil
+            }
+        }
+        return Diagnostics.text(devices: devices.devices, listError: devices.problem, folderErrors: errors, transfers: transfers)
     }
 
     // MARK: Inspector

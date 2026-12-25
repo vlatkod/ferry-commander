@@ -622,6 +622,8 @@ class Signing(Quiet):
             "PRODUCT_BUNDLE_IDENTIFIER = an.app\nMARKETING_VERSION = 1.2.3\n"
         )
         (project / "LICENSE").write_text("MPL")
+        (project / "macos/Tether/About").mkdir(parents=True)
+        (project / "macos/Tether/About/Licenses.txt").write_text("others")
         shutil.copytree(release.ROOT / "tui/generated", project / "tui/generated")
         self.script(project / "macos/check-app-store.sh", "")
         # Everything from the build leaves a mark if it is ever started.
@@ -694,13 +696,15 @@ class Signing(Quiet):
         self.assertIn("tether.1", pages)
         # Whatever the formula installs has to be there.
         self.assertEqual(names, {
-            "tether", "LICENSE", "completions/_tether", "completions/tether.bash",
+            "tether", "LICENSE", "Licenses.txt", "completions/_tether", "completions/tether.bash",
             "completions/tether.fish", *(f"man/{page}" for page in pages),
         })  # fmt: skip
         formula = release.render_formula("1.2.3", "0" * 64)
         for name in re.findall(r'"(completions/[^"]+)"', formula):
             self.assertIn(name, names)
         self.assertIn('man1.install Dir["man/*.1"]', formula)
+        # Homebrew only finds LICENSE by itself.
+        self.assertIn('prefix.install "Licenses.txt"', formula)
 
     def test_the_mark_works(self):
         result = self.package(SIGN="dry-run")

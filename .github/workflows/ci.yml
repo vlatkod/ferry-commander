@@ -115,6 +115,9 @@ jobs:
 
       - run: '"$RUNNER_TEMP/cargo-deny" --config deny.toml --locked check'
 
+      - name: Check the licences in the About window
+        run: python3 -I scripts/licenses.py --check
+
   # Mac minutes cost ten times as much as Linux minutes, so this starts only
   # after the Linux checks pass. When it is skipped, GitHub counts it as passed.
   mac:

@@ -449,6 +449,18 @@ them in one piece in Arabic. An Arabic text that starts with a Latin word or a v
 invisible right-to-left mark (U+200F) before it, or the whole line runs the wrong way. Everything else mirrors by itself, as long as views say "leading" and
 "trailing" instead of left and right.
 
+### Diagnostics and licences
+
+**Help › Export Diagnostics** shows a report and saves it only if the user wants to. `Diagnostics`
+only takes numbers and the names of cases in the code, never a text from the phone or from macOS.
+The model is the one exception. That leaves out names of files, serial numbers and paths, also in
+errors that are added later. Android doesn't tell its version over USB, so the user can type it.
+
+**The About window** shows `Licenses.txt`, which `scripts/licenses.py` makes from the packages in
+the released programs. After a change of dependencies, run it again: the checks fail otherwise.
+After an update of Rust, run it with `--rust`, for the notices of the standard library.
+The terminal app comes with the same file.
+
 ### Accessibility
 
 - **Keyboard:** the commands for files and folders are in the menus, also what the mouse does with
