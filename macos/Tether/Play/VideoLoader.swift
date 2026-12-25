@@ -15,7 +15,11 @@ protocol MediaBytes: AnyObject, Sendable {
     func close()
 }
 
-extension CoreMediaStream: MediaBytes {}
+extension CoreMediaStream: MediaBytes {
+    func read(from: UInt64, most: UInt32) async throws -> Data {
+        try await waitUnlessCancelled { [self] in try await read(from: from, most: most, cancellation: $0) }
+    }
+}
 
 /// Gives the video player of macOS what it asks for, from a phone (STR-1).
 final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
@@ -24,7 +28,7 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
     private let type: UTType
     /// Told once if the phone can't go on, from any thread.
     private let failed: @Sendable (StreamError) -> Void
-    private let running = OSAllocatedUnfairLock<[ObjectIdentifier: Task<Void, Never>]>(initialState: [:])
+    private let running = OSAllocatedUnfairLock<[ObjectIdentifier: Running]>(initialState: [:])
     /// The player asks for everything up to the end of the video and takes it as fast as it
     /// can, whatever its settings say. So this holds back what it doesn't need yet.
     private let allowance = OSAllocatedUnfairLock<UInt64>(initialState: 0)
@@ -33,6 +37,13 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
     /// Requests can be answered from any thread, but nothing says so to the compiler.
     private struct Request: @unchecked Sendable {
         let loading: AVAssetResourceLoadingRequest
+    }
+
+    /// Whoever takes one of these off the list is the only one who may finish it. Data is only
+    /// handed over while it is on the list.
+    private struct Running {
+        let request: Request
+        let task: Task<Void, Never>
     }
 
     init(_ bytes: any MediaBytes, size: UInt64, type: UTType, failed: @escaping @Sendable (StreamError) -> Void) {
@@ -66,9 +77,13 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
 
     static let atOnce: UInt64 = 4 << 20
 
+    /// Whoever waits for an answer gets one. The player would wait for ever otherwise.
     func stop() {
         running.withLock { running in
-            running.values.forEach { $0.cancel() }
+            for one in running.values {
+                one.task.cancel()
+                one.request.loading.finishLoading(with: CancellationError())
+            }
             running = [:]
         }
     }
@@ -81,24 +96,24 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
         }
         let (id, request) = (ObjectIdentifier(loading), Request(loading: loading))
         running.withLock { running in
-            running[id] = Task {
-                await answer(request)
-                self.running.withLock { $0[id] = nil }
-            }
+            running[id] = Running(request: request, task: Task { await answer(request, id) })
         }
         return true
     }
 
     func resourceLoader(_: AVAssetResourceLoader, didCancel loading: AVAssetResourceLoadingRequest) {
-        running.withLock { $0.removeValue(forKey: ObjectIdentifier(loading)) }?.cancel()
+        running.withLock { $0.removeValue(forKey: ObjectIdentifier(loading)) }?.task.cancel()
     }
 
-    private func answer(_ request: Request) async {
-        let loading = request.loading
-        guard let data = loading.dataRequest else {
-            loading.finishLoading()
-            return
+    private func finish(_ id: ObjectIdentifier, _ error: (any Error)? = nil) {
+        running.withLock { running in
+            guard let loading = running.removeValue(forKey: id)?.request.loading else { return }
+            if let error { loading.finishLoading(with: error) } else { loading.finishLoading() }
         }
+    }
+
+    private func answer(_ request: Request, _ id: ObjectIdentifier) async {
+        guard let data = request.loading.dataRequest else { return finish(id) }
         let start = UInt64(clamping: data.currentOffset)
         var position = start
         let end = data.requestsAllDataToEndOfResource
@@ -111,14 +126,15 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
                 let part = try await bytes.read(from: position, most: UInt32(clamping: most))
                 try Task.checkCancellation()
                 guard !part.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-                data.respond(with: part)
+                running.withLock { if $0[id] != nil { request.loading.dataRequest?.respond(with: part) } }
                 position += UInt64(part.count)
             }
-            loading.finishLoading()
+            finish(id)
         } catch {
             guard !Task.isCancelled else { return }
-            loading.finishLoading(with: error)
+            // First, because the player only says that it can't go on.
             if let error = error as? StreamError, error != .Closed { failed(error) }
+            finish(id, error)
         }
     }
 }

@@ -30,7 +30,7 @@ pub struct CoreSession {
 /// UniFFI doesn't tell Rust about a cancelled task. Without this, reads that nobody
 /// wants any more would still be carried out, and the wanted one would wait for them.
 #[derive(uniffi::Object)]
-pub struct CoreCancellation(Cancellation);
+pub struct CoreCancellation(pub(crate) Cancellation);
 
 #[uniffi::export]
 impl CoreCancellation {

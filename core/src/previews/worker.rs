@@ -246,7 +246,10 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
             if let Next::Run(job) = &next {
                 device.current = Some(Arc::clone(&job.slot));
             }
-            if matches!(next, Next::End) {
+            // A player asks for one part after another. In between, the board has to remember
+            // the turn and the speed.
+            let is_playing = session.is_playing() && session.is_open();
+            if matches!(next, Next::End) && !is_playing {
                 // Under the same lock, so that a new request can't get lost.
                 state.end(session);
                 return;

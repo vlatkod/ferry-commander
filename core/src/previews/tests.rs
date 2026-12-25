@@ -1224,3 +1224,24 @@ fn a_video_gets_much_of_a_copy_but_never_all_of_it() {
     assert!(played * 3 >= copied, "{played:?} and {copied:?}");
     assert!(copied * 2 >= played, "{played:?} and {copied:?}");
 }
+
+/// The board must not forget the speed between two parts.
+#[test]
+fn parts_get_longer_for_a_player_that_asks_one_after_another() {
+    let setup = setup();
+    let source = setup.put(5, "a.mp4", &bytes(30_000_000));
+    setup.phone.state().part_time = Some(Duration::from_millis(1));
+    let stream = setup.previews.stream(&setup.session, source);
+    let mut position = 0;
+    while position < stream.size() {
+        position += wait_for(stream.read(position, 1 << 20)).unwrap().len() as u64;
+        // The player shows it before it asks for more.
+        thread::sleep(Duration::from_millis(3));
+    }
+    let parts = setup.phone.state().parts.clone();
+    assert_eq!(parts[0].2, 1024 * 1024);
+    assert!(parts.len() < 8, "{parts:?}");
+    assert_eq!(setup.previews.0.state().threads, 1);
+    stream.close();
+    until(|| setup.previews.0.state().threads == 0);
+}

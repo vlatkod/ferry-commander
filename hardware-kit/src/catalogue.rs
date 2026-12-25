@@ -394,7 +394,7 @@ pub const TESTS: &[Test] = &[
                 text: "Does a real video play in Tether?",
                 passed: "-",
                 failed: "-",
-                not_decided: "Always \"not tested\": Tether has no player yet",
+                not_decided: "Always \"not tested\": the tool plays nothing",
             },
         ],
     },

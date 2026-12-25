@@ -53,7 +53,7 @@ struct InspectorView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(PreviewText.inspector)
         .onChange(of: shown, initial: true) { browser.updatePreview() }
-        .onDisappear { preview.clear() }
+        .onDisappear { browser.inspectorClosed() }
     }
 
     @ViewBuilder

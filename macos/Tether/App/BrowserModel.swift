@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import Combine
 import Observation
 import Quartz
 
@@ -40,7 +41,15 @@ final class BrowserModel {
     /// The sheet for importing, while it is open.
     private(set) var smartImport: SmartImport?
     /// The main window.
-    @ObservationIgnored weak var window: NSWindow?
+    @ObservationIgnored weak var window: NSWindow? {
+        didSet {
+            guard let window, window !== oldValue else { return }
+            // SwiftUI can keep the views of a closed window.
+            closing = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+                .sink { [weak self] _ in MainActor.assumeIsolated { self?.inspectorClosed() } }
+        }
+    }
+    @ObservationIgnored private var closing: AnyCancellable?
     /// Opens the main window, or brings it to the front.
     @ObservationIgnored var openWindow: @MainActor () -> Void = {}
     #if HOMEBREW
@@ -72,7 +81,7 @@ final class BrowserModel {
     ) {
         devices = DeviceList(core: core)
         preview = FilePreview(core: core)
-        video = VideoPlayer(core: core)
+        video = VideoPlayer(core: core, announce: announce)
         self.access = access
         self.confirm = confirm
         transfers = TransferList(patience: patience) { [gate = access.gate] in
@@ -130,7 +139,11 @@ final class BrowserModel {
         devices.onChange { [shortcuts] in shortcuts.devicesChanged() }
         devices.onChange { [weak self] in self?.tellNews() }
         devices.onChange { [weak self] in self?.smartImport?.devicesChanged() }
-        devices.beforeEject = { [weak self] in await self?.endTransfers(on: $0) ?? true }
+        devices.beforeEject = { [weak self] device in
+            guard await self?.endTransfers(on: device) ?? true else { return false }
+            self?.endVideo(on: device)
+            return true
+        }
         devices.afterEject = { [transfers] in transfers.letBack($0) }
         let showProblem: @MainActor () -> Void = { [weak self] in
             // Nobody would see it otherwise.
@@ -251,6 +264,19 @@ final class BrowserModel {
 
     // MARK: Videos
 
+    /// Also when the main window closes, while the app stays in the menu bar.
+    func inspectorClosed() {
+        preview.clear()
+        if !videoWindow.isOpen { video.close() }
+    }
+
+    /// Trying again would connect a phone that the user has just ejected.
+    private func endVideo(on device: DeviceId) {
+        guard video.folder?.device == device else { return }
+        videoWindow.close()
+        video.close()
+    }
+
     func playInInspector(_ item: FileItem, in folder: PhoneFolder) {
         videoWindow.close()
         video.open(item, in: folder, plays: true)
@@ -284,6 +310,8 @@ final class BrowserModel {
     func toggleQuickLook() {
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared()?.isVisible == true {
             quickLook.toggle()
+        } else if videoWindow.isInFront {
+            videoWindow.close()
         } else {
             ifInFront {
                 // The search field or the sidebar can have the keyboard, and the panel asks

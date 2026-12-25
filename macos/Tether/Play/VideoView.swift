@@ -78,20 +78,10 @@ struct VideoStage: View {
             case .closed:
                 EmptyView()
             case .opening:
-                ProgressView().controlSize(.small)
+                if video.waitsForCopy { waiting } else { ProgressView().controlSize(.small) }
             case .open:
                 if let player = video.player { PlayerView(player: player, isLarge: isLarge) }
-                if video.isBuffering {
-                    Label {
-                        Text(verbatim: VideoText.buffering(waitsForCopy: video.waitsForCopy))
-                    } icon: {
-                        ProgressView().controlSize(.small)
-                    }
-                    .padding(10)
-                    .background(.regularMaterial, in: .rect(cornerRadius: 8))
-                    .padding(12)
-                    .allowsHitTesting(false)
-                }
+                if video.isBuffering { waiting }
             case .failed(let text):
                 message(text) { Button(action: video.tryAgain) { TryAgainLabel() } }
             case .needsCopy(let text):
@@ -100,6 +90,18 @@ struct VideoStage: View {
         }
         // The controls of macOS are made for this.
         .environment(\.colorScheme, .dark)
+    }
+
+    private var waiting: some View {
+        Label {
+            Text(verbatim: VideoText.buffering(waitsForCopy: video.waitsForCopy))
+        } icon: {
+            ProgressView().controlSize(.small)
+        }
+        .padding(10)
+        .background(.regularMaterial, in: .rect(cornerRadius: 8))
+        .padding(12)
+        .allowsHitTesting(false)
     }
 
     private func message(_ text: String, @ViewBuilder button: () -> some View) -> some View {
@@ -129,13 +131,21 @@ struct CopyVideoButton: View {
     }
 }
 
+/// Has the keyboard as soon as its window opens, so that Space plays and pauses.
+private final class KeyPlayerView: AVPlayerView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.makeFirstResponder(self)
+    }
+}
+
 /// The player of macOS, with its own controls. These run left to right in every language.
 private struct PlayerView: NSViewRepresentable {
     let player: AVPlayer
     let isLarge: Bool
 
     func makeNSView(context _: Context) -> AVPlayerView {
-        let view = AVPlayerView()
+        let view = isLarge ? KeyPlayerView() : AVPlayerView()
         view.controlsStyle = isLarge ? .floating : .inline
         view.showsFullScreenToggleButton = isLarge
         // Other apps don't have to know what is played.

@@ -115,7 +115,7 @@ To remove Rust, run `rustup self uninstall`.
   there, and only Apple's review decides whether the permissions are accepted.
 - **Freeing a phone with one click.** The tool never stops another program. It only
   writes down which one holds the phone.
-- **Playing a video.** Tether has no player yet. The tool measures whether the phone would
+- **Playing a video.** The tool plays nothing. It measures whether the phone would
   be fast enough for one.
 - **The finished apps.** The tool uses the same code to talk to the phone, but not their
   windows.

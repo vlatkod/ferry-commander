@@ -46,6 +46,7 @@ pub struct Session {
     pub(crate) changing: futures_util::lock::Mutex<()>,
     /// What keeps the device from answering previews quickly.
     pub(crate) traffic: Traffic,
+    players: AtomicUsize,
     /// Different for each connection.
     pub(crate) visit: u64,
     /// The temporary names of files that are being sent to the device right now.
@@ -77,6 +78,7 @@ impl Session {
             seen: Mutex::default(),
             changing: futures_util::lock::Mutex::default(),
             traffic: Traffic::default(),
+            players: AtomicUsize::new(0),
             // The standard library's only source of random numbers.
             visit: RandomState::new().hash_one(std::process::id()),
             sending: Mutex::default(),
@@ -85,7 +87,17 @@ impl Session {
 
     /// Call this once with `true` when a player opens, and once with `false` when it closes.
     pub(crate) fn set_playing(&self, is_playing: bool) {
+        if is_playing {
+            self.players.fetch_add(1, Ordering::AcqRel);
+        } else {
+            self.players.fetch_sub(1, Ordering::AcqRel);
+        }
         self.connection.set_playing(is_playing);
+    }
+
+    /// Whether a player is open.
+    pub(crate) fn is_playing(&self) -> bool {
+        self.players.load(Ordering::Acquire) > 0
     }
 
     pub(crate) fn is_open(&self) -> bool {

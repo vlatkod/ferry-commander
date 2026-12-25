@@ -160,16 +160,17 @@ impl Cache {
     }
 
     /// A file without a name, for the parts of a video. `None` if there is too little room.
-    pub(super) fn nameless(&self) -> Option<File> {
+    /// Also returns how much has to stay free: it must not be in the way of a copy.
+    pub(super) fn nameless(&self) -> Option<(File, u64)> {
         self.prepare().ok()?;
-        // It isn't in the way of anything that is written while a video plays.
-        if free(&self.root).ok()? < self.reserve.saturating_mul(4) {
+        let reserve = self.reserve.saturating_mul(4);
+        if free(&self.root).ok()? < reserve {
             return None;
         }
         let path = self.root.join(format!("{NEW}{:016x}", random()));
         let file = create(&path).ok()?;
         fs::remove_file(&path).ok()?;
-        Some(file)
+        Some((file, reserve))
     }
 
     /// The largest file that fits.

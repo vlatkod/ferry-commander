@@ -186,15 +186,28 @@ struct VideoTests {
     @Test("A video that has to wait says so")
     func buffering() async throws {
         let media = StandInMedia(try await Self.movie(seconds: 20, in: files))
-        let (video, item, folder) = open(media)
+        core.media["a.mp4"] = media
+        var spoken: [String] = []
+        let video = VideoPlayer(core: core) { spoken.append($0) }
+        let (_, item, folder) = open(media)
         media.change { $0.isHeld = true }
         video.open(item, in: folder, plays: true)
         try await Task.sleep(for: .milliseconds(100))
-        #expect(video.stage == .opening)
+        #expect(video.stage == .opening && video.waitsForCopy)
+        #expect(spoken == [VideoText.buffering(waitsForCopy: true)])
+        // Whoever has changed their mind until then doesn't hear it suddenly.
+        video.pause()
         media.change { $0.isHeld = false }
-        try await waitUntil { video.stage == .open }
-        video.player?.isMuted = true
+        try await waitUntil { video.stage == .open && video.details.duration == 20 }
+        #expect(video.player?.rate == 0 && !video.waitsForCopy)
         video.close()
+        // Closing it while it opens leaves nothing behind.
+        media.change { $0.isHeld = true }
+        video.open(item, in: folder, plays: true)
+        try await waitUntil { media.current.opened == 2 }
+        try await Task.sleep(for: .milliseconds(50))
+        video.close()
+        #expect(media.current.closed == 2)
     }
 
     @Test("Another file ends the video, and a closed window goes back to the inspector")
@@ -207,5 +220,12 @@ struct VideoTests {
         try await waitUntil { browser.video.stage == .open }
         browser.updatePreview()
         #expect(browser.video.stage == .closed && media.current.closed == 1)
+
+        // Closing the main window also ends it, although the app goes on.
+        let window = StandInWindow(browser)
+        browser.video.open(item, in: phoneFolder, plays: false)
+        try await waitUntil { browser.video.stage == .open }
+        window.close()
+        #expect(browser.video.stage == .closed && media.current.closed == 2)
     }
 }

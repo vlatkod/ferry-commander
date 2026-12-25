@@ -455,13 +455,16 @@ const WHILE_PLAYING: Duration = Duration::from_millis(500);
 impl UsbContents {
     /// Goes on with longer or shorter parts, after a player was opened or closed. The length
     /// can only be chosen at the start, so this starts again where it was.
-    async fn change_pace(&mut self) -> Result<(), mtp_rs::Error> {
+    ///
+    /// A copy must never fail because of a player. If there is any problem, the download goes
+    /// on as it was, and reports what is really wrong.
+    async fn change_pace(&mut self) {
         let is_sharing = self.players.load(Ordering::Acquire) > 0;
         let rest = self.download.offset();
         let is_between =
             !self.download.holds_session() && (1..self.download.size()).contains(&rest);
         if is_sharing == self.is_sharing || !is_between {
-            return Ok(());
+            return;
         }
         self.is_sharing = is_sharing;
         let pacing = if is_sharing {
@@ -471,19 +474,11 @@ impl UsbContents {
         };
         let from = ByteRange::From(rest);
         let next = self.storage.download_with_pacing(self.file, from, pacing);
-        match next.await {
-            Ok(next) => {
-                let is_same = next.size() == self.download.size()
-                    && next.modified() == self.download.modified();
-                if !is_same {
-                    return Err(mtp_rs::Error::invalid_data("the file has changed"));
-                }
-                self.download = next;
-                Ok(())
-            }
-            // An old phone can't start past 4 GiB, but it can go on there.
-            Err(mtp_rs::Error::Unsupported) => Ok(()),
-            Err(error) => Err(error),
+        if let Ok(next) = next.await
+            && next.size() == self.download.size()
+            && next.modified() == self.download.modified()
+        {
+            self.download = next;
         }
     }
 }
@@ -499,9 +494,7 @@ impl Contents for UsbContents {
 
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Vec<u8>, Error>>> {
         Box::pin(async {
-            if let Err(error) = self.change_pace().await {
-                return Some(Err(from_mtp(error)));
-            }
+            self.change_pace().await;
             let chunk = self.download.next_chunk().await?;
             Some(chunk.map(Into::into).map_err(from_mtp))
         })

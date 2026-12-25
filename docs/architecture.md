@@ -306,14 +306,16 @@ open. If the inspector and Quick Look want the same file, the core loads it once
 and the same board as previews, and goes before them.
 
 - **Parts already read** are kept in blocks of 256 KB, in one file without a name in the cache
-  folder: at most 1 GB, and only if 2 GB are free. It is gone when the player is closed, and also
+  folder: at most 1 GB, and only while 2 GB stay free. It is gone when the player is closed, and also
   after a crash. Without room for it, 32 MB in memory are used. So jumping back doesn't ask the
   phone again (STR-2).
 - **During a copy** (STR-3), the video gets half a second at a time, and then the copy gets the
   phone back. While a player is open, `mtp-rs` reads files in windows of half a second instead of
   two. That can only be chosen when a download starts, so `UsbContents` starts a new one between
   two windows. Copies to the phone keep their windows of two seconds. These numbers are guesses
-  until they are measured with real phones.
+  until they are measured with real phones. If starting again fails, the old download goes on.
+- **Between two parts**, the board stays for as long as a player is open. It would forget the speed
+  and the turn otherwise.
 - Every part is checked like a preview: it has to be of the file from the listing.
 
 In the Mac app, `VideoLoader` answers what `AVPlayer` asks for. The player asks for everything up to

@@ -24,6 +24,8 @@ final class VideoWindow: NSObject, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    var isInFront: Bool { window?.isKeyWindow == true }
+
     func close() { window?.close() }
 
     private func make() -> NSWindow {

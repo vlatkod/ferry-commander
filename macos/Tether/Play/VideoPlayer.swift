@@ -30,6 +30,10 @@ final class VideoPlayer {
     private(set) var waitsForCopy = false
     private(set) var details = MediaDetails()
 
+    /// The user wants it to play as soon as it can.
+    @ObservationIgnored private var wantsToPlay = false
+    /// Speaks a text to people who use VoiceOver.
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
     @ObservationIgnored private let core: any PhoneCore
     @ObservationIgnored private var bytes: (any MediaBytes)?
     @ObservationIgnored private var loader: VideoLoader?
@@ -40,8 +44,9 @@ final class VideoPlayer {
     /// Where the last video was left.
     @ObservationIgnored private var left: (id: ItemID, entry: FolderEntry, time: CMTime)?
 
-    init(core: any PhoneCore) {
+    init(core: any PhoneCore, announce: @escaping @MainActor (String) -> Void = { _ in }) {
         self.core = core
+        self.announce = announce
     }
 
     isolated deinit { close() }
@@ -59,10 +64,14 @@ final class VideoPlayer {
     /// Opens a video where it was left. `plays` if the user has asked for that.
     func open(_ item: FileItem, in folder: PhoneFolder, plays: Bool) {
         if isShown(item), stage == .open || stage == .opening {
-            if plays { player?.play() }
+            if plays {
+                wantsToPlay = true
+                player?.play()
+            }
             return
         }
         close()
+        wantsToPlay = plays
         guard case .file(let size) = item.entry.kind else { return }
         self.item = item
         self.folder = folder
@@ -71,7 +80,7 @@ final class VideoPlayer {
             do {
                 let bytes = try await core.stream(of: item.entry, in: folder)
                 guard !Task.isCancelled, let self else { return bytes.close() }
-                try await start(bytes, item, size, plays: plays)
+                try await start(bytes, item, size)
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.fail(error)
@@ -84,7 +93,10 @@ final class VideoPlayer {
         open(item, in: folder, plays: true)
     }
 
-    func pause() { player?.pause() }
+    func pause() {
+        wantsToPlay = false
+        player?.pause()
+    }
 
     /// Also stops reading from the phone.
     func close() {
@@ -118,7 +130,7 @@ final class VideoPlayer {
         waitsForCopy = false
     }
 
-    private func start(_ bytes: any MediaBytes, _ item: FileItem, _ size: UInt64, plays: Bool) async throws {
+    private func start(_ bytes: any MediaBytes, _ item: FileItem, _ size: UInt64) async throws {
         self.bytes = bytes
         let loader = VideoLoader(bytes, size: size, type: item.kind.type) { [weak self] error in
             Task { @MainActor in
@@ -127,6 +139,7 @@ final class VideoPlayer {
             }
         }
         self.loader = loader
+        lookForCopies()
         feeding = Task { [weak self] in
             while !Task.isCancelled {
                 self?.feed(size)
@@ -143,12 +156,14 @@ final class VideoPlayer {
             try Task.checkCancellation()
         }
         self.player = player
+        watch?.cancel()
+        waitsForCopy = false
         observers = [
             player.observe(\.timeControlStatus) { [weak self] _, _ in Task { @MainActor in self?.statusChanged() } },
             shown.observe(\.status) { [weak self] _, _ in Task { @MainActor in self?.statusChanged() } },
         ]
         stage = .open
-        if plays { player.play() }
+        if wantsToPlay { player.play() }
         let details = await PreviewDecoder.details(of: asset)
         if !Task.isCancelled { self.details = details }
     }
@@ -159,7 +174,7 @@ final class VideoPlayer {
 
     /// Twice a second, the player may have some more, unless it has enough.
     private func feed(_ size: UInt64) {
-        guard let player, let item = player.currentItem, item.status == .readyToPlay, item.duration.isNumeric else {
+        guard let player, let item = player.currentItem, item.status == .readyToPlay else {
             // It finds out what is in the file.
             loader?.allow(VideoLoader.atOnce)
             return
@@ -171,7 +186,9 @@ final class VideoPlayer {
             loader?.allow(0)
         } else {
             // Five seconds of the video each time, which is ten times as fast as it plays.
-            let aSecond = Double(size) / max(item.duration.seconds, 1)
+            let duration = item.duration
+            // Some videos don't say how long they are. This is more than phones record.
+            let aSecond = duration.isNumeric ? Double(size) / max(duration.seconds, 1) : 20_000_000
             loader?.allow(max(UInt64(aSecond * 5), VideoLoader.atOnce / 4))
         }
     }
@@ -187,10 +204,17 @@ final class VideoPlayer {
         isBuffering = waits
         watch?.cancel()
         waitsForCopy = false
-        guard waits else { return }
+        if waits { lookForCopies() }
+    }
+
+    /// Finds out why the phone doesn't answer, for as long as somebody waits for it.
+    private func lookForCopies() {
+        watch?.cancel()
         watch = Task { [weak self] in
             while !Task.isCancelled, let self, let bytes {
-                waitsForCopy = bytes.waitsForCopy()
+                let waits = bytes.waitsForCopy()
+                if waits, !waitsForCopy { announce(VideoText.buffering(waitsForCopy: true)) }
+                waitsForCopy = waits
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
@@ -210,6 +234,10 @@ final class VideoPlayer {
         case nil:
             // Everything else comes from the player.
             error is DeviceError ? .failed(PreviewWording.text(error)) : .needsCopy(VideoText.unsupported)
+        }
+        switch stage {
+        case .failed(let text), .needsCopy(let text): announce(text)
+        case .closed, .opening, .open: break
         }
     }
 }

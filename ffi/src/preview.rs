@@ -10,11 +10,12 @@
 use std::sync::Arc;
 
 use futures_util::lock;
+use futures_util::stream::Abortable;
 use tether_core::Previews;
 
 use crate::error::{Detail, DeviceError, detail};
 use crate::requests::{DropElsewhere, Requests};
-use crate::session::CoreSession;
+use crate::session::{CoreCancellation, CoreSession};
 use crate::types::{DeviceDate, DevicePath, StorageId};
 
 /// Loads previews of files on phones, and keeps them in a cache.
@@ -141,15 +142,21 @@ impl CoreMediaStream {
     /// Returns bytes from `from` on: at least one, at most `most` and 1 MiB, and nothing only
     /// at the end of the file. Ask again for the rest.
     ///
-    /// This waits without a thread, and reads at most 1 MiB from the disk of the Mac. It can
-    /// be cancelled at any time.
+    /// This waits without a thread, and reads at most 1 MiB from the disk of the Mac. If it is
+    /// cancelled before the phone was asked, it never will be.
     ///
     /// # Errors
     ///
-    /// Returns `WholeFilesOnly` if the phone can't do this, `Closed` after `close`, and
+    /// Returns `WholeFilesOnly` if the phone can't do this, `Closed` after `close` or `cancel`, and
     /// `Failed` for all problems that can go away.
-    pub async fn read(&self, from: u64, most: u32) -> Result<Vec<u8>, StreamError> {
-        Ok(self.0.read(from, most).await?)
+    pub async fn read(
+        &self,
+        from: u64,
+        most: u32,
+        cancellation: Arc<CoreCancellation>,
+    ) -> Result<Vec<u8>, StreamError> {
+        let read = Abortable::new(self.0.read(from, most), cancellation.0.registration());
+        Ok(read.await.map_err(|_| StreamError::Closed)??)
     }
 
     /// Whether nothing can be read until a file has been sent to the phone, which can take

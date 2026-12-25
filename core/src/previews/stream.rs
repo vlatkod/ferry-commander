@@ -201,6 +201,7 @@ impl fmt::Debug for MediaStream {
 pub(super) struct Parts {
     size: u64,
     kept: Mutex<Kept>,
+    is_closed: AtomicBool,
 }
 
 struct Kept {
@@ -212,12 +213,14 @@ struct Kept {
     now: u64,
     /// How many blocks fit on the disk and into memory.
     most: (u64, u64),
-    is_closed: bool,
+    /// How often something was written.
+    written: u64,
 }
 
 enum Place {
     None,
-    Disk(File),
+    /// With the bytes that have to stay free there.
+    Disk(File, u64),
     Memory(Vec<u8>),
 }
 
@@ -230,8 +233,9 @@ impl Parts {
                 blocks: HashMap::new(),
                 now: 0,
                 most: (on_disk / BLOCK, in_memory / BLOCK),
-                is_closed: false,
+                written: 0,
             }),
+            is_closed: AtomicBool::new(false),
         }
     }
 
@@ -277,24 +281,32 @@ impl Parts {
 
     /// Keeps what was read. Only whole blocks count, and the end of the file. `folder` is
     /// where the file goes. `reserve` bytes stay free there.
-    pub(super) fn put(&self, start: u64, bytes: &[u8], new: impl Fn() -> Option<File>) {
+    pub(super) fn put(&self, start: u64, bytes: &[u8], new: impl Fn() -> Option<(File, u64)>) {
         let mut kept = self.kept();
-        if kept.is_closed {
-            return;
-        }
         for (index, block) in (start / BLOCK..).zip(bytes.chunks(BLOCK_LEN)) {
+            if self.is_closed.load(Ordering::Acquire) {
+                break;
+            }
             let end = index * BLOCK + block.len() as u64;
             if block.len() as u64 == BLOCK || end == self.size {
                 kept.write(index, block, &new);
             }
         }
+        drop(kept);
+        // `clear` doesn't wait for this.
+        if self.is_closed.load(Ordering::Acquire) {
+            self.clear();
+        }
     }
 
+    /// Doesn't wait, because it is called when the user closes something. If somebody is
+    /// writing, they do it afterwards.
     fn clear(&self) {
-        let mut kept = self.kept();
-        kept.is_closed = true;
-        kept.blocks = HashMap::new();
-        kept.place = Place::None;
+        self.is_closed.store(true, Ordering::Release);
+        if let Ok(mut kept) = self.kept.try_lock() {
+            kept.blocks = HashMap::new();
+            kept.place = Place::None;
+        }
     }
 }
 
@@ -307,7 +319,7 @@ impl Kept {
         let mut bytes = vec![0; usize::try_from(len).ok()?];
         let is_read = match &self.place {
             Place::None => false,
-            Place::Disk(file) => file.read_exact_at(&mut bytes, at).is_ok(),
+            Place::Disk(file, _) => file.read_exact_at(&mut bytes, at).is_ok(),
             Place::Memory(memory) => {
                 let at = usize::try_from(at).ok()?;
                 let found = memory.get(at..at + bytes.len());
@@ -322,23 +334,26 @@ impl Kept {
         Some(bytes)
     }
 
-    fn write(&mut self, block: u64, bytes: &[u8], new: &impl Fn() -> Option<File>) {
+    fn write(&mut self, block: u64, bytes: &[u8], new: &impl Fn() -> Option<(File, u64)>) {
         if matches!(self.place, Place::None) {
-            self.place = new().map_or_else(|| Place::Memory(Vec::new()), Place::Disk);
+            self.place = new().map_or_else(
+                || Place::Memory(Vec::new()),
+                |(file, reserve)| Place::Disk(file, reserve),
+            );
         }
+        self.look_at_disk();
         let slot = self.slot(block);
         let is_written = match &mut self.place {
-            Place::Disk(file) => file.write_all_at(bytes, slot * BLOCK).is_ok(),
+            Place::Disk(file, _) => file.write_all_at(bytes, slot * BLOCK).is_ok(),
             _ => false,
         };
         if is_written {
             self.keep(block, slot);
             return;
         }
-        if matches!(self.place, Place::Disk(_)) {
+        if matches!(self.place, Place::Disk(..)) {
             // The disk is full. The player goes on without it.
-            self.place = Place::Memory(Vec::new());
-            self.blocks.clear();
+            self.leave_disk();
         }
         let slot = self.slot(block);
         if let Place::Memory(memory) = &mut self.place {
@@ -349,6 +364,23 @@ impl Kept {
             memory[at..at + bytes.len()].copy_from_slice(bytes);
             self.keep(block, slot);
         }
+    }
+
+    /// Something else may need the room by now, such as a copy that began before.
+    fn look_at_disk(&mut self) {
+        self.written += 1;
+        if let Place::Disk(file, reserve) = &self.place
+            && self.written.is_multiple_of(16)
+            && rustix::fs::fstatvfs(file)
+                .is_ok_and(|disk| disk.f_bavail.saturating_mul(disk.f_frsize) < *reserve)
+        {
+            self.leave_disk();
+        }
+    }
+
+    fn leave_disk(&mut self) {
+        self.place = Place::Memory(Vec::new());
+        self.blocks.clear();
     }
 
     fn keep(&mut self, block: u64, slot: u64) {
@@ -392,7 +424,7 @@ mod tests {
         vec![value; BLOCK_LEN]
     }
 
-    fn check(new: impl Fn() -> Option<File>, on_disk: u64, in_memory: u64) {
+    fn check(new: impl Fn() -> Option<(File, u64)>, on_disk: u64, in_memory: u64) {
         let parts = Parts::new(10 * BLOCK + 7, on_disk * BLOCK, in_memory * BLOCK);
         assert_eq!(parts.missing(5, 1), Some((0, ONE)));
         // Longer reads stop at what is there, and at the end of the file.
@@ -422,13 +454,29 @@ mod tests {
 
     #[test]
     fn blocks_are_kept_on_the_disk_or_in_memory() {
-        check(|| tempfile::tempfile().ok(), 3, 1);
+        check(|| Some((tempfile::tempfile().ok()?, 0)), 3, 1);
         check(|| None, 1, 3);
     }
 
     #[test]
     fn a_disk_that_can_not_be_written_is_replaced_by_memory() {
         let file = tempfile::NamedTempFile::new().unwrap();
-        check(|| File::open(file.path()).ok(), 3, 3);
+        check(|| Some((File::open(file.path()).ok()?, 0)), 3, 3);
+    }
+
+    #[test]
+    fn a_copy_that_needs_the_disk_gets_it_back() {
+        let parts = Parts::new(100 * BLOCK, 50 * BLOCK, 3 * BLOCK);
+        let file = tempfile::tempfile().unwrap();
+        // As if somebody had filled the disk right after the file was made.
+        let new = || Some((file.try_clone().ok()?, u64::MAX));
+        for number in 0..15 {
+            parts.put(number * BLOCK, &block(1), new);
+        }
+        assert_eq!(parts.get(0, 1), Some(vec![1]));
+        parts.put(20 * BLOCK, &block(2), new);
+        assert!(matches!(parts.kept().place, Place::Memory(_)));
+        assert_eq!(parts.get(0, 1), None);
+        assert_eq!(parts.get(20 * BLOCK, 1), Some(vec![2]));
     }
 }

@@ -960,7 +960,7 @@ fn play(
 pub fn video(kit: &mut Kit) -> Result<(), End> {
     kit.report.conclude(
         Q::PlayForReal,
-        Verdict::not_tested("Tether has no player yet"),
+        Verdict::not_tested("the tool plays nothing"),
     );
     kit.need_big()?;
     let (reader, file) = big_file(kit)?;
