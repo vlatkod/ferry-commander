@@ -93,7 +93,7 @@ fn line(entry: &Entry, year: u16) -> String {
 }
 
 /// The year in UTC, which is close enough to choose a date format.
-fn current_year() -> u16 {
+pub fn current_year() -> u16 {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());

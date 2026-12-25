@@ -1,0 +1,310 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use crossterm::event::KeyCode;
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::buffer::Buffer;
+use tether_core::DateTime;
+
+use super::*;
+use crate::screen::app::tests::{answer, app, file, folder, job, jobs, phone, phones, press};
+use crate::screen::app::{Event, Listed};
+use crate::screen::release::{Holder, Service, Use};
+
+const LOOK: Look = Look {
+    has_colors: true,
+    year: 2026,
+};
+
+fn buffer(app: &mut App, width: u16, height: u16, look: Look) -> Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| draw(frame, app, look)).unwrap();
+    terminal.backend().buffer().clone()
+}
+
+/// The rows as text, without the spaces at their ends.
+fn rows(app: &mut App, width: u16, height: u16) -> Vec<String> {
+    let buffer = buffer(app, width, height, LOOK);
+    let rows = buffer.content().chunks(width.max(1).into()).map(|row| {
+        // The cell after a wide character is a filler.
+        let mut skip = 0;
+        let mut text = String::new();
+        for cell in row {
+            if skip == 0 {
+                text.push_str(cell.symbol());
+                skip = cell.symbol().width().saturating_sub(1);
+            } else {
+                skip -= 1;
+            }
+        }
+        text.trim_end().to_owned()
+    });
+    rows.collect()
+}
+
+fn busy() -> App {
+    let mut app = app();
+    let mut photo = file("Urlaub 写真 with a very long name that has to be shortened.jpg");
+    photo.modified = Some(DateTime::new((2026, 12, 19), (8, 20, 0), None));
+    let mut old = file("old\x1b[2J.txt");
+    old.modified = Some(DateTime::new((2019, 1, 2), (8, 20, 0), None));
+    app.panes[0].refresh();
+    answer(&mut app, 0, vec![folder("sub"), photo, old, file("👨‍👩‍👧.png")]);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char(' '));
+    let mut running = job(1, TransferState::Running);
+    running.speed = Some(34_000_000);
+    let more = (2..=6).map(|number| job(number, TransferState::Queued));
+    jobs(&mut app, more.chain([running]).collect());
+    app
+}
+
+#[test]
+fn a_window_of_80_by_24_has_everything_but_dates() {
+    let rows = rows(&mut busy(), 80, 24);
+    let expected = "\
+tether 0.1.0   ● Pixel a ready                                            ? Help
+┏ ~/here ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Pixel a:/ ───────────────────────────┐
+┃  Name                            Size┃│  Name                            Size│
+┃  ..                                UP┃│  DCIM/                            DIR│
+┃  sub/                             DIR┃│  on phone.jpg                    2.5K│
+┃* old␛[2J.txt                     2.5K┃│                                      │
+┃  Urlaub 写真 with a …rtened.jpg  2.5K┃│                                      │
+┃  👨‍👩‍👧.png                          2.5K┃│                                      │";
+    assert_eq!(rows[..8].join("\n"), expected);
+    let expected = "\
+┗ 4 items · 1 marked (2.5K) ━━━━━━━━━━━┛└ 2 items ─────────────────────────────┘
+Transfers: 6 active
+› clip 1.mp4                            50% of  1.0K  34M/s           and 5 more
+✓ Pixel a is ready.
+? Help  Tab Pane  Space Mark  c Copy  m Move  d Places  / Filter  q Quit";
+    assert_eq!(rows[19..].join("\n"), expected);
+}
+
+#[test]
+fn a_large_window_has_dates_bars_and_more_transfers() {
+    let rows = rows(&mut busy(), 160, 50);
+    let has = |text: &str| assert!(rows.iter().any(|row| row.contains(text)), "{rows:#?}");
+    has("Size  Changed");
+    has("2.5K  Dec 19 08:20┃");
+    has("2.5K  Jan 02  2019┃");
+    has("[############------------]  50% of  1.0K  34M/s");
+    has("and 3 more");
+    has("h Hidden");
+    has("Urlaub 写真 with a very long name tha…o be shortened.jpg");
+}
+
+#[test]
+fn every_row_is_as_wide_as_the_window_at_every_size() {
+    // Also with everything that can be above the panes. Drawing outside would panic.
+    let overlays = ['?', 'd', 'v', 'q', '/'];
+    for (width, height) in [(80, 24), (81, 25), (109, 29), (110, 30), (300, 100)] {
+        for key in overlays {
+            let mut app = busy();
+            press(&mut app, KeyCode::Char(key));
+            let rows = rows(&mut app, width, height);
+            let borders = rows[1..]
+                .iter()
+                .filter(|row| row.starts_with(['┏', '┃', '┗']));
+            assert!(borders.clone().count() > 10);
+            for row in borders {
+                assert!(row.ends_with(['│', '┐', '┘']), "{row}");
+                assert_eq!(row.width(), usize::from(width), "{row}");
+            }
+            assert_eq!(rows.len(), usize::from(height));
+        }
+    }
+}
+
+#[test]
+fn a_window_that_is_too_small_says_so_and_never_panics() {
+    let mut app = busy();
+    for (width, height) in [(79, 24), (80, 23), (20, 5), (1, 1), (0, 0)] {
+        let rows = rows(&mut app, width, height);
+        assert!(!app.is_visible);
+        if width > 60 {
+            assert_eq!(rows[0], "This window is too small.");
+            let size = format!("tether needs 80 x 24, and it has {width} x {height}.");
+            assert_eq!(rows[1], size);
+        }
+    }
+    rows(&mut app, 80, 24);
+    assert!(app.is_visible);
+}
+
+#[test]
+fn the_whole_help_fits_into_the_smallest_window() {
+    let mut app = busy();
+    press(&mut app, KeyCode::Char('?'));
+    let text = rows(&mut app, 80, 24).join("\n");
+    for line in words::HELP.iter().flat_map(|(keys, text)| [keys, text]) {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    for line in words::HELP_END {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+}
+
+/// The text inside of the right pane, in one line.
+fn right_pane(app: &mut App) -> String {
+    let rows = rows(app, 80, 24);
+    let inside = rows[2..19].iter().map(|row| {
+        let row = row.rsplit('│').nth(1).unwrap_or_default();
+        row.trim()
+    });
+    inside
+        .filter(|row| !row.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn a_pane_says_what_is_wrong_with_its_phone_and_what_to_do() {
+    let mut app = busy();
+    let check = |app: &mut App, expected: &[&str]| {
+        let text = right_pane(app);
+        for part in expected.iter().chain(&["[d] choose another place"]) {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        // The other pane goes on.
+        assert!(rows(app, 80, 24)[4].contains("sub/"));
+    };
+    phones(&mut app, vec![]);
+    let steps = [
+        "Pixel a is not connected",
+        "1. Connect",
+        "2. Unlock",
+        "3. Choose",
+        "by itself",
+    ];
+    check(&mut app, &steps);
+    phones(&mut app, vec![phone("a", Status::Locked)]);
+    check(&mut app, &["Unlock Pixel a to continue", "“File transfer”"]);
+    phones(&mut app, vec![phone("a", Status::Broken("detail".into()))]);
+    check(
+        &mut app,
+        &["can't be opened", "(detail)", "[Enter] try again"],
+    );
+    phones(&mut app, vec![phone("a", Status::InUse)]);
+    check(&mut app, &["in use by another app", "[Enter] try again"]);
+
+    let holder = |app: &mut App, holder, importers: &[&str], expected: &[&str]| {
+        app.handle(Event::Looked {
+            device: phone("a", Status::InUse).id,
+            usage: Use {
+                holder,
+                importers: importers.iter().map(|&name| name.into()).collect(),
+            },
+        });
+        check(app, expected);
+    };
+    let service = Holder::Service(Service::stand_in(1));
+    let release = ["macOS is using Pixel a", "ptpcamerad", "[x] release"];
+    holder(&mut app, service.clone(), &[], &release);
+    holder(
+        &mut app,
+        service,
+        &["Photos"],
+        &["Photos is open", "quit it"],
+    );
+    assert!(!right_pane(&mut app).contains("[x]"));
+    let mac = Holder::App("Tether for Mac".into());
+    holder(&mut app, mac, &[], &["Tether for Mac is using Pixel a"]);
+    holder(&mut app, Holder::Tether, &[], &["in another window"]);
+    holder(&mut app, Holder::Unknown, &[], &["adb kill-server"]);
+}
+
+#[test]
+fn an_empty_pane_says_why() {
+    let mut app = app();
+    let read = |app: &mut App, items| {
+        app.panes[1].refresh();
+        answer(app, 1, items);
+        right_pane(app)
+    };
+    assert!(read(&mut app, vec![]).contains(words::EMPTY));
+    assert!(read(&mut app, vec![file(".x")]).contains("Only hidden files are here."));
+    app.panes[1].set_filter("q".into());
+    assert!(read(&mut app, vec![file("a")]).contains("No names contain “q”."));
+    let request = app.panes[1].request;
+    app.handle(Event::Listed {
+        side: 1,
+        request,
+        listed: Listed::Failed("The reason.".into()),
+    });
+    assert!(right_pane(&mut app).contains("The reason. [Ctrl-L] try again"));
+}
+
+#[test]
+fn without_colors_everything_is_still_told_apart() {
+    let plain = Look {
+        has_colors: false,
+        ..LOOK
+    };
+    let mut app = busy();
+    phones(&mut app, vec![phone("a", Status::InUse)]);
+    for key in ['?', 'd', 'v', 'q'] {
+        press(&mut app, KeyCode::Char(key));
+        let buffer = buffer(&mut app, 120, 40, plain);
+        let mut cells = buffer.content().iter();
+        assert!(cells.all(|cell| (cell.fg, cell.bg) == (Color::Reset, Color::Reset)));
+        press(&mut app, KeyCode::Esc);
+    }
+    // The row that the user is on, a marked item, and the kind of a message.
+    let mut app = busy();
+    let buffer = buffer(&mut app, 80, 24, plain);
+    let reversed = |row: u16| buffer[(3, row)].modifier.contains(Modifier::REVERSED);
+    let rows: Vec<_> = (0..24).filter(|row| reversed(*row)).collect();
+    assert_eq!(rows, [6]);
+    assert_eq!(buffer[(1, 5)].symbol(), "*");
+    assert_eq!(buffer[(0, 22)].symbol(), "✓");
+}
+
+#[test]
+fn only_colors_of_the_terminal_are_used() {
+    let mut app = busy();
+    let buffer = buffer(&mut app, 120, 40, LOOK);
+    let is_own = |color: Color| matches!(color, Color::Rgb(..) | Color::Indexed(_));
+    assert!(
+        buffer
+            .content()
+            .iter()
+            .all(|cell| !is_own(cell.fg) && !is_own(cell.bg))
+    );
+}
+
+#[test]
+fn text_is_shortened_by_the_width_it_has_on_the_screen() {
+    let cases = [
+        ("photo.jpg", 9, "photo.jpg"),
+        ("a long name.jpg", 10, "a long…jpg"),
+        ("写真写真写真.jpg", 10, "写真写…jpg"),
+        // An accent and a family stay whole.
+        ("e\u{301}e\u{301}e\u{301}e\u{301}", 3, "e\u{301}…e\u{301}"),
+        ("👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧.x", 5, "👨‍👩‍👧…x"),
+        ("abc", 0, ""),
+        ("abc", 1, ""),
+    ];
+    for (text, width, expected) in cases {
+        let fitted = fit(text, width);
+        assert_eq!(fitted, expected, "{text}");
+        assert!(fitted.width() <= width);
+    }
+    assert_eq!(end_of("~/a/very/long/path", 10), "…long/path");
+    assert_eq!(wrap("one two three", 7), ["one two", "three"]);
+    assert_eq!(wrap("写真写真写", 5), ["写真", "写真", "写"]);
+}
+
+#[test]
+fn long_messages_take_more_lines() {
+    let mut app = busy();
+    app.not_added(&"word ".repeat(20));
+    let rows = rows(&mut app, 80, 24);
+    assert!(rows[21].starts_with("! word") && rows[22].starts_with("word"));
+    app.not_added(&"word ".repeat(200));
+    let rows = self::rows(&mut app, 80, 24);
+    assert!(rows[22].ends_with('…') && rows[23].starts_with("? Help"));
+}

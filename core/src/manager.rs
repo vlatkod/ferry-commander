@@ -217,6 +217,13 @@ impl DeviceManager {
         Ok(session)
     }
 
+    /// The device's session, if there is one that works. Unlike [`open`](Self::open), this
+    /// never connects. So it can't disturb a phone whose connection has just broken, which a
+    /// [`DeviceWatch`] opens again after a pause.
+    pub async fn open_session(&self, id: &DeviceId) -> Option<Arc<Session>> {
+        self.opened(id).await.0
+    }
+
     /// Ends the device's session, if there is one, so other apps can use the
     /// device. Anything still using that session gets [`Error::Disconnected`]. The
     /// device is free once running requests have ended and listings are dropped.

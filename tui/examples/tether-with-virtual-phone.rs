@@ -13,14 +13,18 @@
 //!
 //! A phone that is `late` is only connected after a line on the standard input.
 //!
-//! The import history is kept in `TETHER_TEST_SUPPORT`. Without it, `import` fails: these
-//! tests must never write to the history of whoever runs them.
+//! With `TETHER_TEST_CRASH`, typing `!` in the full-screen interface crashes the program.
+//!
+//! The import history and the transfers of the full-screen interface are kept in
+//! `TETHER_TEST_SUPPORT`. Without it, neither can be used: these tests must never write to
+//! the files of whoever runs them.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, force_operation_wedge};
 use serde::Deserialize;
+use tether_cli::Hooks;
 use tether_core::{
     DeviceManager, Error, Progress, register_virtual_device, unregister_virtual_device,
 };
@@ -116,5 +120,11 @@ fn main() -> ExitCode {
         _ => DeviceManager::for_virtual_phones(),
     };
     let support = std::env::var_os("TETHER_TEST_SUPPORT").map(PathBuf::from);
-    tether_cli::main_with(manager, support.as_deref(), &mut on_progress)
+    let crashes = std::env::var_os("TETHER_TEST_CRASH").is_some();
+    let mut on_key = |key| assert!(!crashes || key != '!', "a crash\x1b[2J for a test");
+    let mut hooks = Hooks {
+        on_progress: &mut on_progress,
+        on_key: &mut on_key,
+    };
+    tether_cli::main_with(manager, support.as_deref(), &mut hooks)
 }

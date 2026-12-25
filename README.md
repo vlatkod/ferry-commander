@@ -9,6 +9,10 @@ tested with enough real phones to trust it with your only copy of a file.
 
 ## What works today
 
+`tether` alone opens a full-screen interface in the terminal, with a folder on the Mac on one
+side and the phone on the other. You can browse, copy and move files there. Press `?` to see the
+keys.
+
 The commands of `tether`, described in [docs/cli.md](docs/cli.md). You have to
 [build it](#build-and-run) yourself.
 

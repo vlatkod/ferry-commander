@@ -1,0 +1,591 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Draws the [`App`]. Only the terminal's own colours, and none of them says anything that
+//! isn't also there as a word or a sign (TUI-8).
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use tether_core::TransferState;
+use unicode_width::UnicodeWidthStr;
+
+use super::app::{App, Job, Overlay, Status, Tone};
+use super::pane::{Item, Pane, Reading};
+use super::words;
+use crate::text::{self, printable};
+
+const MIN_WIDTH: u16 = 80;
+const MIN_HEIGHT: u16 = 24;
+
+/// A pane has room for the dates from this width on.
+const WIDTH_WITH_DATES: usize = 52;
+const DATE_WIDTH: usize = 12;
+const SIZE_WIDTH: usize = 5;
+
+/// A window from this height on shows several transfers.
+const TALL: u16 = 30;
+/// A window from this width on has room for more keys and for bars.
+const WIDE: u16 = 110;
+const BAR: u64 = 24;
+
+const MAX_MESSAGE_LINES: usize = 3;
+
+/// How to draw.
+#[derive(Debug, Clone, Copy)]
+pub struct Look {
+    pub has_colors: bool,
+    /// Dates in this year have a time.
+    pub year: u16,
+}
+
+impl Look {
+    fn color(self, color: Color) -> Style {
+        if self.has_colors {
+            Style::new().fg(color)
+        } else {
+            Style::new()
+        }
+    }
+}
+
+const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
+const DIM: Style = Style::new().add_modifier(Modifier::DIM);
+
+pub fn draw(frame: &mut Frame, app: &mut App, look: Look) {
+    let area = frame.area();
+    app.is_visible = area.width >= MIN_WIDTH && area.height >= MIN_HEIGHT;
+    if !app.is_visible {
+        let lines = words::too_small(area.width, area.height);
+        let lines = lines
+            .iter()
+            .flat_map(|line| wrap(line, area.width.into()))
+            .map(Line::from);
+        frame.render_widget(Paragraph::new(lines.collect::<Vec<_>>()), area);
+        return;
+    }
+    let message = message(app, look, area.width.into());
+    let shown = if area.height >= TALL { 3 } else { 1 };
+    let [top, panes, strip, bottom, keys] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(1 + shown),
+        Constraint::Length(u16::try_from(message.len()).unwrap_or(1)),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+    draw_top(frame, app, look, top);
+    let halves: [Rect; 2] =
+        Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(panes);
+    for (side, half) in halves.into_iter().enumerate() {
+        draw_pane(frame, app, look, side, half);
+    }
+    draw_strip(frame, app, strip);
+    if app.is_filtering {
+        draw_filter(frame, app, bottom);
+    } else {
+        frame.render_widget(Paragraph::new(message), bottom);
+    }
+    draw_keys(frame, look, keys);
+    draw_overlay(frame, app, look);
+}
+
+// Lines around the panes
+
+fn draw_top(frame: &mut Frame, app: &App, look: Look, area: Rect) {
+    let mut line = Line::from(Span::styled(
+        format!("tether {}", env!("CARGO_PKG_VERSION")),
+        BOLD,
+    ));
+    for phone in &app.phones {
+        let (sign, style) = match phone.status {
+            Status::Ready(_) => ("●", look.color(Color::Green)),
+            _ => ("○", look.color(Color::Yellow)),
+        };
+        line.push_span("   ");
+        line.push_span(Span::styled(sign, style));
+        let status = words::status(&phone.status);
+        line.push_span(format!(" {} {status}", fit(&phone.name, 24)));
+    }
+    let help = "? Help";
+    let [left, right] =
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(8)]).areas(area);
+    frame.render_widget(line, left);
+    frame.render_widget(Line::from(help).right_aligned(), right);
+}
+
+fn message(app: &App, look: Look, width: usize) -> Vec<Line<'static>> {
+    let (sign, style) = match app.message.tone {
+        Tone::Plain => ("", Style::new()),
+        Tone::Good => ("✓ ", look.color(Color::Green)),
+        Tone::Bad => ("! ", look.color(Color::Red).patch(BOLD)),
+    };
+    let mut lines = wrap(&format!("{sign}{}", app.message.text), width);
+    if lines.len() > MAX_MESSAGE_LINES {
+        lines.truncate(MAX_MESSAGE_LINES);
+        if let Some(last) = lines.last_mut() {
+            *last = format!("{}…", fit(last, width.saturating_sub(1)));
+        }
+    }
+    if app.is_filtering || lines.is_empty() {
+        lines = vec![String::new()];
+    }
+    let lines = lines.into_iter();
+    lines.map(|line| Line::styled(line, style)).collect()
+}
+
+fn draw_filter(frame: &mut Frame, app: &App, area: Rect) {
+    // The end of a long text matters most while it is typed.
+    let filter = end_of(&app.pane().filter, usize::from(area.width) / 2);
+    let typed = u16::try_from(filter.width() + 1).unwrap_or(0);
+    let line = Line::from(vec![
+        Span::raw(format!("/{filter}")),
+        Span::styled(format!("   {}", words::FILTER_END), DIM),
+    ]);
+    frame.render_widget(line, area);
+    frame.set_cursor_position(Position::new(area.x + typed, area.y));
+}
+
+fn draw_keys(frame: &mut Frame, look: Look, area: Rect) {
+    let is_wide = area.width >= WIDE;
+    let mut line = Line::default();
+    let keys = words::KEYS.iter().filter(|(_, _, extra)| is_wide || !extra);
+    for (key, name) in keys
+        .map(|(key, name, _)| (*key, *name))
+        .chain([words::QUIT_KEY])
+    {
+        line.push_span(Span::styled(key, look.color(Color::Cyan).patch(BOLD)));
+        line.push_span(format!(" {name}  "));
+    }
+    frame.render_widget(line, area);
+}
+
+// Transfers
+
+fn draw_strip(frame: &mut Frame, app: &App, area: Rect) {
+    let failed = |job: &&Job| job.state == TransferState::Failed;
+    let mut title = words::strip_title(
+        app.unfinished(),
+        app.has_paused_all(),
+        app.jobs.iter().filter(failed).count(),
+    );
+    if app.is_unsaved {
+        title = format!("{title} · ! {}", words::NOT_SAVED);
+    }
+    let width = usize::from(area.width);
+    let mut lines = vec![Line::styled(fit_end(&title, width), BOLD)];
+    let rows = usize::from(area.height) - 1;
+    // What is running comes first, whatever was added before it.
+    let mut jobs: Vec<_> = (app.jobs.iter())
+        .filter(|job| !job.state.is_finished())
+        .collect();
+    jobs.sort_by_key(|job| !job.state.is_running());
+    let has_more = jobs.len() > rows;
+    for (row, job) in jobs.iter().take(rows).enumerate() {
+        let more = if has_more && row + 1 == rows {
+            format!("  {}", words::more(jobs.len() - rows))
+        } else {
+            String::new()
+        };
+        let line = job_line(job, width - more.width());
+        lines.push(Line::from(format!("{line}{more}")));
+    }
+    if jobs.is_empty() {
+        let text = app.no_queue.as_deref().unwrap_or(words::IDLE);
+        lines.push(Line::styled(fit_end(text, width), DIM));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn job_line(job: &Job, width: usize) -> String {
+    let sign = match job.state {
+        TransferState::Running | TransferState::Verifying => "›",
+        TransferState::Paused | TransferState::Interrupted | TransferState::Locked => "‖",
+        TransferState::Asking | TransferState::EarlierCopyMissing => "?",
+        _ => "·",
+    };
+    let part = |of: u64| {
+        let done = u128::from(job.bytes) * u128::from(of);
+        let done = done.checked_div(u128::from(job.total_bytes)).unwrap_or(0);
+        u64::try_from(done).unwrap_or(0).min(of)
+    };
+    let bar = if width >= usize::from(WIDE) {
+        let full = usize::try_from(part(BAR)).unwrap_or(0);
+        let empty = usize::try_from(BAR).unwrap_or(0) - full;
+        format!("[{}{}] ", "#".repeat(full), "-".repeat(empty))
+    } else {
+        String::new()
+    };
+    let end = format!(
+        "  {bar}{:>3}% of {:>5}  {:<14}",
+        part(100),
+        text::size(job.total_bytes),
+        words::state(job)
+    );
+    let room = width.saturating_sub(end.width() + 2);
+    format!("{sign} {}{end}", pad(&fit(&job.name, room), room))
+}
+
+// Panes
+
+fn draw_pane(frame: &mut Frame, app: &mut App, look: Look, side: usize, area: Rect) {
+    let is_active = side == app.active;
+    let width = usize::from(area.width).saturating_sub(2);
+    let is_usable = app.is_usable(side);
+    let pane = &app.panes[side];
+    let title = {
+        let filter = match pane.filter.as_str() {
+            "" => String::new(),
+            filter => format!(" [/{}]", fit(filter, width / 3)),
+        };
+        let room = width.saturating_sub(filter.width() + 2);
+        // The end of a path says more than its start.
+        format!(" {}{filter} ", end_of(&app.place_name(&pane.place), room))
+    };
+    let mut block = Block::bordered().title(Span::styled(
+        title,
+        if is_active { BOLD } else { Style::new() },
+    ));
+    if is_active {
+        block = block
+            .border_type(BorderType::Thick)
+            .border_style(look.color(Color::Cyan));
+    }
+    if is_usable && !matches!(pane.reading, Reading::Failed(_)) {
+        block = block.title_bottom(format!(" {} ", fit_end(&foot(pane), width - 2)));
+    }
+    let inside = block.inner(area);
+    frame.render_widget(block, area);
+
+    if !is_usable {
+        let lines = problem(app, side);
+        draw_text(frame, &lines, inside);
+        return;
+    }
+    if let Reading::Failed(reason) = &pane.reading {
+        let lines = [reason.clone(), words::READ_AGAIN.into()];
+        draw_text(frame, &lines, inside);
+        return;
+    }
+    let [head, list] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inside);
+    let pane = &mut app.panes[side];
+    pane.height = list.height.into();
+    pane.scroll();
+    let [first, second, third] = words::COLUMNS;
+    let head_line = row(["", first, second, third], width);
+    frame.render_widget(Line::styled(head_line, DIM), head);
+
+    let rows = pane.top..pane.rows().min(pane.top + pane.height);
+    let mut lines: Vec<Line> = rows
+        .map(|index| {
+            let item = pane.item(index);
+            let mut style = item.map_or(Style::new(), |item| item_style(item, look));
+            let is_marked = item.is_some_and(|item| pane.is_marked(item));
+            if is_marked {
+                style = look.color(Color::Yellow).patch(BOLD);
+            }
+            if index == pane.cursor {
+                let modifier = if is_active {
+                    Modifier::REVERSED
+                } else {
+                    Modifier::UNDERLINED
+                };
+                style = style.add_modifier(modifier);
+            }
+            Line::styled(item_row(item, is_marked, width, look), style)
+        })
+        .collect();
+    if pane.count() == 0 {
+        let text = if pane.reading == Reading::First {
+            words::READING.to_owned()
+        } else if !pane.filter.is_empty() {
+            words::no_matches(&pane.filter)
+        } else if pane.is_empty() {
+            words::EMPTY.to_owned()
+        } else {
+            words::ONLY_HIDDEN.to_owned()
+        };
+        lines.extend(
+            wrap(&text, width)
+                .into_iter()
+                .map(|line| Line::styled(line, DIM)),
+        );
+    }
+    frame.render_widget(Paragraph::new(lines), list);
+}
+
+fn problem(app: &App, side: usize) -> Vec<String> {
+    let Some(id) = app.panes[side].place.device() else {
+        return words::no_phone(app.has_usb_problem);
+    };
+    let status = app.phone(id).map(|phone| &phone.status);
+    words::problem(&app.name(id), status, app.uses.get(id))
+}
+
+/// The first line is a title.
+fn draw_text(frame: &mut Frame, lines: &[String], area: Rect) {
+    let width = usize::from(area.width).saturating_sub(2);
+    let mut shown = vec![Line::default()];
+    for (index, line) in lines.iter().enumerate() {
+        let style = if index == 0 { BOLD } else { Style::new() };
+        for line in wrap(line, width) {
+            shown.push(Line::styled(format!(" {line}"), style));
+        }
+        shown.push(Line::default());
+    }
+    if shown.len() > usize::from(area.height) {
+        // The words matter more than the space between them.
+        shown.retain(|line| line.width() > 0);
+    }
+    frame.render_widget(Paragraph::new(shown), area);
+}
+
+fn foot(pane: &Pane) -> String {
+    let marked = pane.marked();
+    let size = marked
+        .iter()
+        .fold(0, |sum: u64, item| sum.saturating_add(item.size()));
+    let mut text = words::foot(pane.count(), marked.len(), size, pane.free);
+    if pane.unreadable > 0 {
+        text = format!("{} · {text}", words::unreadable(pane.unreadable));
+    }
+    if matches!(pane.reading, Reading::First | Reading::Again(_)) {
+        text = format!("{} · {text}", words::READING);
+    }
+    text
+}
+
+fn item_style(item: &Item, look: Look) -> Style {
+    if item.is_folder() {
+        look.color(Color::Blue).patch(BOLD)
+    } else {
+        Style::new()
+    }
+}
+
+fn item_row(item: Option<&Item>, is_marked: bool, width: usize, look: Look) -> String {
+    let Some(item) = item else {
+        return row(["", "..", words::UP, ""], width);
+    };
+    let mark = if is_marked { "*" } else { "" };
+    let mut name = printable(&item.name);
+    let size = if item.is_link {
+        words::LINK.to_owned()
+    } else if item.is_folder() {
+        name.push('/');
+        words::FOLDER.to_owned()
+    } else {
+        text::size(item.size())
+    };
+    let date = item.modified.as_ref();
+    let date = date.map_or_else(|| "-".into(), |date| text::date(date, look.year));
+    row([mark, &name, &size, &date], width)
+}
+
+fn row([mark, name, size, date]: [&str; 4], width: usize) -> String {
+    let date = if width >= WIDTH_WITH_DATES {
+        format!("  {}", pad(date, DATE_WIDTH))
+    } else {
+        String::new()
+    };
+    let end = format!(" {size:>SIZE_WIDTH$}{date}");
+    let room = width.saturating_sub(end.width() + 2);
+    format!("{} {}{end}", pad(mark, 1), pad(&fit(name, room), room))
+}
+
+// Above the panes
+
+fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
+    let area = frame.area();
+    match &app.overlay {
+        None => {}
+        Some(Overlay::Help) => {
+            let mut lines: Vec<Line> = (words::HELP.iter())
+                .map(|(keys, text)| {
+                    Line::from(vec![
+                        Span::styled(pad(keys, 16), look.color(Color::Cyan).patch(BOLD)),
+                        Span::raw(*text),
+                    ])
+                })
+                .collect();
+            lines.push(Line::default());
+            lines.extend(words::HELP_END.map(Line::from));
+            draw_box(frame, look, words::HELP_TITLE, lines);
+        }
+        Some(Overlay::Notice(text)) => {
+            let mut lines: Vec<Line> = wrap(text, 60).into_iter().map(Line::from).collect();
+            lines.push(Line::default());
+            lines.push(Line::from(words::CLOSE));
+            draw_box(frame, look, words::NOTICE_TITLE, lines);
+        }
+        Some(Overlay::Info { item, place }) => {
+            let width = usize::from(area.width) - 20;
+            let mut lines = Vec::new();
+            let info = words::info(item, &app.place_name(place));
+            for (name, value) in info {
+                for (index, part) in wrap(&value, width).into_iter().enumerate() {
+                    let name = if index == 0 { name } else { "" };
+                    lines.push(Line::from(vec![
+                        Span::styled(pad(name, 10), DIM),
+                        Span::raw(part),
+                    ]));
+                }
+            }
+            // A long name could fill the window.
+            lines.truncate(usize::from(area.height) - 6);
+            lines.push(Line::default());
+            lines.push(Line::from(words::CLOSE));
+            draw_box(frame, look, words::INFO_TITLE, lines);
+        }
+        Some(Overlay::Places { places, selected }) => {
+            let height = usize::from(area.height) - 8;
+            let width = usize::from(area.width) - 12;
+            let start = (selected + 1).saturating_sub(height);
+            let spots = places.iter().enumerate().skip(start).take(height);
+            let mut lines: Vec<Line> = spots
+                .map(|(index, spot)| {
+                    let number = match index {
+                        0..9 => (index + 1).to_string(),
+                        _ => String::new(),
+                    };
+                    let line = format!(" {number:1}  {} ", fit(&spot.label, width));
+                    let is_selected = index == *selected;
+                    let modifier = if is_selected {
+                        Modifier::REVERSED
+                    } else {
+                        Modifier::empty()
+                    };
+                    Line::styled(line, Style::new().add_modifier(modifier))
+                })
+                .collect();
+            lines.push(Line::default());
+            lines.push(Line::from(words::PLACES_END));
+            draw_box(frame, look, words::PLACES_TITLE, lines);
+        }
+        Some(Overlay::Quit(count)) => {
+            let [title, text, keys] = words::quit(*count);
+            let mut lines: Vec<Line> = wrap(&text, 60).into_iter().map(Line::from).collect();
+            lines.push(Line::default());
+            lines.push(Line::styled(keys, BOLD));
+            draw_box(frame, look, &title, lines);
+        }
+    }
+}
+
+fn draw_box(frame: &mut Frame, look: Look, title: &str, lines: Vec<Line>) {
+    let area = frame.area();
+    let width = lines.iter().map(Line::width).max().unwrap_or(0);
+    let width = width.max(title.width() + 2) + 4;
+    let width = u16::try_from(width).unwrap_or(u16::MAX).min(area.width);
+    let height = u16::try_from(lines.len() + 2).unwrap_or(u16::MAX);
+    let height = height.min(area.height);
+    let place = Rect::new(
+        (area.width - width) / 2,
+        (area.height - height) / 2,
+        width,
+        height,
+    );
+    let block = Block::bordered()
+        .border_type(BorderType::Double)
+        .border_style(look.color(Color::Cyan))
+        .title(Span::styled(format!(" {title} "), BOLD))
+        .padding(ratatui::widgets::Padding::horizontal(1));
+    frame.render_widget(Clear, place);
+    frame.render_widget(Paragraph::new(lines).block(block), place);
+}
+
+// Text that fits (TUI-11)
+
+/// What the user sees as single characters. Accents and joined emoji stay whole.
+fn characters(text: &str) -> Vec<String> {
+    let span = Span::raw(text);
+    let characters = span.styled_graphemes(Style::new());
+    characters.map(|c| c.symbol.to_owned()).collect()
+}
+
+/// As many characters from the start as fit.
+fn start(characters: &[String], width: usize) -> usize {
+    let mut used = 0;
+    let fits = |c: &&String| {
+        used += c.width();
+        used <= width
+    };
+    characters.iter().take_while(fits).count()
+}
+
+/// Shortens a name in the middle, because its end says what kind of file it is.
+fn fit(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_owned();
+    }
+    let all = characters(text);
+    let end = end_of(text, (width / 3).max(1) + 1);
+    let end = end.strip_prefix('…').unwrap_or(&end);
+    let count = start(&all, width.saturating_sub(end.width() + 1));
+    let text = format!("{}…{end}", all[..count].concat());
+    if text.width() <= width {
+        text
+    } else {
+        String::new()
+    }
+}
+
+/// Shortens a sentence.
+fn fit_end(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_owned();
+    }
+    let all = characters(text);
+    let count = start(&all, width.saturating_sub(1));
+    format!("{}…", all[..count].concat())
+}
+
+/// The end of a text that is too long.
+fn end_of(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_owned();
+    }
+    let mut all = characters(text);
+    all.reverse();
+    all.truncate(start(&all, width.saturating_sub(1)));
+    all.reverse();
+    format!("…{}", all.concat())
+}
+
+fn pad(text: &str, width: usize) -> String {
+    let missing = width.saturating_sub(text.width());
+    format!("{text}{}", " ".repeat(missing))
+}
+
+/// Breaks text into lines at spaces, and inside of a word only if it is longer than a line.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ') {
+        if !line.is_empty() && line.width() + 1 + word.width() <= width {
+            line.push(' ');
+            line.push_str(word);
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        let mut rest = characters(word);
+        while rest.concat().width() > width {
+            let count = start(&rest, width).max(1);
+            lines.push(rest.drain(..count).collect());
+        }
+        line = rest.concat();
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+#[cfg(test)]
+#[path = "draw_tests.rs"]
+mod tests;

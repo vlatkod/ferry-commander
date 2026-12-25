@@ -173,6 +173,15 @@ impl QuestionId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct OperationId(u64);
 
+#[cfg(feature = "stand-ins")]
+impl OperationId {
+    /// The number of an operation that doesn't exist.
+    #[must_use]
+    pub fn stand_in(number: u64) -> Self {
+        Self(number)
+    }
+}
+
 /// Files and folders that the user copies or moves together, all from or to one storage.
 #[derive(Debug, Clone)]
 pub struct NewOperation {
