@@ -449,6 +449,19 @@ them in one piece in Arabic. An Arabic text that starts with a Latin word or a v
 invisible right-to-left mark (U+200F) before it, or the whole line runs the wrong way. Everything else mirrors by itself, as long as views say "leading" and
 "trailing" instead of left and right.
 
+### Accessibility
+
+- **Keyboard:** every command is in a menu, also what the mouse does with column titles, buttons
+  in the sidebar and dragging. Buttons in the list of transfers and in notices need "Keyboard
+  navigation" in the system settings, like those of other apps. Tab goes from one pane to the other.
+- **VoiceOver** hears what `DeviceWording.news`, `TransferWording.announcement` and
+  `PaneModel.spokenProblem` say: changes of connections, the end of transfers, and folders that
+  can't be read. Progress is never announced.
+- **Colour** never says anything alone: there is always a symbol or a text too.
+- **Increase Contrast and Reduce Transparency** work by themselves with the colours and materials
+  of macOS. Only the paler hidden files need code. The app has no animations of its own, so
+  Reduce Motion has nothing to stop.
+
 ### Changing files in the Mac app
 
 `FileChanges` in `macos/Tether/Changes/` makes folders, renames and deletes, one dialog at a time.

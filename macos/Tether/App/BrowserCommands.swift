@@ -189,10 +189,22 @@ private struct ViewCommands: View {
         }
         .pickerStyle(.inline)
         // The icon view has no column titles to click.
-        Picker(selection: Binding(get: { pane.sort.key }, set: { pane.sort = ItemSort($0) })) {
-            ForEach(FileTable.Column.allCases, id: \.self) { column in
-                Text(verbatim: column.title).tag(column.sortKey)
+        Menu {
+            Picker(selection: Binding(get: { pane.sort.key }, set: { pane.sort = ItemSort($0) })) {
+                ForEach(FileTable.Column.allCases, id: \.self) { column in
+                    Text(verbatim: column.title).tag(column.sortKey)
+                }
+            } label: {
+                EmptyView()
             }
+            .pickerStyle(.inline)
+            Picker(selection: Binding(get: { pane.sort.isAscending }, set: { pane.sort.isAscending = $0 })) {
+                Text("Ascending", bundle: #bundle, comment: "Command in the submenu “Sort By”: from A to Z, the oldest first, or the smallest first.").tag(true)
+                Text("Descending", bundle: #bundle, comment: "Command in the submenu “Sort By”: from Z to A, the newest first, or the largest first.").tag(false)
+            } label: {
+                EmptyView()
+            }
+            .pickerStyle(.inline)
         } label: {
             Text("Sort By", bundle: #bundle, comment: "Submenu of the View menu with the names of the columns.")
         }

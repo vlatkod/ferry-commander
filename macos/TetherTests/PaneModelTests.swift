@@ -318,7 +318,10 @@ struct PaneModelTests {
 
         core.set(folder("/DCIM"), .init(pages: [], error: .AccessDenied))
         pane.open(.phone(folder("/DCIM")))
+        #expect(pane.spokenProblem == nil)
         try await waitUntil { pane.screen == .failed(.AccessDenied) }
+        // VoiceOver says it (A11Y-2).
+        #expect(pane.spokenProblem?.isEmpty == false)
         #expect(pane.notice == nil)
     }
 

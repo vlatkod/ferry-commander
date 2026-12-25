@@ -21,7 +21,13 @@ final class FileGridItem: NSCollectionViewItem {
     private let labelBackground = RoundedView()
 
     override func loadView() {
-        view = NSView(frame: NSRect(origin: .zero, size: Self.size))
+        let view = PressableView(frame: NSRect(origin: .zero, size: Self.size))
+        view.press = { [weak self] in
+            guard let self, let grid = collectionView as? FileGridView, let row = grid.indexPath(for: self)?.item else { return false }
+            grid.openItem?(row)
+            return true
+        }
+        self.view = view
         label.alignment = .center
         label.font = .preferredFont(forTextStyle: .callout)
         label.maximumNumberOfLines = 2
@@ -64,8 +70,8 @@ final class FileGridItem: NSCollectionViewItem {
     func show(_ item: FileItem) {
         icon.image = FileIcons.icon(for: item)
         label.stringValue = item.shownName
-        icon.alphaValue = item.isHidden ? 0.6 : 1
-        label.alphaValue = item.isHidden ? 0.6 : 1
+        icon.alphaValue = FileListController.opacity(item)
+        label.alphaValue = icon.alphaValue
         view.setAccessibilityLabel(item.shownName)
         view.setAccessibilityValue(item.kind.name)
         updateSelection()
@@ -79,8 +85,16 @@ final class FileGridItem: NSCollectionViewItem {
         let isFocused = (collectionView as? FileGridView)?.isFocused ?? false
         iconBackground.color = isShown ? .quaternaryLabelColor : nil
         labelBackground.color = !isShown ? nil : isFocused ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
+        view.setAccessibilitySelected(isSelected)
         label.textColor = isShown && isFocused ? .alternateSelectedControlTextColor : .labelColor
     }
+}
+
+/// VoiceOver opens an item with the keys that press a button.
+private final class PressableView: NSView {
+    var press: () -> Bool = { false }
+
+    override func accessibilityPerformPress() -> Bool { press() }
 }
 
 /// Draws its colour itself, so that it follows dark mode and increased contrast.

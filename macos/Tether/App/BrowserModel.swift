@@ -495,6 +495,10 @@ final class BrowserModel {
         TransferActions(transfers: transfers, devices: devices, copies: copies)
     }
 
+    /// What VoiceOver says when it changes.
+    var spokenProblem: String? { pane.spokenProblem }
+    func speak(_ problem: String?) { if let problem { announce(problem) } }
+
     private func tell(_ news: TransferList.News) {
         if let text = TransferWording.announcement(news) { announce(text) }
         let item = news.item

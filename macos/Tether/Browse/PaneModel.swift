@@ -469,6 +469,19 @@ final class PaneModel {
 
     private var isShowingFiles: Bool { screen == .files }
 
+    /// Why the folder can't be shown, or not all of it, for people who use VoiceOver (A11Y-2).
+    /// Problems with the phone itself are told by `DeviceWording.news`.
+    var spokenProblem: String? {
+        let screen = screen
+        switch screen {
+        case .failed(.Disconnected), .failed(.NotReady), .failed(.InUse), .macFolder(.notChosen): return nil
+        case .failed, .macFolder, .storageMissing:
+            guard let message = PaneMessage(screen, device: "") else { return nil }
+            return [message.title, message.text].compactMap(\.self).joined(separator: ". ")
+        case .waiting, .disconnected, .device, .files, .emptyFolder, .noResults: return notice?.text()
+        }
+    }
+
     /// The folder that is shown, if files can be copied to it. Not after a failed reading,
     /// when nobody can see where they would go.
     var placeForCopies: FolderPlace? {

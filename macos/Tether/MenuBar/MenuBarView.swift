@@ -183,6 +183,7 @@ private struct MenuBarCommandStyle: ButtonStyle {
     private struct Row: View {
         let configuration: Configuration
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.isFocused) private var isFocused
         @State private var isHovered = false
 
         var body: some View {
@@ -190,7 +191,7 @@ private struct MenuBarCommandStyle: ButtonStyle {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
                 .foregroundStyle(isEnabled ? .primary : .tertiary)
-                .background(.quaternary.opacity(isEnabled && (isHovered || configuration.isPressed) ? 1 : 0), in: RoundedRectangle(cornerRadius: 5))
+                .background(.quaternary.opacity(isEnabled && (isHovered || isFocused || configuration.isPressed) ? 1 : 0), in: RoundedRectangle(cornerRadius: 5))
                 .onHover { isHovered = $0 }
         }
     }

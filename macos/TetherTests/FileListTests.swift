@@ -74,6 +74,27 @@ struct FileListTests {
         #expect(contents.selectedItems.map(\.entry.name) == ["b"])
     }
 
+    @Test("VoiceOver opens an item of the icon view, and knows its name and whether it is selected (A11Y-1)")
+    func pressing() async throws {
+        let grid = FileGrid(), contents = try await read(["a", "b"].map { file($0) })
+        var opened: [String] = []
+        show(grid, contents, FileActions(open: { opened.append($0.entry.name) }, sort: { _ in }))
+        grid.grid.layoutSubtreeIfNeeded()
+        let item = try #require(grid.grid.item(at: 1))
+        #expect(item.view.accessibilityLabel() == "b" && !item.view.isAccessibilitySelected())
+        #expect(item.view.accessibilityPerformPress() && opened == ["b"])
+        item.isSelected = true
+        #expect(item.view.isAccessibilitySelected())
+    }
+
+    @Test("Hidden files aren't pale if the user wants more contrast (A11Y-3)")
+    func contrast() {
+        let hidden = items([file(".a")])[0], other = items([file("a")])[0]
+        #expect(FileListController.opacity(hidden, increasesContrast: false) < 1)
+        #expect(FileListController.opacity(hidden, increasesContrast: true) == 1)
+        #expect(FileListController.opacity(other, increasesContrast: false) == 1)
+    }
+
     @Test("The columns fill the width, and the name gives way first")
     func columns() async throws {
         let table = FileTable()
