@@ -206,7 +206,7 @@ cli() {
   fi
   folder="$temporary/$name"
   mkdir -p "$folder" "$downloads"
-  cp "$unsigned/tether" LICENSE "$folder/"
+  cp "$unsigned/tether" LICENSE macos/Tether/About/Licenses.txt "$folder/"
   # From the repository, not from the build. A test compares them with the commands.
   mkdir "$folder/completions" "$folder/man"
   cp tui/generated/{_tether,tether.bash,tether.fish} "$folder/completions/"

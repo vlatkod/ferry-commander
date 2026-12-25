@@ -11,7 +11,8 @@ import Observation
 final class DeviceList {
     private(set) var devices: [Device] = []
     /// macOS can't list USB devices right now, so `devices` may be out of date or empty.
-    private(set) var hasProblem = false
+    var hasProblem: Bool { problem != nil }
+    private(set) var problem: DeviceError?
     /// Set when a device could not be ejected.
     var ejectProblem: EjectProblem? { didSet { if ejectProblem != nil { onProblem?() } } }
     /// Told when there is something to show in the window.
@@ -52,7 +53,7 @@ final class DeviceList {
                 // The app quits, or the task was cancelled.
             } catch is CancellationError {
             } catch {
-                self?.stopFollowing()
+                self?.stopFollowing(error as? DeviceError ?? .Internal)
             }
         }
     }
@@ -63,7 +64,7 @@ final class DeviceList {
     }
 
     private func receive(_ snapshot: DeviceSnapshot) {
-        hasProblem = snapshot.error != nil
+        if problem != snapshot.error { problem = snapshot.error }
         guard snapshot.devices != devices else { return }
         let old = devices
         devices = snapshot.devices
@@ -76,11 +77,11 @@ final class DeviceList {
     }
 
     /// What was known about the devices is worth nothing from here on.
-    private func stopFollowing() {
+    private func stopFollowing(_ error: DeviceError) {
         following = nil
         requestedChecks = [:]
         devices = []
-        hasProblem = true
+        problem = error
         listeners.forEach { $0() }
     }
 

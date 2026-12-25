@@ -88,8 +88,14 @@ struct BrowserCommands: Commands {
         // open. It has to be here: SwiftUI never looks at commands without any menu items.
         let _ = browser.openWindow = { [openWindow] in openWindow(id: Self.mainWindow) }
         let pane = browser.pane
-        CommandGroup(after: .appInfo) {
+        CommandGroup(replacing: .appInfo) {
+            Button(action: browser.showAbout) { Text(verbatim: AboutText.title) }
             Button(action: browser.showWelcome) { Text(verbatim: WelcomeView.title) }
+        }
+        CommandGroup(replacing: .help) {
+            Button(action: browser.showDiagnostics) {
+                Text("Export Diagnostics…", bundle: #bundle, comment: "Command in the Help menu. It shows a report about a problem, and then saves it.")
+            }
         }
         SidebarCommands()
         CommandGroup(replacing: .newItem) {
