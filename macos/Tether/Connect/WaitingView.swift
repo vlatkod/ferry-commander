@@ -23,6 +23,21 @@ struct WaitingView: View {
             .multilineTextAlignment(.center)
             .accessibilityAddTraits(.isHeader)
 
+            ConnectSteps()
+        }
+        // Without this, long steps are cut off instead of wrapping.
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 480)
+        .padding(.vertical, 32)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// How to connect a phone, here and in the welcome.
+struct ConnectSteps: View {
+    var body: some View {
+        VStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 ConnectStep(
                     number: 1,
@@ -63,12 +78,6 @@ struct WaitingView: View {
             }
             .foregroundStyle(.secondary)
         }
-        // Without this, long steps are cut off instead of wrapping.
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: 480)
-        .padding(.vertical, 32)
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

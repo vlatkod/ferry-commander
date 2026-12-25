@@ -301,6 +301,7 @@ impl Phone {
             device: Arc::clone(&self.device),
             storage: Arc::clone(&self.storage),
             moves: false,
+            on_conflict: None,
             items: items.collect(),
         }
     }

@@ -41,7 +41,7 @@ final class BrowserModel {
     /// The sheet for importing, while it is open.
     private(set) var smartImport: SmartImport?
     /// The main window.
-    @ObservationIgnored weak var window: NSWindow? {
+    @ObservationIgnored private(set) weak var window: NSWindow? {
         didSet {
             guard let window, window !== oldValue else { return }
             // SwiftUI can keep the views of a closed window.
@@ -50,6 +50,7 @@ final class BrowserModel {
         }
     }
     @ObservationIgnored private var closing: AnyCancellable?
+    @ObservationIgnored private var hidesFirstWindow = false
     /// Opens the main window, or brings it to the front.
     @ObservationIgnored var openWindow: @MainActor () -> Void = {}
     #if HOMEBREW
@@ -58,7 +59,10 @@ final class BrowserModel {
     /// For the inspector.
     let preview: FilePreview
     let video: VideoPlayer
-    let videoWindow = VideoWindow()
+    let videoWindow = ExtraWindow(NSSize(width: 800, height: 450), least: NSSize(width: 480, height: 270))
+    let welcomeWindow = ExtraWindow(NSSize(width: 560, height: 520))
+    let language: AppLanguage
+    let openOnConnect: OpenOnConnect
     @ObservationIgnored private(set) var quickLook: QuickLook!
     /// The search field is in use.
     var isSearching = false
@@ -75,6 +79,7 @@ final class BrowserModel {
     init(
         core: any PhoneCore, access: FolderAccess, chooser: any FolderChooser, defaults: UserDefaults,
         queueFolder: String, deliveries: Deliveries = Deliveries(), notifications: (any NotificationSystem)? = nil,
+        language: AppLanguage? = nil, loginItem: any LoginItem = MacLoginItem(),
         patience: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(5)) },
         confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() },
         announce: @escaping @MainActor (String) -> Void
@@ -90,6 +95,8 @@ final class BrowserModel {
             await offMain { CopyStarter.removeAbandonedFiles() }
             return queue
         }
+        self.language = language ?? AppLanguage(defaults: defaults, domain: nil)
+        openOnConnect = OpenOnConnect(defaults: defaults, item: loginItem)
         copies = CopyStarter(transfers: transfers, access: access, chooser: chooser, deliveries: deliveries)
         changes = FileChanges(core: core, access: access, announce: announce)
         notices = Notices(system: notifications)
@@ -119,6 +126,7 @@ final class BrowserModel {
         )
         let all = Array(panes.values)
         preferences.onChange = { all.forEach { $0.preferencesChanged() } }
+        copies.onTaken = { [preferences] in preferences.onTaken.answer }
         access.onChange = { all.forEach { $0.foldersChanged() } }
         // The panes come first, so that their folders are read before the shortcuts.
         devices.onChange { all.forEach { $0.devicesChanged() } }
@@ -138,6 +146,11 @@ final class BrowserModel {
         }
         devices.onChange { [shortcuts] in shortcuts.devicesChanged() }
         devices.onChange { [weak self] in self?.tellNews() }
+        devices.onChange { [weak self] in
+            guard let self, openOnConnect.devicesChanged(devices.devices) else { return }
+            // Nobody wants a window in front of what they are doing if there is one already.
+            if window?.isVisible != true { showWindow() }
+        }
         devices.onChange { [weak self] in self?.smartImport?.devicesChanged() }
         devices.beforeEject = { [weak self] device in
             guard await self?.endTransfers(on: device) ?? true else { return false }
@@ -246,6 +259,20 @@ final class BrowserModel {
 
     /// So that everything in the window has room.
     var leastWidth: CGFloat { preferences.showsInspector ? 640 + InspectorView.narrowest : 640 }
+
+    // MARK: Welcome
+
+    /// Once, when the app is opened for the first time.
+    func welcomeIfNew() {
+        if !preferences.hasSeenWelcome { showWelcome() }
+    }
+
+    func showWelcome() {
+        preferences.hasSeenWelcome = true
+        welcomeWindow.open(WelcomeView.title, WelcomeView(
+            access: access, language: language, openOnConnect: openOnConnect, close: { [welcomeWindow] in welcomeWindow.close() }
+        ))
+    }
 
     // MARK: Inspector
 
@@ -417,8 +444,24 @@ final class BrowserModel {
 
     // MARK: The main window
 
+    func found(_ window: NSWindow) {
+        self.window = window
+        guard hidesFirstWindow else { return }
+        hidesFirstWindow = false
+        // SwiftUI is about to show it.
+        Task { window.close() }
+    }
+
+    /// Call this right after the start, if the user hasn't opened the app.
+    func hideFirstWindow() {
+        if let window { window.close() } else { hidesFirstWindow = true }
+    }
+
     /// Also if it was closed.
     func showWindow() {
+        hidesFirstWindow = false
+        // After a start at login, there is no icon in the Dock yet.
+        if NSApp?.activationPolicy() == .accessory { NSApp.setActivationPolicy(.regular) }
         NSApp?.activate()
         if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         openWindow()

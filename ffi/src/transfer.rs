@@ -26,6 +26,9 @@ pub struct NewTransfers {
     pub moves: bool,
     /// Each becomes a transfer.
     pub items: Vec<NewTransfer>,
+    /// What to do about names that are taken, or `None` to ask.
+    #[uniffi(default = None)]
+    pub on_conflict: Option<Answer>,
 }
 
 /// What to copy, and where to.
@@ -69,7 +72,7 @@ impl NewTransfers {
             device_name: device.name.clone(),
             storage: storage.ok_or(QueueAddError::NotConnected)?.clone(),
             moves: self.moves,
-            on_conflict: None,
+            on_conflict: self.on_conflict.map(Into::into),
             items: self.items.into_iter().map(Into::into).collect(),
         })
     }

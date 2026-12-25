@@ -6,15 +6,23 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// The larger player. macOS would open a window of SwiftUI again at the next start, without a
-/// phone or a video.
+/// A window besides the main one: the larger player, or the welcome. macOS would open one of
+/// SwiftUI again at the next start.
 @MainActor
 @Observable
-final class VideoWindow: NSObject, NSWindowDelegate {
+final class ExtraWindow: NSObject, NSWindowDelegate {
     private(set) var isOpen = false
     @ObservationIgnored private var window: NSWindow?
+    private let size: NSSize
+    /// `nil` if the size is fixed.
+    private let least: NSSize?
     /// Told after the user has closed it.
     @ObservationIgnored var closed: () -> Void = {}
+
+    init(_ size: NSSize, least: NSSize? = nil) {
+        self.size = size
+        self.least = least
+    }
 
     func open(_ title: String, _ content: some View) {
         let window = self.window ?? make()
@@ -30,12 +38,12 @@ final class VideoWindow: NSObject, NSWindowDelegate {
 
     private func make() -> NSWindow {
         let window = EscapableWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 450),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: true
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: least == nil ? [.titled, .closable] : [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: true
         )
         window.isReleasedWhenClosed = false
         window.isRestorable = false
-        window.contentMinSize = NSSize(width: 480, height: 270)
+        if let least { window.contentMinSize = least }
         window.delegate = self
         window.center()
         self.window = window
