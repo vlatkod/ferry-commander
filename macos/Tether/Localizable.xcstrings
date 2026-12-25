@@ -16601,49 +16601,49 @@
         }
       }
     },
-    "Tether connects over USB. Wi‑Fi transfers are coming in a future update." : {
+    "Tether connects over USB." : {
       "comment" : "Note below the steps for connecting a phone. “Tether” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يتصل Tether عبر USB. سيتوفر النقل عبر Wi‑Fi في تحديث قادم."
+            "value" : "يتصل Tether عبر USB."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tether verbindet sich per USB. WLAN-Übertragungen folgen in einem späteren Update."
+            "value" : "Tether verbindet sich per USB."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tether se conecta por USB. Las transferencias por Wi‑Fi llegarán en una próxima actualización."
+            "value" : "Tether se conecta por USB."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tether se connecte par USB. Les transferts par Wi‑Fi arriveront dans une prochaine mise à jour."
+            "value" : "Tether se connecte par USB."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tether は USB で接続します。Wi‑Fi 転送は今後のアップデートで対応予定です。"
+            "value" : "Tether は USB で接続します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Tether se conecta por USB. As transferências por Wi‑Fi chegarão em uma atualização futura."
+            "value" : "O Tether se conecta por USB."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tether 通过 USB 连接。Wi‑Fi 传输将在未来的更新中推出。"
+            "value" : "Tether 通过 USB 连接。"
           }
         }
       }

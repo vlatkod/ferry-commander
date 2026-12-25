@@ -68,7 +68,7 @@ struct ConnectSteps: View {
 
             Label {
                 Text(
-                    "Tether connects over USB. Wi‑Fi transfers are coming in a future update.",
+                    "Tether connects over USB.",
                     bundle: #bundle,
                     comment: "Note below the steps for connecting a phone. “Tether” is the app’s name."
                 )

@@ -72,6 +72,9 @@ check_rust() {
   step "Licences in the About window"
   python3 -I scripts/licenses.py --check
 
+  step "App Store texts"
+  python3 -I scripts/check-listing.py
+
   step "Links in the website"
   python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/tether-commander/
 
