@@ -90,7 +90,9 @@ final class FilePreview {
         } else {
             return
         }
-        begin(Self.wanted(for: item.kind.type))
+        // Videos on a phone have a player of their own.
+        let isPlayed = contents.folder != nil && VideoPlayer.canPlay(item)
+        begin(isPlayed ? .thumbnail : Self.wanted(for: item.kind.type))
     }
 
     func clear() {

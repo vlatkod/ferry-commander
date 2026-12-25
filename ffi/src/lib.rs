@@ -46,8 +46,8 @@ pub use devices::{CoreDevices, CoreUpdates};
 pub use error::{ChangeError, Detail, DeviceError, NameError, check_name};
 pub use import::{CoreImportPlan, CoreImportStop, ImportFindError, ImportSpace, ImportSummary};
 pub use preview::{
-    CorePreviewRequest, CorePreviews, PreviewContent, PreviewError, PreviewFile, PreviewLack,
-    PreviewSnapshot, PreviewSource, PreviewState, PreviewWanted,
+    CoreMediaStream, CorePreviewRequest, CorePreviews, PreviewContent, PreviewError, PreviewFile,
+    PreviewLack, PreviewSnapshot, PreviewSource, PreviewState, PreviewWanted, StreamError,
 };
 pub use queue::{CoreQueue, CoreQueueUpdates, MacFolders, TransferQuestion};
 pub use session::{CoreCancellation, CoreListing, CoreSession};

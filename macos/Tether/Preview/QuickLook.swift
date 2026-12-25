@@ -191,7 +191,7 @@ final class QuickLook: NSObject {
             if loaded.count > Self.mostLoaded { loaded.removeFirst().source = nil }
         } else if stage == .ready {
             // macOS can't open it, but there is a picture.
-            showCard(item, "")
+            showCard(item, VideoPlayer.canPlay(item.file) ? VideoText.howToPlay : "")
         } else {
             showCard(item, PreviewWording.text(stage, canLoad: false) ?? PreviewWording.text(.nothing, canLoad: false))
         }

@@ -159,6 +159,19 @@ impl Cache {
         });
     }
 
+    /// A file without a name, for the parts of a video. `None` if there is too little room.
+    pub(super) fn nameless(&self) -> Option<File> {
+        self.prepare().ok()?;
+        // It isn't in the way of anything that is written while a video plays.
+        if free(&self.root).ok()? < self.reserve.saturating_mul(4) {
+            return None;
+        }
+        let path = self.root.join(format!("{NEW}{:016x}", random()));
+        let file = create(&path).ok()?;
+        fs::remove_file(&path).ok()?;
+        Some(file)
+    }
+
     /// The largest file that fits.
     pub(super) fn largest_file(&self) -> u64 {
         self.files.most()

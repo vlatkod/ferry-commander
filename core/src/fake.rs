@@ -71,6 +71,8 @@ pub(crate) struct State {
     pub(crate) thumbnails_asked: Vec<u64>,
     /// The parts of files that were read, with their start and length.
     pub(crate) parts: Vec<(u64, u64, u32)>,
+    /// How many players are open.
+    pub(crate) players: usize,
     /// Runs before each answer with a thumbnail or part.
     pub(crate) on_look: Option<OnLook>,
     pub(crate) is_fast: bool,
@@ -487,6 +489,15 @@ impl Connection for FakeConnection {
                 timed: None,
             }))
         })
+    }
+
+    fn set_playing(&self, is_playing: bool) {
+        let mut state = self.phone.state();
+        state.players = if is_playing {
+            state.players + 1
+        } else {
+            state.players - 1
+        };
     }
 
     fn is_fast(&self) -> bool {

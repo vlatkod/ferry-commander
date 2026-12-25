@@ -83,6 +83,11 @@ impl Session {
         }
     }
 
+    /// Call this once with `true` when a player opens, and once with `false` when it closes.
+    pub(crate) fn set_playing(&self, is_playing: bool) {
+        self.connection.set_playing(is_playing);
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.open.load(Ordering::Acquire)
     }

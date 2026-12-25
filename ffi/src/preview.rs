@@ -45,19 +45,22 @@ impl CorePreviews {
         file: PreviewSource,
         wanted: PreviewWanted,
     ) -> CorePreviewRequest {
-        let source = tether_core::PreviewSource {
-            storage: file.storage.0,
-            path: file.path.0.clone(),
-            size: file.size,
-            modified: file.modified.map(Into::into),
-        };
         let request = self
             .previews
-            .request(session.session(), source, wanted.into());
+            .request(session.session(), file.into(), wanted.into());
         CorePreviewRequest {
             request: DropElsewhere::new(request),
             last: lock::Mutex::new(0),
         }
+    }
+
+    /// Reads parts of a file for a player. A copy that is running lets others in more often
+    /// for as long as the result is open, so close it together with the player.
+    #[must_use]
+    #[expect(clippy::needless_pass_by_value, reason = "Swift passes a copy anyway")]
+    pub fn stream(&self, session: Arc<CoreSession>, file: PreviewSource) -> CoreMediaStream {
+        let stream = self.previews.stream(session.session(), file.into());
+        CoreMediaStream(DropElsewhere::new(stream))
     }
 
     /// Deletes everything in the cache, also files that are being shown.
@@ -115,6 +118,79 @@ pub struct PreviewSource {
     pub size: u64,
     /// Its date.
     pub modified: Option<DeviceDate>,
+}
+
+impl From<PreviewSource> for tether_core::PreviewSource {
+    fn from(file: PreviewSource) -> Self {
+        Self {
+            storage: file.storage.0,
+            path: file.path.0.clone(),
+            size: file.size,
+            modified: file.modified.map(Into::into),
+        }
+    }
+}
+
+/// A file on a phone that a player reads in any order. What was read is kept until it is
+/// closed.
+#[derive(uniffi::Object)]
+pub struct CoreMediaStream(DropElsewhere<tether_core::MediaStream>);
+
+#[uniffi::export]
+impl CoreMediaStream {
+    /// Returns bytes from `from` on: at least one, at most `most` and 1 MiB, and nothing only
+    /// at the end of the file. Ask again for the rest.
+    ///
+    /// This waits without a thread, and reads at most 1 MiB from the disk of the Mac. It can
+    /// be cancelled at any time.
+    ///
+    /// # Errors
+    ///
+    /// Returns `WholeFilesOnly` if the phone can't do this, `Closed` after `close`, and
+    /// `Failed` for all problems that can go away.
+    pub async fn read(&self, from: u64, most: u32) -> Result<Vec<u8>, StreamError> {
+        Ok(self.0.read(from, most).await?)
+    }
+
+    /// Whether nothing can be read until a file has been sent to the phone, which can take
+    /// minutes.
+    #[must_use]
+    pub fn waits_for_copy(&self) -> bool {
+        self.0.waits_for_copy()
+    }
+
+    /// Stops reading from the phone.
+    pub fn close(&self) {
+        self.0.close();
+    }
+}
+
+/// Why a part of a file can't be read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+#[uniffi::export(Eq)]
+#[error("{self:?}")]
+pub enum StreamError {
+    /// The phone can only read whole files. The file has to be copied.
+    WholeFilesOnly,
+    /// The stream was closed, or the app quits.
+    Closed,
+    /// Something went wrong. Reading again can help.
+    Failed {
+        /// What it was.
+        reason: PreviewError,
+    },
+}
+
+impl From<tether_core::StreamError> for StreamError {
+    fn from(error: tether_core::StreamError) -> Self {
+        match error {
+            tether_core::StreamError::WholeFilesOnly => Self::WholeFilesOnly,
+            tether_core::StreamError::Closed => Self::Closed,
+            tether_core::StreamError::Failed(reason) => Self::Failed {
+                reason: reason.into(),
+            },
+        }
+    }
 }
 
 /// How good a preview has to be.

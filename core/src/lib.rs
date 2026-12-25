@@ -71,8 +71,8 @@ pub use name::{NameError, check_name, device_name_key, mac_name_key};
 pub use path::DevicePath;
 pub use preview::{Planned, PreviewedPull, PreviewedPush, PullPreview, PushPreview, SpaceNeeded};
 pub use previews::{
-    Preview, PreviewError, PreviewFile, PreviewLack, PreviewRequest, PreviewSnapshot,
-    PreviewSource, PreviewState, Previews, Wanted,
+    MediaStream, Preview, PreviewError, PreviewFile, PreviewLack, PreviewRequest, PreviewSnapshot,
+    PreviewSource, PreviewState, Previews, StreamError, Wanted,
 };
 pub use pull::{
     FileResult, IncompleteFolder, OnConflict, Progress, PullError, PullReport, PullRequest,

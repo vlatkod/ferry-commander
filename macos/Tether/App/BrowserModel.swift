@@ -48,6 +48,8 @@ final class BrowserModel {
     #endif
     /// For the inspector.
     let preview: FilePreview
+    let video: VideoPlayer
+    let videoWindow = VideoWindow()
     @ObservationIgnored private(set) var quickLook: QuickLook!
     /// The search field is in use.
     var isSearching = false
@@ -70,6 +72,7 @@ final class BrowserModel {
     ) {
         devices = DeviceList(core: core)
         preview = FilePreview(core: core)
+        video = VideoPlayer(core: core)
         self.access = access
         self.confirm = confirm
         transfers = TransferList(patience: patience) { [gate = access.gate] in
@@ -121,7 +124,7 @@ final class BrowserModel {
             focus.makeFolder = { [weak self] in self?.makeFolder() }
             focus.rename = { [weak self] in self?.renameSelection() }
             focus.delete = { [weak self] in self?.deleteSelection() }
-            focus.quickLook = { [weak self] in self?.quickLook.toggle() ?? false }
+            focus.quickLook = { [weak self] in self?.showSelection() ?? false }
             focus.panel = { [weak self] in self?.quickLook }
         }
         devices.onChange { [shortcuts] in shortcuts.devicesChanged() }
@@ -241,6 +244,38 @@ final class BrowserModel {
         } else {
             preview.clear()
         }
+        // Whoever goes on to another file doesn't listen any more.
+        let isStillSelected = preview.item.map(video.isShown) ?? false
+        if !videoWindow.isOpen, !isStillSelected { video.close() }
+    }
+
+    // MARK: Videos
+
+    func playInInspector(_ item: FileItem, in folder: PhoneFolder) {
+        videoWindow.close()
+        video.open(item, in: folder, plays: true)
+    }
+
+    /// Shows what is selected in Quick Look, or in the player if it is a video on a phone
+    /// (STR-1). Returns `false` if nothing is selected.
+    @discardableResult
+    func showSelection() -> Bool {
+        guard let contents = pane.contents, let folder = contents.folder, contents.selectedItems.count == 1,
+              VideoPlayer.canPlay(contents.selectedItems[0])
+        else { return quickLook.toggle() }
+        let item = contents.selectedItems[0]
+        if videoWindow.isOpen, video.isShown(item) {
+            videoWindow.close()
+            return true
+        }
+        video.open(item, in: folder, plays: false)
+        videoWindow.closed = { [weak self] in
+            // The inspector goes on from there, once the user wants it.
+            self?.video.pause()
+            self?.updatePreview()
+        }
+        videoWindow.open(item.shownName, VideoStage(browser: self, isLarge: true))
+        return true
     }
 
     // MARK: Quick Look
@@ -254,7 +289,7 @@ final class BrowserModel {
                 // The search field or the sidebar can have the keyboard, and the panel asks
                 // the view that has it.
                 guard focus(of: active).take() else { return }
-                quickLook.toggle()
+                showSelection()
             }
         }
     }

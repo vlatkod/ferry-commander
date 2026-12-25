@@ -38,8 +38,8 @@ tether pull --json "4f2a:/DCIM" . | jq .result       # one JSON object for each 
 Files whose name is taken are skipped, unless you say otherwise. The exit code tells a
 script [what went wrong](docs/cli.md#exit-codes).
 
-The Mac app browses the phone and the Mac, copies, imports photos, renames, deletes and shows
-previews. Playing videos from the phone, settings and translations are still missing. The
+The Mac app browses the phone and the Mac, copies, imports photos, renames, deletes, shows
+previews and plays videos from the phone. Settings and translations are still missing. The
 prototype `design/index.html` shows the plan; open it in a browser.
 
 The tests use a virtual phone. How real phones behave is still to be measured

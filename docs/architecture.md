@@ -300,6 +300,32 @@ arrow keys go to the list. With several, the panel goes through those.
 SwiftUI keeps the view of a closed inspector up to date, so `updatePreview` checks whether it is
 open. If the inspector and Quick Look want the same file, the core loads it once.
 
+### Playing videos
+
+`Previews::stream` reads any part of a file, without copying it (STR-1). It uses the same thread
+and the same board as previews, and goes before them.
+
+- **Parts already read** are kept in blocks of 256 KB, in one file without a name in the cache
+  folder: at most 1 GB, and only if 2 GB are free. It is gone when the player is closed, and also
+  after a crash. Without room for it, 32 MB in memory are used. So jumping back doesn't ask the
+  phone again (STR-2).
+- **During a copy** (STR-3), the video gets half a second at a time, and then the copy gets the
+  phone back. While a player is open, `mtp-rs` reads files in windows of half a second instead of
+  two. That can only be chosen when a download starts, so `UsbContents` starts a new one between
+  two windows. Copies to the phone keep their windows of two seconds. These numbers are guesses
+  until they are measured with real phones.
+- Every part is checked like a preview: it has to be of the file from the listing.
+
+In the Mac app, `VideoLoader` answers what `AVPlayer` asks for. The player asks for everything up to
+the end of the video and takes it as fast as it can, whatever `preferredForwardBufferDuration` says.
+In a test, a paused video was read twice as a whole. So `VideoPlayer` lets it have a few seconds of
+the video twice a second, until it has 20 seconds.
+
+`VideoPlayer` belongs to the window and not to a view. The inspector and the larger window show the
+same player, so the position stays. After a problem, the position is remembered and the player and
+the phone are let go. The Quick Look panel can only show files, so Space opens the larger window for
+a video on the phone.
+
 ### The cache
 
 It is in `Previews.noindex` in the app's folder for caches, with 200 MB for small previews and
