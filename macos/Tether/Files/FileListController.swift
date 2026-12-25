@@ -36,6 +36,23 @@ class FileListController: NSObject {
         center.addObserver(
             self, selector: #selector(resized), name: NSView.frameDidChangeNotification, object: scrollView.contentView
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(displayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
+    }
+
+    /// Hidden files are paler, as in Finder, unless the user wants more contrast. The dot at
+    /// the start of the name says the same.
+    static func opacity(_ item: FileItem, increasesContrast: Bool = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast) -> CGFloat {
+        item.isHidden && !increasesContrast ? 0.6 : 1
+    }
+
+    @objc private func displayOptionsChanged() {
+        isUpdating = true
+        defer { isUpdating = false }
+        reload()
+        if let contents { select(contents) }
     }
 
     // MARK: For subclasses

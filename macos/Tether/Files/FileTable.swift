@@ -159,8 +159,7 @@ extension FileTable: NSTableViewDataSource, NSTableViewDelegate {
         case .size: cell.show(format.size(item.entry.kind))
         case .kind: cell.show(item.kind.name)
         }
-        // As in Finder. The dot at the start of the name says the same.
-        cell.alphaValue = item.isHidden ? 0.6 : 1
+        cell.alphaValue = Self.opacity(item)
         return cell
     }
 

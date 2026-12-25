@@ -45,7 +45,20 @@ final class FilePreview {
     }
 
     private(set) var item: FileItem?
-    private(set) var stage = Stage.nothing
+    private(set) var stage = Stage.nothing {
+        didSet {
+            guard isAsked, stage.isOver else { return }
+            isAsked = false
+            switch stage {
+            case .failed, .unavailable:
+                if let text = PreviewWording.text(stage, canLoad: false) { announce(text) }
+            case .nothing, .loading, .ready: break
+            }
+        }
+    }
+    /// The user has asked for this file, so VoiceOver says if it fails.
+    @ObservationIgnored private var isAsked = false
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
     /// The best one so far, also if a better one failed.
     private(set) var picture: CGImage?
     private(set) var details = MediaDetails()
@@ -67,7 +80,8 @@ final class FilePreview {
         case mac(Source)
     }
 
-    init(core: any PhoneCore, patience: Duration = .milliseconds(150)) {
+    init(core: any PhoneCore, patience: Duration = .milliseconds(150), announce: @escaping @MainActor (String) -> Void = { _ in }) {
+        self.announce = announce
         self.core = core
         self.patience = patience
     }
@@ -112,13 +126,17 @@ final class FilePreview {
     }
 
     func loadFile() {
-        if canLoadFile { begin(.file) }
+        guard canLoadFile else { return }
+        isAsked = true
+        begin(.file)
     }
 
     var canTryAgain: Bool { if case .failed = stage { true } else { false } }
 
     func tryAgain() {
-        if canTryAgain { begin(wanted) }
+        guard canTryAgain else { return }
+        isAsked = true
+        begin(wanted)
     }
 
     private func begin(_ wanted: PreviewWanted) {

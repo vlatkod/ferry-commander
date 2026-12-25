@@ -197,11 +197,8 @@ struct DiscoveryProblem: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label {
-                Text(
-                    "macOS can’t list USB devices right now.", bundle: #bundle,
-                    comment: "Shown near the connected phones, or in place of them."
-                )
-                .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: DeviceWording.cannotList)
+                    .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)

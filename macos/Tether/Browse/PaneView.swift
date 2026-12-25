@@ -49,7 +49,7 @@ struct PaneView: View {
                 Divider()
             }
             if let notice = pane.notice {
-                NoticeBar(notice: notice, tryAgain: pane.refresh)
+                NoticeBar(notice: notice, tryAgain: pane.tryAgain)
                 Divider()
             }
             content(screen)
@@ -71,7 +71,10 @@ struct PaneView: View {
                 content: PaneMessageView(message: message, isWaiting: isChecking) { act(message.action) }
             )
         } else if screen == .waiting {
-            PaneArea(label: WaitingView.title, focus: focus, actions: actions, act: nil, content: waiting)
+            PaneArea(
+                label: WaitingView.title, focus: focus, actions: actions,
+                act: devices.hasProblem ? { devices.tryAgain() } : nil, content: waiting
+            )
         } else if let contents = pane.contents {
             FileView(
                 contents: contents,
@@ -169,7 +172,7 @@ struct PaneView: View {
     func act(_ action: PaneMessage.Action?) {
         switch action {
         case .tryAgain:
-            if case .device = pane.screen { devices.tryAgain() } else { pane.refresh() }
+            if case .device = pane.screen { devices.tryAgain() } else { pane.tryAgain() }
         case .chooseFolder:
             Task { await pane.chooseFolder(replacing: true) }
         case .clearSearch:

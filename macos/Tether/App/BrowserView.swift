@@ -110,6 +110,7 @@ struct BrowserView: View {
         .modifier(ChangeSheet(changes: browser.changes))
         .overlay(alignment: .topTrailing) { NoticeBanners(notices: browser.notices, showTransfers: browser.showTransfers) }
         .background(WindowReader { browser.found($0) })
+        .onChange(of: browser.problemsNow, initial: true) { browser.speakProblems() }
         .task { browser.start() }
     }
 

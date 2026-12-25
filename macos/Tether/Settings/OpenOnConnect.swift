@@ -39,7 +39,19 @@ final class OpenOnConnect {
     @ObservationIgnored private var known: Set<DeviceId>?
     private static let key = "opensOnConnect"
 
-    init(defaults: UserDefaults, item: any LoginItem) {
+    /// Speaks a text to people who use VoiceOver.
+    @ObservationIgnored private let announce: @MainActor (String) -> Void
+
+    static var allowText: String {
+        String(localized: "Allow Tether under Login Items in System Settings.", bundle: #bundle, comment: "Below a setting that macOS has to allow. “Login Items” is a page there: use Apple’s wording.")
+    }
+
+    static var failedText: String {
+        String(localized: "macOS didn’t accept this change. Try again.", bundle: #bundle, comment: "Below the setting “Open Tether when an Android device is connected”.")
+    }
+
+    init(defaults: UserDefaults, item: any LoginItem, announce: @escaping @MainActor (String) -> Void = { _ in }) {
+        self.announce = announce
         self.defaults = defaults
         self.item = item
         isOn = defaults.bool(forKey: Self.key)
@@ -70,6 +82,7 @@ final class OpenOnConnect {
         }
         isChanging = false
         refresh()
+        if needsApproval { announce(Self.allowText) } else if hasFailed { announce(Self.failedText) }
     }
 
     private func save(_ new: Bool) {

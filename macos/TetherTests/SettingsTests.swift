@@ -75,9 +75,11 @@ struct SettingsTests {
     @Test("macOS can refuse to open Tether at login")
     func refused() async {
         item.needsApproval = true
-        let open = OpenOnConnect(defaults: files.defaults, item: item)
+        var spoken: [String] = []
+        let open = OpenOnConnect(defaults: files.defaults, item: item) { spoken.append($0) }
         await open.set(true)
         #expect(open.isOn && open.needsApproval && !open.hasFailed)
+        #expect(spoken == [OpenOnConnect.allowText])
         item.status = .enabled
         open.refresh()
         #expect(!open.needsApproval)

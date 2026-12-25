@@ -147,6 +147,8 @@ struct VideoTests {
         video.tryAgain()
         try await waitUntil { video.stage == .open }
         #expect(abs((video.player?.currentTime().seconds ?? 0) - 7) < 0.2)
+        // Nobody has pressed Play (STR-6).
+        #expect(video.player?.rate == 0)
         video.close()
     }
 

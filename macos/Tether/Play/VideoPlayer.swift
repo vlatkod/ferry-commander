@@ -90,7 +90,8 @@ final class VideoPlayer {
 
     func tryAgain() {
         guard case .failed = stage, let item, let folder else { return }
-        open(item, in: folder, plays: true)
+        // A video that was only opened waits for Play (STR-6).
+        open(item, in: folder, plays: wantsToPlay)
     }
 
     func pause() {

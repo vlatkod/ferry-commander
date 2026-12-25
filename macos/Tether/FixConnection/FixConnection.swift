@@ -168,7 +168,7 @@ final class FixConnection {
 
     /// `false` if the phone is still in use, `nil` if it can't be checked any more.
     private func connects(_ id: DeviceId) async -> Bool? {
-        devices.tryAgain()
+        devices.lookAgain(tellsResult: false)
         guard devices.isChecking(id) else { return nil }
         while devices.isChecking(id) { try? await pause(.milliseconds(50)) }
         return devices.status(of: id) != .inUse

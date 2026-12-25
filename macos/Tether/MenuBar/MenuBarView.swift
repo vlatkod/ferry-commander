@@ -166,22 +166,36 @@ struct MenuBarView: View {
     }
 
     private func command(_ label: Text, act: @escaping () -> Void) -> some View {
-        Button {
+        MenuBarCommand(label: label) {
             dismiss()
             act()
-        } label: {
+        }
+    }
+}
+
+private struct MenuBarCommand: View {
+    let label: Text
+    let act: () -> Void
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Button(action: act) {
             label.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
-        .buttonStyle(MenuBarCommandStyle())
+        .buttonStyle(MenuBarCommandStyle(isFocused: isFocused))
+        .focused($isFocused)
     }
 }
 
 /// Looks like a command in a menu.
 private struct MenuBarCommandStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration) }
+    let isFocused: Bool
+
+    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration, isFocused: isFocused) }
 
     private struct Row: View {
         let configuration: Configuration
+        let isFocused: Bool
         @Environment(\.isEnabled) private var isEnabled
         @State private var isHovered = false
 
@@ -190,7 +204,7 @@ private struct MenuBarCommandStyle: ButtonStyle {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
                 .foregroundStyle(isEnabled ? .primary : .tertiary)
-                .background(.quaternary.opacity(isEnabled && (isHovered || configuration.isPressed) ? 1 : 0), in: RoundedRectangle(cornerRadius: 5))
+                .background(.quaternary.opacity(isEnabled && (isHovered || isFocused || configuration.isPressed) ? 1 : 0), in: RoundedRectangle(cornerRadius: 5))
                 .onHover { isHovered = $0 }
         }
     }

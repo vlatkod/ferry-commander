@@ -469,6 +469,38 @@ final class PaneModel {
 
     private var isShowingFiles: Bool { screen == .files }
 
+    /// Why the folder can't be shown, or not all of it, for people who use VoiceOver (A11Y-2).
+    /// Problems with the phone itself are told by `DeviceWording.news`.
+    var spokenState: SpokenProblems.State {
+        let screen = screen
+        switch screen {
+        case .waiting, .disconnected, .device: return .undecided
+        case .macFolder(.notChosen): return .fine
+        case .macFolder, .storageMissing: break
+        case .files, .failed, .emptyFolder, .noResults:
+            switch contents?.reading {
+            case .complete, .unavailable: break
+            case .failed(.Disconnected), .failed(.NotReady), .failed(.InUse), .underway, .notRead, nil: return .undecided
+            case .failed: break
+            }
+        }
+        if let notice { return .problem(notice.text()) }
+        switch screen {
+        case .failed, .macFolder, .storageMissing:
+            guard let message = PaneMessage(screen, device: "") else { return .fine }
+            return .problem([message.title, message.text].compactMap(\.self).joined(separator: ". "))
+        case .waiting, .disconnected, .device, .files, .emptyFolder, .noResults: return .fine
+        }
+    }
+
+    /// How often the user has tried to read a folder again after a problem.
+    private(set) var attempts = 0
+
+    func tryAgain() {
+        attempts += 1
+        refresh()
+    }
+
     /// The folder that is shown, if files can be copied to it. Not after a failed reading,
     /// when nobody can see where they would go.
     var placeForCopies: FolderPlace? {
