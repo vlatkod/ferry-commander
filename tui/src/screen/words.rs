@@ -6,11 +6,15 @@
 //!
 //! Every name that comes from a phone, a disk or another program goes through [`printable`].
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use tether_core::{DevicePath, EntryKind, QueueError, Storage, TransferError, TransferState};
+use tether_core::{
+    ChangeError, DevicePath, EntryKind, Error, ImportError, KeptReason, NameError, QueueError,
+    QueueLeftover, Route, Storage, TransferError, TransferState,
+};
 
-use super::app::{Job, Status, Tone};
+use super::app::{Changed, Found, Import, Job, Search, Status, Tone, Typed, What};
+use super::change::MacError;
 use super::pane::Item;
 use super::release::{Holder, Use};
 use crate::text::{self, printable};
@@ -68,21 +72,24 @@ pub const IDLE: &str = "Nothing is being copied.";
 pub const NEEDS_WATCH: &str = "tether can't look for phones, because macOS doesn't start a thread for it. Close some apps and try again.";
 
 pub const HELP_TITLE: &str = "Keys";
-pub const HELP: [(&str, &str); 15] = [
+pub const HELP: [(&str, &str); 18] = [
     ("↑ ↓ PgUp PgDn", "move"),
     ("Enter", "open a folder, or show info about a file"),
     ("Backspace", "go to the folder around this one"),
     ("Tab", "go to the other pane"),
     ("d", "choose a phone, storage or drive"),
     ("Space  *", "mark one item, or all"),
-    ("/", "show only names that contain a text"),
-    ("Esc", "show all names again"),
-    ("h", "show or hide hidden files"),
-    ("Ctrl-L", "read the folders again"),
-    ("c or F5", "copy to the other pane"),
-    ("m or F6", "move to the other pane"),
+    ("/  Esc", "show only some names, or all again"),
+    ("h  Ctrl-L", "show or hide hidden files, or read again"),
+    ("c F5   m F6", "copy or move to the other pane"),
+    ("n or F7", "new folder"),
+    ("r or F2", "rename"),
+    ("D or F8", "delete"),
     ("v or F3", "info"),
+    ("t", "show the transfers: retry, cancel, clear"),
     ("p", "pause or continue the transfers"),
+    ("i", "import photos and videos"),
+    ("? or F1", "this help"),
     ("q or F10", "quit"),
 ];
 pub const HELP_END: [&str; 2] = [
@@ -90,17 +97,21 @@ pub const HELP_END: [&str; 2] = [
     CLOSE,
 ];
 
-/// The key, its name, and whether it is left out in a small window.
-pub const KEYS: [(&str, &str, bool); 9] = [
-    ("?", "Help", false),
-    ("Tab", "Pane", false),
-    ("Space", "Mark", false),
-    ("c", "Copy", false),
-    ("m", "Move", false),
-    ("d", "Places", false),
-    ("/", "Filter", false),
-    ("v", "Info", true),
-    ("h", "Hidden", true),
+/// The keys and their names, the most important ones first. As many as fit are shown.
+pub const KEYS: [(&str, &str); 13] = [
+    ("?", "Help"),
+    ("Tab", "Pane"),
+    ("Space", "Mark"),
+    ("c", "Copy"),
+    ("m", "Move"),
+    ("d", "Places"),
+    ("t", "Transfers"),
+    ("/", "Filter"),
+    ("n", "Folder"),
+    ("r", "Rename"),
+    ("D", "Delete"),
+    ("i", "Import"),
+    ("v", "Info"),
 ];
 pub const QUIT_KEY: (&str, &str) = ("q", "Quit");
 
@@ -310,8 +321,8 @@ pub fn over(jobs: &[&Job]) -> Option<(Tone, String)> {
         });
         let reason = reason.unwrap_or_else(|| "Some files weren't copied.".into());
         let others = match failed {
-            1 => String::new(),
-            _ => format!(" ({} have failed)", items(failed)),
+            1 => " Press t.".to_owned(),
+            _ => format!(" ({} have failed) Press t.", items(failed)),
         };
         return Some((Tone::Bad, format!("{reason}{others}")));
     }
@@ -319,10 +330,10 @@ pub fn over(jobs: &[&Job]) -> Option<(Tone, String)> {
         return None;
     }
     let done = || jobs.iter().filter(|job| job.state == TransferState::Done);
-    let is_whole = |job: &Job| job.skipped + job.kept + job.left_out == 0;
+    let is_whole = |job: &Job| job.outcome.skipped + job.outcome.kept + job.outcome.left_out == 0;
     let moved = done().filter(|job| job.moves && is_whole(job)).count();
     // An empty folder has no files, but was copied too.
-    let copied = done().filter(|job| job.copied > 0 || job.skipped == 0);
+    let copied = done().filter(|job| job.outcome.copied > 0 || job.outcome.skipped == 0);
     let copied = copied.count() - moved;
     let mut parts = Vec::new();
     for (count, verb) in [(moved, "moved"), (copied, "copied")] {
@@ -330,8 +341,8 @@ pub fn over(jobs: &[&Job]) -> Option<(Tone, String)> {
             parts.push(format!("{} {verb}.", items(count)));
         }
     }
-    let (skipped, kept) = (sum(|job| job.skipped), sum(|job| job.kept));
-    let left_out = sum(|job| job.left_out);
+    let (skipped, kept) = (sum(|job| job.outcome.skipped), sum(|job| job.outcome.kept));
+    let left_out = sum(|job| job.outcome.left_out);
     if skipped > 0 {
         let files = plural(skipped, "file was", "files were");
         parts.push(format!("{files} skipped, because the name is taken there."));
@@ -492,4 +503,389 @@ pub fn quit(count: usize) -> [String; 3] {
         ),
         "[y] quit   [n] keep copying".into(),
     ]
+}
+
+/// Text for a dialog. It may take about two lines, or the keys at the end wouldn't fit.
+fn short(text: &str) -> String {
+    super::draw::fit(&printable(text), 120)
+}
+
+// Changing files
+
+pub const NEW_FOLDER: &str = "New folder";
+pub const NOTHING_TO_RENAME: &str = "Nothing is selected. Go to a file or folder first.";
+pub const CHANGED_MEANWHILE: &str =
+    "Something here has changed in the meantime, so nothing was done. Look again.";
+pub const STILL_CHANGING: &str = "The last change isn't finished yet. Wait a moment.";
+pub const NO_SUCH_FOLDER: &str = "There is no such folder on this Mac.";
+pub const TYPING_END: &str = "[Enter] confirm   [Esc] cancel";
+
+pub fn in_transfer(name: &str) -> String {
+    let name = printable(name);
+    format!("“{name}” is part of an unfinished transfer. Press t to see it.")
+}
+
+/// The title and the question above a text that the user types.
+pub fn typing(what: &Typed, place: impl Fn(&super::pane::Place) -> String) -> (&str, String) {
+    match what {
+        Typed::NewFolder(folder) => (NEW_FOLDER, format!("Create in {}", short(&place(folder)))),
+        Typed::NewName(_, item) => ("Rename", format!("New name for “{}”", short(&item.name))),
+        Typed::ImportFolder(_) => ("Import folder", "Folder on this Mac".into()),
+    }
+}
+
+/// The folder that the user means. `None` if the path isn't complete.
+pub fn typed_path(text: &str, home: &Path) -> Option<PathBuf> {
+    let path = match text.strip_prefix('~') {
+        Some("") => home.to_path_buf(),
+        Some(rest) => home.join(rest.strip_prefix('/')?),
+        None => PathBuf::from(text),
+    };
+    path.is_absolute().then_some(path)
+}
+
+pub fn name_problem(error: NameError) -> String {
+    match error {
+        NameError::Empty => "Type a name.".into(),
+        NameError::Reserved => "This name has a special meaning. Choose another one.".into(),
+        NameError::Forbidden(c) => {
+            format!("The name can't contain “{}”.", printable(&c.to_string()))
+        }
+        NameError::TrailingDotOrSpace => "The name can't end with a dot or a space.".into(),
+        NameError::TooLong => "The name is too long.".into(),
+        NameError::Taken => "Something here has this name already. Choose another one.".into(),
+    }
+}
+
+pub fn mac_problem(error: &MacError) -> String {
+    match error {
+        MacError::Name(error) => name_problem(*error),
+        MacError::Gone => "It isn't there any more.".into(),
+        MacError::Changed => "It has changed in the meantime. Look at it again first.".into(),
+        MacError::NoPermission => "macOS doesn't allow it.".into(),
+        MacError::Full => "There is no space left.".into(),
+        MacError::NoTrash => {
+            "Its drive has no Trash, and tether never deletes files on the Mac for good.".into()
+        }
+        MacError::Other(detail) => format!("macOS reported a problem ({}).", printable(detail)),
+    }
+}
+
+pub fn phone_problem(error: &ChangeError) -> String {
+    match error {
+        ChangeError::Name(error) => name_problem(*error),
+        ChangeError::ReadOnly => "This storage can only be read.".into(),
+        ChangeError::Unsupported => "This phone doesn't let other devices do this.".into(),
+        ChangeError::StorageRoot => "This is a storage, which can't be changed.".into(),
+        ChangeError::IntoItself => "A folder can't be moved into itself.".into(),
+        ChangeError::IncompleteFolder => {
+            "The phone couldn't describe everything here, so the name may be taken.".into()
+        }
+        ChangeError::Failed(Error::Changed) => mac_problem(&MacError::Changed),
+        ChangeError::Failed(error) | ChangeError::Refused(error) => {
+            format!("{}.", sentence(&crate::reason::Reason::from(error).text))
+        }
+        ChangeError::PartlyDeleted(_) => {
+            "The phone stopped with an error. Some of what was in the folder may be gone.".into()
+        }
+        ChangeError::Unknown(_) => {
+            "The phone didn't answer, so nobody knows whether it worked. Look at the folder first."
+                .into()
+        }
+    }
+}
+
+/// Makes the first letter large.
+pub fn sentence(text: &str) -> String {
+    let mut rest = text.chars();
+    let first = rest.next();
+    first.map_or_else(String::new, |c| c.to_uppercase().chain(rest).collect())
+}
+
+pub fn changing(what: &What) -> String {
+    match what {
+        What::Create(_) => "Creating the folder…".into(),
+        What::Rename(..) => "Renaming…".into(),
+        What::Delete(all) => format!("Deleting {}…", items(all.len())),
+    }
+}
+
+pub fn changed(changed: &Changed) -> (Tone, String) {
+    let is_mac = changed.change.place.device().is_none();
+    let count = changed.done;
+    if let Some((name, reason)) = &changed.problem {
+        let name = printable(name);
+        let what = match &changed.change.what {
+            What::Create(_) => "created",
+            What::Rename(..) => "renamed",
+            What::Delete(_) => "deleted",
+        };
+        let rest = match &changed.change.what {
+            What::Delete(all) if all.len() > 1 => format!(" ({count} of {} deleted)", all.len()),
+            _ => String::new(),
+        };
+        return (Tone::Bad, format!("“{name}” wasn't {what}: {reason}{rest}"));
+    }
+    let text = match &changed.change.what {
+        What::Create(name) => format!("Created “{}”.", printable(name)),
+        What::Rename(_, name) => format!("Renamed to “{}”.", printable(name)),
+        What::Delete(_) if is_mac => format!("Moved {} to the Trash.", items(count)),
+        What::Delete(_) => format!("Deleted {} from the phone.", items(count)),
+    };
+    (Tone::Good, text)
+}
+
+pub const DELETE_KEYS: &str = "[y] delete   [n] cancel";
+
+/// The title and the text before something is deleted (TUI-12).
+pub fn delete(all: &[Item], place: &str, is_mac: bool) -> (String, Vec<String>) {
+    let what = match all {
+        [item] => format!("“{}”", short(&item.name)),
+        _ => items(all.len()),
+    };
+    let mut lines = vec![format!("{what} in {}", short(place))];
+    if is_mac {
+        lines.push("You can put it back from the Trash.".into());
+        return ("Move to the Trash?".into(), lines);
+    }
+    if all.iter().any(Item::is_folder) {
+        lines.push("A folder is deleted with everything in it.".into());
+    }
+    lines.push("! Files deleted from a phone can't be recovered.".into());
+    ("Delete from the phone?".into(), lines)
+}
+
+// Names that are taken
+
+pub const QUESTION_TITLE: &str = "This name is taken";
+pub const ASKED_LATER: &str = "This transfer waits for an answer. Press t, then Enter.";
+
+/// The text about a name that is taken, and the keys.
+pub fn question(job: &Job, others: usize, to: &str) -> Vec<String> {
+    let outcome = &job.outcome;
+    let first = short(outcome.first_conflict.as_deref().unwrap_or(&job.name));
+    let is_uncertain = job.state == TransferState::EarlierCopyMissing;
+    let mut lines = vec![format!("“{first}” is in {} already.", short(to))];
+    if outcome.conflicts > 1 {
+        let more = plural(outcome.conflicts - 1, "other name", "other names");
+        lines.push(format!(
+            "{more} in “{}” are taken too. The answer is for all of them.",
+            short(&job.name)
+        ));
+    }
+    if is_uncertain {
+        lines.push(
+            "It may be a copy that tether has made before, and its drive isn't connected. So it isn't replaced."
+                .into(),
+        );
+    }
+    lines.push(String::new());
+    if !is_uncertain {
+        lines.push("[r] replace: the old file is gone then".into());
+    }
+    lines.push("[s] skip   [k] keep both, with a number".into());
+    lines.push("[x] cancel this transfer   [Esc] later".into());
+    if others > 0 {
+        let others = plural(others, "other transfer", "other transfers");
+        lines.push(format!(
+            "With Shift, the answer is also for {others} with a question."
+        ));
+    }
+    lines
+}
+
+// The list of transfers
+
+pub const TRANSFERS_TITLE: &str = "Transfers";
+pub const NO_TRANSFERS: &str = "No transfers yet.";
+pub const TRANSFERS_KEYS: [&str; 2] = [
+    "[r] retry   [x] cancel, or remove   [Enter] answer",
+    "[p] pause or continue all   [c] clear finished   [Esc] close",
+];
+
+pub fn transfer_counts(jobs: &[Job]) -> String {
+    let count =
+        |wanted: fn(TransferState) -> bool| jobs.iter().filter(|job| wanted(job.state)).count();
+    format!(
+        "{} active · {} failed · {} done",
+        count(|state| !state.is_finished()),
+        count(|state| state == TransferState::Failed),
+        count(|state| state == TransferState::Done),
+    )
+}
+
+/// Everything about one transfer that isn't in its line.
+pub fn transfer_details(job: &Job, to: &str) -> Vec<String> {
+    let outcome = &job.outcome;
+    let mut lines = vec![format!("To {}", short(to))];
+    if job.question.is_some() {
+        lines.push("? A name is taken. Press Enter to answer.".into());
+    }
+    if job.state == TransferState::Failed {
+        let reason = job.error.as_deref().unwrap_or("something went wrong.");
+        lines.push(format!("! {}", sentence(reason)));
+        if let Some(first) = outcome.failures.first() {
+            let path = printable(&first.path);
+            let failed = plural(outcome.failed.max(1), "file wasn't", "files weren't");
+            lines.push(format!("{failed} copied. The first is “{path}”."));
+        }
+        lines.push("What wasn't copied is still where it was.".into());
+    }
+    if let Some(left) = outcome.leftovers.first() {
+        let path = match left {
+            QueueLeftover::OnDevice { path, .. } => path.to_string(),
+            QueueLeftover::OnMac { path } => path.display().to_string(),
+        };
+        lines.push(format!(
+            "A file was left behind and may be needed: {}",
+            printable(&path)
+        ));
+    }
+    if outcome.skipped > 0 {
+        let files = plural(outcome.skipped, "file was", "files were");
+        lines.push(format!("{files} skipped, because the name is taken there."));
+    }
+    if outcome.left_out > 0 {
+        let one = "link or special file was";
+        let left_out = plural(outcome.left_out, one, "links or special files were");
+        lines.push(format!("{left_out} left out."));
+    }
+    if outcome.kept > 0 {
+        let one = "original stayed where it was";
+        let kept = plural(outcome.kept, one, "originals stayed where they were");
+        let first = outcome.kept_originals.first();
+        lines.push(first.map_or_else(
+            || format!("{kept}."),
+            |first| {
+                format!(
+                    "{kept}. “{}”: {}",
+                    printable(&first.path),
+                    kept_reason(first.reason)
+                )
+            },
+        ));
+    }
+    lines
+}
+
+fn kept_reason(reason: KeptReason) -> &'static str {
+    match reason {
+        KeptReason::Changed => "it isn't what was copied any more.",
+        KeptReason::JustChanged => "it was changed just before it was copied.",
+        KeptReason::CopyMissing => "its copy isn't where it was put any more.",
+        KeptReason::NotAllowed => "it can't be deleted there.",
+        KeptReason::NotEmpty => "something is left in the folder.",
+        KeptReason::Interrupted => "the transfer was interrupted, so tether left it alone.",
+        KeptReason::NotSaved => "the list of transfers couldn't be saved.",
+        KeptReason::Problem => "there was a problem before it was deleted.",
+        KeptReason::Unknown => "the phone didn't answer, so it may be gone.",
+    }
+}
+
+/// Where the copy goes.
+pub fn target(job: &Job, phone: &str, home: &Path) -> String {
+    match &job.route {
+        Route::ToMac { into, .. } => mac_path(into, home),
+        Route::ToDevice { into, .. } => phone_path(phone, None, into),
+    }
+}
+
+// Importing
+
+pub const IMPORT_TITLE: &str = "Import photos and videos";
+pub const NO_READY_PHONE: &str = "No phone is ready. Connect one and unlock it first.";
+pub const IMPORT_PHONE_GONE: &str = "The phone isn't ready any more. Press s to look again.";
+
+pub fn importing(count: usize) -> String {
+    format!("Importing {}. Press t to see them.", items(count))
+}
+
+pub fn import(import: &Import, phone: &str, into: &str) -> Vec<String> {
+    let mut lines = vec![format!("From   {}", short(phone))];
+    let mut can_begin = false;
+    match &import.search {
+        Search::Running => lines.push("New    looking for photos…".into()),
+        Search::Failed(reason) => lines.push(format!("! {reason}")),
+        Search::Found(found) => {
+            can_begin = found.items > 0;
+            lines.extend(found_lines(found));
+        }
+    }
+    lines.push(format!("To     {}", short(into)));
+    lines.push(String::new());
+    let check = |is_on| if is_on { "x" } else { " " };
+    lines.push(format!(
+        "[f] ({}) one folder for each day",
+        check(import.by_day)
+    ));
+    let deletes = check(import.deletes);
+    lines.push(format!(
+        "[x] ({deletes}) delete from the phone after the import"
+    ));
+    if import.deletes {
+        lines.push(
+            "! Each original is deleted once its copy is checked. It can't be recovered from the phone."
+                .into(),
+        );
+    }
+    lines.push(String::new());
+    lines.push("[s] next phone, or look again   [o] other folder".into());
+    let begin = if can_begin { "[Enter] import   " } else { "" };
+    lines.push(format!("{begin}[Esc] close"));
+    lines
+}
+
+fn found_lines(found: &Found) -> Vec<String> {
+    let mut lines = Vec::new();
+    if found.items > 0 {
+        let photos = plural(found.photos, "photo", "photos");
+        let videos = plural(found.videos, "video", "videos");
+        let related = found.items.saturating_sub(found.photos + found.videos);
+        let related = match related {
+            0 => String::new(),
+            count => format!(", {}", plural(count, "related file", "related files")),
+        };
+        let size = text::size(found.bytes);
+        lines.push(format!("New    {photos}, {videos}{related} ({size})"));
+    } else if found.unreadable == 0 && found.waiting == 0 {
+        lines.push(match found.imported {
+            0 => "New    no photos or videos were found".into(),
+            _ => "New    nothing since the last import".into(),
+        });
+    } else {
+        lines.push("New    nothing".into());
+    }
+    if found.waiting > 0 {
+        let more = plural(found.waiting, "more is", "more are");
+        lines.push(format!("       {more} in the list of transfers already"));
+    }
+    if found.unreadable > 0 {
+        let folders = plural(found.unreadable, "folder", "folders");
+        lines.push(format!(
+            "! {folders} couldn't be read, so there may be more."
+        ));
+    }
+    if found.other_files > 0 {
+        let others = plural(found.other_files, "other file isn't", "other files aren't");
+        lines.push(format!("       {others} known as a photo or video"));
+    }
+    if found.is_history_damaged {
+        lines.push("! The import history is damaged. Some photos may be imported again.".into());
+    }
+    lines
+}
+
+pub fn import_problem(
+    error: &ImportError,
+    phone: &str,
+    history: &tether_core::ImportHistory,
+) -> String {
+    sentence(&crate::import::explain(error, phone, history).message)
+}
+
+pub fn no_import_folder(detail: &str) -> String {
+    format!(
+        "The folder for the photos can't be used ({}).",
+        printable(detail)
+    )
 }

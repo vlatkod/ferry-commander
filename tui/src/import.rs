@@ -267,7 +267,7 @@ fn shown_path(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-fn explain(error: &ImportError, phone: &str, history: &ImportHistory) -> Failure {
+pub fn explain(error: &ImportError, phone: &str, history: &ImportHistory) -> Failure {
     let error = match error {
         ImportError::History(error) => return explain_history(error, history),
         ImportError::Copy(error) => error,

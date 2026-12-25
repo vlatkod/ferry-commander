@@ -9,7 +9,9 @@
 //! always work, whatever a phone does.
 
 mod app;
+mod change;
 mod draw;
+mod line;
 mod mac;
 mod pane;
 mod release;
@@ -39,14 +41,20 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use tether_core::{
-    AddError, DeviceId, DeviceManager, DevicePath, DeviceStatus, DeviceWatch, Entry, Error,
-    ImportHistory, Queue, QueueApp, QueueOptions, Route, Storage, Transfer, WatchedDevice,
+    AddError, ChangeError, DeviceId, DeviceManager, DevicePath, DeviceStatus, DeviceWatch, Entry,
+    Error, ImportHistory, ImportPlan, NewImport, Queue, QueueApp, QueueOptions, Route, Stop,
+    Storage, Transfer, WatchedDevice,
 };
 
+use crate::Hooks;
 use crate::failure::{FAILED, STOPPED};
 use crate::reason::Reason;
 use crate::text::printable;
-use app::{App, Effect, Ending, Event, Job, Listed, Overlay, Phone, Status};
+use app::{
+    App, Change, Changed, Effect, Ending, Event, Found, Importing, Job, Listed, Overlay, Phone,
+    Status, What,
+};
+use change::Trash;
 use draw::Look;
 use pane::{Item, Place};
 
@@ -78,12 +86,8 @@ enum End {
     Impossible(String),
 }
 
-/// Shows the interface until the user quits. `on_key` is for tests.
-pub fn run(
-    manager: DeviceManager,
-    support: Option<&Path>,
-    on_key: &mut dyn FnMut(char),
-) -> ExitCode {
+/// Shows the interface until the user quits. `hooks` are for tests.
+pub fn run(manager: DeviceManager, support: Option<&Path>, hooks: &mut Hooks) -> ExitCode {
     // A message in the middle of the screen would be unreadable, and gone with it.
     let panicked = Arc::new(Mutex::new(None));
     let first = Arc::clone(&panicked);
@@ -93,7 +97,7 @@ pub fn run(
         first.get_or_insert_with(|| info.to_string());
     }));
     // The screen is restored before anything else is said, also while a panic unwinds.
-    let end = panic::catch_unwind(AssertUnwindSafe(|| show(manager, support, on_key)));
+    let end = panic::catch_unwind(AssertUnwindSafe(|| show(manager, support, hooks)));
     panic::set_hook(usual);
 
     let mut err = io::stderr();
@@ -152,12 +156,12 @@ impl Drop for Screen {
     }
 }
 
-fn show(manager: DeviceManager, support: Option<&Path>, on_key: &mut dyn FnMut(char)) -> End {
+fn show(manager: DeviceManager, support: Option<&Path>, hooks: &mut Hooks) -> End {
     let home = std::env::home_dir().filter(|home| home.is_absolute());
     let here = std::env::current_dir().ok().or_else(|| home.clone());
     let here = here.unwrap_or_else(|| PathBuf::from("/"));
     let (send, events) = mpsc::channel();
-    let Ok((work, no_queue)) = Work::start(manager, support, send) else {
+    let Ok((work, no_queue)) = Work::start(manager, support, send, hooks.trash) else {
         return End::Impossible(words::NEEDS_WATCH.into());
     };
     let mut app = App::new(here, home.unwrap_or_else(|| "/".into()), no_queue);
@@ -213,7 +217,7 @@ fn show(manager: DeviceManager, support: Option<&Path>, on_key: &mut dyn FnMut(c
                         Event::Broken if matches!(end, End::Quit) => end = End::Broken,
                         Event::Key(key) if key.kind != KeyEventKind::Release => {
                             if let KeyCode::Char(c) = key.code {
-                                on_key(c);
+                                (hooks.on_key)(c);
                             }
                         }
                         _ => {}
@@ -245,9 +249,16 @@ struct Shared {
     watch: Arc<DeviceWatch>,
     /// The latest question of each pane. Whoever answers another one can stop.
     requests: [AtomicU64; 2],
-    /// How many folders on phones are being read.
+    /// How much is being done with phones or files besides the transfers.
     reading: AtomicUsize,
     is_ending: AtomicBool,
+    /// Moves files on the Mac to the Trash.
+    trash: Box<Trash>,
+    history: Option<ImportHistory>,
+    /// The photos that the user is looking at, with the number of the search.
+    plan: Mutex<Option<(u64, ImportPlan)>>,
+    /// Ends the search for photos.
+    search: Mutex<Stop>,
     /// Phones that were there, to close them at the end.
     phones: Mutex<Vec<DeviceId>>,
 }
@@ -258,6 +269,7 @@ impl Work {
         manager: DeviceManager,
         support: Option<&Path>,
         events: Sender<Event>,
+        trash: Option<fn(&Path) -> io::Result<()>>,
     ) -> Result<(Self, Option<String>), Error> {
         let manager = Arc::new(manager);
         let watch = Arc::new(manager.watch()?);
@@ -285,6 +297,16 @@ impl Work {
             requests: [const { AtomicU64::new(0) }; 2],
             reading: AtomicUsize::new(0),
             is_ending: AtomicBool::new(false),
+            trash: match trash {
+                Some(trash) => Box::new(move |paths| {
+                    let results = paths.iter().map(|path| trash(path).map_err(Into::into));
+                    results.collect()
+                }),
+                None => Box::new(change::real_trash),
+            },
+            history: support.map(ImportHistory::new),
+            plan: Mutex::default(),
+            search: Mutex::default(),
             phones: Mutex::default(),
         });
         let looks = shared.look_for_holders();
@@ -363,6 +385,23 @@ impl Work {
             }
             (Effect::Pause(transfers), Some(queue)) => queue.pause(&transfers),
             (Effect::Resume(transfers), Some(queue)) => queue.resume(&transfers),
+            (Effect::Retry(transfers), Some(queue)) => queue.retry(&transfers),
+            (Effect::Cancel(transfers), Some(queue)) => queue.cancel(&transfers),
+            (Effect::Clear(transfers), Some(queue)) => queue.clear(&transfers),
+            (Effect::Decide(questions, answer), Some(queue)) => queue.decide(&questions, answer),
+            (Effect::Change(change), _) => shared.change(change),
+            (
+                Effect::Search {
+                    request,
+                    device,
+                    model,
+                },
+                Some(queue),
+            ) => shared.search(Arc::clone(queue), request, device, model),
+            (Effect::EndSearch, _) => shared.end_search(),
+            (Effect::Import(importing), Some(queue)) => {
+                shared.import(Arc::clone(queue), importing);
+            }
             (Effect::Check, _) => {
                 shared.watch.check_now();
             }
@@ -372,13 +411,15 @@ impl Work {
             (Effect::Release { device, location }, _) => shared.release(device, location),
             (Effect::Quit, queue) => {
                 shared.is_ending.store(true, Ordering::Release);
+                shared.end_search();
                 match queue {
                     // `follow_jobs` does the rest.
                     Some(queue) => queue.stop(),
                     None => shared.spawn(Shared::finish),
                 }
             }
-            (Effect::Add(_) | Effect::Pause(_) | Effect::Resume(_) | Effect::Leave, _) => {}
+            // There is nothing without a queue, and `Leave` never gets here.
+            (_, _) => {}
         }
         None
     }
@@ -530,6 +571,167 @@ impl Shared {
         Ok((unreadable, now.map(|now| now.free)))
     }
 
+    // Changing files
+
+    fn change(self: &Arc<Self>, change: Change) {
+        // The phones aren't closed before this is over.
+        let reading = Reading::new(self);
+        self.spawn(move |shared| {
+            let _reading = reading;
+            let (done, problem) = shared.make(&change);
+            shared.send(Event::Changed(Changed {
+                change,
+                done,
+                problem,
+            }));
+        });
+    }
+
+    fn make(&self, change: &Change) -> (usize, Option<(String, String)>) {
+        let may_go_on = || !self.is_ending.load(Ordering::Acquire);
+        let (name, result) = match (&change.place, &change.what) {
+            (Place::Mac(folder), What::Delete(items)) => {
+                let (done, problem) = change::trash(folder, items, &*self.trash, &may_go_on);
+                return (
+                    done,
+                    problem.map(|(name, error)| (name, words::mac_problem(&error))),
+                );
+            }
+            (Place::Mac(folder), What::Create(name)) => {
+                let result = change::create(folder, name);
+                (name, result.map_err(|error| words::mac_problem(&error)))
+            }
+            (Place::Mac(folder), What::Rename(item, name)) => {
+                let result = change::rename(folder, item, name);
+                (
+                    &item.name,
+                    result.map_err(|error| words::mac_problem(&error)),
+                )
+            }
+            (
+                Place::Phone {
+                    device,
+                    storage: Some(storage),
+                    path,
+                },
+                what,
+            ) => {
+                let Some(session) = block_on(self.manager.open_session(device)) else {
+                    let reason = ChangeError::Failed(Error::Disconnected);
+                    return (0, Some((name_of(what), words::phone_problem(&reason))));
+                };
+                match what {
+                    What::Delete(items) => {
+                        let delete = change::delete(&session, storage.id, path, items, &may_go_on);
+                        let (done, problem) = block_on(delete);
+                        return (
+                            done,
+                            problem.map(|(name, error)| (name, words::phone_problem(&error))),
+                        );
+                    }
+                    What::Create(name) => {
+                        let result = block_on(session.create_folder(storage.id, path, name));
+                        (name, result.map_err(|error| words::phone_problem(&error)))
+                    }
+                    What::Rename(item, name) => {
+                        let result = path.child(&item.name).map_err(ChangeError::from);
+                        let result = result
+                            .and_then(|path| block_on(session.rename(storage.id, &path, name)));
+                        (
+                            &item.name,
+                            result.map_err(|error| words::phone_problem(&error)),
+                        )
+                    }
+                }
+            }
+            (Place::Phone { .. } | Place::AnyPhone, what) => {
+                return (0, Some((name_of(what), words::STORAGE_GONE.into())));
+            }
+        };
+        match result {
+            Ok(()) => (1, None),
+            Err(reason) => (0, Some((name.clone(), reason))),
+        }
+    }
+
+    // Importing
+
+    fn end_search(&self) {
+        let mut stop = self.search.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut *stop).stop();
+    }
+
+    fn search(
+        self: &Arc<Self>,
+        queue: Arc<Queue>,
+        request: u64,
+        device: DeviceId,
+        model: Option<String>,
+    ) {
+        self.end_search();
+        let stop = Stop::new();
+        *self.search.lock().unwrap_or_else(PoisonError::into_inner) = stop.clone();
+        let reading = Reading::new(self);
+        self.spawn(move |shared| {
+            let _reading = reading;
+            let plan = block_on(async {
+                let session = shared.manager.open_session(&device).await;
+                let session = session.ok_or(Error::Disconnected)?;
+                queue
+                    .find_new_photos(&session, model.as_deref(), &stop)
+                    .await
+            });
+            let result = match (plan, &shared.history) {
+                (Ok(plan), _) => {
+                    let found = found(&plan);
+                    let mut kept = shared.plan.lock().unwrap_or_else(PoisonError::into_inner);
+                    // An older search can end later.
+                    if kept.as_ref().is_none_or(|(other, _)| *other < request) {
+                        *kept = Some((request, plan));
+                    }
+                    Ok(found)
+                }
+                (Err(error), Some(history)) => Err(words::import_problem(
+                    &error,
+                    &name(model.as_deref()),
+                    history,
+                )),
+                (Err(_), None) => Err(words::NO_HOME.into()),
+            };
+            shared.send(Event::Found { request, result });
+        });
+    }
+
+    fn import(self: &Arc<Self>, queue: Arc<Queue>, importing: Importing) {
+        self.spawn(move |shared| {
+            let mut plan = shared.plan.lock().unwrap_or_else(PoisonError::into_inner);
+            let plan = plan.take_if(|(request, _)| *request == importing.request);
+            let Some((_, plan)) = plan else {
+                shared.send(Event::Imported(Err(words::IMPORT_PHONE_GONE.into())));
+                return;
+            };
+            let into = &importing.into;
+            let folder = if importing.creates_folder {
+                std::fs::create_dir_all(into)
+            } else {
+                Ok(())
+            };
+            let folder = folder.and_then(|()| std::fs::read_dir(into).map(drop));
+            let folder = folder.map_err(|error| words::no_import_folder(&error.kind().to_string()));
+            let result = folder.and_then(|()| {
+                let import = NewImport {
+                    into: importing.into,
+                    by_day: importing.by_day,
+                    delete_originals: importing.deletes,
+                };
+                let added = queue.import(&plan, &import);
+                let added = added.map(|_| plan.items().len());
+                added.map_err(|_| words::NOT_ADDED.into())
+            });
+            shared.send(Event::Imported(result));
+        });
+    }
+
     // Phones in use
 
     /// One look at a time, however long it takes.
@@ -580,7 +782,7 @@ impl Shared {
     }
 }
 
-/// Counts down when a folder has been read.
+/// Counts down when a folder has been read, or files were changed.
 struct Reading(Arc<Shared>);
 
 impl Reading {
@@ -645,11 +847,33 @@ fn job(transfer: &Transfer) -> Job {
         bytes: transfer.bytes,
         total_bytes: transfer.total_bytes,
         speed: transfer.speed,
-        copied: outcome.copied,
-        skipped: outcome.skipped,
-        kept: outcome.kept,
-        left_out: outcome.left_out,
+        question: transfer.question,
+        outcome: Arc::clone(outcome),
         error: outcome.error.as_ref().or(first).map(words::reason),
+    }
+}
+
+fn name_of(what: &What) -> String {
+    match what {
+        What::Create(name) => name.clone(),
+        What::Rename(item, _) => item.name.clone(),
+        What::Delete(items) => items
+            .first()
+            .map_or_else(String::new, |item| item.name.clone()),
+    }
+}
+
+fn found(plan: &ImportPlan) -> Found {
+    Found {
+        items: plan.items().len(),
+        photos: plan.photos(),
+        videos: plan.videos(),
+        bytes: plan.bytes(),
+        imported: plan.imported(),
+        waiting: plan.waiting(),
+        other_files: plan.other_files(),
+        unreadable: plan.incomplete_folders().len(),
+        is_history_damaged: plan.is_history_damaged(),
     }
 }
 

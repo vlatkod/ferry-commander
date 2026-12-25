@@ -5,18 +5,26 @@
 //! What the screen is doing. It is told what has happened and says what to do about it. It
 //! never waits, draws or uses a phone itself, so tests can run it step by step.
 
-use std::collections::{BTreeSet, HashMap};
+#[path = "dialogs.rs"]
+mod dialogs;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use tether_core::{
-    DeviceId, DevicePath, NewOperation, OnConflict, OperationId, Route, Storage, TransferId,
-    TransferState,
+    DeviceId, DevicePath, NewOperation, OnConflict, OperationId, QuestionId, Route, Storage,
+    TransferId, TransferOutcome, TransferState,
 };
 
 use super::pane::{Item, Pane, Place, Reading};
 use super::release::{Holder, Service, Use};
 use super::words;
+pub use dialogs::{
+    Change, Changed, Found, Import, Importing, Question, Search, Typed, Typing, What, import_folder,
+};
 
 /// A connected phone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,11 +65,9 @@ pub struct Job {
     pub bytes: u64,
     pub total_bytes: u64,
     pub speed: Option<u64>,
-    pub copied: usize,
-    pub skipped: usize,
-    pub kept: usize,
-    /// Links and other things that are never copied.
-    pub left_out: usize,
+    /// What it asks, if a name is taken.
+    pub question: Option<QuestionId>,
+    pub outcome: Arc<TransferOutcome>,
     /// Why it has failed, as text to show.
     pub error: Option<String>,
 }
@@ -116,6 +122,14 @@ pub enum Event {
         device: DeviceId,
         usage: Use,
     },
+    Changed(Changed),
+    /// An answer to [`Effect::Search`].
+    Found {
+        request: u64,
+        result: Result<Found, String>,
+    },
+    /// How many photos were added to the transfers, or why that hasn't worked.
+    Imported(Result<usize, String>),
     /// Releasing a phone is over.
     Released {
         device: DeviceId,
@@ -139,6 +153,23 @@ pub enum Effect {
     Add(NewOperation),
     Pause(Vec<TransferId>),
     Resume(Vec<TransferId>),
+    Retry(Vec<TransferId>),
+    /// End transfers for good.
+    Cancel(Vec<TransferId>),
+    /// Take finished transfers from the list.
+    Clear(Vec<TransferId>),
+    /// Answer questions about names that are taken.
+    Decide(Vec<(TransferId, QuestionId)>, OnConflict),
+    Change(Change),
+    /// Look for photos that weren't imported yet.
+    Search {
+        request: u64,
+        device: DeviceId,
+        model: Option<String>,
+    },
+    /// Nobody wants to know any more.
+    EndSearch,
+    Import(Importing),
     /// Look at all phones now.
     Check,
     /// Find out who uses a phone.
@@ -170,6 +201,15 @@ pub enum Overlay {
         places: Vec<Spot>,
         selected: usize,
     },
+    Typing(Typing),
+    Delete {
+        place: Place,
+        items: Vec<Item>,
+    },
+    /// The transfer that the user is on.
+    Transfers(Option<TransferId>),
+    Question(Question),
+    Import(Import),
     /// The number of unfinished transfers.
     Quit(usize),
 }
@@ -232,6 +272,15 @@ pub struct App {
     names: HashMap<DeviceId, String>,
     /// Operations that weren't over the last time.
     unfinished: BTreeSet<OperationId>,
+    /// Files are being changed. One change at a time.
+    changing: bool,
+    /// Questions that were answered or put off.
+    seen: HashSet<QuestionId>,
+    /// How long a question is there before a key can answer it.
+    reading_time: Duration,
+    pub import_folder: PathBuf,
+    /// How often photos were looked for.
+    searches: u64,
     is_first_look: bool,
     has_signal: bool,
     ticks: u32,
@@ -244,6 +293,7 @@ const BUSY_TICKS: u32 = 5;
 impl App {
     /// `here` is the folder that the left pane starts in.
     pub fn new(here: PathBuf, home: PathBuf, no_queue: Option<String>) -> Self {
+        let import_folder = import_folder(&home);
         let mut app = Self {
             panes: [Pane::new(Place::Mac(here)), Pane::new(Place::AnyPhone)],
             active: 0,
@@ -266,6 +316,11 @@ impl App {
             home,
             names: HashMap::new(),
             unfinished: BTreeSet::new(),
+            changing: false,
+            seen: HashSet::new(),
+            reading_time: Duration::from_millis(700),
+            import_folder,
+            searches: 0,
             is_first_look: true,
             has_signal: false,
             ticks: 0,
@@ -284,7 +339,19 @@ impl App {
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key),
             Event::Paste(text) if self.is_filtering => self.type_filter(&text),
-            Event::Key(_) | Event::Paste(_) | Event::Resized => {}
+            Event::Paste(text) => {
+                if let Some(Overlay::Typing(typing)) = &mut self.overlay {
+                    typing.line.insert(&text);
+                    typing.problem = None;
+                }
+            }
+            Event::Key(_) | Event::Resized => {}
+            Event::Changed(changed) => self.changed(&changed),
+            Event::Found { request, result } => self.found(request, result),
+            Event::Imported(result) => match result {
+                Ok(count) => self.say(Tone::Plain, words::importing(count)),
+                Err(reason) => self.say(Tone::Bad, reason),
+            },
             Event::Phones {
                 phones,
                 has_problem,
@@ -336,6 +403,7 @@ impl App {
     /// Every two seconds.
     pub fn tick(&mut self) {
         self.ticks = self.ticks.wrapping_add(1);
+        self.ask_next();
         // Reading a large folder again and again would slow the copies down.
         if !self.is_busy() || self.ticks.is_multiple_of(BUSY_TICKS) {
             self.read_outdated();
@@ -414,6 +482,11 @@ impl App {
         }
     }
 
+    /// Where a transfer copies to.
+    pub fn target(&self, job: &Job) -> String {
+        words::target(job, &self.name(&job.device), &self.home)
+    }
+
     pub fn unfinished(&self) -> usize {
         let unfinished = self.jobs.iter().filter(|job| !job.state.is_finished());
         unfinished.count()
@@ -427,6 +500,12 @@ impl App {
                 TransferState::Running | TransferState::Verifying | TransferState::Queued
             )
         })
+    }
+
+    /// Something goes on by itself, now or as soon as its phone is there.
+    fn is_active(&self) -> bool {
+        let mut unfinished = self.jobs.iter().filter(|job| !job.state.is_finished());
+        unfinished.any(|job| job.state != TransferState::Paused)
     }
 
     pub fn has_paused_all(&self) -> bool {
@@ -495,6 +574,8 @@ impl App {
             KeyCode::Char('d') => self.show_places(),
             KeyCode::Char('p') => self.pause_or_resume(),
             KeyCode::Char('h') => self.toggle_hidden(),
+            KeyCode::Char('t') => self.show_transfers(),
+            KeyCode::Char('i') => self.show_import(),
             _ if !self.is_usable(self.active) => self.problem_key(code),
             KeyCode::Up => self.pane_mut().move_by(-1),
             KeyCode::Down => self.pane_mut().move_by(1),
@@ -514,6 +595,9 @@ impl App {
             KeyCode::Char('v') | KeyCode::F(3) => self.show_info(),
             KeyCode::Char('c') | KeyCode::F(5) => self.copy(false),
             KeyCode::Char('m') | KeyCode::F(6) => self.copy(true),
+            KeyCode::Char('n') | KeyCode::F(7) => self.type_new_folder(),
+            KeyCode::Char('D') | KeyCode::F(8) => self.ask_to_delete(),
+            KeyCode::Char('r') | KeyCode::F(2) => self.type_new_name(),
             _ => {}
         }
     }
@@ -574,6 +658,11 @@ impl App {
             return;
         };
         match overlay {
+            Overlay::Typing(_) => self.typing_key(key),
+            Overlay::Delete { .. } => self.delete_key(key.code),
+            Overlay::Transfers(_) => self.transfers_key(key.code),
+            Overlay::Question(_) => self.question_key(key.code),
+            Overlay::Import(_) => self.import_key(key.code),
             Overlay::Help | Overlay::Notice(_) | Overlay::Info { .. } => self.overlay = None,
             Overlay::Quit(_) => match key.code {
                 KeyCode::Char('y' | 'Y') => {
@@ -821,6 +910,17 @@ impl App {
             self.follow_phone(side, &old);
         }
         self.update_places();
+        let now = &self.phones;
+        let connections = |all: &[Phone], id: &DeviceId| {
+            let phone = all.iter().find(|phone| phone.id == *id);
+            let ready = phone.filter(|phone| matches!(phone.status, Status::Ready(_)));
+            ready.map(|phone| phone.connections)
+        };
+        let gone: Vec<_> = (old.iter().map(|phone| &phone.id))
+            .filter(|id| connections(&old, id) != connections(now, id))
+            .cloned()
+            .collect();
+        self.end_import_of(&|id| gone.contains(id));
         if !self.is_usable(self.active) {
             // The keys that the pane names now have to work.
             self.is_filtering = false;
@@ -966,8 +1066,8 @@ impl App {
             device_name: self.phone(device).and_then(|phone| phone.model.clone()),
             storage: storage.clone(),
             moves,
-            // The transfers view, which can ask, comes later. Until then, nothing is replaced.
-            on_conflict: Some(OnConflict::Skip),
+            // Asks.
+            on_conflict: None,
             items,
         };
         let text = words::added(count, moves, &self.place_name(&to.place));
@@ -1006,7 +1106,9 @@ impl App {
         let old: HashMap<TransferId, bool> = (self.jobs.iter())
             .map(|job| (job.id, job.state.is_finished()))
             .collect();
+        let rows: Vec<_> = self.jobs.iter().map(|job| job.id).collect();
         self.jobs = jobs;
+        self.keep_row(&rows);
         let unfinished: BTreeSet<_> = (self.jobs.iter())
             .filter(|job| !job.state.is_finished())
             .map(|job| job.operation)
@@ -1048,6 +1150,7 @@ impl App {
         if is_over {
             self.read_outdated();
         }
+        self.ask_next();
     }
 
     // Ending
@@ -1056,7 +1159,7 @@ impl App {
         match (self.ending, self.unfinished()) {
             (Ending::Soon | Ending::Now, _) => self.leave(),
             // Paused ones wait anyway.
-            (Ending::No, count) if self.is_busy() && self.is_visible => {
+            (Ending::No, count) if self.is_active() && self.is_visible => {
                 self.overlay = Some(Overlay::Quit(count));
             }
             (Ending::No, _) => self.quit(),

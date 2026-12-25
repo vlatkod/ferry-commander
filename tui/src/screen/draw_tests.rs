@@ -6,10 +6,12 @@ use crossterm::event::KeyCode;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
-use tether_core::DateTime;
+use tether_core::{DateTime, TransferId};
 
 use super::*;
-use crate::screen::app::tests::{answer, app, file, folder, job, jobs, phone, phones, press};
+use crate::screen::app::tests::{
+    answer, app, file, folder, job, jobs, outcome, phone, phones, press,
+};
 use crate::screen::app::{Event, Listed};
 use crate::screen::release::{Holder, Service, Use};
 
@@ -80,7 +82,7 @@ tether 0.1.0   ● Pixel a ready                                            ? He
 Transfers: 6 active
 › clip 1.mp4                            50% of  1.0K  34M/s           and 5 more
 ✓ Pixel a is ready.
-? Help  Tab Pane  Space Mark  c Copy  m Move  d Places  / Filter  q Quit";
+? Help  Tab Pane  Space Mark  c Copy  m Move  d Places  t Transfers  q Quit";
     assert_eq!(rows[19..].join("\n"), expected);
 }
 
@@ -93,14 +95,14 @@ fn a_large_window_has_dates_bars_and_more_transfers() {
     has("2.5K  Jan 02  2019┃");
     has("[############------------]  50% of  1.0K  34M/s");
     has("and 3 more");
-    has("h Hidden");
+    has("v Info");
     has("Urlaub 写真 with a very long name tha…o be shortened.jpg");
 }
 
 #[test]
 fn every_row_is_as_wide_as_the_window_at_every_size() {
     // Also with everything that can be above the panes. Drawing outside would panic.
-    let overlays = ['?', 'd', 'v', 'q', '/'];
+    let overlays = ['?', 'd', 'v', 'q', '/', 'n', 'r', 'D', 't', 'i'];
     for (width, height) in [(80, 24), (81, 25), (109, 29), (110, 30), (300, 100)] {
         for key in overlays {
             let mut app = busy();
@@ -133,6 +135,129 @@ fn a_window_that_is_too_small_says_so_and_never_panics() {
     }
     rows(&mut app, 80, 24);
     assert!(app.is_visible);
+}
+
+/// The rows of the box above the panes, without what is beside it.
+fn dialog(app: &mut App, height: u16) -> String {
+    let rows = rows(app, 80, height);
+    let top = rows[1..].iter().position(|row| row.contains('╔')).unwrap() + 1;
+    let inside = rows[top..]
+        .iter()
+        .take_while(|row| row.contains(['╔', '║', '╚']));
+    let inside = inside.map(|row| {
+        let is_edge = |c| matches!(c, '╔' | '╗' | '║' | '╚' | '╝');
+        let (start, end) = (row.find(is_edge).unwrap(), row.rfind(is_edge).unwrap());
+        row[start..end].trim_matches(is_edge).trim().to_owned()
+    });
+    inside.collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn every_dialog_fits_into_the_smallest_window() {
+    use crate::screen::app::Found;
+
+    let mut app = app();
+    press(&mut app, KeyCode::Char('n'));
+    press(&mut app, KeyCode::Char('/'));
+    press(&mut app, KeyCode::Enter);
+    let text = dialog(&mut app, 24);
+    assert!(text.contains("New folder/"), "{text}");
+    assert!(text.contains("! The name can't contain “/”."), "{text}");
+    press(&mut app, KeyCode::Esc);
+
+    // A phone has no Trash (TUI-12).
+    for (side, title, warning) in [
+        (0, "Move to the Trash?", "put it back from the Trash"),
+        (
+            1,
+            "Delete from the phone?",
+            "! Files deleted from a phone can't be recovered.",
+        ),
+    ] {
+        app.active = side;
+        press(&mut app, KeyCode::Char('*'));
+        press(&mut app, KeyCode::Char('D'));
+        let text = dialog(&mut app, 24);
+        for part in [title, warning, "[y] delete   [n] cancel"] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        press(&mut app, KeyCode::Esc);
+    }
+
+    press(&mut app, KeyCode::Char('i'));
+    press(&mut app, KeyCode::Char('x'));
+    app.handle(Event::Found {
+        request: 1,
+        result: Ok(Found {
+            items: 1204,
+            photos: 1200,
+            videos: 3,
+            bytes: 5_400_000_000,
+            imported: 7,
+            waiting: 2,
+            other_files: 4,
+            unreadable: 1,
+            is_history_damaged: true,
+        }),
+    });
+    let text = dialog(&mut app, 24);
+    for part in [
+        "1200 photos, 3 videos, 1 related file (5.4G)",
+        "(x) delete",
+        "can't be",
+        "[Enter] import   [Esc]",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    press(&mut app, KeyCode::Esc);
+
+    let mut asks = job(1, TransferState::EarlierCopyMissing);
+    asks.name = "a very long name of a folder ".repeat(50);
+    asks.question = Some(tether_core::QuestionId::stand_in(1));
+    asks.outcome = outcome(|outcome| {
+        outcome.conflicts = 7;
+        outcome.first_conflict = Some("a very long name/".repeat(99));
+    });
+    let mut other = asks.clone();
+    other.id = TransferId::stand_in(2);
+    other.question = Some(tether_core::QuestionId::stand_in(2));
+    jobs(&mut app, vec![asks, other]);
+    let text = dialog(&mut app, 24);
+    for part in ["6 other names", "[Esc] later", "1 other transfer"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert!(!text.contains("[r] replace"), "{text}");
+}
+
+#[test]
+fn the_list_of_transfers_always_shows_the_selected_one() {
+    let mut app = app();
+    jobs(&mut app, vec![]);
+    press(&mut app, KeyCode::Char('t'));
+    assert!(dialog(&mut app, 24).contains(words::NO_TRANSFERS));
+    press(&mut app, KeyCode::Esc);
+    let mut all: Vec<_> = (1..=40)
+        .map(|number| job(number, TransferState::Queued))
+        .collect();
+    all[39].state = TransferState::Failed;
+    all[39].error = Some("the storage is full.".into());
+    jobs(&mut app, all);
+    press(&mut app, KeyCode::Char('t'));
+    let text = dialog(&mut app, 24);
+    for part in [
+        "39 active · 1 failed · 0 done",
+        "clip 40.mp4",
+        "! The storage is full.",
+        "[r] retry",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    press(&mut app, KeyCode::Home);
+    let text = dialog(&mut app, 24);
+    assert!(
+        text.contains("clip 1.mp4") && !text.contains("clip 40"),
+        "{text}"
+    );
 }
 
 #[test]

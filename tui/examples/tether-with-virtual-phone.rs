@@ -19,7 +19,8 @@
 //! `TETHER_TEST_SUPPORT`. Without it, neither can be used: these tests must never write to
 //! the files of whoever runs them.
 
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, force_operation_wedge};
@@ -74,6 +75,15 @@ impl Phone {
     }
 }
 
+/// Never the real Trash. There is a folder instead, in `TETHER_TEST_SUPPORT`.
+fn trash(path: &Path) -> std::io::Result<()> {
+    let folder = std::env::var_os("TETHER_TEST_SUPPORT").ok_or(ErrorKind::NotFound)?;
+    let folder = PathBuf::from(folder).join("Trash");
+    std::fs::create_dir_all(&folder)?;
+    let name = path.file_name().ok_or(ErrorKind::NotFound)?;
+    std::fs::rename(path, folder.join(name))
+}
+
 fn main() -> ExitCode {
     let phones = std::env::var("TETHER_TEST_PHONES").unwrap_or_default();
     let phones: Vec<Phone> = match serde_json::from_str(&phones) {
@@ -125,6 +135,7 @@ fn main() -> ExitCode {
     let mut hooks = Hooks {
         on_progress: &mut on_progress,
         on_key: &mut on_key,
+        trash: Some(trash),
     };
     tether_cli::main_with(manager, support.as_deref(), &mut hooks)
 }

@@ -75,6 +75,22 @@ impl Place {
     }
 }
 
+impl Place {
+    /// Whether it is the same folder. The free space of a storage doesn't matter.
+    pub fn is_same(&self, other: &Self) -> bool {
+        let number = |place: &Self| match place {
+            Self::Phone { storage, .. } => storage.as_ref().map(|storage| storage.id),
+            Self::Mac(_) | Self::AnyPhone => None,
+        };
+        let is_same_path = match (self, other) {
+            (Self::Mac(a), Self::Mac(b)) => a == b,
+            (Self::Phone { path: a, .. }, Self::Phone { path: b, .. }) => a == b,
+            _ => false,
+        };
+        is_same_path && self.device() == other.device() && number(self) == number(other)
+    }
+}
+
 fn mac_child(folder: &Path, name: &str) -> Option<PathBuf> {
     let is_plain = !matches!(name, "" | "." | "..") && !name.contains('/');
     is_plain.then(|| folder.join(name))
@@ -185,6 +201,21 @@ impl Pane {
     /// There isn't even a hidden item.
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+
+    /// All names, also hidden ones.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.items.iter().map(|item| item.name.as_str())
+    }
+
+    /// Whether the item is still there as it was.
+    pub fn lists(&self, item: &Item) -> bool {
+        self.items.contains(item)
+    }
+
+    /// Goes to an item as soon as it is there.
+    pub fn want(&mut self, name: String) {
+        self.wanted = Some(name);
     }
 
     pub fn is_marked(&self, item: &Item) -> bool {
