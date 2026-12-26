@@ -308,12 +308,15 @@ impl App {
 
     fn start(&mut self, change: Change) {
         self.changing = true;
+        let is_delete = matches!(change.what, What::Delete(_));
+        self.new_item_in = (!is_delete).then_some(self.active);
         self.say(Tone::Plain, words::changing(&change.what));
         self.effects.push(Effect::Change(change));
     }
 
     pub(super) fn changed(&mut self, changed: &Changed) {
         self.changing = false;
+        let new_item_in = self.new_item_in.take();
         let (tone, text) = words::changed(changed);
         self.say(tone, text);
         let place = &changed.change.place;
@@ -321,7 +324,7 @@ impl App {
             let pane = &mut self.panes[side];
             if pane.place.is_same(place) && changed.done > 0 {
                 match &changed.change.what {
-                    What::Create(name) | What::Rename(_, name) if side == self.active => {
+                    What::Create(name) | What::Rename(_, name) if new_item_in == Some(side) => {
                         // Or nobody would see it.
                         pane.set_filter(String::new());
                         pane.want(name.clone());

@@ -1580,6 +1580,9 @@ fn files_can_be_changed_in_the_full_screen_interface() {
     screen.press("\x15made\r");
     screen.wait_for("Created");
     assert!(setup.mac("made").is_dir());
+    // The cursor goes there once the folder was read again. Not “made/”: the first letter
+    // can be on the screen already.
+    screen.wait_for("ade/");
     screen.press("D");
     screen.wait_for("[y]");
     screen.press("y");
@@ -1593,11 +1596,13 @@ fn files_can_be_changed_in_the_full_screen_interface() {
     screen.press("\x15there\r");
     screen.wait_for("Created");
     assert!(setup.phone("there").is_dir());
+    screen.wait_for("there/");
     screen.press("r");
     screen.wait_for("New name for");
     screen.press("\x15here\r");
     screen.wait_for("Renamed to");
     assert!(setup.phone("here").is_dir());
+    screen.wait_for("here/");
     screen.press("D");
     screen.wait_for("recovered.");
     screen.press("y");
