@@ -617,6 +617,14 @@ impl App {
             KeyCode::Char('t') => self.show_transfers(),
             KeyCode::Char('i') => self.show_import(),
             _ if !self.is_usable(self.active) => self.problem_key(code),
+            // They would mean the item that the cursor is about to leave.
+            KeyCode::Enter
+            | KeyCode::Char(' ' | 'v' | 'c' | 'm' | 'D' | 'r')
+            | KeyCode::F(2 | 3 | 5 | 6 | 8)
+                if self.pane().is_on_the_way() =>
+            {
+                self.say(Tone::Bad, words::STILL_READING);
+            }
             KeyCode::Up => self.pane_mut().move_by(-1),
             KeyCode::Down => self.pane_mut().move_by(1),
             KeyCode::PageUp => self.pane_mut().move_by(-page),

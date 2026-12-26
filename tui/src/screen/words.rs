@@ -528,6 +528,7 @@ pub const NOTHING_TO_RENAME: &str = "Nothing is selected. Go to a file or folder
 pub const CHANGED_MEANWHILE: &str =
     "Something here has changed in the meantime, so nothing was done. Look again.";
 pub const STILL_CHANGING: &str = "The last change isn't finished yet. Wait a moment.";
+pub const STILL_READING: &str = "The folder is still being read. Wait a moment.";
 pub const STILL_ADDING: &str = "Transfers are just being added. Wait a moment.";
 pub const NO_SUCH_FOLDER: &str = "There is no such folder on this Mac.";
 pub const TYPING_END: &str = "[Enter] confirm   [Esc] cancel";

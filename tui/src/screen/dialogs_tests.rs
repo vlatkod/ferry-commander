@@ -80,6 +80,77 @@ fn a_new_folder_gets_a_free_name_and_is_selected() {
     assert_eq!(app.pane().current().unwrap().name, "zz");
 }
 
+/// An app that has just renamed the file “a.txt” to “zz.txt” and still shows the old list.
+fn renamed() -> App {
+    let mut app = app();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.pane().current().unwrap().name, "a.txt");
+    press(&mut app, KeyCode::Char('r'));
+    retype(&mut app, "zz.txt");
+    press(&mut app, KeyCode::Enter);
+    let change = the_change(&mut app);
+    app.handle(Event::Changed(Changed {
+        change,
+        done: 1,
+        problem: None,
+    }));
+    assert_eq!(reads(&mut app), [(0, "~/here".into())]);
+    app
+}
+
+#[test]
+fn no_key_means_the_item_that_the_cursor_is_about_to_leave() {
+    let keys = [' ', 'v', 'c', 'm', 'D', 'r'].map(KeyCode::Char);
+    let keys = keys.into_iter().chain([2, 3, 5, 6, 8].map(KeyCode::F));
+    for key in keys.chain([KeyCode::Enter]) {
+        let mut app = renamed();
+        press(&mut app, key);
+        assert_eq!(app.message.text, words::STILL_READING, "{key:?}");
+        assert!(app.overlay.is_none(), "{key:?}");
+        assert!(app.effects().is_empty(), "{key:?}");
+        assert!(app.pane().marked().is_empty(), "{key:?}");
+    }
+
+    // The new item can be meant as soon as it is there.
+    let mut app = renamed();
+    answer(
+        &mut app,
+        0,
+        vec![folder("sub"), file("b.txt"), file("zz.txt")],
+    );
+    press(&mut app, KeyCode::Char('D'));
+    let Some(Overlay::Delete { items, .. }) = &app.overlay else {
+        panic!("{:?}", app.overlay);
+    };
+    assert_eq!(items[..], [file("zz.txt")]);
+}
+
+#[test]
+fn who_moves_the_cursor_means_the_item_it_is_on() {
+    let mut app = renamed();
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('D'));
+    let Some(Overlay::Delete { items, .. }) = &app.overlay else {
+        panic!("{:?}", app.overlay);
+    };
+    assert_eq!(items[..], [file("b.txt")]);
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_does_not_keep_the_keys() {
+    let mut app = renamed();
+    let request = app.panes[0].request;
+    app.handle(Event::Listed {
+        side: 0,
+        request,
+        listed: crate::screen::Listed::Failed("Why.".into()),
+    });
+    // The only row leads up.
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(reads(&mut app), [(0, "~".into())]);
+}
+
 #[test]
 fn names_on_a_phone_follow_stricter_rules() {
     let mut app = app();
