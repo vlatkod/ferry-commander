@@ -50,9 +50,16 @@ def review_notes
 end
 
 # Apple's own message for a wrong size comes only after the upload.
+#
+# fastlane uploads more than *.png, and a folder of another language would add that language. So
+# nothing else may be there. It also leaves out a picture if there is a "_framed" one of it.
 def check_screenshots
+  others = Dir[File.join(SCREENSHOTS, "*")].map { |path| File.basename(path) } - LANGUAGES
+  UI.user_error!("fastlane/screenshots has something that doesn't belong there: #{others.sort.join(", ")}") if others.any?
   LANGUAGES.each do |language|
-    files = Dir[File.join(SCREENSHOTS, language, "*.png")].sort
+    files = Dir[File.join(SCREENSHOTS, language, "*")].sort
+    wrong = files.reject { |file| file.end_with?(".png") && !file.downcase.end_with?("_framed.png") }
+    UI.user_error!("Only .png files can be here, and none that ends in _framed.png: #{wrong.join(", ")}") if wrong.any?
     UI.user_error!("#{language} has #{files.length} screenshots, 1 to 10 are allowed.") unless (1..10).cover?(files.length)
     files.each do |file|
       header = File.binread(file, 26)
@@ -67,10 +74,32 @@ def check_screenshots
   end
 end
 
+# The app, and its version that can be edited.
+def find_version
+  id = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
+  app = Spaceship::ConnectAPI::App.find(id)
+  UI.user_error!("App Store Connect has no app #{id}. Create it by hand, see docs/releasing.md.") unless app
+  version = app.get_edit_app_store_version(platform: Spaceship::ConnectAPI::Platform::MAC_OS)
+  UI.user_error!("There is no macOS version that can be edited. Add one in App Store Connect.") unless version
+  [app, version]
+end
+
+# Whether something optional is turned on for a version. If it isn't, Spaceship raises "No data".
+# Any other error stops the lane. Otherwise fastlane would turn it off.
+def on?
+  !yield.nil?
+rescue RuntimeError => error
+  raise unless error.message == "No data"
+
+  false
+end
+
 # What both lanes that upload have in common.
 LISTING_ONLY = {
   platform: "osx",
   skip_binary_upload: true,
+  # Otherwise a .pkg that happens to be in this folder would rename the version.
+  skip_app_version_update: true,
   submit_for_review: false,
   run_precheck_before_submit: false,
   force: true, # Without a page to look at first. dry_run:true is for that.
@@ -84,12 +113,8 @@ platform :mac do
     write_metadata
     UI.important("The review notes still have no address of the video.") if review_notes.include?("[VIDEO ADDRESS]")
     api_key
-    id = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
-    app = Spaceship::ConnectAPI::App.find(id)
-    UI.user_error!("App Store Connect has no app #{id}. Create it by hand, see docs/releasing.md.") unless app
+    app, version = find_version
     UI.success("App: #{app.name} (#{app.bundle_id})")
-    version = app.get_edit_app_store_version(platform: Spaceship::ConnectAPI::Platform::MAC_OS)
-    UI.user_error!("There is no macOS version that can be edited. Add one in App Store Connect.") unless version
     UI.success("Version that can be edited: #{version.version_string} (#{version.app_version_state})")
   end
 
@@ -99,10 +124,15 @@ platform :mac do
     next UI.success("Nothing was uploaded. Look at #{METADATA}.") if options[:dry_run]
 
     UI.important("The review notes still have no address of the video.") if review_notes.include?("[VIDEO ADDRESS]")
+    key = api_key
+    app, version = find_version
     deliver(
       **LISTING_ONLY,
-      api_key: api_key,
+      api_key: key,
       metadata_path: METADATA,
+      # fastlane turns both off if it isn't told otherwise. They stay as they are.
+      phased_release: on? { version.fetch_app_store_version_phased_release },
+      reset_ratings: on? { version.fetch_reset_ratings_request },
       skip_screenshots: true,
       primary_category: "UTILITIES",
       secondary_category: "PRODUCTIVITY",
@@ -114,6 +144,10 @@ platform :mac do
         notes: review_notes,
       },
     )
+    # fastlane only compares the languages that are there already, so it can leave out the name,
+    # the subtitle and the privacy policy of a new one.
+    missing = LANGUAGES - app.fetch_edit_app_info.get_app_info_localizations.map(&:locale)
+    UI.user_error!("Add the name, subtitle and privacy policy by hand for: #{missing.join(", ")}") if missing.any?
   end
 
   desc "Replaces all screenshots with those in fastlane/screenshots/<language>/. dry_run:true only checks them"

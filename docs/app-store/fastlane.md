@@ -59,6 +59,8 @@ Each of these can be run again. A dry run needs no key.
 | `bundle exec fastlane mac screenshots dry_run:true` | Checks number, size and transparency of the screenshots |
 | `bundle exec fastlane mac screenshots` | **Replaces** all screenshots of that version |
 
+`metadata` leaves a phased release and a reset of the ratings as they are.
+
 Change texts here and not in App Store Connect, or the next upload undoes it.
 
 The screenshots are PNG files in `fastlane/screenshots/`, with one folder for each language:
