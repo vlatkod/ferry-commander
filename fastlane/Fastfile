@@ -1,0 +1,132 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Fills in the App Store listing. docs/app-store/fastlane.md explains it.
+#
+# Only for the Mac of the owner, never for GitHub Actions: the jobs with the signing keys run no
+# code of other projects, and fastlane is a lot of it. release.yml builds, signs and uploads the
+# app. Nothing here does that, and nothing here submits anything for review.
+
+require "open3"
+
+opt_out_usage
+skip_docs
+
+ROOT = File.expand_path("..", __dir__)
+# Written anew each time from docs/app-store.
+METADATA = File.join(ROOT, "build/app-store-metadata")
+SCREENSHOTS = File.join(ROOT, "fastlane/screenshots")
+LANGUAGES = %w[ar-SA de-DE en-US es-ES fr-FR ja pt-BR zh-Hans].freeze
+SIZES = [[1280, 800], [1440, 900], [2560, 1600], [2880, 1800]].freeze
+
+def setting(name)
+  value = ENV[name].to_s.strip
+  UI.user_error!("#{name} is missing in fastlane/.env. See docs/app-store/fastlane.md.") if value.empty?
+  value
+end
+
+def api_key
+  path = File.expand_path(setting("ASC_KEY_PATH"))
+  UI.user_error!("There is no file at ASC_KEY_PATH.") unless File.file?(path)
+  # Git ignores *.p8, but "git add --force" or a renamed file would still publish it.
+  if File.realpath(path).start_with?(File.realpath(ROOT) + "/")
+    UI.user_error!("The key is inside of this repository, which is public. Move it somewhere else.")
+  end
+  app_store_connect_api_key(key_id: setting("ASC_KEY_ID"), issuer_id: setting("ASC_ISSUER_ID"), key_filepath: path)
+end
+
+# Checks the texts and writes them the way fastlane wants them.
+def write_metadata
+  output, status = Open3.capture2e("python3", "-I", File.join(ROOT, "scripts/check-listing.py"), "--write", METADATA)
+  UI.user_error!(output.strip) unless status.success?
+  UI.message(output.strip)
+  written = Dir.children(METADATA).select { |name| File.directory?(File.join(METADATA, name)) }.sort
+  UI.user_error!("The languages in the Fastfile and in docs/app-store differ.") unless written == LANGUAGES
+end
+
+def review_notes
+  File.read(File.join(METADATA, "review_notes.txt"))
+end
+
+# Apple's own message for a wrong size comes only after the upload.
+def check_screenshots
+  LANGUAGES.each do |language|
+    files = Dir[File.join(SCREENSHOTS, language, "*.png")].sort
+    UI.user_error!("#{language} has #{files.length} screenshots, 1 to 10 are allowed.") unless (1..10).cover?(files.length)
+    files.each do |file|
+      header = File.binread(file, 26)
+      is_png = header.bytesize == 26 && header.start_with?("\x89PNG\r\n\x1a\n".b)
+      UI.user_error!("#{file} is not a PNG file.") unless is_png
+      size = header[16, 8].unpack("N2")
+      UI.user_error!("#{file} has #{size.join(" × ")} pixels, which Apple doesn't take.") unless SIZES.include?(size)
+      # 4 and 6 are the kinds of PNG with transparency.
+      UI.user_error!("#{file} has an alpha channel. Export it without one.") if [4, 6].include?(header.getbyte(25))
+    end
+    UI.message("#{language}: #{files.length} screenshots")
+  end
+end
+
+# What both lanes that upload have in common.
+LISTING_ONLY = {
+  platform: "osx",
+  skip_binary_upload: true,
+  submit_for_review: false,
+  run_precheck_before_submit: false,
+  force: true, # Without a page to look at first. dry_run:true is for that.
+}.freeze
+
+default_platform(:mac)
+
+platform :mac do
+  desc "Only looks: does the key work, and are the app and a version that can be edited there?"
+  lane :check do
+    write_metadata
+    UI.important("The review notes still have no address of the video.") if review_notes.include?("[VIDEO ADDRESS]")
+    api_key
+    id = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
+    app = Spaceship::ConnectAPI::App.find(id)
+    UI.user_error!("App Store Connect has no app #{id}. Create it by hand, see docs/releasing.md.") unless app
+    UI.success("App: #{app.name} (#{app.bundle_id})")
+    version = app.get_edit_app_store_version(platform: Spaceship::ConnectAPI::Platform::MAC_OS)
+    UI.user_error!("There is no macOS version that can be edited. Add one in App Store Connect.") unless version
+    UI.success("Version that can be edited: #{version.version_string} (#{version.app_version_state})")
+  end
+
+  desc "Uploads the texts, addresses, categories and what App Review needs. dry_run:true only writes them to build/app-store-metadata"
+  lane :metadata do |options|
+    write_metadata
+    next UI.success("Nothing was uploaded. Look at #{METADATA}.") if options[:dry_run]
+
+    UI.important("The review notes still have no address of the video.") if review_notes.include?("[VIDEO ADDRESS]")
+    deliver(
+      **LISTING_ONLY,
+      api_key: api_key,
+      metadata_path: METADATA,
+      skip_screenshots: true,
+      primary_category: "UTILITIES",
+      secondary_category: "PRODUCTIVITY",
+      app_review_information: {
+        first_name: setting("REVIEW_FIRST_NAME"),
+        last_name: setting("REVIEW_LAST_NAME"),
+        email_address: setting("REVIEW_EMAIL"),
+        phone_number: setting("REVIEW_PHONE"),
+        notes: review_notes,
+      },
+    )
+  end
+
+  desc "Replaces all screenshots with those in fastlane/screenshots/<language>/. dry_run:true only checks them"
+  lane :screenshots do |options|
+    check_screenshots
+    next UI.success("Nothing was uploaded.") if options[:dry_run]
+
+    deliver(
+      **LISTING_ONLY,
+      api_key: api_key,
+      screenshots_path: SCREENSHOTS,
+      skip_metadata: true,
+      overwrite_screenshots: true,
+    )
+  end
+end

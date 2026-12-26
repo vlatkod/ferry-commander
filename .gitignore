@@ -16,6 +16,13 @@
 .env.*
 !.env.example
 
+# fastlane: written by each run, and pictures that are too large for Git
+/fastlane/report.xml
+/fastlane/README.md
+/fastlane/screenshots/
+/.bundle/
+/vendor/bundle/
+
 # Build output (Cargo.lock and Package.resolved stay committed)
 target/
 build/

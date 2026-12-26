@@ -7,6 +7,7 @@ Drafts for App Store Connect. Nothing here has been submitted.
 | `listing/*.md` | The fields of the same name, one file for each language |
 | [review-notes.md](review-notes.md) | App Review Information, Notes |
 | [demo-video.md](demo-video.md) | What the video for App Review shows, and which screenshots to take |
+| [fastlane.md](fastlane.md) | How to upload all of this instead of copying it by hand |
 
 `scripts/check-listing.py` checks the lengths Apple allows. `scripts/check.sh` runs it.
 
