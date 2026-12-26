@@ -276,6 +276,9 @@ pub struct App {
     unfinished: BTreeSet<OperationId>,
     /// Files are being changed. One change at a time.
     changing: bool,
+    /// The pane in which something is being created or renamed, unless the user has moved the
+    /// cursor there since. It goes to the new item.
+    new_item_in: Option<usize>,
     /// An import is being added to the transfers.
     is_importing: bool,
     /// Operations that were added, but aren't in `jobs` yet.
@@ -325,6 +328,7 @@ impl App {
             names: HashMap::new(),
             unfinished: BTreeSet::new(),
             changing: false,
+            new_item_in: None,
             is_importing: false,
             awaited: BTreeSet::new(),
             canceled_at: None,
@@ -606,6 +610,19 @@ impl App {
     }
 
     fn pane_key(&mut self, code: KeyCode) {
+        let is_move = matches!(
+            code,
+            KeyCode::Up
+                | KeyCode::Down
+                | KeyCode::PageUp
+                | KeyCode::PageDown
+                | KeyCode::Home
+                | KeyCode::End
+        );
+        if is_move && self.new_item_in == Some(self.active) {
+            // The user has chosen another item.
+            self.new_item_in = None;
+        }
         let page = isize::try_from(self.pane().height.saturating_sub(1).max(1)).unwrap_or(1);
         match code {
             KeyCode::Char('?') | KeyCode::F(1) => self.overlay = Some(Overlay::Help),
@@ -617,6 +634,11 @@ impl App {
             KeyCode::Char('t') => self.show_transfers(),
             KeyCode::Char('i') => self.show_import(),
             _ if !self.is_usable(self.active) => self.problem_key(code),
+            KeyCode::Enter | KeyCode::Char(' ' | 'v') | KeyCode::F(3)
+                if self.new_item_in == Some(self.active) =>
+            {
+                self.say(Tone::Bad, words::STILL_CHANGING);
+            }
             // They would mean the item that the cursor is about to leave.
             KeyCode::Enter
             | KeyCode::Char(' ' | 'v' | 'c' | 'm' | 'D' | 'r')

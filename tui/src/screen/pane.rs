@@ -221,9 +221,14 @@ impl Pane {
     /// Whether the user is still on another item than the one to go to. Until the folder is
     /// read, nobody can mean the item that the cursor is on.
     pub fn is_on_the_way(&self) -> bool {
-        let is_reading = matches!(self.reading, Reading::First | Reading::Again(_));
+        let is_reading = match self.reading {
+            Reading::Again(_) => true,
+            // Before the first item, there is nothing to mistake for another one.
+            Reading::First => !self.is_empty(),
+            Reading::Done | Reading::Failed(_) => false,
+        };
         let here = self.current().map(|item| &item.name);
-        is_reading && !self.is_empty() && self.wanted.is_some() && self.wanted.as_ref() != here
+        is_reading && self.wanted.is_some() && self.wanted.as_ref() != here
     }
 
     pub fn is_marked(&self, item: &Item) -> bool {

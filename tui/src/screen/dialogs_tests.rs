@@ -126,6 +126,78 @@ fn no_key_means_the_item_that_the_cursor_is_about_to_leave() {
     assert_eq!(items[..], [file("zz.txt")]);
 }
 
+/// Starts to create the folder “zz”.
+fn creating(app: &mut App) -> Change {
+    press(app, KeyCode::Char('n'));
+    retype(app, "zz");
+    press(app, KeyCode::Enter);
+    the_change(app)
+}
+
+fn created(app: &mut App, change: Change) {
+    app.handle(Event::Changed(Changed {
+        change,
+        done: 1,
+        problem: None,
+    }));
+    app.effects();
+}
+
+#[test]
+fn a_new_folder_in_an_empty_one_is_not_mistaken_for_the_way_up() {
+    let mut app = app();
+    control(&mut app, 'l');
+    answer(&mut app, 0, vec![]);
+    app.effects();
+    let change = creating(&mut app);
+    created(&mut app, change);
+    for key in [KeyCode::Enter, KeyCode::Char(' ')] {
+        press(&mut app, key);
+        assert_eq!(app.message.text, words::STILL_READING);
+        assert!(app.effects().is_empty());
+    }
+    answer(&mut app, 0, vec![folder("zz")]);
+    assert_eq!(app.pane().current().unwrap().name, "zz");
+}
+
+#[test]
+fn keys_wait_while_something_is_being_created() {
+    let mut app = app();
+    press(&mut app, KeyCode::Down);
+    let change = creating(&mut app);
+    for key in [
+        KeyCode::Enter,
+        KeyCode::Char(' '),
+        KeyCode::Char('v'),
+        KeyCode::F(3),
+    ] {
+        press(&mut app, key);
+        assert_eq!(app.message.text, words::STILL_CHANGING, "{key:?}");
+        assert!(app.overlay.is_none() && app.effects().is_empty(), "{key:?}");
+        assert!(app.pane().marked().is_empty(), "{key:?}");
+    }
+    // The cursor also goes there if the user looks at the other pane meanwhile.
+    press(&mut app, KeyCode::Tab);
+    created(&mut app, change);
+    answer(&mut app, 0, vec![folder("sub"), folder("zz")]);
+    assert_eq!(app.panes[0].current().unwrap().name, "zz");
+}
+
+#[test]
+fn the_cursor_stays_where_the_user_moves_it_while_something_is_created() {
+    let mut app = app();
+    press(&mut app, KeyCode::Down);
+    let change = creating(&mut app);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('v'));
+    assert!(matches!(&app.overlay, Some(Overlay::Info { item, .. }) if item.name == "a.txt"));
+    press(&mut app, KeyCode::Esc);
+    created(&mut app, change);
+    let items = vec![folder("sub"), folder("zz"), file("a.txt"), file("b.txt")];
+    answer(&mut app, 0, items);
+    assert_eq!(app.pane().current().unwrap().name, "a.txt");
+}
+
 #[test]
 fn who_moves_the_cursor_means_the_item_it_is_on() {
     let mut app = renamed();
