@@ -538,6 +538,15 @@ fn check_names_of_companions() {
     setup.on_conflict = OnConflict::KeepBoth;
     assert_eq!(copy(setup.pull_photo()).name(), "a 2.jpg");
     assert_eq!(setup.read("._a.jpg"), b"mine");
+
+    // Those of a file that is gone are in nobody's way. If it is there, its name is taken.
+    let attributes = [0, 5, 22, 7, 0, 2, 0, 0];
+    setup.on_conflict = OnConflict::Skip;
+    fs::write(setup.mac.path().join("._a.jpg"), attributes).unwrap();
+    fs::write(setup.mac.path().join("a.jpg"), "mine").unwrap();
+    assert!(matches!(setup.pull_photo(), FileResult::Skipped));
+    fs::remove_file(setup.mac.path().join("a.jpg")).unwrap();
+    assert_eq!(copy(setup.pull_photo()).name(), "a.jpg");
 }
 
 #[test]

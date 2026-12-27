@@ -433,13 +433,20 @@ impl MacFolder {
     /// to `a.jpg` silently replaces that one too. So a name is only free if both
     /// are, and a file of the phone with such a name could be lost later.
     ///
+    /// One that macOS made for an `a.jpg` which is gone is in nobody's way. It stays behind
+    /// if a camera, a TV or Windows deletes `a.jpg`.
+    ///
     /// If `._a.jpg` appears right after this check, it is still replaced. There is
     /// no way to rename without that.
     fn check_companion(&self, name: &str) -> Result<(), Errno> {
         if name.starts_with("._") {
             return Err(Errno::INVAL);
         }
-        match self.stat(&companion(name)) {
+        let companion = companion(name);
+        match self.stat(&companion) {
+            Ok(Some(_)) if self.stat(name)?.is_none() && self.holds_attributes(&companion) => {
+                Ok(())
+            }
             Ok(Some(_)) => Err(Errno::EXIST),
             Ok(None) | Err(Errno::NAMETOOLONG) => Ok(()),
             Err(error) => Err(error),
@@ -1016,7 +1023,7 @@ pub(crate) fn set_tags(file: &File, tags: &[u8]) -> Result<(), Errno> {
 ///
 /// In a sandbox, macOS sets a mark itself and refuses this one. Some network drives can't
 /// store any. Neither is a reason to lose the copy.
-fn set_quarantine(file: &File) {
+pub(crate) fn set_quarantine(file: &File) {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.map_or(0, |now| now.as_secs());
     // Downloaded, and not opened yet. Then the time, and the name that macOS shows. The

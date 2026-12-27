@@ -209,7 +209,7 @@ moving and copying wait for each other. A copy lets the others go on as soon as 
 device has created its temporary file. Some phones lose a file's date unless it is
 sent in one piece, and then everything else waits for that file.
 
-Every file that arrives on the Mac gets the mark that browsers give to downloads
+Every file that arrives on the Mac, also one that is only kept for Quick Look, gets the mark that browsers give to downloads
 (`com.apple.quarantine`), before it gets its final name. So macOS checks a program from a
 device before it opens it for the first time. In the App Store version, macOS sets a mark
 itself. A disk without extended attributes, such as exFAT, keeps it in a file called

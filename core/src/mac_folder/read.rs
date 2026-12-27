@@ -112,13 +112,18 @@ impl MacFolder {
     /// Whether a file only holds the extended attributes of a file that is gone. One
     /// that is merely called like that could be anything.
     fn is_orphaned_companion(&self, name: &str, names: &[OsString]) -> bool {
-        const MAGIC: [u8; 4] = [0, 5, 22, 7];
         let Some(owner) = name.strip_prefix("._") else {
             return false;
         };
+        self.holds_attributes(name) && !names.iter().any(|name| name == owner)
+    }
+
+    /// Whether macOS made this file to keep the extended attributes of another one.
+    pub(super) fn holds_attributes(&self, name: &str) -> bool {
+        const MAGIC: [u8; 4] = [0, 5, 22, 7];
         let start = self.original(name).ok().flatten();
         let start = start.and_then(|mut file| file.read(MAGIC.len() as u64).ok());
-        start.is_some_and(|start| start == MAGIC) && !names.iter().any(|name| name == owner)
+        start.is_some_and(|start| start == MAGIC)
     }
 
     /// Opens a file to copy it. Returns `None` if it isn't a file any more.
