@@ -203,7 +203,7 @@ Lines, messages, [interruptions](#interruptions) and Control-C are like those of
 
 The terminal app and the Homebrew version of Ferry for Mac share one history, so a photo
 isn't offered twice. The App Store version keeps its own. It is the file
-`~/Library/Application Support/io.github.vlatkod.ferry-import-history/imported.jsonl`.
+`~/Library/Application Support/cc.alwayscompile.ferrycommander-import-history/imported.jsonl`.
 To forget all imports, delete that folder. The next import then copies everything again.
 
 If parts of the file are damaged, the command says so, and may copy some photos again. If

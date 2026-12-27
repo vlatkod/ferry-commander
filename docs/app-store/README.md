@@ -27,7 +27,7 @@ Drafts for App Store Connect. Nothing here has been submitted.
 
 | Field | Value |
 |---|---|
-| Bundle identifier | `io.github.vlatkod.ferry` |
+| Bundle identifier | `cc.alwayscompile.ferrycommander` |
 | Category | Utilities, as in `macos/Config/App.xcconfig`. Second: Productivity |
 | Price | Free, without in-app purchases |
 | Privacy Policy URL | `https://vlatkod.github.io/ferry-commander/privacy.html` |

@@ -102,8 +102,8 @@ what it has to remove. These folders stay on the Mac, and you can move them to t
 
 - `ferry-commander`, the code and the tool, in the folder where you ran `git clone`
 - `Ferry Hardware Test` in your home folder, with the reports
-- `~/Library/Containers/io.github.vlatkod.ferry.hardware-test`, where macOS keeps the files of
-  the first run. In the Finder, choose Go > Go to Folder and paste this.
+- `~/Library/Containers/cc.alwayscompile.ferrycommander.hardware-test`, where macOS keeps the
+  files of the first run. In the Finder, choose Go > Go to Folder and paste this.
 
 To remove Rust, run `rustup self uninstall`.
 

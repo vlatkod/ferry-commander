@@ -1051,7 +1051,7 @@ fn imported(ran: &Ran) -> (Vec<Value>, Value) {
 }
 
 fn history(setup: &Setup) -> PathBuf {
-    let folder = "io.github.vlatkod.ferry-import-history";
+    let folder = "cc.alwayscompile.ferrycommander-import-history";
     setup.support.path().join(folder).join("imported.jsonl")
 }
 

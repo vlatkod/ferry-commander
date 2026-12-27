@@ -879,7 +879,7 @@ has shown:
 
 ### The history file
 
-`~/Library/Application Support/io.github.vlatkod.ferry-import-history/imported.jsonl` has a
+`~/Library/Application Support/cc.alwayscompile.ferrycommander-import-history/imported.jsonl` has a
 line for each photo. The terminal app and the Homebrew version of the Mac app share it. It has
 a folder of its own because `brew uninstall --zap ferry` removes that of the Mac app, and the
 terminal app would then offer every photo again. A test compares the two. To forget all
@@ -930,8 +930,8 @@ Rules:
   the message until then, because it would be lost on the screen.
 - Quitting stops the queue, waits until no phone is asked anything, and closes the phones. Another
   `q` or Control-C leaves at once.
-- Transfers are in `~/Library/Application Support/io.github.vlatkod.ferry-terminal`. Only one
-  window can have them. A second one shows folders, but doesn't copy.
+- Transfers are in `~/Library/Application Support/cc.alwayscompile.ferrycommander-terminal`.
+  Only one window can have them. A second one shows folders, but doesn't copy.
 - Unfinished transfers from last time are paused until the user presses `p`.
 - Before a file whose name is taken is replaced, the user is asked. The question comes by itself, so
   keys count only after 0.7 seconds: `r` renames in the panes, but replaces in the question.

@@ -6,7 +6,7 @@
 // Homebrew.xcconfig include this file and add only what differs.
 
 // The only place that names the bundle identifier. Forks need their own.
-PRODUCT_BUNDLE_IDENTIFIER = io.github.vlatkod.ferry
+PRODUCT_BUNDLE_IDENTIFIER = cc.alwayscompile.ferrycommander
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
 

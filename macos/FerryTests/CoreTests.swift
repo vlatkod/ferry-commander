@@ -383,7 +383,7 @@ struct CoreTests {
             #expect(days.count == 1)
             let copies = try FileManager.default.contentsOfDirectory(atPath: "\(photos)/\(try #require(days.first))")
             #expect(copies.sorted() == ["a.jpg", "b.mp4"])
-            #expect(FileManager.default.fileExists(atPath: "\(mac.path)/Support/io.github.vlatkod.ferry-import-history"))
+            #expect(FileManager.default.fileExists(atPath: "\(mac.path)/Support/cc.alwayscompile.ferrycommander-import-history"))
 
             (model, summary) = try await open()
             #expect(summary.files == 1 && !model.deletesOriginals)

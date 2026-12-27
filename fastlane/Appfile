@@ -3,4 +3,4 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Nothing secret: the keys are named in fastlane/.env, which Git ignores.
-app_identifier("io.github.vlatkod.ferry")
+app_identifier("cc.alwayscompile.ferrycommander")
