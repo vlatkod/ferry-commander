@@ -52,7 +52,7 @@ const FORMAT: u32 = 1;
 /// In the folder "Application Support" of the user, and on purpose not in the one of the Mac
 /// app: Homebrew removes that with `brew uninstall --zap`, although the terminal app may
 /// still need the history.
-const FOLDER: &str = "io.github.vlatkod.ferry-import-history";
+const FOLDER: &str = "cc.alwayscompile.ferrycommander-import-history";
 const NAME: &str = "imported.jsonl";
 
 /// Longer than any line that this version writes, in bytes.

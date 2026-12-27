@@ -208,9 +208,9 @@ def render_cask(version, sha256):
   app "Ferry.app"
 
   zap trash: [
-    "~/Library/Application Support/io.github.vlatkod.ferry",
-    "~/Library/Preferences/io.github.vlatkod.ferry.plist",
-    "~/Library/Saved Application State/io.github.vlatkod.ferry.savedState",
+    "~/Library/Application Support/cc.alwayscompile.ferrycommander",
+    "~/Library/Preferences/cc.alwayscompile.ferrycommander.plist",
+    "~/Library/Saved Application State/cc.alwayscompile.ferrycommander.savedState",
   ]
 end
 '''

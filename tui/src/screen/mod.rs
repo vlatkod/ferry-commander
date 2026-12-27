@@ -60,7 +60,7 @@ use draw::Look;
 use pane::{Item, Place};
 
 /// The folder for the transfers in "Application Support". Ferry for Mac has its own.
-const FOLDER: &str = "io.github.vlatkod.ferry-terminal";
+const FOLDER: &str = "cc.alwayscompile.ferrycommander-terminal";
 
 /// How often to look who uses a phone.
 const TICK: Duration = Duration::from_secs(2);

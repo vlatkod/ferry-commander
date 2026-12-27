@@ -57,7 +57,7 @@ This needs a paid membership in the Apple Developer Program.
    on [developer.apple.com](https://developer.apple.com/account/resources/certificates):
    "Developer ID Application", "Apple Distribution" and "Mac Installer Distribution".
    Choose the G2 intermediary for the first if you are asked.
-2. **App ID** `io.github.vlatkod.ferry`, under Identifiers. It needs no capabilities.
+2. **App ID** `cc.alwayscompile.ferrycommander`, under Identifiers. It needs no capabilities.
 3. **Provisioning profile** of the kind "Mac App Store Connect", for this App ID and the
    "Apple Distribution" certificate.
 4. **App record** in App Store Connect: a new macOS app with this bundle identifier. The
