@@ -1101,9 +1101,15 @@ fn open_below(folder: &MacFolder, names: &[String]) -> Result<Below, PullError> 
 }
 
 /// Whether a copy is still where it was made, so that a file somewhere else isn't it.
+///
+/// Its number alone doesn't prove that. Linux, and so many network drives, give the number of
+/// a deleted file to the next new one.
 fn is_in_place(copy: &MacCopy, now: Option<Located>) -> bool {
-    let file = now.and_then(|now| now.file);
-    file.is_some_and(|file| file.1 == copy.numbers.file.1)
+    let Some(now) = now else {
+        return false;
+    };
+    let is_same_number = now.file.is_some_and(|file| file.1 == copy.numbers.file.1);
+    is_same_number && now.looks_the_same
 }
 
 /// Like [`is_in_place`], for copies on the device. Their numbers change, so what has the
@@ -1178,6 +1184,7 @@ fn locate(shared: &Shared, copy: &MacCopy) -> Option<Located> {
     Some(Located {
         folder: folder.identity().ok()?,
         file: file.map(|file| file.identity()),
+        looks_the_same: file.is_some_and(|file| copy.numbers.look_like(&file)),
     })
 }
 
