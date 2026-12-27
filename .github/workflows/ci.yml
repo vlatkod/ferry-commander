@@ -74,7 +74,7 @@ jobs:
 
       - run: cargo fmt --check
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-      - run: cargo test --locked --workspace
+      - run: cargo test --no-fail-fast --locked --workspace
       # The steps above turn on the virtual phone. Only builds without it, as released, have
       # the code for real ones.
       - run: cargo clippy --locked --workspace --release -- -D warnings
@@ -150,7 +150,7 @@ jobs:
       # The runner is Apple silicon and runs the Intel tests through Rosetta.
       # A test that looks at USB is ended.
       - run: >
-          scripts/without-usb.sh cargo test --locked --workspace
+          scripts/without-usb.sh cargo test --no-fail-fast --locked --workspace
           --target aarch64-apple-darwin --target x86_64-apple-darwin
 
       # The tests above ran the hardware tests with a virtual phone. This also does so

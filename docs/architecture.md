@@ -16,12 +16,12 @@ tables below say which parts exist. The behaviour each part must have is in
 | `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Loads previews and keeps them in a cache. Finds new photos, imports them and remembers them |
 | `tui/` | Rust: command line and full-screen terminal app, builds the `ferry` command | Started. The commands `devices`, `ls`, `pull`, `push` and `import`, and a full-screen interface to browse and copy |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
-| `site/` | Website, published by `.github/workflows/pages.yml` once the repository is public | Exists |
+| `site/` | Website, published by `.github/workflows/pages.yml` | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
 | `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes, the transfer queue, previews and imports. |
 | `hardware-kit/` | Rust: runs the [hardware tests](hardware-kit.md) on real phones. For development only, never released | Exists. No results from real phones yet |
 | `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones and chosen folders on the Mac in one or two panes, copies and moves between them, renames, deletes, imports new photos, shows previews and plays videos. Has a welcome and settings |
-| `.github/` | Workflows, website link check, issue and pull request templates | Started. Switched off until the repository is public. The release workflow has never run |
+| `.github/` | Workflows, website link check, issue and pull request templates | In use. The release workflow has only built, and never released |
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
 | `android/` | Reserved for a companion app | Reserved, do not start yet |
 

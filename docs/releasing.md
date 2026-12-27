@@ -11,8 +11,8 @@ One version tag releases all three downloads from the same commit:
 Everything runs in [release.yml](../.github/workflows/release.yml), with the scripts in
 `scripts/release/`. Both programs run on Apple silicon and Intel.
 
-**This has never run on GitHub or with a real certificate.** Only the
-[dry run](#dry-run) was tried. Make a [release candidate](#candidates) first.
+**This has never run with a real certificate.** Only the [dry run](#dry-run) and the build on
+GitHub were tried. Make a [release candidate](#candidates) first.
 
 ## Set up once
 

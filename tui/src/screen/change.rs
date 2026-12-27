@@ -316,7 +316,9 @@ mod tests {
         }
         fs::create_dir(folder.join("dir")).unwrap();
         let a = seen(folder, "a");
-        for taken in ["b", "B", "dir"] {
+        // Most Mac disks take "b" and "B" for the same name. Linux doesn't.
+        let ignores_case = folder.join("B").exists();
+        for taken in ["b", "dir"].into_iter().chain(ignores_case.then_some("B")) {
             let result = rename(folder, &a, taken);
             assert_eq!(result, Err(MacError::Name(NameError::Taken)), "{taken}");
             let placeholder = rename_with_placeholder(&folder.join("a"), &folder.join(taken));

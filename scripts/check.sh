@@ -87,7 +87,7 @@ check_rust() {
 
   step "Rust tests, Apple silicon and Intel"
   scripts/without-usb.sh \
-    cargo test --locked --workspace --target aarch64-apple-darwin --target x86_64-apple-darwin
+    cargo test --no-fail-fast --locked --workspace --target aarch64-apple-darwin --target x86_64-apple-darwin
 
   # Only builds without the virtual phone have the code for real ones. So this also finds
   # mistakes that the steps above can't see.
