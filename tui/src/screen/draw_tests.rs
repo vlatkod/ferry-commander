@@ -68,7 +68,7 @@ fn busy() -> App {
 fn a_window_of_80_by_24_has_everything_but_dates() {
     let rows = rows(&mut busy(), 80, 24);
     let expected = "\
-ferry 0.1.0   ● Pixel a ready                                             ? Help
+ferry 1.0.0   ● Pixel a ready                                             ? Help
 ┏ ~/here ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Pixel a:/ ───────────────────────────┐
 ┃  Name                            Size┃│  Name                            Size│
 ┃  ..                                UP┃│  DCIM/                            DIR│
