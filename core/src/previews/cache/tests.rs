@@ -87,6 +87,9 @@ fn what_is_kept_is_found_again_and_only_for_its_file() {
     first.keep_small(&key(1), Kind::Thumbnail, b"one");
     let shown = put(&first, 1);
     assert_eq!(fs::read(shown.path()).unwrap(), contents(1));
+    // Quick Look can open it in another app.
+    let file = File::open(shown.path()).unwrap();
+    assert!(crate::mac_folder::quarantine(&file).is_some());
 
     let cache = cache(folder.path());
     assert_eq!(cache.small(&key(1), Kind::Thumbnail).unwrap(), b"one");

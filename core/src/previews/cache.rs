@@ -32,6 +32,7 @@ use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
 
 use super::{MAX_THUMBNAIL, PreviewSource};
+use crate::mac_folder::set_quarantine;
 use crate::{DateTime, Session};
 
 /// The name tells Spotlight to stay out.
@@ -527,6 +528,8 @@ impl Incoming {
         debug_assert_eq!(self.len, self.key.size, "incomplete");
         let path = self.folder.join(&self.name);
         if let Some(new) = &self.path {
+            // Quick Look can open it in another app.
+            set_quarantine(&self.file);
             fs::rename(new, &path)?;
             self.path = None;
         }

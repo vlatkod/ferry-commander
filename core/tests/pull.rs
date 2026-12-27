@@ -255,6 +255,32 @@ fn is_tagged(path: &Path) -> bool {
     rustix::fs::getxattr(path, TAGS, &mut tags) == Ok(3)
 }
 
+/// Whether macOS will check the file before it is opened.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a mark that isn't text should fail the test"
+)]
+fn is_marked(path: &Path) -> bool {
+    let mut mark = [0; 64];
+    let len = rustix::fs::getxattr(path, "com.apple.quarantine", &mut mark).unwrap_or(0);
+    let mark = std::str::from_utf8(&mark[..len]).unwrap();
+    mark.starts_with("0081;") && mark.contains(";Ferry Commander;")
+}
+
+#[expect(clippy::unwrap_used, reason = "a missing file should fail the test")]
+fn assert_date_kept(path: &Path) {
+    let modified = fs::metadata(path).unwrap().modified().unwrap();
+    let distance = modified.duration_since(date()).unwrap_or_default();
+    // FAT32 only stores every second second.
+    assert!(distance <= Duration::from_secs(2), "{distance:?}");
+}
+
+fn assert_marked(disk: &Path, names: &[&str]) {
+    for name in names {
+        assert!(is_marked(&disk.join(name)), "{name}");
+    }
+}
+
 /// Copies files that are there already and replaces them.
 #[expect(clippy::unwrap_used, reason = "a failed copy should fail the test")]
 async fn replace(session: &Arc<Session>, storage: StorageId, disk: &Path, paths: &[&str]) {
@@ -271,6 +297,22 @@ async fn replace(session: &Arc<Session>, storage: StorageId, disk: &Path, paths:
         let report = session.pull(request, &stop, &mut progress).await.unwrap();
         assert!(report.is_complete(), "{report:?}");
     }
+}
+
+/// Deletes a file as Windows or a TV does, which leaves its attributes behind on exFAT and
+/// FAT32. Then copies it again.
+#[expect(clippy::unwrap_used, reason = "a failed copy should fail the test")]
+async fn copy_after_leftovers(session: &Arc<Session>, storage: StorageId, disk: &Path) {
+    let (file, companion) = (disk.join("pair"), disk.join("._pair"));
+    let attributes = fs::read(&companion).unwrap();
+    fs::remove_file(&file).unwrap();
+    // HFS+ and APFS keep attributes with the file. This one belongs to the phone.
+    fs::write(&companion, attributes).unwrap();
+    let report = pull(session, storage, "/pair", disk, None).await.unwrap();
+    assert!(report.is_complete(), "{report:?}");
+    assert_eq!(fs::read(&file).unwrap(), b"pair");
+    assert_marked(disk, &["pair"]);
+    assert_eq!(hidden(disk), 0);
 }
 
 /// Leaves too little space for all three new films next to the old ones, then
@@ -354,18 +396,17 @@ fn copies_to_other_file_systems_and_to_a_disk_that_fills_up() {
                 }
                 assert!(fs::read(disk.join("video.mp4")).unwrap() == video);
                 assert_eq!(fs::read(disk.join("photo.jpg")).unwrap(), b"mine");
-                assert_eq!(hidden(disk), 0);
-                let modified = fs::metadata(disk.join("video.mp4")).unwrap().modified();
-                let modified = modified.unwrap();
-                let distance = modified.duration_since(date()).unwrap_or_default();
-                // FAT32 only stores every second second.
-                assert!(distance <= Duration::from_secs(2), "{distance:?}");
+                assert_marked(disk, &["video.mp4", "nothing", "pair", "films/1"]);
+                assert!(!is_marked(&disk.join("photo.jpg")), "{format}");
+                copy_after_leftovers(&session, storage, disk).await;
+                assert_date_kept(&disk.join("video.mp4"));
 
                 tag(&disk.join("photo.jpg"));
                 let paths = ["/Photo.jpg", "/video.mp4", "/nothing"];
                 replace(&session, storage, disk, &paths).await;
                 assert!(is_tagged(&disk.join("photo.jpg")), "{format}");
                 assert!(!is_tagged(&disk.join("video.mp4")), "{format}");
+                assert_marked(disk, &["photo.jpg", "video.mp4", "nothing"]);
                 replace_films_on_a_full_disk(&session, storage, disk).await;
                 assert_eq!(fs::read(disk.join("photo.jpg")).unwrap(), b"photo");
                 assert!(fs::read(disk.join("video.mp4")).unwrap() == video);

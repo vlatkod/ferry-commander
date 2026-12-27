@@ -93,6 +93,9 @@ into. **They only copy.** Nothing is ever deleted, moved or changed where it com
 - **Links** on the Mac are never followed. Inside a folder they are left out. If you name
   one yourself, the command fails with code 1, because the link wasn't copied.
 - **`.DS_Store` and files starting with `._`** are left out on the way to the phone.
+- **Files from the phone** get the mark that browsers give to downloads. So macOS checks a
+  program before it opens it for the first time. To remove the mark from a file that you
+  trust, use `xattr -d com.apple.quarantine <file>`.
 
 If there isn't enough space for all sources together, nothing is copied. If a file fails,
 the others are still copied, and the exit code is 1. A dry run ends with the same code as
