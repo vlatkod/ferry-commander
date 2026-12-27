@@ -129,6 +129,13 @@ impl Numbers {
             modified,
         }
     }
+
+    /// Whether a file has the same size and date.
+    pub(crate) fn look_like(&self, file: &Replaceable) -> bool {
+        let (size, (modified, _)) = file.version();
+        // FAT32 only stores every second second.
+        self.size == size && self.modified.abs_diff(modified) <= 2
+    }
 }
 
 /// What a storage is called here. Its number changes, so it is recognised like
@@ -187,6 +194,8 @@ pub(crate) struct Findings {
 pub(crate) struct Located {
     pub(crate) folder: Identity,
     pub(crate) file: Option<Identity>,
+    /// Whether that file has the size and date of the copy.
+    pub(crate) looks_the_same: bool,
 }
 
 /// Looks for a copy. `None` if its folder can't be opened.
@@ -294,11 +303,9 @@ impl Copies {
 
     /// The copies that look like this file, for a copy that goes to `into`.
     fn twins_on_mac(&self, into: &Path, file: &Replaceable) -> Vec<Twin> {
-        let (size, (modified, _)) = file.version();
-        let same = self.sizes.get(&size).into_iter().flatten();
-        // FAT32 only stores every second second.
+        let same = self.sizes.get(&file.version().0).into_iter().flatten();
         let same = same
-            .filter(|copy| copy.numbers.modified.abs_diff(modified) <= 2)
+            .filter(|copy| copy.numbers.look_like(file))
             .filter(|copy| self.matters(copy, into));
         same.map(|copy| Twin::Mac(Arc::clone(copy))).collect()
     }
@@ -438,6 +445,7 @@ impl<'a> Guard<'a> {
                     None => Some(Located {
                         folder: copy.numbers.folder,
                         file: Some(copy.numbers.file),
+                        looks_the_same: true,
                     }),
                 };
                 located.insert(copy, found);
@@ -587,6 +595,7 @@ mod tests {
             Some(Located {
                 folder: folder.identity().ok()?,
                 file: file.map(|file| file.identity()),
+                looks_the_same: file.is_some_and(|file| copy.numbers.look_like(&file)),
             })
         };
         let guard = Guard::new(

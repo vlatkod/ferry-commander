@@ -388,6 +388,10 @@ fn nothing_is_moved_into_the_passage() {
 /// Two names that are the same on the Mac.
 #[test]
 fn files_of_one_folder_do_not_replace_each_other_in_the_passage() {
+    if !cfg!(target_vendor = "apple") {
+        // CI also runs on Linux, where these names differ.
+        return;
+    }
     let world = World::new();
     world.put(10, "a.jpg", &contents(1));
     world.put(11, "A.jpg", &contents(2));
@@ -856,6 +860,8 @@ enum Fate {
     MovedWithoutDate,
     /// The same, and then another file gets the name `a.jpg`.
     NameTaken { has_same_size: bool },
+    /// The same, and that file also gets the copy's number, as on Linux.
+    NumberTaken { has_same_size: bool },
     /// The copy was on a card, and is moved from there to the phone.
     MovedFromCard,
     /// It stays, and there was a file with the same contents in the place of `b.jpg`.
@@ -908,8 +914,11 @@ fn check_moved_copy(to_device: bool, fate: Fate) -> usize {
     let taken = match fate {
         Fate::NameTaken {
             has_same_size: true,
+        }
+        | Fate::NumberTaken {
+            has_same_size: true,
         } => Some(vec![7; contents(1).len()]),
-        Fate::NameTaken { .. } => Some(contents(7)),
+        Fate::NameTaken { .. } | Fate::NumberTaken { .. } => Some(contents(7)),
         _ => None,
     };
     if to_device {
@@ -935,7 +944,8 @@ fn check_moved_copy(to_device: bool, fate: Fate) -> usize {
         fs::copy(&a, &b).unwrap();
         let file = fs::File::options().write(true).open(&b).unwrap();
         file.set_modified(time).unwrap();
-        if !fate.stays() {
+        // Otherwise the next file is written into the same one.
+        if !fate.stays() && !matches!(fate, Fate::NumberTaken { .. }) {
             fs::remove_file(&a).unwrap();
         }
         if let Some(taken) = taken {
@@ -978,6 +988,8 @@ fn a_file_that_looks_like_a_moved_copy_is_asked_about_once() {
 #[test]
 fn a_moved_copy_is_asked_about_although_its_old_name_is_taken() {
     for has_same_size in [false, true] {
+        let fate = Fate::NumberTaken { has_same_size };
+        assert_eq!(check_moved_copy(false, fate), 1);
         for to_device in [false, true] {
             let fate = Fate::NameTaken { has_same_size };
             assert_eq!(check_moved_copy(to_device, fate), 1);

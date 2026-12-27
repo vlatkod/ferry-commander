@@ -649,6 +649,10 @@ fn control_c_works_even_if_nobody_reads_the_messages() {
 
 #[test]
 fn a_dry_run_notices_that_two_sources_want_the_same_name() {
+    if !cfg!(target_vendor = "apple") {
+        // It expects a usual Mac disk. CI also runs on Linux, where "x.jpg" and "X.JPG" differ.
+        return;
+    }
     let setup = setup();
     let files = [
         "A/x.jpg", "B/X.JPG", "A/Trip/1", "B/Trip/1", "B/Trip/2", "C/Trip",

@@ -943,13 +943,18 @@ fn a_failed_transfer_only_tries_the_rest_again() {
 fn a_move_keeps_every_original_that_is_in_doubt() {
     // What happens once the copy is complete, and the reason to keep the original.
     type Doubt = (fn(&World), KeptReason);
-    let doubts: [Doubt; 3] = [
+    let doubts: [Doubt; 4] = [
         (
             |world| world.put(10, "a.jpg", &contents(7)),
             KeptReason::Changed,
         ),
         (
             |world| fs::remove_file(world.mac("a.jpg")).unwrap(),
+            KeptReason::CopyMissing,
+        ),
+        (
+            // Another file with the same number and size.
+            |world| fs::write(world.mac("a.jpg"), vec![7; contents(1).len()]).unwrap(),
             KeptReason::CopyMissing,
         ),
         (

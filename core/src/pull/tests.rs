@@ -1391,6 +1391,11 @@ fn foretold(plan: &Planned<PullError>, name: &str) -> String {
 
 #[test]
 fn a_preview_says_what_the_copy_then_does() {
+    if !cfg!(target_vendor = "apple") {
+        // It expects a usual Mac disk. CI also runs on Linux, which takes more names for
+        // different ones.
+        return;
+    }
     for on_conflict in [OnConflict::Skip, OnConflict::KeepBoth, OnConflict::Replace] {
         let setup = Setup {
             on_conflict,

@@ -54,10 +54,9 @@ It stops at the first problem, and says "Everything passed" at the end. If you o
 files in `tui/`, `hardware-kit/`, `site/`, `docs/` or `design/`, `scripts/check.sh rust` is
 enough.
 
-**GitHub doesn't run these checks while the repository is private.** The workflows in
-`.github/workflows/` are switched off until it is public. Until then, nothing is merged
-without a run of this script on top of the newest `main`. The dependencies are then also
-checked for new security advisories only when someone runs it, and not every night.
+GitHub runs the same checks for every pull request, and also runs the Rust tests on Linux.
+Nothing is merged before they pass. For a pull request from a fork, a maintainer has to start
+them. The dependencies are checked for new security advisories every night.
 
 To try a single thing faster:
 
