@@ -8,8 +8,8 @@ Store Connect. That is all it does here. Contributors never need it.
 - **It runs only on the Mac of the owner, never in GitHub Actions.** It brings many Ruby packages,
   and the jobs with the signing keys run no code of other projects.
 
-**No upload has been tried yet**, because App Store Connect has no app for Ferry. Only the dry
-run was.
+The texts were first uploaded on 27 December 2026. **Screenshots have not been uploaded yet.**
+Only their check was tried.
 
 ## What is public and what isn't
 
@@ -59,7 +59,9 @@ Each of these can be run again. A dry run needs no key.
 | `bundle exec fastlane mac screenshots dry_run:true` | Checks number, size and transparency of the screenshots |
 | `bundle exec fastlane mac screenshots` | **Replaces** all screenshots of that version |
 
-`metadata` leaves a phased release and a reset of the ratings as they are.
+`metadata` leaves a phased release and a reset of the ratings as they are. It prints "Error
+fetching app store review detail - No data" the first time, which only means that there was no
+contact before.
 
 Change texts here and not in App Store Connect, or the next upload undoes it.
 
