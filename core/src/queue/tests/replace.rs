@@ -861,7 +861,7 @@ enum Fate {
     /// The same, and then another file gets the name `a.jpg`.
     NameTaken { has_same_size: bool },
     /// The same, and that file also gets the copy's number, as on Linux.
-    NumberTaken,
+    NumberTaken { has_same_size: bool },
     /// The copy was on a card, and is moved from there to the phone.
     MovedFromCard,
     /// It stays, and there was a file with the same contents in the place of `b.jpg`.
@@ -914,8 +914,11 @@ fn check_moved_copy(to_device: bool, fate: Fate) -> usize {
     let taken = match fate {
         Fate::NameTaken {
             has_same_size: true,
+        }
+        | Fate::NumberTaken {
+            has_same_size: true,
         } => Some(vec![7; contents(1).len()]),
-        Fate::NameTaken { .. } | Fate::NumberTaken => Some(contents(7)),
+        Fate::NameTaken { .. } | Fate::NumberTaken { .. } => Some(contents(7)),
         _ => None,
     };
     if to_device {
@@ -942,7 +945,7 @@ fn check_moved_copy(to_device: bool, fate: Fate) -> usize {
         let file = fs::File::options().write(true).open(&b).unwrap();
         file.set_modified(time).unwrap();
         // Otherwise the next file is written into the same one.
-        if !fate.stays() && fate != Fate::NumberTaken {
+        if !fate.stays() && !matches!(fate, Fate::NumberTaken { .. }) {
             fs::remove_file(&a).unwrap();
         }
         if let Some(taken) = taken {
@@ -984,8 +987,9 @@ fn a_file_that_looks_like_a_moved_copy_is_asked_about_once() {
 
 #[test]
 fn a_moved_copy_is_asked_about_although_its_old_name_is_taken() {
-    assert_eq!(check_moved_copy(false, Fate::NumberTaken), 1);
     for has_same_size in [false, true] {
+        let fate = Fate::NumberTaken { has_same_size };
+        assert_eq!(check_moved_copy(false, fate), 1);
         for to_device in [false, true] {
             let fate = Fate::NameTaken { has_same_size };
             assert_eq!(check_moved_copy(to_device, fate), 1);

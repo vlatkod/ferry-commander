@@ -275,12 +275,8 @@ impl Worker<'_> {
                 let survey = link.session.survey_pull(request, &plan, &is_done, &guard)?;
                 let mut findings = guard.into_findings();
                 if job.is_first_look {
-                    let is_there = |twin: &Twin| match twin {
-                        Twin::Mac(copy) => is_in_place(copy, locate(copy)),
-                        Twin::Device(..) => false,
-                    };
                     let twins = &mut findings.twins;
-                    twins.retain(|_, twins| !twins.iter().all(is_there));
+                    twins.retain(|_, twins| !are_in_place(twins, locate));
                 }
                 Ok(Prepared {
                     survey,
@@ -1112,6 +1108,19 @@ fn is_in_place(copy: &MacCopy, now: Option<Located>) -> bool {
     is_same_number && now.looks_the_same
 }
 
+/// Whether all of these are copies on the Mac that are still where they were made.
+fn are_in_place(twins: &[Twin], locate: impl Fn(&MacCopy) -> Option<Located>) -> bool {
+    // One file can't be two copies.
+    let mut files = HashSet::new();
+    twins.iter().all(|twin| match twin {
+        Twin::Mac(copy) => {
+            let now = locate(copy);
+            is_in_place(copy, now) && files.insert(now.and_then(|now| now.file))
+        }
+        Twin::Device(..) => false,
+    })
+}
+
 /// Like [`is_in_place`], for copies on the device. Their numbers change, so what has the
 /// name of a copy has to look like it too. `target` is the storage of the transfer.
 async fn drop_twins_in_place(
@@ -1190,7 +1199,39 @@ fn locate(shared: &Shared, copy: &MacCopy) -> Option<Located> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
+    use crate::mac_folder::MacFolder;
+
+    #[test]
+    fn one_file_does_not_stand_for_two_copies() {
+        let folder = tempfile::tempdir().unwrap();
+        let here = MacFolder::open(folder.path()).unwrap();
+        let look = |name: &str| here.replaceable(name).unwrap().unwrap();
+        let twin = |name: &str| {
+            fs::write(folder.path().join(name), "copy").unwrap();
+            Twin::Mac(Arc::new(MacCopy {
+                into: folder.path().into(),
+                folders: Vec::new(),
+                name: name.into(),
+                numbers: Numbers::new(here.identity().unwrap(), &look(name)),
+            }))
+        };
+        let locate = |copy: &MacCopy| {
+            let file = look(&copy.name);
+            Some(Located {
+                folder: copy.numbers.folder,
+                file: Some(file.identity()),
+                looks_the_same: copy.numbers.look_like(&file),
+            })
+        };
+        let [a, b] = ["a.jpg", "b.jpg"].map(twin);
+        assert!(are_in_place(&[a, b], locate));
+        // The first copy was moved away, and the second got its name and number.
+        let [first, second] = ["a.jpg", "a.jpg"].map(twin);
+        assert!(!are_in_place(&[first, second], locate));
+    }
 
     #[test]
     fn a_copy_lies_below_its_target_like_its_original() {

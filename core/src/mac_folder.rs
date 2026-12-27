@@ -286,7 +286,8 @@ impl MacFolder {
         };
         let is_file = FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile;
         // Some disks give an empty file a new number each time.
-        let is_same = size == 0 || identity(&stat) == copy.numbers.file;
+        let is_same = size == 0
+            || (identity(&stat) == copy.numbers.file && copy.numbers.look_like(&Replaceable(stat)));
         Ok(is_file && is_same && u64::try_from(stat.st_size) == Ok(size))
     }
 
