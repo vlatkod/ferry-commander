@@ -46,6 +46,12 @@ const TAGS: &str = "com.apple.metadata:_kMDItemUserTags";
 #[cfg(not(target_vendor = "apple"))]
 const TAGS: &str = "user.dev.ferry.tags";
 
+/// The mark of a file that came from outside, which makes macOS check it before it is opened.
+#[cfg(target_vendor = "apple")]
+const QUARANTINE: &str = "com.apple.quarantine";
+#[cfg(not(target_vendor = "apple"))]
+const QUARANTINE: &str = "user.dev.ferry.quarantine";
+
 /// Far more than any real list of tags needs, in bytes.
 const MAX_TAGS: usize = 64 * 1024;
 
@@ -717,6 +723,7 @@ impl<'a> Partial<'a> {
                 actual,
             });
         }
+        set_quarantine(&self.file);
         // The contents matter more than the date.
         let date_kept = modified
             .and_then(|date| system_time(date, &TimeZone::try_system().ok()?))
@@ -1003,6 +1010,26 @@ pub(crate) fn tags(file: &File) -> Result<Vec<u8>, Errno> {
 
 pub(crate) fn set_tags(file: &File, tags: &[u8]) -> Result<(), Errno> {
     rustix::fs::fsetxattr(file, TAGS, tags, XattrFlags::empty())
+}
+
+/// Marks a copy as a file from outside, as browsers do with downloads.
+///
+/// In a sandbox, macOS sets a mark itself and refuses this one. Some network drives can't
+/// store any. Neither is a reason to lose the copy.
+fn set_quarantine(file: &File) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let now = now.map_or(0, |now| now.as_secs());
+    // Downloaded, and not opened yet. Then the time, and the name that macOS shows. The
+    // last part would be the number of an entry in the user's list of downloads.
+    let mark = format!("0081;{now:x};Ferry Commander;");
+    let _ = rustix::fs::fsetxattr(file, QUARANTINE, mark.as_bytes(), XattrFlags::empty());
+}
+
+#[cfg(test)]
+pub(crate) fn quarantine(file: &File) -> Option<String> {
+    let mut mark = [0; 64];
+    let len = rustix::fs::fgetxattr(file, QUARANTINE, &mut mark).ok()?;
+    String::from_utf8(mark.get(..len)?.to_vec()).ok()
 }
 
 /// Reads the note that says what a temporary file is a copy of.
@@ -1429,6 +1456,34 @@ mod tests {
         drop(partial);
         assert_eq!(folder.unfinished(&source(5)), Ok(3));
         assert_eq!(names(&directory).len(), 1);
+    }
+
+    #[test]
+    fn a_finished_copy_is_marked_as_a_file_from_outside() {
+        let seconds = || {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH);
+            now.unwrap().as_secs()
+        };
+        let (directory, folder) = folder();
+        let start = seconds();
+        // Continued, as if a version without marks had started it.
+        interrupt(&directory, &folder);
+        let mut partial = folder.partial(source(5), None).unwrap();
+        assert_eq!(partial.len(), 3);
+        partial.write(b"de").unwrap();
+        let placed = partial.finish("a.jpg", 5, Some(DATE), OnConflict::Skip);
+        assert!(placed.unwrap().unwrap().date_kept);
+
+        let file = File::open(directory.path().join("a.jpg")).unwrap();
+        let mark = quarantine(&file).unwrap();
+        let parts: Vec<_> = mark.split(';').collect();
+        assert_eq!(parts.len(), 4);
+        assert_eq!(
+            (parts[0], parts[2], parts[3]),
+            ("0081", "Ferry Commander", "")
+        );
+        let time = u64::from_str_radix(parts[1], 16).unwrap();
+        assert!((start..=seconds()).contains(&time), "{mark}");
     }
 
     #[test]

@@ -1237,6 +1237,9 @@ fn a_replacement_keeps_the_permissions_and_tags() {
                 Ok(&b"red"[..]),
                 "{mode:o}"
             );
+            // Also if nobody may write to it.
+            let mark = crate::mac_folder::quarantine(&file);
+            assert!(mark.is_some_and(|mark| mark.starts_with("0081;")));
             assert_eq!(crate::mac_folder::read_note(&file), None);
             // Nor could anyone else read it before it was complete.
             let modes = modes.lock().unwrap();

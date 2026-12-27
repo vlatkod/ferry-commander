@@ -155,6 +155,7 @@ leaves the file list.
 | TRF-10 | Folders keep their structure. One failed file doesn't stop the folder, and the summary says how many failed. |
 | TRF-11 | Keep the original modification date when copying to the Mac. In the other direction, some phones keep it only if the file is sent in one piece, which blocks other requests until it ends. Use the library's default, which keeps the date where it can. |
 | TRF-12 | Copying a folder into itself is refused. |
+| TRF-13 | Mark files that arrive on the Mac as coming from outside, so that macOS checks programs before they are opened. |
 
 ## Smart Import (IMP)
 
