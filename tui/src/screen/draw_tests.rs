@@ -67,8 +67,9 @@ fn busy() -> App {
 #[test]
 fn a_window_of_80_by_24_has_everything_but_dates() {
     let rows = rows(&mut busy(), 80, 24);
+    let left = concat!("ferry ", env!("CARGO_PKG_VERSION"), "   ● Pixel a ready");
+    assert_eq!(rows[0], format!("{left:<74}? Help"));
     let expected = "\
-ferry 1.0.0   ● Pixel a ready                                             ? Help
 ┏ ~/here ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Pixel a:/ ───────────────────────────┐
 ┃  Name                            Size┃│  Name                            Size│
 ┃  ..                                UP┃│  DCIM/                            DIR│
@@ -76,7 +77,7 @@ ferry 1.0.0   ● Pixel a ready                                             ? He
 ┃* old␛[2J.txt                     2.5K┃│                                      │
 ┃  Urlaub 写真 with a …rtened.jpg  2.5K┃│                                      │
 ┃  👨‍👩‍👧.png                          2.5K┃│                                      │";
-    assert_eq!(rows[..8].join("\n"), expected);
+    assert_eq!(rows[1..8].join("\n"), expected);
     let expected = "\
 ┗ 4 items · 1 marked (2.5K) ━━━━━━━━━━━┛└ 2 items ─────────────────────────────┘
 Transfers: 6 active
