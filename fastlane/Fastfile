@@ -130,9 +130,9 @@ platform :mac do
       **LISTING_ONLY,
       api_key: key,
       metadata_path: METADATA,
-      # fastlane turns both off if it isn't told otherwise. They stay as they are.
+      # fastlane turns it off if it isn't told otherwise. It stays as it is. A reset of the ratings
+      # stays too: with an API key, fastlane can neither see nor change it.
       phased_release: on? { version.fetch_app_store_version_phased_release },
-      reset_ratings: on? { version.fetch_reset_ratings_request },
       skip_screenshots: true,
       primary_category: "UTILITIES",
       secondary_category: "PRODUCTIVITY",
