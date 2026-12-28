@@ -328,7 +328,7 @@ def poll(question, every, limit=None, sleep=time.sleep):
 
 def check_commit(tag, github, commit):
     """A tag that was moved meanwhile would show other code than what was built."""
-    if github.call(f"commits/tags/{tag}")["sha"] != commit:
+    if github.call(f"commits/refs/tags/{tag}")["sha"] != commit:
         raise Problem(f"{tag} was moved to another commit since this release began.")
 
 
