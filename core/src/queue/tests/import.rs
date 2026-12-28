@@ -103,6 +103,7 @@ fn import_ten(world: &World, queue: &Queue) {
     assert_eq!(plan.photos(), 10);
     queue.import(&plan, &import).unwrap();
     queue.wait_for(|s| s.transfers.iter().all(|t| t.state.is_finished()));
+    queue.wait_until_remembered();
 }
 
 #[test]
@@ -793,6 +794,7 @@ fn run(seed: u64) -> usize {
     run.import(&plan);
     run.settle();
     run.check(seed);
+    run.queue().wait_until_remembered();
     let plan = run.world.find(run.queue());
     let left = (names(&plan), plan.waiting());
     assert_eq!(left, (vec![], 0), "run {seed}: {:#?}", run.log);

@@ -54,7 +54,7 @@ class FakeGitHub:
         return self.all
 
     def call(self, path, method="GET", body=None, pages=False):
-        if path.startswith("commits/tags/"):
+        if path.startswith("commits/refs/tags/"):
             return {"sha": self.commit}
         if path.startswith("actions/runs/"):
             return [{"jobs": self.jobs}]
