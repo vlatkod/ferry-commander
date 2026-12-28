@@ -397,6 +397,16 @@ impl Queue {
         }
     }
 
+    /// The import history learns of a photo a moment after its transfer is done.
+    #[track_caller]
+    fn wait_until_remembered(&self) {
+        let start = Instant::now();
+        while !self.0.board().all_unremembered(1).is_empty() {
+            assert!(start.elapsed() < LIMIT, "a photo is never remembered");
+            thread::yield_now();
+        }
+    }
+
     /// Stops it and waits until everything is saved.
     #[track_caller]
     fn end(self) {
