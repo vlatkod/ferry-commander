@@ -26,7 +26,7 @@ in the same pull request.
 | **Somebody who can see the screen** | Scan or photograph the code | Press buttons on the Mac |
 | **A paired device that turned bad**, or was stolen while unlocked | Send any message that the format allows, and any nonsense | Reach what the person doesn't share |
 | **A device that was removed** | Keep its key and everything it knew before | Get any answer about files |
-| **Another app on the phone, or program on the Mac** | Call what the app makes reachable, connect over the device's own network | Read the app's private storage |
+| **Another app on the phone, or program on the Mac** | Call what the app makes reachable, connect over the device's own network | Read the private storage of the Android app, or the files of another user of the Mac |
 | **A file with a hostile name or content** | Reach every place that shows, stores or decodes it | |
 
 ## How a connection works
@@ -35,12 +35,14 @@ in the same pull request.
    being added, or once at least one phone is paired and the app is open.
 2. The **phone connects**, after the person on the phone started it.
 3. TLS 1.3 encrypts everything, and each side proves that it has its private key.
-4. Each side compares the other's fingerprint with the one it stored. Without a match, only
-   pairing is possible, and only while the Mac shows the code.
+4. Each side compares the other's fingerprint with the one it stored. The phone does so inside
+   the handshake, before it shows its own key, and it sends no server name. Without a match,
+   only pairing is possible, and only while the Mac shows the screen for it.
 5. The Mac sends requests, and the phone answers.
 
 Until step 4 is through, neither side sends a name, a model, a version of the system or
-anything about files.
+anything about files. Only pairing with an address shows the key of the phone to a Mac that it
+doesn't know yet.
 
 ## Decisions
 
@@ -61,37 +63,75 @@ which TLS sends it.
 handshake. The code that replaces the usual check of certificates still checks the signature
 of the handshake. A test proves that a copied public key without its private key gets nowhere.
 
-**Pairing with the code.** The code holds 128 bits of the Mac's fingerprint and a random key
-of 128 bits for one use. The phone compares the fingerprint first, and sends the key only
-after that. The Mac compares the key in constant time, throws it away after the first use,
-after two minutes or when the code disappears, and then asks its user.
+**Pairing.** There are two ways to start, and both end with the same comparison:
 
-**Pairing with an address.** Without the code, the phone can't know that it reached the right
-Mac. Both screens therefore show six digits, computed as in the numeric comparison of
-Bluetooth (Core Specification, volume 2, part H, "Simple Pairing"):
+- **With the code.** It holds 128 bits of the Mac's fingerprint and a random key of 128 bits for
+  one use. The phone compares the fingerprint inside the handshake and sends the key only after
+  the person on the phone agreed. The Mac compares the key in constant time and throws it away
+  after the first use, after two minutes, or when the code disappears.
+- **With an address.** The phone can't know yet whether it reached the right Mac. Only the
+  comparison tells.
 
-1. The Mac sends a commitment: a hash of its random number and both fingerprints.
+A code can also be a trap: on a sticker or a website, it would pair the phone with somebody
+else's Mac. So **the phone asks too**, before it sends the key: "Give this Mac access to all
+files?", or to photos. Codes are read only by the scanner in the app. They aren't links, and no
+other app and no web page can start pairing.
+
+**The comparison** follows the numeric comparison of Bluetooth (Core Specification, volume 2,
+part H, "Simple Pairing"):
+
+1. The Mac sends a commitment to its random number.
 2. The phone sends its random number.
 3. The Mac reveals its random number, and the phone checks the commitment.
-4. Both compute the digits from both random numbers and both fingerprints.
+4. Both screens show six digits, and both persons, usually the same one, confirm that they are
+   equal.
 
-The commitment is what makes six digits enough. Somebody in the middle has to choose before
-knowing the digits, so an attempt succeeds once in a million. Each attempt needs a person who
-compares, and after three that failed the Mac needs a new start. The person has to confirm
-**on both sides**. "Allow" is never the default button.
+| Value | How |
+|---|---|
+| Random numbers | 128 bits each, new for every attempt |
+| Commitment | SHA-256 of: the label for commitments, the version, the kind of pairing, the fingerprint of the Mac, the fingerprint of the phone, the exporter value of this TLS connection, the Mac's number |
+| Digits | The first 32 bits of SHA-256 of: the label for digits, the same fields, the phone's number. Modulo 1,000,000, with leading zeros |
+
+Every field has a fixed length. The fingerprints are those of this handshake, never those from
+a message. The Mac accepts only the kind of pairing that its screen shows. Neither side stores
+anything before both have confirmed.
+
+The commitment is what makes six digits enough: somebody in the middle has to choose before
+knowing the digits, so an attempt succeeds once in a million. For that, no attempt may be
+silent:
+
+- An attempt has failed, **on both sides**, if the exchange of random numbers began and didn't
+  end with two confirmations. A connection that just ends counts too.
+- The phone never tries again by itself. After three failures, each side needs a new start by
+  its user.
+- Only one pairing runs at a time. If the key of a code arrives a second time while the question
+  is open, somebody else has seen the code, and the pairing is cancelled.
+- Sleep ends pairing. The two minutes are measured with a clock that goes on during sleep.
+
+The name that a phone gives itself is untrusted text. It has a largest length and is shown
+without control characters. The questions name the digits, and "Allow" is never the default
+button.
+
+**Removing.** Checking the entry of a device and registering its connection happen under one
+lock, which removing takes too. So no connection slips through that was checked a moment before.
+Removing also cancels an open pairing, and the phone looks at the entry before each answer.
 
 **Keys at rest.**
 
 | Where | How |
 |---|---|
-| Mac app | Keychain, for this device only, not synchronised |
+| Mac app, App Store | The data protection keychain, for this device only, not synchronised |
+| Mac app, Homebrew | The same, if its signature allows that keychain. Otherwise the login keychain, not synchronised, which backups of the Mac include. #126 decides |
 | Android app | Keystore, not exportable. Left out of backups together with the list of Macs |
-| Terminal app | A file that only this user can read, in the folder for its settings. A command that is started by hand or by a script can't count on a Keychain without questions. Every other program of the same user could read it, as with the keys of `ssh` |
+| Terminal app | A file with the mode 0600, left out of Time Machine. The app refuses to use it if others can read it. A command that is started by hand or by a script can't count on a Keychain without questions. Every other program of the same user could read it, as with the keys of `ssh` |
 
-**What is announced.** Bonjour shows a random name that changes with every start of the app,
-and the port. No name of the person, the Mac or the phone, no model and no fingerprint. A
-paired phone tries what it finds, and the fingerprint decides. macOS itself announces the
-name of the Mac to its network, whether Freight Commander runs or not.
+On the Mac the key is in the memory of the app while it is in use.
+
+**What is announced.** Bonjour shows a random name and the port. The name changes with every
+start of the app and whenever the network changes. No name of the person or the phone, no
+model and no fingerprint. The entry also needs a host name. By default that is the name of the
+Mac, so register a random one, or, if that can't be done reliably, say so here (#125). A paired
+phone tries what it finds, and the fingerprint decides.
 
 ## Threats and protection
 
@@ -100,8 +140,8 @@ name of the Mac to its network, whether Freight Commander runs or not.
 | 1 | Listening in the network | TLS 1.3 (SEC-1) | #120 |
 | 2 | Answering in place of the Mac or the phone | Both sides check the stored fingerprint (SEC-1) | #120 |
 | 3 | Sitting in the middle while pairing | Fingerprint in the code, or digits with a commitment (PAIR-3) | #121 |
-| 4 | Using a photo of the code | One use, two minutes, and the person on the Mac has to allow it (PAIR-1) | #121 |
-| 5 | Guessing keys or digits | 128 bits, and limits for attempts (SEC-5) | #121 |
+| 4 | Using a photo of the code | One use, two minutes, digits that have to be equal on both screens, and an end if the key comes twice (PAIR-1) | #121 |
+| 5 | Guessing keys or digits, also by ending an attempt early and trying again | 128 bits, and limits for attempts on both sides (SEC-5) | #121 |
 | 6 | Making somebody tap "Allow" out of habit | Only while the code is on the screen, never the default button, and one question at a time | #127, #139 |
 | 7 | Coming back after being removed | The entry is deleted first, then the open connection ends (SEC-4) | #121, #128 |
 | 8 | Messages that crash the reader or fill the memory | Limits before memory is taken, no recursion without a limit, and random tests (SEC-5, WIFI-5) | #119 |
@@ -111,11 +151,13 @@ name of the Mac to its network, whether Freight Commander runs or not.
 | 12 | A phone that sends wrong names, sizes or contents | Same checks as for USB: names, free space, sizes, the mark for files from outside (TRF-13) | #124, #131 |
 | 13 | Another app that starts or controls a connection | Services and receivers aren't exported, and the quick settings button needs Android's own permission | #129, #130 |
 | 14 | Pictures that attack a decoder | Only the systems' own decoders, with limits for sizes | #134 |
-| 15 | Recognising a person in other networks | A new random name with each start (SEC-3) | #125 |
+| 15 | Recognising a person in other networks | A new random name with each start and network (SEC-3). The phone shows its key only to a Mac that it knows. The key of the Mac stays the same, see below | #120, #125 |
 | 16 | Names of files in logs, notifications or on the locked screen | They aren't logged, and the notification hides them on the locked screen | #129 |
 | 17 | A connection the person forgot | A permanent notification with Stop, and only the phone starts a connection (AND-8) | #129 |
-| 18 | A library with a weakness | Exact versions, the daily check for advisories, and few libraries | #120 |
+| 18 | A library with a weakness | Exact versions, few libraries, and a check for advisories with every change and, on `main`, every day | #120 |
 | 19 | A changed app from somewhere else | Signed releases with checksums | #143 |
+| 20 | A code that leads to a stranger's Mac | The phone asks before it sends the key, and only the scanner in the app reads codes | #121, #128 |
+| 21 | A connection that slips through while its device is being removed | One lock for checking, registering and removing | #121 |
 
 ## What isn't protected
 

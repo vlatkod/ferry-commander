@@ -511,10 +511,11 @@ A phone is paired once with each app, so the Mac app and the terminal app are pa
 separately:
 
 1. The Mac shows a code, and the phone scans it.
-2. The phone connects, encrypted. It compares the Mac's fingerprint with the code before it
-   sends the key from the code.
-3. The Mac checks the key and asks its user whether this phone may connect.
-4. Both store the full fingerprint of the other.
+2. The phone connects, encrypted, and compares the Mac's fingerprint with the code. It asks
+   whether this Mac may have access, and only then sends the key from the code.
+3. The Mac checks the key. Both screens show the same six digits, and the Mac asks whether this
+   phone may connect.
+4. After both have agreed, both store the full fingerprint of the other.
 
 The code holds a prefix, so that the app knows its own codes, a version number, the port,
 one or two IPv4 addresses, the key for one use, and half of the Mac's fingerprint. It holds
@@ -524,7 +525,7 @@ no names. It has to stay small enough for a terminal with 80 × 24 characters.
 |---|---|
 | PAIR-1 | The key works once, for two minutes, and only while the code is on the screen. The Mac enforces this, because the phone's clock can be wrong. |
 | PAIR-2 | The code is black on white in every theme, with a border of four squares. In a terminal that is too small for it, show the address instead. |
-| PAIR-3 | Without a camera, the user types the Mac's address. Both screens then show the same six digits to compare. Use a published method that makes the digits safe against somebody in the middle, never one of our own. |
+| PAIR-3 | Without a camera, the user types the Mac's address. The six digits are then the only proof, so both sides ask whether they are equal. Use a published method that makes the digits safe against somebody in the middle, never one of our own. |
 | PAIR-4 | A phone finds a known Mac with Bonjour, then tries its last address, then offers to scan a new code. |
 | PAIR-5 | A connection that was lost comes back by itself while the app on the phone is open. The copies wait. |
 | PAIR-6 | A network that keeps devices apart gets a message of its own within 10 seconds, and the cable is the first suggestion. |
@@ -536,7 +537,7 @@ no names. It has to stay small enough for a terminal with 80 × 24 characters.
 |---|---|
 | SEC-1 | Every connection uses TLS 1.3, and both sides check the fingerprint they stored. |
 | SEC-2 | Private keys stay on their device: in the Keychain on the Mac, in the Keystore on Android, and for the terminal app in a file that only this user can read. |
-| SEC-3 | A device that isn't paired learns only a random ID from what is announced in the network, and no name or model. |
+| SEC-3 | A device that isn't paired learns only a random ID from what is announced in the network, and no name or model of the phone or the person. |
 | SEC-4 | Either side can remove the other, which ends the connection at once. |
 | SEC-5 | Failed attempts, message sizes and open connections have limits. The code that reads messages is tested with random input. |
 | SEC-6 | Somebody independent reviews pairing and the connection before the release. |
