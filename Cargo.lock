@@ -389,7 +389,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "ferry-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "ferry-core",
  "futures-executor",
@@ -427,7 +427,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-ffi"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "ferry-core",
  "futures-channel",
@@ -441,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "ferry-hardware-kit"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "clap",
  "ferry-core",
