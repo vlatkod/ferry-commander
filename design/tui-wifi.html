@@ -1,0 +1,1598 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freight Commander 1.1 — terminal prototype with Wi-Fi</title>
+<style>
+/* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+   Put this @layer first; product CSS outside the layer wins ordinary layout rules.
+   Native hidden and closed-dialog states take precedence over component display rules. */
+@layer od-layout {
+  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+  dialog:not([open]) { display: none !important; }
+  :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+  .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+  .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+  .od-fill    { flex: 1 1 0; min-width: 0; }
+  .od-fixed   { flex: none; }
+  .od-field { display: grid; gap: var(--od-gap, 2px); }
+  :where(.od-field) > :where(*) { display: block; }
+  .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+  .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .od-nowrap  { white-space: nowrap; }
+  .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+}
+:root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+/* /OD-LAYOUT-PRIMITIVES v1 */
+
+:root{
+  --desk: #5f6b78;
+  --bg: #0d1014;
+  --bg-2: #161b22;
+  --fg: #d6dbe1;
+  --dim: #8b949e;
+  --line: #3a4350;
+  --accent: #6cc6ff;
+  --accent-ink: #061018;
+  --dir: #6cc6ff;
+  --mark: #f2c45a;
+  --ok: #7ad796;
+  --err: #ff8b80;
+  --cursor-dim: #232c37;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --ui: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --fs: 14px;
+  --lh: 1.55;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px;
+}
+@media (prefers-color-scheme: dark){ :root{ --desk: #252a31; } }
+*{ box-sizing: border-box; }
+html, body{ height: 100%; }
+body{ margin: 0; background: var(--desk); font-family: var(--ui); color: var(--fg); display: grid; place-items: center; padding: var(--s6); }
+.wrap{ width: min(1240px, 100%); height: min(860px, calc(100vh - 48px)); display: grid; grid-template-rows: auto minmax(0,1fr); gap: var(--s2); }
+.proto{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
+.sim{ display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); font-size: 13px; color: #fff; }
+.sim label{ display: inline-flex; align-items: center; gap: 6px; }
+.sim select, .sim button{ font: inherit; min-height: 30px; padding: 0 10px; border: 1px solid rgba(255,255,255,.35); border-radius: 7px; background: #1b1f24; color: #fff; cursor: pointer; }
+.sim button[aria-pressed="true"]{ background: #fff; color: #1b1f24; }
+.sim select:focus-visible, .sim button:focus-visible{ outline: 2px solid #fff; outline-offset: 2px; }
+.crosslink{ margin: 0; font-size: 13px; color: #fff; display: flex; gap: var(--s2); flex-wrap: wrap; }
+.crosslink a{ color: #fff; font-weight: 600; }
+.crosslink a:focus-visible{ outline: 2px solid #fff; outline-offset: 2px; }
+.term-win{ display: grid; grid-template-rows: 30px minmax(0,1fr); border-radius: 12px; overflow: hidden; background: var(--bg);
+  box-shadow: 0 24px 60px rgba(0,0,0,.4), 0 0 0 .5px rgba(255,255,255,.1); min-height: 0; }
+.term-bar{ display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); background: #24272c; border-bottom: 1px solid #000; }
+.term-bar span.l{ width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.term-bar span.l:nth-child(2){ background: #febc2e; }
+.term-bar span.l:nth-child(3){ background: #28c840; }
+.term-title{ flex: 1; text-align: center; font-size: 12px; color: #b8bcc3; margin-inline-end: 52px; }
+
+/* ---------- terminal grid ---------- */
+.term{ position: relative; display: grid; grid-template-rows: auto minmax(0,1fr) auto auto auto; gap: var(--s2); padding: var(--s3);
+  font: var(--fs)/var(--lh) var(--mono); color: var(--fg); outline: none; min-height: 0; }
+.term:focus-visible{ box-shadow: inset 0 0 0 2px var(--accent); }
+.t-top{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s4); }
+.t-brand{ color: var(--accent); font-weight: 700; }
+.t-dev{ color: var(--fg); white-space: nowrap; }
+.t-dev i{ font-style: normal; color: var(--ok); }
+.t-dev small{ color: var(--dim); font-size: inherit; }
+.t-help{ margin-inline-start: auto; color: var(--dim); }
+.t-help b{ color: var(--fg); font-weight: 600; }
+
+.t-panes{ display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--s2); min-height: 0; }
+.t-pane{ position: relative; border: 1px solid var(--line); display: grid; grid-template-rows: auto minmax(0,1fr) auto; min-height: 0; padding-top: 6px; }
+.t-pane.active{ border-color: var(--accent); }
+.t-ptitle{ position: absolute; top: -0.8em; inset-inline-start: 10px; max-width: calc(100% - 20px); padding: 0 6px; background: var(--bg); color: var(--dim); }
+.t-pane.active .t-ptitle{ color: var(--accent); font-weight: 600; }
+.t-cols, .t-row{ display: grid; grid-template-columns: 2ch minmax(0,1fr) 7ch 13ch; column-gap: 1ch; padding: 0 1ch; }
+.t-cols{ color: var(--dim); border-bottom: 1px dashed var(--line); }
+.t-cols span:nth-child(3), .t-row .sz{ text-align: end; }
+.t-rows{ overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.t-row{ cursor: default; white-space: nowrap; }
+.t-row > span{ overflow: hidden; text-overflow: ellipsis; }
+.t-row.dir .nm{ color: var(--dir); }
+.t-row.hid{ opacity: .6; }
+.t-row.marked .nm, .t-row.marked .mk{ color: var(--mark); }
+.t-row.cur{ background: var(--cursor-dim); }
+.t-pane.active .t-row.cur{ background: var(--accent); }
+.t-pane.active .t-row.cur > span{ color: var(--accent-ink); }
+.t-row.new .nm::after{ content: "  new"; color: var(--ok); }
+.t-pane.active .t-row.cur.new .nm::after{ color: var(--accent-ink); }
+.t-only{ display: block; width: 100%; padding: 0 1ch; border: 0; background: var(--bg-2); color: var(--dim); font: inherit; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.t-only b{ color: var(--mark); }
+.t-empty{ padding: var(--s2) 1ch; color: var(--dim); }
+.t-pfoot{ border-top: 1px dashed var(--line); padding: 0 1ch; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.t-queue{ position: relative; border: 1px solid var(--line); padding: 8px 1ch 2px; min-height: 3.4em; }
+.t-queue .t-ptitle{ inset-inline-start: 10px; }
+.t-job{ display: grid; grid-template-columns: minmax(0,1fr) auto 5ch 9ch 7ch; column-gap: 1.5ch; white-space: nowrap; }
+.t-job > span{ overflow: hidden; text-overflow: ellipsis; }
+.t-job .bar{ color: var(--accent); letter-spacing: -0.5px; }
+.t-job .bar em{ font-style: normal; color: var(--line); }
+.t-job.paused .bar{ color: var(--mark); }
+.t-job .pct, .t-job .spd, .t-job .eta{ text-align: end; color: var(--dim); }
+.t-idle{ color: var(--dim); }
+
+.t-msg{ min-height: 1.55em; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-msg.ok{ color: var(--ok); }
+.t-msg.err{ color: var(--err); }
+
+.t-keys{ display: flex; flex-wrap: wrap; gap: 2px 1ch; }
+.t-key{ display: inline-flex; border: 0; padding: 0; background: transparent; font: inherit; color: var(--fg); cursor: pointer; }
+.t-key b{ background: var(--bg-2); color: var(--accent); padding: 0 .6ch; font-weight: 700; margin-inline-end: .5ch; border-radius: 2px; }
+.t-key:hover span{ text-decoration: underline; }
+.t-key:focus-visible{ outline: 1px solid var(--accent); outline-offset: 1px; }
+
+/* ---------- overlays ---------- */
+.t-overlay{ position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5,7,10,.6); padding: var(--s4); }
+.t-dialog{ width: min(72ch, 100%); max-height: 100%; overflow-y: auto; background: var(--bg); border: 1px solid var(--accent);
+  box-shadow: 0 0 0 4px var(--bg), 0 0 0 5px var(--line); padding: var(--s3) 2ch; }
+.t-dialog h2{ font: 700 var(--fs)/var(--lh) var(--mono); color: var(--accent); margin: 0 0 var(--s2); }
+.t-dialog p{ margin: 0 0 var(--s2); }
+.t-dialog .dim{ color: var(--dim); }
+.t-dialog .err{ color: var(--err); }
+.t-dialog pre{ margin: 0 0 var(--s2); font: inherit; color: var(--fg); white-space: pre-wrap; }
+.t-dialog kbd{ font: inherit; color: var(--mark); }
+.t-dialog input{ width: 100%; font: inherit; color: var(--fg); background: var(--bg-2); border: 1px solid var(--line); padding: 2px 1ch; outline: none; }
+.t-dialog input:focus{ border-color: var(--accent); }
+.t-help-grid{ display: grid; grid-template-columns: 16ch minmax(0,1fr); gap: 2px 2ch; margin-bottom: var(--s3); }
+.t-help-grid dt{ color: var(--dim); }
+.t-help-grid dd{ margin: 0; }
+.t-drives{ list-style: none; margin: 0 0 var(--s2); padding: 0; }
+.t-drives li{ padding: 0 1ch; cursor: pointer; }
+.t-drives li.cur{ background: var(--accent); color: var(--accent-ink); }
+.t-exit{ position: absolute; inset: 0; background: var(--bg); padding: var(--s3); white-space: pre-wrap; }
+.t-exit .caret{ display: inline-block; width: 1ch; background: var(--fg); animation: blink 1s steps(1) infinite; }
+@keyframes blink{ 50%{ opacity: 0; } }
+
+/* ---------- phone states, transfers view, commands ---------- */
+.t-dev.off, .t-dev.off i{ color: var(--mark); }
+.t-state{ padding: var(--s4) 2ch; overflow-y: auto; min-height: 0; }
+.t-state p{ margin: 0 0 var(--s2); max-width: 58ch; }
+.t-state .hd{ color: var(--mark); font-weight: 700; }
+.t-state ol{ margin: 0 0 var(--s2); padding-inline-start: 3ch; }
+.t-state kbd{ font: inherit; color: var(--mark); font-weight: 700; }
+.t-job.stop .spd{ color: var(--mark); }
+.t-dialog.wide{ width: min(108ch, 100%); }
+.t-jobs{ list-style: none; margin: 0 0 var(--s2); padding: 0; max-height: 40vh; overflow-y: auto; position: relative; }
+.t-jobs li{ display: grid; grid-template-columns: 2ch minmax(0,1fr) 7ch 22ch; column-gap: 1ch; padding: 0 1ch; white-space: nowrap; cursor: default; }
+.t-jobs li > span{ overflow: hidden; text-overflow: ellipsis; }
+.t-jobs .sz{ text-align: end; color: var(--dim); }
+.t-jobs li.failed .stt, .t-jobs li.failed .gl{ color: var(--err); }
+.t-jobs li.done .stt, .t-jobs li.done .gl{ color: var(--ok); }
+.t-jobs li.halt .stt, .t-jobs li.halt .gl{ color: var(--mark); }
+.t-jobs li.cur, .t-jobs li.cur > span{ background: var(--accent); color: var(--accent-ink) !important; }
+.t-dialog .warn{ color: var(--mark); }
+.cli{ font: var(--fs)/var(--lh) var(--mono); color: var(--fg); padding: var(--s4); overflow: auto; min-height: 0; outline: none; }
+.cli:focus-visible{ box-shadow: inset 0 0 0 2px var(--accent); }
+.cli h2{ font: 700 var(--fs)/var(--lh) var(--mono); color: var(--dim); margin: 0 0 2px; }
+.cli pre{ font: inherit; margin: 0 0 var(--s6); white-space: pre; }
+.cli pre b{ color: var(--accent); }
+.cli .e{ color: var(--err); } .cli .o{ color: var(--ok); } .cli .d{ color: var(--dim); }
+
+/* ---------- Wi-Fi pairing ----------
+   The QR code keeps to the character grid: one character is one module wide and two modules
+   high (▀ ▄ █ and space), so 29 modules plus the full border of 4 take 37 columns and 19 rows. */
+.t-dialog.pair{ width: min(80ch, 100%); }
+.t-pair{ display: grid; grid-template-columns: 37ch minmax(0,1fr); gap: 3ch; align-items: start; margin-bottom: var(--s2); }
+.t-pair ol{ margin: 0 0 var(--s3); padding-inline-start: 3ch; }
+.t-qr{ position: relative; width: 37ch; max-width: 100%; }
+.t-qr svg{ display: block; width: 100%; height: auto; }
+.t-qr.off svg{ opacity: .16; }
+.t-qr .over{ position: absolute; inset: 0; display: grid; place-items: center; }
+.t-qr .over span{ background: var(--bg); color: var(--mark); font-weight: 700; padding: 0 1ch; border: 1px solid var(--mark); }
+.t-big{ color: var(--accent); font-weight: 700; letter-spacing: .2ch; }
+.t-dialog .t-box{ display: inline-block; border: 1px solid var(--line); padding: var(--s1) 2ch; margin: 0 0 var(--s3); }
+.t-dialog .left.soon{ color: var(--mark); }
+.t-dialog .good{ color: var(--ok); }
+.t-acts{ display: flex; flex-wrap: wrap; gap: 2px 2ch; margin: var(--s2) 0 0; }
+.t-drives li.cur .dim{ color: inherit; }
+.t-drives li{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cli .t-qr{ margin: var(--s2) 0; }
+.sim.phone{ flex-basis: 100%; padding: 6px var(--s3); border: 1px dashed rgba(255,255,255,.45); border-radius: 7px; min-height: 44px; }
+
+/* ---------- storage ---------- */
+.term-win{ --u-photo: #338ced; --u-video: #e76624; --u-audio: #00a888; --u-doc: #d28e05; --u-archive: #e24d8b; --u-other: #0aac23; --u-sys: #8b949e; }
+.term-win[data-theme="light"]{ --u-photo: #257de0; --u-video: #f47230; --u-audio: #00b894; --u-doc: #f2a600; --u-archive: #ee7fac; --u-other: #008a17; --u-sys: #59626d; }
+.term-win[data-theme="plain"]{ --u-photo: #dcdcdc; --u-video: #dcdcdc; --u-audio: #dcdcdc; --u-doc: #dcdcdc; --u-archive: #dcdcdc; --u-other: #dcdcdc; --u-sys: #dcdcdc; }
+.t-dialog i[class^="u-"]{ font-style: normal; }
+.u-photo{ color: var(--u-photo); } .u-video{ color: var(--u-video); } .u-audio{ color: var(--u-audio); } .u-doc{ color: var(--u-doc); }
+.u-archive{ color: var(--u-archive); } .u-other{ color: var(--u-other); } .u-sys, .u-unread, .u-free{ color: var(--u-sys); }
+.t-use{ display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 2ch; }
+.t-ubar{ white-space: nowrap; overflow: hidden; }
+.t-types{ display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 3ch; margin: var(--s1) 0; }
+.t-type{ display: grid; grid-template-columns: 2ch 2ch minmax(0,1fr) 5ch; column-gap: 1ch; border: 0; padding: 0; background: transparent; font: inherit; color: var(--fg); text-align: start; white-space: nowrap; }
+.t-type b{ background: var(--bg-2); color: var(--accent); text-align: center; }
+span.t-type b{ background: transparent; }
+.t-type em{ font-style: normal; text-align: end; }
+button.t-type{ cursor: pointer; }
+button.t-type:hover > span{ text-decoration: underline; }
+.t-type.on > span, .t-type.on em{ color: var(--mark); font-weight: 700; }
+.t-type.on > span::before{ content: "> "; }
+.t-type:focus-visible{ outline: 1px solid var(--accent); }
+.t-filters{ margin: 0 0 var(--s1); }
+.t-filters .t-key span{ white-space: pre; }
+.t-files{ min-height: calc(var(--rows) * var(--lh) * 1em); border-block: 1px dashed var(--line); }
+.t-files > div{ display: grid; grid-template-columns: 1ch minmax(0,1.3fr) minmax(0,1fr) 5ch 9ch; column-gap: 1ch; white-space: nowrap; cursor: default; }
+.t-files > div > span{ overflow: hidden; text-overflow: ellipsis; }
+.t-files .fo, .t-files .dt{ color: var(--dim); }
+.t-files .sz, .t-files .dt{ text-align: end; }
+.t-files .marked > span{ color: var(--mark); }
+.t-files .cur{ background: var(--accent); }
+.t-files .cur > span{ color: var(--accent-ink) !important; }
+.t-dialog .t-sum{ margin: 0; }
+.t-dialog .t-sum + .t-acts{ margin-top: 0; }
+@media (max-width: 700px){ .t-types{ grid-template-columns: minmax(0,1fr); } .t-files > div{ grid-template-columns: 1ch minmax(0,1fr) 5ch; } .t-files .fo, .t-files .dt{ display: none; } }
+
+/* ---------- themes ---------- */
+.term-win[data-theme="light"], .term-win[data-theme="plain"]{ --cursor-dim: #e1e6ed; }
+.term-win[data-theme="light"]{ --bg: #ffffff; --bg-2: #edf1f6; --fg: #1c2128; --dim: #59626d; --line: #b4bdc8; --accent: #0b5cad; --accent-ink: #ffffff; --dir: #0b5cad; --mark: #855000; --ok: #1a7037; --err: #b8241a; }
+.term-win[data-theme="light"] .term-bar{ background: #e7e9ec; border-color: #c5c9cf; }
+.term-win[data-theme="light"] .term-title{ color: #4b525b; }
+.term-win[data-theme="plain"]{ --bg: #101010; --bg-2: #101010; --fg: #dcdcdc; --dim: #dcdcdc; --line: #8a8a8a; --accent: #dcdcdc; --accent-ink: #101010; --dir: #dcdcdc; --mark: #dcdcdc; --ok: #dcdcdc; --err: #dcdcdc; --cursor-dim: #101010; }
+.term-win[data-theme="plain"] .t-row.marked .nm{ font-weight: 700; }
+.term-win[data-theme="plain"] .t-row.cur .nm{ text-decoration: underline; }
+
+/* ---------- 80 x 24 ---------- */
+.term-win.small{ justify-self: center; align-self: start; width: max-content; max-width: 100%; }
+.small .term{ width: calc(80ch + 24px); max-width: 100%; height: calc(24 * var(--lh) * 1em + 24px); gap: 0; }
+.small .cli{ width: calc(80ch + 32px); max-width: 100%; height: calc(24 * var(--lh) * 1em + 24px); }
+.small .t-key.opt, .small .t-queue .t-ptitle{ display: none; }
+.small .t-top{ flex-wrap: nowrap; overflow: hidden; margin-bottom: .8em; }
+.small .t-panes{ grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+.small .t-cols, .small .t-row{ grid-template-columns: 1ch minmax(0,1fr) 5ch; }
+.small .t-cols span:nth-child(4), .small .t-row .dt{ display: none; }
+.small .t-queue{ border: 0; padding: 0; min-height: 0; }
+.small .t-job{ grid-template-columns: minmax(0,1fr) 5ch 9ch 6ch; }
+.small .t-job .bar{ display: none; }
+.small .t-keys{ flex-wrap: nowrap; overflow: hidden; }
+.small .t-overlay{ padding: 0; }
+.small .t-dialog{ padding: 0 2ch; max-height: calc(100% - 12px); }
+.small .t-state{ padding: var(--s2) 1ch; }
+.small .t-files > div{ grid-template-columns: 1ch minmax(0,1.3fr) minmax(0,1fr) 5ch; }
+.small .t-files .dt{ display: none; }
+.small .t-types, .small .t-filters{ margin: 0; }
+.small .t-jobs{ max-height: calc(10 * var(--lh) * 1em); }
+.small .t-jobs li{ grid-template-columns: 2ch minmax(0,1fr) 5ch 20ch; }
+
+@media (max-width: 860px){
+  body{ padding: 0; }
+  .wrap{ height: 100vh; gap: 0; }
+  .proto{ padding: var(--s2) var(--s3); background: #1b1f24; }
+  .term-win{ border-radius: 0; }
+  .t-panes{ grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(0,1fr); gap: var(--s4); }
+}
+@media (max-width: 700px){ .t-pair{ grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 560px){
+  :root{ --fs: 13px; }
+  .t-cols, .t-row{ grid-template-columns: 2ch minmax(0,1fr) 6ch; }
+  .t-cols span:nth-child(4), .t-row .dt{ display: none; }
+  .t-job{ grid-template-columns: minmax(0,1fr) 5ch 7ch; }
+  .t-job .bar, .t-job .spd{ display: none; }
+  .term-title{ margin-inline-end: 0; }
+}
+@media (prefers-reduced-motion: reduce){ .t-exit .caret{ animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="proto">
+    <p class="crosslink"><a href="mac-wifi.html">← Mac app prototype</a><a href="android.html">Android prototype</a><span>Terminal version 1.1 with Wi-Fi · simulated devices</span></p>
+    <div class="sim" role="group" aria-label="Prototype controls, not part of the app">
+      <label>Show <select id="sView"><option value="ui">Interface</option><option value="cli">Script commands</option></select></label>
+      <label>Pixel 9 Pro cable <select id="sCond"><option value="none">Not plugged in</option><option value="ok">Connected</option><option value="locked">Connected, locked</option><option value="held">Held by macOS</option><option value="busy">In use by the Mac app</option><option value="all">No phones at all</option></select></label>
+      <button type="button" id="sFail" aria-pressed="false">Fail next transfer</button>
+      <label>Window <select id="sSize"><option value="full">Large</option><option value="small">80 × 24</option></select></label>
+      <label>Theme <select id="sTheme"><option value="dark">Dark</option><option value="light">Light</option><option value="plain">No colour</option></select></label>
+    </div>
+    <div class="sim phone" id="sPhone" role="group" aria-label="Prototype controls: what the phone does"></div>
+  </div>
+  <div class="term-win" id="win">
+    <div class="term-bar" aria-hidden="true"><span class="l"></span><span class="l"></span><span class="l"></span><span class="term-title" id="tTitle">freight — zsh — 132×38</span></div>
+    <div class="term" id="term" tabindex="0" role="application" aria-roledescription="terminal" aria-label="Freight Commander terminal interface. Press question mark for keyboard help.">
+      <div class="t-top" id="tTop"></div>
+      <div class="t-panes">
+        <section class="t-pane" id="pane-0" data-pane="0" aria-label="Left pane"></section>
+        <section class="t-pane" id="pane-1" data-pane="1" aria-label="Right pane"></section>
+      </div>
+      <div class="t-queue" id="tQueue"></div>
+      <div class="t-msg" id="tMsg" role="status" aria-live="polite"></div>
+      <div class="t-keys" id="tKeys"></div>
+      <div class="t-overlay" id="tOverlay" hidden><div class="t-dialog" id="tDialog" role="dialog" aria-modal="true" aria-labelledby="tDlgTitle"></div></div>
+      <div class="t-exit" id="tExit" hidden></div>
+    </div>
+    <div class="cli" id="cli" tabindex="0" role="region" aria-label="Script commands, example output" hidden>
+<h2># Which phones are ready? The ID tells two phones of the same model apart.</h2>
+<pre>$ <b>freight devices</b>
+ID     DEVICE             STATUS   CONNECTION  STORAGE            FREE
+4f2a   Pixel 9 Pro        ready    wifi        Internal storage   143G
+b81c   Galaxy Tab S10 FE  ready    usb         Internal storage   89G
+b81c   Galaxy Tab S10 FE  ready    usb         SD card            242G
+
+$ <b>freight devices --json</b>
+{"id":"4f2a","name":"Pixel 9 Pro","status":"ready","connection":"wifi","storages":[{"name":"Internal storage","capacity":256000000000,"free":143000000000}]}
+{"id":"b81c","name":"Galaxy Tab S10 FE","status":"ready","connection":"usb","storages":[…]}</pre>
+<h2># Add a phone over Wi-Fi. You do this once for each phone.</h2>
+<pre>$ <b>freight pair</b>
+Scan this code with Freight Commander on your phone:
+<span class="t-qr" style="display:block" data-qr></span>
+Expires in 2:00. Can’t scan? Type 192.168.1.24 in the phone app.
+
+Pixel 9 Pro wants to connect. Allow? [y/N] <b>y</b>
+<span class="o">✓</span> Pixel 9 Pro is connected over Wi-Fi.
+Next time, open Freight Commander on the phone and tap “Studio Mac”.</pre>
+<h2># If you typed the address on the phone, compare the numbers instead.</h2>
+<pre>$ <b>freight pair</b>
+<span class="d">…</span>
+A phone wants to connect. Does it show 481 592? [y/N] <b>y</b>
+<span class="o">✓</span> Pixel 9 Pro is connected over Wi-Fi.</pre>
+<h2># Pairing that isn’t completed ends with exit code 6.</h2>
+<pre>$ <b>freight pair</b>
+<span class="d">…</span>
+<span class="e">error:</span> the code has expired. Run freight pair again for a new one.
+$ <b>echo $?</b>
+6
+
+$ <b>freight pair</b>
+<span class="d">…</span>
+Pixel 9 Pro wants to connect. Allow? [y/N] <b>n</b>
+<span class="e">error:</span> the phone wasn’t connected.
+$ <b>echo $?</b>
+6
+
+$ <b>freight pair</b>
+<span class="d">…</span>
+<span class="e">error:</span> this network keeps devices apart. Use a cable or another Wi-Fi network,
+       or check your VPN and firewall.
+$ <b>echo $?</b>
+6</pre>
+<h2># See what takes up space. Apps and system is what the phone doesn’t let other devices look into.</h2>
+<pre id="cliStorage"></pre>
+<h2># List a folder. Use the device name or its ID. It works the same by cable and over Wi-Fi.</h2>
+<pre>$ <b>freight ls "Pixel 9 Pro:/Download"</b>
+Dec 19 08:20   156K  Train tickets Vienna–Munich.pdf
+Dec 16 22:11   812M  photos-export.zip
+Dec 01 10:02   228K  Invoice_2026-11.pdf
+
+$ <b>freight ls "b81c/SD card:/Movies"</b>
+Aug 12 12:00   2.4G  Holiday 2026.mp4</pre>
+<h2># Copy to the Mac. A file that already exists is skipped unless you say otherwise.</h2>
+<pre>$ <b>freight pull "Pixel 9 Pro:/Download" ~/Downloads</b>
+<span class="o">✓</span> Download/Train tickets Vienna–Munich.pdf  156K
+<span class="o">✓</span> Download/photos-export.zip                812M
+<span class="d">-</span> Download/Invoice_2026-11.pdf              skipped, already exists
+2 copied, 1 skipped, 0 failed
+
+$ <b>freight pull "Pixel 9 Pro:/Download" ~/Downloads --on-conflict keep-both</b></pre>
+<h2># Copy to the phone.</h2>
+<pre>$ <b>freight push ~/Music/*.mp3 "Pixel 9 Pro:/Music"</b>
+<span class="o">✓</span> Kerala.mp3  9.4M
+<span class="o">✓</span> Says.mp3    19M
+2 copied, 0 skipped, 0 failed</pre>
+<h2># Import new photos and videos. Try it first with --dry-run.</h2>
+<pre>$ <b>freight import --to ~/Pictures/Imports --by-day --dry-run</b>
+18 new items (1.1G) on Pixel 9 Pro. Nothing was copied.
+
+$ <b>freight import --to ~/Pictures/Imports --by-day --json</b>
+{"event":"start","device":"4f2a","files":18,"bytes":1104000000}
+{"event":"file","name":"PXL_20261220_101500.jpg","status":"copied","bytes":3120000}
+{"event":"file","name":"PXL_20261219_174210.mp4","status":"failed","error":"device_io"}
+{"event":"end","copied":17,"skipped":0,"failed":1}
+$ <b>echo $?</b>
+1</pre>
+<h2># When something is wrong, the reason and the next step go to the error output.</h2>
+<pre>$ <b>freight ls "Pixel 9 Pro:/"</b>
+<span class="e">error:</span> Pixel 9 Pro is locked. Unlock it and try again, or add --wait.
+$ <b>echo $?</b>
+4
+
+$ <b>freight devices</b>
+<span class="e">error:</span> no phone found. Connect the cable, unlock the phone and choose File transfer.
+       To use Wi-Fi, run freight pair.
+$ <b>echo $?</b>
+3
+
+$ <b>freight ls "Pixel 9 Pro:/"</b>
+<span class="e">error:</span> Pixel 9 Pro isn’t connected. Open Freight Commander on it and tap “Studio Mac”, or use a cable.
+$ <b>echo $?</b>
+3
+
+$ <b>freight pull "Pixel 9 Pro:/DCIM" ~/Pictures</b>
+<span class="e">error:</span> Pixel 9 Pro is in use by Freight Commander for Mac. Quit the app or eject the phone there.
+$ <b>echo $?</b>
+5</pre>
+<h2># When a phone shares only photos and videos over Wi-Fi, reading works and changing doesn’t.</h2>
+<pre>$ <b>freight devices --json</b>
+{"id":"4f2a","name":"Pixel 9 Pro","status":"ready","connection":"wifi","access":"photos","storages":[{"name":"Internal storage","capacity":256000000000,"free":143000000000}]}
+
+$ <b>freight pull "Pixel 9 Pro:/Movies" ~/Movies</b>
+<span class="d">note:</span> Pixel 9 Pro shares only photos and videos. Other files are left out.
+<span class="o">✓</span> Movies/Family film — full version.mp4  5.8G
+<span class="o">✓</span> Movies/Wedding highlights.mp4         3.1G
+2 copied, 0 skipped, 0 failed
+
+$ <b>freight push ~/Music/*.mp3 "Pixel 9 Pro:/Music"</b>
+<span class="e">error:</span> Pixel 9 Pro shares only photos and videos, so nothing can be changed on it.
+       Allow all files in Freight Commander on the phone, or use a cable.
+$ <b>echo $?</b>
+7</pre>
+<h2># The first import over Wi-Fi asks whether it’s the phone you use by cable. Scripts say so themselves.</h2>
+<pre>$ <b>freight import --to ~/Pictures/Imports &lt; /dev/null</b>
+<span class="e">error:</span> you’ve imported from a Pixel 9 Pro by cable. Is this the same phone?
+       Add --same-phone yes or --same-phone no. Freight Commander remembers the answer.
+$ <b>echo $?</b>
+2
+
+$ <b>freight import --to ~/Pictures/Imports --same-phone yes</b>
+<span class="d">note:</span> Pixel 9 Pro now shares its import history with the cable.
+18 copied, 0 skipped, 0 failed</pre>
+<h2># Exit codes</h2>
+<pre>0  everything worked          3  no phone found
+1  some files failed          4  phone locked or not ready
+2  wrong command or option    5  phone in use by another app
+                              6  pairing wasn’t completed
+                              7  the phone doesn’t allow this</pre>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------------- simulated file systems ---------------- */
+let uid = 0;
+const day = (back, h = 12, m = 0, s = 0) => { const d = new Date(2026, 11, 20, h, m, s); d.setDate(d.getDate() - back); return d; };
+const F = (name, size, mtime) => ({ id: ++uid, name, type: "file", size: Math.round(size), mtime: mtime || day(40) });
+const D = (name, children = [], mtime) => ({ id: ++uid, name, type: "folder", children, mtime: mtime || day(60) });
+const pad = n => String(n).padStart(2, "0");
+const stamp = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+function rng(seed) { let x = seed; return () => { x = (x * 9301 + 49297) % 233280; return x / 233280; }; }
+function roll(count, seed, naming) {
+  const r = rng(seed), out = [];
+  for (let i = 0; i < count; i++) {
+    const d = day(Math.floor(i * 0.3), 8 + Math.floor(r() * 13), Math.floor(r() * 60), Math.floor(r() * 60));
+    const vid = i % 7 === 3;
+    out.push(F(naming(d, vid), vid ? (40 + r() * 280) * 1e6 : (2.1 + r() * 2.7) * 1e6, d));
+  }
+  return out;
+}
+const camera = roll(40, 7, (d, v) => `PXL_${stamp(d)}${v ? ".mp4" : ".jpg"}`);
+camera.push(F("PXL_20261214_183022.mp4", 4.62e9, new Date(2026, 11, 14, 18, 30, 22)));
+const ROOTS = {
+  mac: { label: "~", dev: null, node: D("~", [
+    D("Desktop", [F("Q1 roadmap.pdf", 1.2e6, day(2))], day(2)),
+    D("Documents", [D("Projects", [], day(10)), F("Notes.txt", 4e3, day(1))], day(1)),
+    D("Downloads", [F("Invoice_2026-11.pdf", 228e3, day(19, 10, 4)), F("freight-0.1-prototype.dmg", 9.8e6, day(0, 9))], day(0)),
+    D("Music", [], day(100)),
+    D("Pictures", [D("Freight Commander", [], day(6)), D("Wallpapers", [F("Coast at dusk.png", 8.2e6, day(70))], day(70))], day(6))
+  ], day(0)) },
+  pixel: { label: "Pixel 9 Pro:", dev: "Pixel 9 Pro", cap: 256e9, base: 112e9, node: D("Internal storage", [
+    D("Android", [D("media", [], day(1))], day(1)),
+    D("DCIM", [D("Camera", camera, day(0, 18)), D(".thumbnails", [], day(0))], day(0)),
+    D("Documents", [F("Resume_2026.pdf", 312e3, day(48))], day(48)),
+    D("Download", [F("Invoice_2026-11.pdf", 228e3, day(19, 10, 2)), F("photos-export.zip", 812e6, day(4, 22, 11)), F("Train tickets Vienna–Munich.pdf", 156e3, day(1, 8, 20))], day(1)),
+    D("Music", [F("Nils Frahm — Says.mp3", 18.6e6, day(90)), F("Bonobo — Kerala.mp3", 9.4e6, day(120))], day(90)),
+    D("Pictures", [D("Screenshots", roll(10, 3, d => `Screenshot_${stamp(d).replace("_", "-")}.png`), day(0))], day(0)),
+    F(".nomedia", 0, day(300))
+  ], day(0)) },
+  tab: { label: "Galaxy Tab:", dev: "Galaxy Tab S10 FE", cap: 128e9, base: 39e9, node: D("Internal storage", [
+    D("DCIM", [D("Camera", roll(12, 31, (d, v) => `${stamp(d)}${v ? ".mp4" : ".jpg"}`), day(0))], day(0)),
+    D("Documents", [F("Reading list.docx", 48e3, day(5))], day(5)),
+    D("Download", [], day(14))
+  ], day(0)) },
+  tabsd: { label: "Galaxy Tab SD:", dev: "Galaxy Tab S10 FE", cap: 256e9, base: 12e9, node: D("SD card", [
+    D("Movies", [F("Holiday 2026.mp4", 2.4e9, day(130))], day(130)),
+    D("Backups", [F("notes-backup-2026-11.zip", 64e6, day(28))], day(28))
+  ], day(28)) }
+};
+/* Older files, so the Storage view has something to show. */
+function archive(from, count, perDay, vidEvery, seed) {
+  const x = rng(seed);
+  return Array.from({ length: count }, (_, i) => {
+    const d = day(from + Math.floor(i / perDay), 8 + Math.floor(x() * 13), Math.floor(x() * 60), Math.floor(x() * 60)), v = i % vidEvery === 9;
+    return F(`PXL_${stamp(d)}${v ? ".mp4" : ".jpg"}`, v ? (40 + x() * 320) * 1e6 : (2.1 + x() * 2.7) * 1e6, d);
+  });
+}
+const tracks = (n, seed) => { const x = rng(seed); return Array.from({ length: n }, (_, i) => F(`Track ${pad(i + 1)}.mp3`, (5 + x() * 7) * 1e6, day(400 + i))); };
+const papers = (n, name, mb, seed) => { const x = rng(seed); return Array.from({ length: n }, (_, i) => F(`${name} ${pad(i + 1)}.pdf`, mb * (0.6 + x()) * 1e6, day(150 + i * 5))); };
+/* The base is what the phone uses itself, so free space stays as it was. */
+function addBulk(key, path, nodes) {
+  let f = ROOTS[key].node;
+  path.forEach(n => { let c = f.children.find(k => k.name === n); if (!c) { c = D(n, [], day(120)); f.children.push(c); } f = c; });
+  f.children.push(...nodes);
+  ROOTS[key].base = Math.max(0, ROOTS[key].base - nodes.reduce((a, n) => a + n.size, 0));
+}
+addBulk("pixel", ["Pictures", "Camera archive", "2025"], archive(360, 1700, 5, 30, 41));
+addBulk("pixel", ["Pictures", "Camera archive", "2024"], archive(725, 1700, 5, 30, 43));
+addBulk("pixel", ["Movies"], [F("Family film — full version.mp4", 5.8e9, day(410)), F("Wedding highlights.mp4", 3.1e9, day(520))]);
+addBulk("pixel", ["Music", "Albums"], tracks(290, 47));
+addBulk("pixel", ["Documents", "Scans"], papers(110, "Scan", 2.4, 53));
+addBulk("pixel", ["Backups"], [F("old-phone-backup-2025.zip", 5.2e9, day(430)), F("offline-map-austria.obf", 1.4e9, day(240))]);
+addBulk("pixel", ["Download"], [F("game-installer-2.4.apk", 940e6, day(75))]);
+addBulk("tab", ["Pictures", "Drawings"], archive(130, 560, 3, 600, 59));
+addBulk("tab", ["Movies"], [F("Documentary — Alps.mkv", 4.4e9, day(385)), F("Course recording.mp4", 3.2e9, day(95))]);
+addBulk("tab", ["Music"], tracks(120, 61));
+addBulk("tab", ["Documents", "Textbooks"], papers(28, "Chapter", 38, 67));
+addBulk("tabsd", ["Movies"], [F("Concert 2025.mkv", 5.1e9, day(500)), F("Road trip.mp4", 2.7e9, day(395)), F("Garden time-lapse.mp4", 1.9e9, day(210))]);
+
+const DRIVES = [["mac", "~  Mac home folder"], ["pixel", "Pixel 9 Pro — Internal storage"], ["tab", "Galaxy Tab S10 FE — Internal storage"], ["tabsd", "Galaxy Tab S10 FE — SD card"]];
+const MAC_FREE = 412e9;
+const LAST_IMPORT = new Date(2026, 11, 14, 9, 0);
+
+/* ---------------- helpers ---------------- */
+const child = (f, n) => f.children.find(c => c.name === n) || null;
+function getNode(root, path) { let n = ROOTS[root].node; for (const p of path) { n = child(n, p); if (!n || n.type !== "folder") return null; } return n; }
+const sizeOf = n => n.type === "file" ? n.size : n.children.reduce((a, c) => a + sizeOf(c), 0);
+const clone = (n, name) => n.type === "file" ? { ...n, id: ++uid, name: name ?? n.name } : { id: ++uid, name: name ?? n.name, type: "folder", mtime: n.mtime, children: n.children.map(c => clone(c)) };
+const contains = (a, b) => a === b || (a.type === "folder" && a.children.some(c => contains(c, b)));
+function uniqueName(f, name) { const dot = name.lastIndexOf("."); const b = dot > 0 ? name.slice(0, dot) : name, e = dot > 0 ? name.slice(dot) : ""; let i = 2; while (child(f, `${b} ${i}${e}`)) i++; return `${b} ${i}${e}`; }
+function hs(b) { if (b < 1000) return b + "B"; const u = ["K", "M", "G", "T"]; let v = b / 1000, i = 0; while (v >= 1000 && i < 3) { v /= 1000; i++; } return (v < 10 ? v.toFixed(1) : Math.round(v)) + u[i]; }
+const dfmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+const fmtDate = d => dfmt.format(d).replace(",", "");
+const freeOf = root => root === "mac" ? MAC_FREE : Math.max(0, ROOTS[root].cap - ROOTS[root].base - sizeOf(ROOTS[root].node));
+const locLabel = (root, path) => root === "mac" ? "~/" + path.join("/") : `${ROOTS[root].label}/${path.join("/")}`;
+function eta(s) { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${pad(s % 60)}`; }
+
+/* ---------------- state ---------------- */
+const mk = (root, path) => ({ root, path, cur: 0, marks: new Set(), q: "", fresh: new Set() });
+const st = { panes: [mk("mac", ["Downloads"]), mk("pixel", ["DCIM", "Camera"])], active: 1, hidden: false, jobs: [], paused: false, overlay: null, imported: new Set(),
+  cond: { pixel: "gone", tab: "ok" }, link: { pixel: null, tab: "usb" },
+  usb: { pixel: "none", tab: "ok" }, wifi: { pixel: "off", tab: "off" }, paired: {}, same: {}, blocked: {}, failNext: false, exited: false };
+
+/* ---------------- phone conditions ---------------- */
+/* The phone can share only photos and videos. It applies to Wi-Fi; by cable the Mac sees everything.
+   Files can then be viewed and copied to the Mac, but nothing on the phone can change. */
+st.only = {};
+const mediaOnly = dev => !!dev && st.link[dev] === "wifi" && !!st.only[dev];
+const onlyAt = root => mediaOnly(devOf(root));
+const isMedia = n => ["photo", "video"].includes(typeOf(n));
+const showable = n => n.type === "folder" ? n.children.some(showable) : isMedia(n);
+const allMedia = n => n.type === "folder" ? n.children.every(allMedia) : isMedia(n);
+/* A folder as the Mac gets it: without the files the phone keeps back. */
+const shared = (root, n) => !onlyAt(root) || n.type === "file" ? n : { ...n, children: n.children.filter(showable).map(c => shared(root, c)) };
+function guardWrite(root) {
+  if (!guard(root)) return false;
+  if (onlyAt(root)) msg(`${NAMES[devOf(root)]} shares only photos and videos, can’t change it: press a`, "err");
+  return !onlyAt(root);
+}
+function shareChanged(dev) {
+  Object.keys(ROOTS).filter(r => devOf(r) === dev).forEach(r => { delete scans[r]; });
+  if (devOf(sg.root) === dev) { sg.type = null; sg.cur = 0; sg.marks.clear(); }
+  st.panes.forEach(p => { if (devOf(p.root) === dev) p.marks.clear(); });
+  st.jobs.forEach(j => { if (j.status === "checking" && blockOf(j)) j.status = "running"; });
+}
+function setOnly(dev, on) {
+  st.only[dev] = on;
+  shareChanged(dev);
+  const n = st.jobs.filter(j => live(j) && blockOf(j) === "unshared").length;
+  if (on) msg(`${NAMES[dev]} now shares only photos and videos${n ? `: ${plural(n, "transfer")} waiting` : ""}`, n ? "err" : "");
+  else msg(`✓ ${NAMES[dev]} now shares all files`, "ok");
+  refresh();
+}
+function shareScreen(dev = [devOf(P().root), ...Object.keys(NAMES)].find(mediaOnly)) {
+  if (!dev) { msg("nothing is hidden: no connected phone is limited to photos and videos"); return; }
+  const draw = () => {
+    $("#tDialog").innerHTML = mediaOnly(dev) ? `<h2 id="tDlgTitle">${NAMES[dev]} shares only photos and videos</h2>
+      <p>You can view them and copy them to this Mac, but not change anything on the phone. This was chosen on the phone. To see all files:</p>
+      <ol><li>Open Freight Commander on the phone and go to Settings.</li><li>Tap “What your Macs can see”, then “Open settings”.</li><li>Turn on “Allow access to manage all files”.</li></ol>
+      <p>The list updates by itself. With a cable, you see all files right away.</p>${keyBtns([["Escape", "Close"]])}`
+      : `<h2 id="tDlgTitle" class="good">✓ ${st.cond[dev] === "ok" ? `You now see all files on ${NAMES[dev]}` : `${NAMES[dev]}: ${WORD[st.cond[dev]]}`}</h2>${keyBtns([["Escape", "Close"]])}`;
+  };
+  openOverlay("share", "", e => {
+    if (e.key === "Tab" || ((e.key === "Enter" || e.key === " ") && e.target && e.target.dataset && e.target.dataset.k)) return false;
+    if (["Escape", "Enter", "a", "q"].includes(e.key)) { closeOverlay(); render(); }
+    return true;
+  });
+  st.overlay.draw = draw;
+  draw();
+}
+const NAMES = { pixel: "Pixel 9 Pro", tab: "Galaxy Tab S10 FE" };
+const devOf = root => root === "mac" ? null : root === "tabsd" ? "tab" : root;
+const condOf = root => { const d = devOf(root); return d ? st.cond[d] : "ok"; };
+const WORD = { locked: "locked", gone: "not connected", away: "not connected", lost: "reconnecting", held: "held by macOS", busy: "in use" };
+const LINK = { usb: "USB", wifi: "Wi-Fi" };
+const MAC = "Studio Mac", ADDRESS = "192.168.1.24";
+const ended = j => ["done", "failed", "canceled"].includes(j.status);
+const live = j => !ended(j);
+const HALT = { gone: "interrupted", away: "interrupted", lost: "reconnecting", locked: "locked", held: "waiting", busy: "waiting" };
+function blockOf(j) { for (const r of [j.srcRoot, j.dstRoot]) { const c = condOf(r); if (c !== "ok") return HALT[c]; }
+  const only = [j.srcRoot, j.dstRoot].some(onlyAt);
+  return only && (onlyAt(j.dstRoot) || j.mode === "move" || !allMedia(j.node)) ? "unshared" : null; }
+function guard(...roots) {
+  for (const r of roots) {
+    const c = condOf(r), n = NAMES[devOf(r)];
+    if (c === "ok") continue;
+    msg({ locked: `${n} is locked: unlock it to continue`, gone: `${n} is not connected`, away: `${n} is not connected: open Freight Commander on it and tap ${MAC}`, lost: `reconnecting to ${n} over Wi-Fi`, held: `macOS is using ${n}: press x in its pane to release it`, busy: `${n} is in use by Freight Commander for Mac` }[c], "err");
+    return false;
+  }
+  return true;
+}
+
+function entries(p) {
+  if (condOf(p.root) !== "ok") return [];
+  const f = getNode(p.root, p.path);
+  let list = f ? f.children.filter(c => (st.hidden || !c.name.startsWith(".")) && (!onlyAt(p.root) || showable(c))) : [];
+  if (p.q) list = list.filter(c => c.name.toLowerCase().includes(p.q.toLowerCase()));
+  list.sort((a, b) => (a.type !== b.type ? (a.type === "folder" ? -1 : 1) : a.name.localeCompare(b.name, "en", { numeric: true })));
+  return p.path.length ? [{ up: true, name: "..", type: "folder" }, ...list] : list;
+}
+
+/* ---------------- rendering ---------------- */
+function renderTop() {
+  const none = Object.values(st.cond).every(c => c === "gone" || c === "away");
+  const devs = none ? `<span class="t-dev off"><i>○</i> no phone connected</span>` : Object.keys(NAMES).map(d => { const c = st.cond[d]; return `<span class="t-dev${c === "ok" ? "" : " off"}"><i>${c === "ok" ? "●" : "○"}</i> ${NAMES[d]} ${c === "ok" ? `<small>${LINK[st.link[d]]}${mediaOnly(d) ? ", photos only" : ""}</small>` : WORD[c]}</span>`; }).join("");
+  $("#tTop").innerHTML = `<span class="t-brand">freight 1.1</span>${devs}<span class="t-help"><b>?</b> help</span>`;
+}
+function stateHtml(root) {
+  const n = NAMES[devOf(root)], c = condOf(root);
+  const waiting = st.jobs.filter(j => live(j) && blockOf(j)).length;
+  const keep = waiting ? `<p>${waiting} transfer${waiting > 1 ? "s are" : " is"} waiting and will continue by ${waiting > 1 ? "themselves" : "itself"}.</p>` : "";
+  return `<div class="t-state" role="status">` + {
+    locked: `<p class="hd">Unlock ${n} to continue</p><p>The phone is connected but locked.</p>${keep}`,
+    gone: `<p class="hd">${n} is not connected</p><ol><li>Connect the phone with a USB cable.</li><li>Unlock it.</li><li>Choose “File transfer” in its USB notification.</li></ol>${keep}<p><kbd>w</kbd> use Wi-Fi instead of a cable</p><p>This pane opens by itself when the phone is ready.</p>`,
+    away: st.blocked[devOf(root)]
+      ? `<p class="hd">This network keeps devices apart</p><p>${n} found this Mac but couldn’t reach it. Guest, hotel and some office networks do this on purpose.</p><ol><li>Use a cable. It always works.</li><li>Or connect both to another Wi-Fi network.</li><li>If you use a VPN or a firewall, check that Freight Commander is allowed.</li></ol>${keep}`
+      : `<p class="hd">${n} isn’t connected</p><p>Your Mac can’t wake the phone, so start there:</p><ol><li>Open Freight Commander on ${n}.</li><li>Tap “${MAC}”.</li></ol><p>Or connect the USB cable.</p>${keep}<p><kbd>w</kbd> Wi-Fi phones</p>`,
+    lost: `<p class="hd">Reconnecting to ${n}…</p><p>The Wi-Fi connection dropped. Unfinished copies carry on from where they stopped. A cable works too.</p>${keep}`,
+    held: `<p class="hd">macOS is using ${n}</p><p>Held by ptpcamerad, the service behind Photos and Image Capture.</p><p><kbd>x</kbd> release the phone and connect</p><p>If that doesn’t help, quit Photos and Image Capture, then reconnect the cable.</p>${keep}`,
+    busy: `<p class="hd">Freight Commander for Mac is using ${n}</p><p>Only one app can use a phone at a time. Quit the Mac app, or eject the phone there.</p><p><kbd>Enter</kbd> try again</p>${keep}`
+  }[c] + `<p><kbd>d</kbd> choose another location</p></div>`;
+}
+function renderPane(i) {
+  const p = st.panes[i], el = $("#pane-" + i), list = entries(p);
+  if (condOf(p.root) !== "ok") {
+    el.classList.toggle("active", st.active === i);
+    el.innerHTML = `<span class="t-ptitle od-truncate">${esc(locLabel(p.root, p.path))}</span><div></div>${stateHtml(p.root)}<div class="t-pfoot">${WORD[condOf(p.root)]}</div>`;
+    return;
+  }
+  p.cur = Math.max(0, Math.min(p.cur, list.length - 1));
+  el.classList.toggle("active", st.active === i);
+  const title = locLabel(p.root, p.path) + (p.q ? `  [/${p.q}]` : "");
+  const marked = [...p.marks];
+  const f = getNode(p.root, p.path);
+  const markedSize = marked.reduce((a, n) => { const c = f && child(f, n); return a + (c ? sizeOf(shared(p.root, c)) : 0); }, 0);
+  const count = list.filter(e => !e.up).length;
+  const prev = el.querySelector(".t-rows");
+  const keep = prev ? prev.scrollTop : 0;
+  el.innerHTML = `<span class="t-ptitle od-truncate">${esc(title)}</span>
+    <div><div class="t-cols"><span></span><span>Name</span><span>Size</span><span>Modified</span></div>${onlyAt(p.root) ? `<button type="button" class="t-only" data-share="${devOf(p.root)}">photos and videos only · <b>a</b> all files</button>` : ""}</div>
+    <div class="t-rows" role="listbox" aria-label="${esc(title)}">${list.length ? list.map((e, idx) => {
+      const cls = ["t-row", e.type === "folder" ? "dir" : "", e.name.startsWith(".") && !e.up ? "hid" : "", p.marks.has(e.name) ? "marked" : "", idx === p.cur ? "cur" : "", e.id && p.fresh.has(e.id) ? "new" : ""].join(" ");
+      const size = e.up ? "UP" : e.type === "folder" ? "DIR" : hs(e.size);
+      return `<div class="${cls}" role="option" aria-selected="${idx === p.cur}" data-idx="${idx}"><span class="mk">${p.marks.has(e.name) ? "*" : ""}</span><span class="nm">${esc(e.name)}${e.type === "folder" && !e.up ? "/" : ""}</span><span class="sz">${size}</span><span class="dt">${e.up ? "" : esc(fmtDate(e.mtime))}</span></div>`;
+    }).join("") : `<div class="t-empty">${p.q ? `no matches for "${esc(p.q)}" — Esc clears the filter` : onlyAt(p.root) ? "" : "(empty folder)"}</div>`}${!count && !p.q && onlyAt(p.root) ? `<div class="t-empty">No photos or videos here. The phone may keep other files in this folder.</div>` : ""}</div>
+    <div class="t-pfoot">${count} items${marked.length ? ` · ${marked.length} marked (${hs(markedSize)})` : ""} · ${hs(freeOf(p.root))} free</div>`;
+  const rows = el.querySelector(".t-rows");
+  rows.scrollTop = keep;
+  const cur = rows.querySelector(".cur");
+  if (cur) {
+    const r = cur.offsetTop, h = cur.offsetHeight;
+    if (r < rows.scrollTop) rows.scrollTop = r;
+    else if (r + h > rows.scrollTop + rows.clientHeight) rows.scrollTop = r + h - rows.clientHeight;
+  }
+}
+const GLYPH = { queued: "·", running: "›", checking: "›", interrupted: "‖", reconnecting: "‖", locked: "‖", waiting: "‖", unshared: "‖", failed: "!", done: "✓", canceled: "-" };
+const pctOf = j => Math.floor((j.size ? j.done / j.size : 1) * 100);
+function statusText(j) {
+  if (st.paused && live(j) && !blockOf(j)) return "paused";
+  return { queued: "queued", running: `copying ${pctOf(j)}%`, checking: "checking the copy", interrupted: "phone not connected", reconnecting: "reconnecting", locked: "phone locked", waiting: "waiting for phone", unshared: "phone doesn’t share it", failed: "failed, original kept", done: j.mode === "move" ? "moved" : "copied", canceled: "cancelled" }[j.status];
+}
+function renderQueue() {
+  const act = st.jobs.filter(live), bad = st.jobs.filter(j => j.status === "failed").length;
+  const q = $("#tQueue");
+  const parts = [];
+  if (act.length) parts.push(`${act.length} active${st.paused ? ", paused (p to resume)" : ""}`);
+  if (bad) parts.push(`${bad} failed`);
+  let h = `<span class="t-ptitle">Transfers${parts.length ? ": " + parts.join(" · ") : ""}</span>`;
+  if (!act.length) h += `<div class="t-idle">${bad ? `! ${bad} failed: press t to see why and retry` : "idle: mark files with Space, then c or F5 to copy to the other pane"}</div>`;
+  else {
+    const now = act.find(j => j.status === "running" || j.status === "checking");
+    const rows = now ? [now, ...act.filter(j => j !== now)] : act;
+    const max = st.small ? 1 : 3;
+    h += rows.slice(0, max).map(j => {
+      const n = 24, fill = Math.round((j.size ? j.done / j.size : 1) * n), halt = blockOf(j);
+      const spd = halt ? { interrupted: "no phone", reconnecting: "no Wi-Fi", locked: "locked", waiting: "waiting", unshared: "not shared" }[halt] : st.paused ? "paused" : j.status === "running" ? hs(Math.round(j.speed || 0)) + "/s" : j.status;
+      return `<div class="t-job${st.paused ? " paused" : ""}${halt ? " stop" : ""}"><span>${esc(j.name)} → ${esc(j.destLabel)}</span><span class="bar" aria-hidden="true">${"█".repeat(fill)}<em>${"░".repeat(n - fill)}</em></span><span class="pct">${pctOf(j)}%</span><span class="spd">${spd}</span><span class="eta">${j.status === "running" && !st.paused && j.speed ? eta((j.size - j.done) / j.speed) : ""}</span></div>`;
+    }).join("");
+    if (act.length > max && !st.small) h += `<div class="t-idle">+${act.length - max} more: press t to see all</div>`;
+  }
+  q.innerHTML = h;
+}
+const KEYS = [["F1", "Help", "help"], ["F3", "Info", "info"], ["F5", "Copy", "copy"], ["F6", "Move", "move"], ["F7", "Mkdir", "mkdir"], ["F8", "Delete", "delete"], ["r", "Rename", "rename"], ["/", "Filter", "filter"], ["i", "Import", "import"], ["t", "Transfers", "queue"], ["d", "Devices", "drives"], ["s", "Storage", "storage"], ["w", "Wi-Fi", "wifi"], ["F10", "Quit", "quit"]];
+function renderKeys() { $("#tKeys").innerHTML = KEYS.map(([k, l, a]) => `<button type="button" class="t-key${["help", "info", "rename", "filter", "drives", "wifi", "storage"].includes(a) ? " opt" : ""}" data-act="${a}"><b>${k}</b><span>${l}</span></button>`).join(""); }
+function msg(text, kind = "") { const m = $("#tMsg"); m.textContent = kind === "err" ? "! " + text : text; m.className = "t-msg " + kind; }
+function render() { renderPane(0); renderPane(1); renderQueue(); st.panes.forEach(p => p.fresh.clear()); }
+
+/* ---------------- navigation ---------------- */
+const P = () => st.panes[st.active];
+const curEntry = () => entries(P())[P().cur];
+function enter(i, path, selectName) {
+  const p = st.panes[i];
+  p.path = path; p.marks.clear(); p.q = ""; p.cur = 0;
+  if (selectName) { const idx = entries(p).findIndex(e => e.name === selectName); if (idx >= 0) p.cur = idx; }
+  render();
+}
+function openCur() {
+  const e = curEntry(), p = P();
+  if (condOf(p.root) === "busy") { retryPhone(); return; }
+  if (!e) return;
+  if (e.up) { const from = p.path[p.path.length - 1]; enter(st.active, p.path.slice(0, -1), from); }
+  else if (e.type === "folder") enter(st.active, [...p.path, e.name]);
+  else showInfo(e);
+}
+function up() { const p = P(); if (!p.path.length || condOf(p.root) !== "ok") return; const from = p.path[p.path.length - 1]; enter(st.active, p.path.slice(0, -1), from); }
+function move(delta) { const p = P(), n = entries(p).length; p.cur = Math.max(0, Math.min(n - 1, p.cur + delta)); renderPane(st.active); }
+function pageSize() { const rows = $("#pane-" + st.active + " .t-rows"), row = rows && rows.querySelector(".t-row"); return row ? Math.max(1, Math.floor(rows.clientHeight / row.offsetHeight) - 1) : 10; }
+function toggleMark() { const e = curEntry(), p = P(); if (!guard(p.root)) return; if (!e || e.up) { move(1); return; } p.marks.has(e.name) ? p.marks.delete(e.name) : p.marks.add(e.name); p.cur++; renderPane(st.active); }
+function markAll() { const p = P(); const all = entries(p).filter(e => !e.up).map(e => e.name); if (p.marks.size === all.length) p.marks.clear(); else p.marks = new Set(all); renderPane(st.active); }
+function targets() { const p = P(); if (condOf(p.root) !== "ok") return []; if (p.marks.size) return [...p.marks]; const e = curEntry(); return e && !e.up ? [e.name] : []; }
+function switchPane() { st.active = 1 - st.active; render(); }
+
+/* ---------------- transfers ---------------- */
+let batchSeq = 0;
+const newBatch = (verb, destLabel) => ({ id: ++batchSeq, total: 0, done: 0, failed: 0, canceled: 0, verb, destLabel });
+const pending = root => st.jobs.filter(j => live(j) && j.dstRoot === root).reduce((a, j) => a + j.size, 0);
+const plural = (n, w = "item") => `${n} ${w}${n === 1 ? "" : "s"}`;
+async function transfer(mode) {
+  const src = P(), dst = st.panes[1 - st.active];
+  if (!guard(src.root, dst.root)) return;
+  if (onlyAt(dst.root) ? !guardWrite(dst.root) : mode === "move" && !guardWrite(src.root)) return;
+  const names = targets();
+  if (!names.length) { msg("nothing selected: move to a file or mark files with Space", "err"); return; }
+  const sf = getNode(src.root, src.path), df = getNode(dst.root, dst.path);
+  if (sf === df) { msg("both panes show the same folder: open another folder in the other pane", "err"); return; }
+  if (names.some(n => contains(child(sf, n), df))) { msg("a folder can't be copied into itself", "err"); return; }
+  const need = names.reduce((a, n) => a + sizeOf(shared(src.root, child(sf, n))), 0), free = freeOf(dst.root) - pending(dst.root);
+  if (need > free) { msg(`not enough space on ${ROOTS[dst.root].dev || "this Mac"}: need ${hs(need)}, ${hs(Math.max(0, free))} left after waiting transfers`, "err"); return; }
+  const destLabel = locLabel(dst.root, dst.path), batch = newBatch(mode === "move" ? "moved" : "copied", destLabel), staged = [];
+  let all = null;
+  for (const n of names) {
+    const node = shared(src.root, child(sf, n));
+    let name = n, replace = false;
+    if (child(df, n)) {
+      const choice = all || await askConflict(n, destLabel);
+      if (choice.c === "x") { msg("cancelled: nothing was copied"); return; }
+      if (choice.all) all = choice;
+      if (choice.c === "s") continue;
+      if (choice.c === "r") replace = true;
+      if (choice.c === "k") name = uniqueName(df, n);
+    }
+    staged.push({ name, node, srcParent: sf, destFolder: df, destLabel, srcRoot: src.root, dstRoot: dst.root, mode, replace, size: sizeOf(node), done: 0, speed: 0, status: "queued", batch });
+  }
+  batch.total = staged.length;
+  st.jobs.push(...staged);
+  src.marks.clear();
+  msg(batch.total ? `added ${plural(batch.total)} → ${destLabel}` : "nothing to copy");
+  render();
+}
+function settle(b) {
+  if (b.done + b.failed + b.canceled < b.total) return;
+  if (b.failed) msg(`${b.done} of ${b.total} ${b.verb}, ${b.failed} failed: press t to see why and retry`, "err");
+  else if (b.done) msg(`✓ ${b.verb} ${plural(b.done)}${b.canceled ? `, ${b.canceled} cancelled` : ""} → ${b.destLabel}`, "ok");
+  else msg("cancelled: the originals are untouched");
+}
+function completeJob(j) {
+  let dest = j.destFolder;
+  if (j.sub) { let f = child(dest, j.sub); if (!f) { f = D(j.sub, [], new Date()); dest.children.push(f); } dest = f; }
+  const old = child(dest, j.name);
+  if (old && j.replace) dest.children.splice(dest.children.indexOf(old), 1);
+  const c = clone(j.node, old && !j.replace ? uniqueName(dest, j.name) : j.name);
+  dest.children.push(c);
+  st.panes.forEach(p => { if (getNode(p.root, p.path) === dest) p.fresh.add(c.id); });
+  if (j.mode === "move") { const i = j.srcParent.children.indexOf(j.node); if (i >= 0) j.srcParent.children.splice(i, 1); }
+  if (j.importKey) st.imported.add(j.importKey);
+  j.status = "done";
+  j.batch.done++;
+  settle(j.batch);
+}
+function failJob(j) { st.failNext = false; $("#sFail").setAttribute("aria-pressed", "false"); j.status = "failed"; j.error = "the phone stopped answering"; j.batch.failed++; settle(j.batch); }
+function retryJob(j) {
+  if (j.status !== "failed" && j.status !== "canceled") return;
+  j.batch[j.status]--;
+  j.status = "queued"; j.done = 0; j.error = "";
+  msg(`trying ${j.name} again`);
+}
+function cancelJob(j) { if (!live(j)) return; j.status = "canceled"; j.batch.canceled++; settle(j.batch); }
+function nextJob() {
+  let cur = null;
+  for (const j of st.jobs) {
+    if (!live(j)) continue;
+    const b = blockOf(j);
+    if (b) j.status = b;
+    else if (!cur) { cur = j; if (j.status !== "checking") j.status = "running"; }
+    else j.status = "queued";
+  }
+  return cur;
+}
+let last = performance.now();
+function tick() {
+  const now = performance.now();
+  let budget = Math.min(0.5, (now - last) / 1000), changed = false;
+  last = now;
+  if (st.exited || !st.jobs.some(live)) return;
+  let job = nextJob();
+  while (job && budget > 0 && !st.paused) {
+    if (job.status === "checking") {
+      const d = Math.min(budget, job.check);
+      job.check -= d; budget -= d;
+      if (job.check > 0.001) break;
+      completeJob(job);
+    } else {
+      const wifi = [job.srcRoot, job.dstRoot].some(r => st.link[devOf(r)] === "wifi");
+      const speed = (wifi ? 24e6 : job.dstRoot === "mac" ? 42e6 : 28e6) * (0.92 + Math.random() * 0.16);
+      const goal = st.failNext ? job.size * 0.4 : job.size, need = Math.max(0, goal - job.done) / speed;
+      job.speed = speed;
+      if (need > budget) { job.done += speed * budget; break; }
+      budget -= need;
+      job.done = Math.max(job.done, goal);
+      if (!st.failNext) { job.status = "checking"; job.check = Math.min(0.8, 0.1 + job.size / 2e9); continue; }
+      failJob(job);
+    }
+    changed = true;
+    job = nextJob();
+  }
+  if (changed) render(); else renderQueue();
+  if (st.overlay && st.overlay.kind === "queue") st.overlay.draw();
+}
+/* A phone can have a cable, Wi-Fi or both. The cable wins while it works; the phone is listed once. */
+function resolve(dev) {
+  const u = st.usb[dev], w = st.wifi[dev];
+  if (u === "ok") return ["ok", "usb"];
+  if (w === "on") return ["ok", "wifi"];
+  if (u !== "none") return [u, null];
+  if (w === "lost") return ["lost", null];
+  return [st.paired[dev] ? "away" : "gone", null];
+}
+function sync(dev) {
+  const was = st.cond[dev], from = st.link[dev], [c, link] = resolve(dev), n = NAMES[dev], before = mediaOnly(dev);
+  st.cond[dev] = c; st.link[dev] = link;
+  const only = mediaOnly(dev), tail = only ? ", photos and videos only" : "";
+  if (before !== only) shareChanged(dev);
+  if (st.wifi[dev] === "on") st.blocked[dev] = false;
+  if (was !== c || from !== link) {
+    const mine = st.jobs.filter(j => live(j) && (devOf(j.srcRoot) === dev || devOf(j.dstRoot) === dev));
+    if (c !== "ok") mine.forEach(j => {
+      // Over Wi-Fi a copy resumes where it stopped. By cable, a copy to the phone starts again.
+      if ((from === "usb" || ["locked", "held", "busy"].includes(was)) && (c === "gone" || c === "away") && devOf(j.dstRoot) === dev) j.done = 0;
+      if (j.status === "checking") j.status = "running";
+    });
+    if (was === "ok" && c === "ok") msg(link === "usb" ? `${n} now uses the cable` : st.usb[dev] === "none" ? `cable unplugged: ${n} continues over Wi-Fi${tail}` : `${n} continues over Wi-Fi${tail}`, "ok");
+    else if (c === "ok") msg(`${n} is ready ${link === "usb" ? "by cable" : "over Wi-Fi" + tail}${mine.length ? `: continuing ${plural(mine.length, "transfer")}` : ""}`, "ok");
+    else msg(`${n}: ${WORD[c]}${mine.length ? `, ${plural(mine.length, "transfer")} waiting` : ""}`, "err");
+  }
+  refresh();
+}
+function refresh() {
+  nextJob(); renderTop(); render(); renderSim();
+  if (st.overlay && st.overlay.draw) st.overlay.draw();
+}
+function retryPhone() {
+  const p = P(), dev = devOf(p.root), c = condOf(p.root);
+  if (c !== "held" && c !== "busy") return;
+  st.usb[dev] = "ok";
+  if (dev === "pixel") $("#sCond").value = "ok";
+  sync(dev);
+}
+
+/* ---------------- Wi-Fi: pairing and paired phones ---------------- */
+const QR = "M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM10 0h1v1h-1zM13 0h1v1h-1zM15 0h1v1h-1zM16 0h1v1h-1zM20 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM25 0h1v1h-1zM26 0h1v1h-1zM27 0h1v1h-1zM28 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM14 1h1v1h-1zM15 1h1v1h-1zM17 1h1v1h-1zM19 1h1v1h-1zM20 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM8 2h1v1h-1zM10 2h1v1h-1zM12 2h1v1h-1zM16 2h1v1h-1zM17 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM25 2h1v1h-1zM26 2h1v1h-1zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM9 3h1v1h-1zM12 3h1v1h-1zM15 3h1v1h-1zM17 3h1v1h-1zM19 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM15 4h1v1h-1zM19 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM10 5h1v1h-1zM11 5h1v1h-1zM13 5h1v1h-1zM15 5h1v1h-1zM16 5h1v1h-1zM19 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM26 6h1v1h-1zM27 6h1v1h-1zM28 6h1v1h-1zM8 7h1v1h-1zM12 7h1v1h-1zM15 7h1v1h-1zM18 7h1v1h-1zM19 7h1v1h-1zM0 8h1v1h-1zM1 8h1v1h-1zM2 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1zM11 8h1v1h-1zM13 8h1v1h-1zM20 8h1v1h-1zM21 8h1v1h-1zM22 8h1v1h-1zM26 8h1v1h-1zM0 9h1v1h-1zM3 9h1v1h-1zM5 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM14 9h1v1h-1zM15 9h1v1h-1zM16 9h1v1h-1zM17 9h1v1h-1zM18 9h1v1h-1zM19 9h1v1h-1zM20 9h1v1h-1zM25 9h1v1h-1zM26 9h1v1h-1zM28 9h1v1h-1zM0 10h1v1h-1zM2 10h1v1h-1zM3 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM22 10h1v1h-1zM23 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM1 11h1v1h-1zM2 11h1v1h-1zM7 11h1v1h-1zM8 11h1v1h-1zM9 11h1v1h-1zM10 11h1v1h-1zM14 11h1v1h-1zM15 11h1v1h-1zM17 11h1v1h-1zM18 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM24 11h1v1h-1zM27 11h1v1h-1zM0 12h1v1h-1zM1 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM10 12h1v1h-1zM15 12h1v1h-1zM19 12h1v1h-1zM20 12h1v1h-1zM21 12h1v1h-1zM23 12h1v1h-1zM28 12h1v1h-1zM0 13h1v1h-1zM4 13h1v1h-1zM5 13h1v1h-1zM7 13h1v1h-1zM9 13h1v1h-1zM10 13h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM16 13h1v1h-1zM18 13h1v1h-1zM19 13h1v1h-1zM20 13h1v1h-1zM21 13h1v1h-1zM23 13h1v1h-1zM25 13h1v1h-1zM26 13h1v1h-1zM0 14h1v1h-1zM1 14h1v1h-1zM3 14h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM10 14h1v1h-1zM11 14h1v1h-1zM12 14h1v1h-1zM13 14h1v1h-1zM15 14h1v1h-1zM18 14h1v1h-1zM20 14h1v1h-1zM28 14h1v1h-1zM0 15h1v1h-1zM2 15h1v1h-1zM3 15h1v1h-1zM7 15h1v1h-1zM8 15h1v1h-1zM12 15h1v1h-1zM13 15h1v1h-1zM14 15h1v1h-1zM15 15h1v1h-1zM17 15h1v1h-1zM20 15h1v1h-1zM23 15h1v1h-1zM25 15h1v1h-1zM1 16h1v1h-1zM2 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM7 16h1v1h-1zM9 16h1v1h-1zM10 16h1v1h-1zM13 16h1v1h-1zM15 16h1v1h-1zM20 16h1v1h-1zM24 16h1v1h-1zM27 16h1v1h-1zM28 16h1v1h-1zM1 17h1v1h-1zM3 17h1v1h-1zM8 17h1v1h-1zM9 17h1v1h-1zM10 17h1v1h-1zM14 17h1v1h-1zM15 17h1v1h-1zM17 17h1v1h-1zM19 17h1v1h-1zM20 17h1v1h-1zM21 17h1v1h-1zM23 17h1v1h-1zM25 17h1v1h-1zM26 17h1v1h-1zM27 17h1v1h-1zM28 17h1v1h-1zM0 18h1v1h-1zM2 18h1v1h-1zM3 18h1v1h-1zM4 18h1v1h-1zM5 18h1v1h-1zM6 18h1v1h-1zM7 18h1v1h-1zM8 18h1v1h-1zM10 18h1v1h-1zM14 18h1v1h-1zM16 18h1v1h-1zM19 18h1v1h-1zM22 18h1v1h-1zM23 18h1v1h-1zM26 18h1v1h-1zM27 18h1v1h-1zM1 19h1v1h-1zM7 19h1v1h-1zM8 19h1v1h-1zM9 19h1v1h-1zM11 19h1v1h-1zM13 19h1v1h-1zM14 19h1v1h-1zM16 19h1v1h-1zM18 19h1v1h-1zM20 19h1v1h-1zM24 19h1v1h-1zM25 19h1v1h-1zM28 19h1v1h-1zM0 20h1v1h-1zM2 20h1v1h-1zM4 20h1v1h-1zM5 20h1v1h-1zM6 20h1v1h-1zM7 20h1v1h-1zM8 20h1v1h-1zM13 20h1v1h-1zM15 20h1v1h-1zM17 20h1v1h-1zM19 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM25 20h1v1h-1zM8 21h1v1h-1zM11 21h1v1h-1zM13 21h1v1h-1zM15 21h1v1h-1zM16 21h1v1h-1zM17 21h1v1h-1zM18 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM27 21h1v1h-1zM28 21h1v1h-1zM0 22h1v1h-1zM1 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM8 22h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM12 22h1v1h-1zM13 22h1v1h-1zM15 22h1v1h-1zM16 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM24 22h1v1h-1zM25 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM13 23h1v1h-1zM14 23h1v1h-1zM17 23h1v1h-1zM19 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM25 23h1v1h-1zM27 23h1v1h-1zM0 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM6 24h1v1h-1zM8 24h1v1h-1zM10 24h1v1h-1zM11 24h1v1h-1zM13 24h1v1h-1zM14 24h1v1h-1zM17 24h1v1h-1zM19 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM26 24h1v1h-1zM27 24h1v1h-1zM28 24h1v1h-1zM0 25h1v1h-1zM2 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM6 25h1v1h-1zM10 25h1v1h-1zM13 25h1v1h-1zM17 25h1v1h-1zM20 25h1v1h-1zM21 25h1v1h-1zM24 25h1v1h-1zM25 25h1v1h-1zM27 25h1v1h-1zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM8 26h1v1h-1zM14 26h1v1h-1zM16 26h1v1h-1zM17 26h1v1h-1zM18 26h1v1h-1zM19 26h1v1h-1zM20 26h1v1h-1zM21 26h1v1h-1zM22 26h1v1h-1zM23 26h1v1h-1zM24 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM8 27h1v1h-1zM9 27h1v1h-1zM10 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM13 27h1v1h-1zM14 27h1v1h-1zM16 27h1v1h-1zM22 27h1v1h-1zM23 27h1v1h-1zM24 27h1v1h-1zM25 27h1v1h-1zM27 27h1v1h-1zM28 27h1v1h-1zM0 28h1v1h-1zM1 28h1v1h-1zM2 28h1v1h-1zM3 28h1v1h-1zM4 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM9 28h1v1h-1zM11 28h1v1h-1zM13 28h1v1h-1zM15 28h1v1h-1zM16 28h1v1h-1zM17 28h1v1h-1zM19 28h1v1h-1zM20 28h1v1h-1zM23 28h1v1h-1zM24 28h1v1h-1zM28 28h1v1h-1z";
+const qrSvg = `<svg viewBox="-4 -4 37 38" role="img" aria-label="Pairing code for this Mac" shape-rendering="crispEdges"><rect x="-4" y="-4" width="37" height="38" fill="#fff"/><path d="${QR}" fill="#000"/></svg>`;
+const PAIR_SECONDS = 120;
+const pair = { step: "code", dev: "pixel", left: 0, digits: "", timer: 0 };
+const keyBtns = list => `<div class="t-acts">${list.map(([k, l]) => `<button type="button" class="t-key" data-k="${k}"><b>${k === "Escape" ? "Esc" : k}</b><span>${l}</span></button>`).join("")}</div>`;
+const pairing = step => !!st.overlay && st.overlay.kind === "pair" && (!step || pair.step === step);
+
+function openPair() {
+  pair.dev = Object.keys(NAMES).find(d => !st.paired[d]) || "pixel";
+  openOverlay("pair", "", pairKey);
+  st.overlay.draw = drawPair;
+  pairGo("code");
+}
+function pairGo(step) {
+  clearTimeout(pair.timer);
+  pair.step = step;
+  if (step === "code") pair.left = PAIR_SECONDS;
+  if (step === "digits") pair.digits = String(Math.floor(100000 + Math.random() * 900000));
+  if (step === "connecting") pair.timer = setTimeout(() => {
+    if (!pairing("connecting")) return;
+    st.paired[pair.dev] = true;
+    st.wifi[pair.dev] = "on";
+    pair.step = "done";
+    sync(pair.dev);
+    msg(`✓ ${NAMES[pair.dev]} was added`, "ok");
+  }, 900);
+  drawPair(); renderSim();
+}
+function drawPair() {
+  const n = NAMES[pair.dev], s = pair.step, code = s === "code" || s === "expired";
+  const head = { code: "Connect without a cable", expired: "This code has expired", address: "Type this address on your phone", digits: "Does your phone show the same number?", ask: `Allow “${n}” to connect to this Mac?`, connecting: "Connect without a cable", done: `✓ ${n} is connected`, blocked: "This network keeps devices apart" }[s];
+  const body = {
+    address: `<p class="t-box t-big">${ADDRESS}</p><p>In Freight Commander for Android, tap Scan a Mac, then Can’t scan?</p><p class="dim">Waiting for your phone…</p>`,
+    digits: `<p class="t-box t-big">${pair.digits.slice(0, 3)} ${pair.digits.slice(3)}</p><p>If the numbers are different, another device may be trying to connect.</p>`,
+    ask: `<p>Freight Commander will remember the phone. You can remove it anytime: press <kbd>w</kbd> in the main screen.</p><p>Allow? [y/N]</p>`,
+    connecting: `<p>Connecting to ${n}…</p>`,
+    done: `<p>${st.link[pair.dev] === "usb" ? "It uses the cable while it’s plugged in, and Wi-Fi when it isn’t." : mediaOnly(pair.dev) ? "It shares only photos and videos. You can copy them, but not change anything on the phone." : "All commands and keys work the same over Wi-Fi."}</p><p>Next time, open Freight Commander on the phone and tap “${MAC}”.</p>`,
+    blocked: `<p>The phone found this Mac but couldn’t reach it. Guest, hotel and some office networks do this on purpose.</p><ol><li>Use a cable. It always works.</li><li>Or connect both to another Wi-Fi network.</li><li>If you use a VPN or a firewall, check that Freight Commander is allowed.</li></ol>`
+  }[s];
+  const keys = {
+    code: [["n", "New code"], ["c", "Can’t scan?"], ["Escape", "Close"]], expired: [["n", "New code"], ["Escape", "Close"]],
+    address: [["b", "Show code"], ["Escape", "Close"]], digits: [["y", "They match"], ["n", "They’re different"]],
+    ask: [["y", "Allow"], ["n", "Don’t allow"]], connecting: [["Escape", "Cancel"]],
+    done: [["Enter", "Show files"], ["Escape", "Close"]], blocked: [["r", "Try again"], ["Escape", "Close"]]
+  }[s];
+  $("#tDialog").innerHTML = `<h2 id="tDlgTitle"${s === "done" ? ' class="good"' : ""}>${head}</h2><div aria-live="polite">` + (code ? `<div class="t-pair">
+      <div class="t-qr${s === "expired" ? " off" : ""}">${qrSvg}${s === "expired" ? `<div class="over"><span>expired</span></div>` : ""}</div>
+      <div>${s === "expired" ? `<p>Codes work once and for 2 minutes. Press <kbd>n</kbd> for a new one.</p>` : `<ol><li>Get the free Freight Commander app on your phone.</li><li>Open it and tap Scan a Mac.</li><li>Point the camera at this code.</li></ol><p class="left" id="pairLeft" aria-live="off"></p>`}
+      <p class="dim">Your phone and this Mac need to be on the same Wi-Fi.</p></div></div>` : body) + `</div>${keyBtns(keys)}`;
+  drawLeft();
+  if (!$("#term").contains(document.activeElement) && document.activeElement === document.body) $("#term").focus();
+}
+function drawLeft() {
+  const el = $("#pairLeft");
+  if (!el) return;
+  el.textContent = `Expires in ${eta(pair.left)}`;
+  el.classList.toggle("soon", pair.left <= 20);
+}
+setInterval(() => {
+  if (!pairing("code")) return;
+  pair.left--;
+  if (pair.left <= 0) pairGo("expired"); else drawLeft();
+}, 1000);
+function pairKey(e) {
+  if (e.key === "Tab" || e.key === "Shift") return false;
+  if ((e.key === "Enter" || e.key === " ") && e.target && e.target.dataset && e.target.dataset.k) return false;
+  const s = pair.step, k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const refuse = () => { closeOverlay(); msg("the phone wasn’t connected"); };
+  if (s === "digits" || s === "ask") {
+    if (k === "y") pairGo("connecting");
+    else if (k === "n" || k === "Escape" || (k === "Enter" && s === "ask")) refuse();
+  } else if (k === "Escape") { clearTimeout(pair.timer); closeOverlay(); if (s === "connecting") msg("the phone wasn’t connected"); }
+  else if (s === "code" && k === "c") pairGo("address");
+  else if ((s === "code" || s === "expired") && k === "n") pairGo("code");
+  else if (s === "expired" && k === "Enter") pairGo("code");
+  else if (s === "address" && k === "b") pairGo("code");
+  else if (s === "blocked" && (k === "r" || k === "Enter")) pairGo("code");
+  else if (s === "done" && k === "Enter") { closeOverlay(); showFiles(pair.dev); }
+  return true;
+}
+function showFiles(dev) {
+  const i = st.panes.findIndex(p => devOf(p.root) === dev);
+  if (i >= 0) { st.active = i; render(); return; }
+  st.active = 1;
+  P().root = dev;
+  enter(1, []);
+}
+function wifiScreen(sel = 0) {
+  const list = () => Object.keys(NAMES).filter(d => st.paired[d]);
+  if (!list().length) { openPair(); return; }
+  const where = d => st.link[d] === "wifi" ? "connected over Wi-Fi" + (mediaOnly(d) ? ", photos only" : "") : st.link[d] === "usb" ? (st.wifi[d] === "on" ? "connected, using the cable" : "connected by cable only") : WORD[st.cond[d]];
+  const draw = () => {
+    const l = list();
+    sel = Math.max(0, Math.min(sel, l.length - 1));
+    const d = l[sel], ready = st.cond[d] === "ok";
+    $("#tDialog").innerHTML = `<h2 id="tDlgTitle">Wi-Fi phones</h2>
+      <ul class="t-drives" role="listbox" aria-label="Wi-Fi phones">${l.map((x, i) => `<li role="option" aria-selected="${i === sel}" class="${i === sel ? "cur" : ""}" data-wifi="${i}">${st.cond[x] === "ok" ? "●" : "○"} ${NAMES[x]}  <span class="dim">${where(x)}</span></li>`).join("")}</ul>
+      <p>${mediaOnly(d) ? "It shares only photos and videos. Press f to see how to show all files." : ready ? "All commands and keys work the same over Wi-Fi." : st.blocked[d] ? "This network keeps devices apart. Use a cable or another Wi-Fi network." : st.cond[d] === "lost" ? "The Wi-Fi connection dropped. Freight Commander reconnects by itself." : `To connect, open Freight Commander on ${NAMES[d]} and tap “${MAC}”.`}</p>
+      ${st.same[d] ? `<p>${st.same[d] === "yes" ? "Same phone as by cable: they share one import history." : "Not the phone you use by cable: the import histories are separate."}</p>` : ""}
+      <p class="dim">Freight Commander for Mac keeps its own list, so phones are added there separately.</p>
+      ${keyBtns([...(ready ? [["Enter", "Show files"]] : []), ...(mediaOnly(d) ? [["f", "All files"]] : []), ...(st.same[d] ? [["s", "Same phone?"]] : []), ["a", "Add a phone"], ["x", "Remove"], ["Escape", "Close"]])}`;
+  };
+  openOverlay("wifi", "", e => {
+    const l = list();
+    if (e.key === "Tab") return false;
+    if ((e.key === "Enter" || e.key === " ") && e.target && e.target.dataset && e.target.dataset.k) return false;
+    if (e.key === "Escape") { closeOverlay(); return true; }
+    if (e.key === "a") { openPair(); return true; }
+    if (e.key === "f" && mediaOnly(l[sel])) { shareScreen(l[sel]); return true; }
+    if (e.key === "s" && st.same[l[sel]]) { sameScreen(l[sel], () => wifiScreen(sel)); return true; }
+    if (e.key === "x") { unpair(l[sel], sel); return true; }
+    if (e.key === "Enter") { if (st.cond[l[sel]] === "ok") { closeOverlay(); showFiles(l[sel]); } return true; }
+    if (e.key === "ArrowDown") sel = (sel + 1) % l.length;
+    else if (e.key === "ArrowUp") sel = (sel - 1 + l.length) % l.length;
+    draw();
+    return true;
+  });
+  st.overlay.draw = draw;
+  st.overlay.pickWifi = i => { sel = i; draw(); };
+  draw();
+}
+function unpair(dev, sel) {
+  const n = NAMES[dev], busy = st.link[dev] === "wifi" ? st.jobs.filter(j => live(j) && (devOf(j.srcRoot) === dev || devOf(j.dstRoot) === dev)).length : 0;
+  openOverlay("confirm", `<h2 id="tDlgTitle">Remove ${n}?</h2>
+    <p>It can’t connect over Wi-Fi until you scan a new code. Files and import history stay as they are.</p>
+    ${busy ? `<p class="warn">! ${plural(busy, "transfer")} will wait until the phone is connected again.</p>` : ""}
+    ${keyBtns([["y", "Remove"], ["n", "Keep"]])}`, e => {
+    if (e.key === "Tab") return false;
+    if (e.key === "y" || e.key === "Y") {
+      closeOverlay();
+      delete st.paired[dev];
+      st.wifi[dev] = "off"; st.blocked[dev] = false;
+      sync(dev);
+      msg(`${n} was removed${busy ? `, ${plural(busy, "transfer")} waiting` : ""}`);
+    } else if (["n", "N", "Escape"].includes(e.key)) wifiScreen(sel);
+    else if (e.key === "Enter" || e.key === " ") return false;
+    return true;
+  });
+}
+
+/* ---------------- import ---------------- */
+const imp = { root: "pixel", dest: ["Pictures", "Freight Commander"], byDay: false, del: false };
+/* Over Wi-Fi a phone has a history of its own until the user says it is the one known by cable. */
+const ownHistory = root => st.link[root] === "wifi" && st.same[root] !== "yes";
+const askable = root => st.link[root] === "wifi" && !st.same[root];
+function sameScreen(dev, then) {
+  const answer = a => { if (a) st.same[dev] = a; else delete st.same[dev]; closeOverlay(); then(); };
+  openOverlay("confirm", `<h2 id="tDlgTitle">Is this the same phone?</h2>
+    <p>You’ve imported photos by cable from a ${NAMES[dev]}, last on Dec 14, 2026.</p>
+    <p>Android doesn’t let Freight Commander check over Wi-Fi. If it’s the same phone, the photos you already have won’t be offered again.</p>
+    <p class="dim">You can change your answer: press w in the main screen.</p>
+    ${keyBtns([["y", "Same phone"], ["n", "Different phone"], ["Escape", "Not sure"]])}`, e => {
+    if (e.key === "Tab" || e.key === "Enter" || e.key === " ") return false;
+    const k = e.key.toLowerCase();
+    if (k === "y") answer("yes"); else if (k === "n") answer("no"); else if (e.key === "Escape") answer("");
+    return true;
+  });
+}
+function newMedia(root) {
+  const cam = getNode(root, ["DCIM", "Camera"]), own = ownHistory(root);
+  return cam.children.filter(n => n.type === "file" && !(own ? st.imported.has(root + "~/" + n.name) : n.mtime <= LAST_IMPORT || st.imported.has(root + "/" + n.name) || (st.same[root] === "yes" && st.imported.has(root + "~/" + n.name))) && !st.jobs.some(j => live(j) && j.node === n));
+}
+function importScreen(fresh = true, asked = "") {
+  const ready = ["pixel", "tab"].filter(r => condOf(r) === "ok");
+  if (!ready.length) { msg("import: no phone is ready", "err"); return; }
+  if (!ready.includes(imp.root)) imp.root = ready[0];
+  if (fresh) imp.del = false;
+  if (askable(imp.root) && asked !== imp.root) { const r = imp.root; sameScreen(r, () => importScreen(fresh, r)); return; }
+  const draw = () => {
+    const list = newMedia(imp.root), vids = list.filter(n => n.name.endsWith(".mp4")).length, size = list.reduce((a, n) => a + n.size, 0);
+    $("#tDialog").innerHTML = `<h2 id="tDlgTitle">Import photos and videos</h2>
+<pre>From   ${NAMES[imp.root]}
+New    ${list.length ? `${plural(list.length - vids, "photo")}, ${plural(vids, "video")} (${hs(Math.round(size))})` : "nothing new since the last import"}${ownHistory(imp.root) && list.length ? "\n       can include photos you imported by cable" : ""}
+To     ~/${esc(imp.dest.join("/"))}</pre>
+<p><kbd>s</kbd> other phone · <kbd>o</kbd> change folder</p>
+<p><kbd>f</kbd> [${imp.byDay ? "x" : " "}] one folder per day${onlyAt(imp.root) ? "" : `<br><kbd>x</kbd> [${imp.del ? "x" : " "}] delete from the phone after import`}</p>
+${onlyAt(imp.root) ? `<p class="dim">The phone shares only photos and videos, so the originals stay on it.</p>` : ""}
+${imp.del ? `<p class="warn">! Each original is deleted only after its copy has been checked. Deleted files can't be recovered from the phone.</p>` : ""}
+<p class="dim">${list.length ? "Enter to import · " : ""}Esc to close</p>`;
+  };
+  openOverlay("import", "", e => {
+    if (e.key === "Escape") { closeOverlay(); return true; }
+    if (e.key === "Enter") { startImport(); return true; }
+    if (e.key === "f") imp.byDay = !imp.byDay;
+    else if (e.key === "x") imp.del = !imp.del && !onlyAt(imp.root);
+    else if (e.key === "s") { imp.root = ready[(ready.indexOf(imp.root) + 1) % ready.length]; imp.del = false; if (askable(imp.root)) { importScreen(false); return true; } }
+    else if (e.key === "o") {
+      closeOverlay();
+      const parts = v => v.trim().replace(/^~\/?/, "").split("/").filter(Boolean);
+      prompt("Import folder", "Folder on this Mac", "~/" + imp.dest.join("/"), v => getNode("mac", parts(v)) ? null : "that folder doesn't exist", v => { if (v != null) imp.dest = parts(v); importScreen(false, imp.root); });
+      return true;
+    } else return true;
+    draw();
+    return true;
+  });
+  draw();
+}
+function startImport() {
+  const root = imp.root;
+  if (onlyAt(root)) imp.del = false;
+  if (condOf(root) !== "ok") { closeOverlay(); guard(root); return; }
+  const list = newMedia(root), size = list.reduce((a, n) => a + n.size, 0);
+  if (!list.length) return;
+  closeOverlay();
+  const free = freeOf("mac") - pending("mac");
+  if (size > free) { msg(`not enough space on this Mac: need ${hs(Math.round(size))}, ${hs(Math.max(0, free))} left`, "err"); return; }
+  const dest = getNode("mac", imp.dest), destLabel = "~/" + imp.dest.join("/"), batch = newBatch("imported", destLabel);
+  batch.total = list.length;
+  list.forEach(n => {
+    const sub = imp.byDay ? `${n.mtime.getFullYear()}-${pad(n.mtime.getMonth() + 1)}-${pad(n.mtime.getDate())}` : "";
+    st.jobs.push({ name: n.name, node: n, srcParent: getNode(root, ["DCIM", "Camera"]), destFolder: dest, sub, destLabel: destLabel + (sub ? "/" + sub : ""), srcRoot: root, dstRoot: "mac", mode: imp.del ? "move" : "copy", replace: false, size: n.size, done: 0, speed: 0, status: "queued", batch, importKey: root + (ownHistory(root) ? "~/" : "/") + n.name });
+  });
+  msg(`importing ${plural(list.length)} (${hs(Math.round(size))}) → ${destLabel}`);
+  render();
+}
+
+/* ---------------- storage ----------------
+   What takes up space, by type. "Apps and system" can't be read over MTP:
+   it is the used space minus the files freight can see. */
+const TYPES = [["photo", "Photos", "█"], ["video", "Videos", "▓"], ["audio", "Music and audio", "▒"], ["doc", "Documents", "▚"], ["archive", "Archives and installers", "▞"], ["other", "Other files", "░"]];
+const EXT = { jpg: "photo", jpeg: "photo", heic: "photo", png: "photo", mp4: "video", mkv: "video", mov: "video", mp3: "audio", m4a: "audio", opus: "audio", flac: "audio", pdf: "doc", docx: "doc", txt: "doc", xlsx: "doc", zip: "archive", apk: "archive" };
+const typeOf = n => EXT[(n.name.split(".").pop() || "").toLowerCase()] || "other";
+const LIMITS = [100e6, 500e6, 1e9], OLD = day(365);
+const FILTERS = [["l", "large", "Large"], ["o", "old", "Old"], ["w", "download", "Downloads"], ["h", "shots", "Screenshots"]];
+const scans = {}; /* root → { n, done, stopped } */
+const sg = { root: "pixel", type: null, filter: null, min: LIMITS[0], cur: 0, marks: new Set() };
+function walk(root) {
+  const out = [];
+  const go = (f, path) => f.children.forEach(n => (n.type === "folder" ? go(n, [...path, n.name]) : out.push({ node: n, parent: f, path })));
+  go(ROOTS[root].node, []);
+  return onlyAt(root) ? out.filter(f => isMedia(f.node)) : out;
+}
+const seenFiles = root => { const s = scans[root], all = walk(root); return !s ? [] : s.done ? all : all.slice(0, s.n); };
+const storageList = () => seenFiles(sg.root).filter(f => (!sg.type || typeOf(f.node) === sg.type)
+  && (sg.filter !== "large" || f.node.size >= sg.min) && (sg.filter !== "old" || f.node.mtime <= OLD)
+  && (sg.filter !== "download" || f.path[0] === "Download") && (sg.filter !== "shots" || f.path.includes("Screenshots"))
+  && (st.hidden || !(f.node.name.startsWith(".") || f.path.some(x => x.startsWith("."))))).sort((a, b) => b.node.size - a.node.size);
+function usage(root) {
+  const free = freeOf(root), used = ROOTS[root].cap - free, sum = {}, count = {};
+  TYPES.forEach(([k]) => { sum[k] = count[k] = 0; });
+  seenFiles(root).forEach(f => { const k = typeOf(f.node); sum[k] += f.node.size; count[k]++; });
+  return { free, used, cap: ROOTS[root].cap, sum, count, rest: Math.max(0, used - TYPES.reduce((a, [k]) => a + sum[k], 0)) };
+}
+/* One character per step; every type that has files gets at least one. */
+function barCells(u, width, done) {
+  const parts = [...TYPES.map(([k, , ch]) => [k, u.sum[k], ch]), [done ? "sys" : "unread", u.rest, done ? "=" : "?"], ["free", u.free, "·"]].filter(p => p[1] > 0);
+  const cells = parts.map(p => Math.max(1, Math.floor(p[1] / u.cap * width)));
+  let left = width - cells.reduce((a, c) => a + c, 0);
+  cells[cells.length - 1] = Math.max(1, cells[cells.length - 1] + left);
+  return parts.map((p, i) => `<i class="u-${p[0]}">${p[2].repeat(cells[i])}</i>`).join("");
+}
+const readyRoots = () => ["pixel", "tab", "tabsd"].filter(r => condOf(r) === "ok");
+function storageScreen(root) {
+  if (!root) {
+    root = P().root !== "mac" ? P().root : readyRoots()[0];
+    if (!root) { msg("storage: no phone is ready", "err"); return; }
+    if (!guard(root)) return;
+    Object.assign(sg, { root, type: null, filter: null, cur: 0 });
+    sg.marks.clear();
+  }
+  const begin = () => { if (!scans[sg.root]) scans[sg.root] = { n: 0, done: false, stopped: false }; };
+  begin();
+  openOverlay("storage", "", storageKey);
+  st.overlay.draw = drawStorage;
+  st.overlay.pickFile = i => { sg.cur = i; drawStorage(); };
+  drawStorage();
+}
+function drawStorage() {
+  const box = $("#tDialog"), name = DRIVES.find(d => d[0] === sg.root)[1];
+  if (condOf(sg.root) !== "ok") {
+    box.innerHTML = `<h2 id="tDlgTitle">Storage: ${esc(name)}</h2><p class="warn">${NAMES[devOf(sg.root)]}: ${WORD[condOf(sg.root)]}</p><p>This view continues when the phone is back.</p>${keyBtns([["Escape", "Close"]])}`;
+    return;
+  }
+  const s = scans[sg.root] || (scans[sg.root] = { n: 0, done: false, stopped: false }), u = usage(sg.root), list = storageList();
+  const ids = new Set(list.map(f => f.node.id));
+  sg.marks.forEach(id => { if (!ids.has(id)) sg.marks.delete(id); });
+  sg.cur = Math.max(0, Math.min(sg.cur, list.length - 1));
+  const max = st.small ? 8 : 12, start = Math.max(0, Math.min(sg.cur - Math.floor(max / 2), list.length - max));
+  const probe = document.createElement("span");
+  probe.textContent = "0".repeat(20); probe.style.cssText = "position:absolute;visibility:hidden";
+  box.append(probe);
+  const ch = probe.getBoundingClientRect().width / 20 || 8.4, width = Math.max(20, Math.floor((box.clientWidth - 4 * ch) / ch));
+  const cell = (key, k, sign, label, size) => `<${key ? `button type="button" data-k="${key}" aria-pressed="${sg.type === k}"` : "span"} class="t-type${sg.type === k ? " on" : ""}"><b>${key || " "}</b><i class="u-${k}" aria-hidden="true">${sign}${sign}</i><span>${label}</span><em>${hs(Math.round(size))}</em></${key ? "button" : "span"}>`;
+  const only = onlyAt(sg.root), sd = sg.root === "tabsd", marked = list.filter(f => sg.marks.has(f.node.id));
+  const what = [sg.type && TYPES.find(x => x[0] === sg.type)[1], sg.filter && { large: `${hs(sg.min)} or more`, old: "not changed for over a year", download: "in Download", shots: "screenshots" }[sg.filter]].filter(Boolean).join(", ") || "All files";
+  box.innerHTML = `<h2 id="tDlgTitle">Storage: ${esc(name)}</h2>
+<div class="t-use"><span>${hs(Math.round(u.used))} of ${hs(u.cap)} used, ${hs(Math.round(u.free))} free</span><span class="${s.done ? "dim" : "warn"}">${s.done ? "" : s.stopped ? "stopped, sizes incomplete" : `reading files: ${s.n}`}</span></div>
+<div class="t-ubar" aria-hidden="true">${barCells(u, width, s.done)}</div>
+<div class="t-types">${(only ? TYPES.slice(0, 2) : TYPES).map(([k, l, c], i) => cell(String(i + 1), k, c, l, u.sum[k])).join("")}${cell("", s.done ? "sys" : "unread", s.done ? "=" : "?", s.done ? (only ? "Everything else" : sd ? "Other data" : "Apps and system") : "Not read yet", u.rest)}${cell("", "free", "·", "Free", u.free)}</div>
+${only ? `<p class="dim t-sum">The phone shares only photos and videos. Nothing can be deleted here.</p>
+` : ""}<div class="t-acts t-filters">${FILTERS.map(([k, id, l]) => `<button type="button" class="t-key" data-k="${k}" aria-pressed="${sg.filter === id}"><b>${k}</b><span>[${sg.filter === id ? "x" : " "}] ${l}${id === "large" ? ` ${hs(sg.min)}+` : ""}</span></button>`).join("")}</div>
+<div class="t-files" role="listbox" aria-label="${esc(what)}" style="--rows:${max}">${list.slice(start, start + max).map((f, i) => { const n = f.node, at = start + i, m = sg.marks.has(n.id); return `<div class="${at === sg.cur ? "cur " : ""}${m ? "marked" : ""}" role="option" aria-selected="${at === sg.cur}" data-file="${at}"><span>${m ? "*" : ""}</span><span>${esc(n.name)}</span><span class="fo">${esc(f.path.join("/") || "/")}</span><span class="sz">${hs(n.size)}</span><span class="dt">${esc(new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric" }).format(n.mtime))}</span></div>`; }).join("") || `<p class="dim">${s.done || s.stopped ? "no matching files" : "reading files…"}</p>`}</div>
+<p class="dim t-sum">${marked.length ? `${plural(marked.length, "file")} marked (${hs(marked.reduce((a, f) => a + f.node.size, 0))})` : `${esc(what)}: ${plural(list.length, "file")}, largest first`}</p>
+${keyBtns([["Space", "Mark"], ["c", "Copy"], ...(only ? [["a", "All files"]] : [["D", "Delete"]]), ["Enter", "Folder"], ...(sg.filter === "large" ? [["z", "Size"]] : []), ...(readyRoots().length > 1 ? [["d", "Next storage"]] : []), ["x", s.done ? "Read again" : s.stopped ? "Continue" : "Stop"], ["Escape", "Close"]])}`;
+}
+const storageTargets = () => { const l = storageList(), m = l.filter(f => sg.marks.has(f.node.id)); return m.length ? m : l.slice(sg.cur, sg.cur + 1); };
+function storageKey(e) {
+  const k = e.key, s = scans[sg.root], n = storageList().length, page = st.small ? 7 : 11;
+  if (k === "Tab" || e.metaKey || e.ctrlKey || e.altKey) return false;
+  if ((k === "Enter" || k === " ") && e.target && e.target.dataset && e.target.dataset.k) return false;
+  if (k === "Escape" || k === "s" || k === "q") { closeOverlay(); render(); return true; }
+  if (condOf(sg.root) !== "ok") return true;
+  const step = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, Home: -1e6, End: 1e6 }[k];
+  const f = FILTERS.find(x => x[0] === k);
+  if (step) sg.cur = Math.max(0, Math.min(n - 1, sg.cur + step));
+  else if (k === "a" && onlyAt(sg.root)) { shareScreen(devOf(sg.root)); return true; }
+  else if (/^[1-6]$/.test(k)) { if (onlyAt(sg.root) && k > 2) return true; const t = TYPES[k - 1][0]; sg.type = sg.type === t ? null : t; sg.cur = 0; }
+  else if (f) { sg.filter = sg.filter === f[1] ? null : f[1]; sg.cur = 0; }
+  else if (k === "z" && sg.filter === "large") { sg.min = LIMITS[(LIMITS.indexOf(sg.min) + 1) % LIMITS.length]; sg.cur = 0; }
+  else if (k === " " || k === "Space") { const c = storageList()[sg.cur]; if (c) { sg.marks.has(c.node.id) ? sg.marks.delete(c.node.id) : sg.marks.add(c.node.id); sg.cur = Math.min(n - 1, sg.cur + 1); } }
+  else if (k === "d") { const r = readyRoots(); sg.root = r[(r.indexOf(sg.root) + 1) % r.length]; sg.cur = 0; sg.marks.clear(); }
+  else if (k === "x") { if (s.done) scans[sg.root] = { n: 0, done: false, stopped: false }; else s.stopped = !s.stopped; }
+  else if (k === "c" || k === "F5") { storageCopy(); return true; }
+  else if (k === "D" || k === "F8" || k === "Delete") { storageDelete(); return true; }
+  else if (k === "Enter") {
+    const c = storageList()[sg.cur];
+    if (!c) return true;
+    closeOverlay();
+    const at = st.panes.findIndex(p => devOf(p.root) === devOf(sg.root));
+    st.active = at >= 0 ? at : 1;
+    P().root = sg.root;
+    enter(st.active, c.path, c.node.name);
+    return true;
+  }
+  drawStorage();
+  return true;
+}
+async function storageCopy() {
+  const files = storageTargets(), root = sg.root, mac = st.panes.find(p => p.root === "mac"), path = mac ? mac.path : ["Downloads"];
+  if (!files.length) return;
+  const df = getNode("mac", path), destLabel = locLabel("mac", path), need = files.reduce((a, f) => a + f.node.size, 0), free = freeOf("mac") - pending("mac");
+  if (need > free) { closeOverlay(); msg(`not enough space on this Mac: need ${hs(Math.round(need))}, ${hs(Math.max(0, free))} left`, "err"); return; }
+  const batch = newBatch("copied", destLabel), staged = [];
+  let all = null;
+  for (const f of files) {
+    let name = f.node.name, replace = false;
+    if (child(df, name)) {
+      const choice = all || await askConflict(name, destLabel);
+      if (choice.c === "x") { msg("cancelled: nothing was copied"); storageScreen(root); return; }
+      if (choice.all) all = choice;
+      if (choice.c === "s") continue;
+      if (choice.c === "r") replace = true;
+      if (choice.c === "k") name = uniqueName(df, name);
+    }
+    staged.push({ name, node: f.node, srcParent: f.parent, destFolder: df, destLabel, srcRoot: root, dstRoot: "mac", mode: "copy", replace, size: f.node.size, done: 0, speed: 0, status: "queued", batch });
+  }
+  batch.total = staged.length;
+  st.jobs.push(...staged);
+  sg.marks.clear();
+  msg(batch.total ? `added ${plural(batch.total)} → ${destLabel}` : "nothing to copy");
+  renderQueue();
+  storageScreen(root);
+}
+function storageDelete() {
+  const files = storageTargets(), root = sg.root;
+  if (!files.length) return;
+  if (onlyAt(root)) { closeOverlay(); guardWrite(root); return; }
+  if (files.some(f => st.jobs.some(j => live(j) && contains(j.node, f.node)))) { closeOverlay(); msg("a selected file is being transferred: wait until it finishes", "err"); return; }
+  openOverlay("confirm", `<h2 id="tDlgTitle">Delete ${files.length === 1 ? `“${esc(files[0].node.name)}”` : `${files.length} files`}?</h2>
+    <p>${hs(files.reduce((a, f) => a + f.node.size, 0))} from ${esc(NAMES[devOf(root)])}. Files deleted from an Android device can’t be recovered.</p>
+    ${keyBtns([["y", "Delete"], ["n", "Cancel"]])}`, e => {
+    if (e.key === "Tab" || e.key === "Enter" || e.key === " ") return false;
+    if (e.key === "y" || e.key === "Y") {
+      if (condOf(root) !== "ok" || onlyAt(root)) { closeOverlay(); guardWrite(root); return true; }
+      files.forEach(f => { f.parent.children = f.parent.children.filter(c => c !== f.node); });
+      sg.marks.clear();
+      msg(`✓ deleted ${plural(files.length, "file")}`, "ok");
+      render();
+      storageScreen(root);
+    } else if (["n", "N", "Escape"].includes(e.key)) storageScreen(root);
+    return true;
+  });
+}
+setInterval(() => {
+  let hit = false;
+  Object.entries(scans).forEach(([root, s]) => {
+    const c = condOf(root);
+    if (c === "gone" || c === "away") { delete scans[root]; return; }
+    if (c !== "ok" || s.done || s.stopped) return;
+    const total = walk(root).length;
+    s.n = Math.min(total, s.n + Math.max(1, Math.ceil(total / 28)));
+    if (s.n >= total) s.done = true;
+    if (root === sg.root) hit = true;
+  });
+  if (hit && st.overlay && st.overlay.kind === "storage") drawStorage();
+}, 120);
+/* The script examples use the same sample files as the interface. */
+function storageExamples() {
+  scans.pixel = { n: 0, done: true, stopped: false };
+  const u = usage("pixel"), col = (a, n) => String(a).padEnd(n), num = (a, n) => String(a).padStart(n);
+  const rows = [...TYPES.map(([k, l]) => [l, u.sum[k], u.count[k]]), ["Apps and system", u.rest, "-"], ["Free", u.free, "-"]];
+  $("#cliStorage").innerHTML = `$ <b>freight storage "Pixel 9 Pro"</b>\nInternal storage: ${hs(Math.round(u.used))} of ${hs(u.cap)} used\n\n${col("TYPE", 25)}${num("SIZE", 5)}${num("FILES", 8)}\n` + rows.map(r => `${col(r[0], 25)}${num(hs(Math.round(r[1])), 5)}${num(r[2], 8)}`).join("\n")
+    + `\n\n$ <b>freight storage "Pixel 9 Pro" --larger-than 3G</b>\n` + walk("pixel").filter(f => f.node.size > 3e9).sort((a, b) => b.node.size - a.node.size).map(f => `${num(hs(f.node.size), 5)}  /${esc([...f.path, f.node.name].join("/"))}`).join("\n")
+    + `\n\n$ <b>freight storage "Pixel 9 Pro" --json</b>\n` + TYPES.map(([k]) => `{"device":"4f2a","storage":"Internal storage","type":"${{ photo: "photos", video: "videos", audio: "audio", doc: "documents", archive: "archives", other: "other" }[k]}","bytes":${u.sum[k]},"files":${u.count[k]}}`).concat(`{"device":"4f2a","storage":"Internal storage","type":"apps_and_system","bytes":${u.rest},"files":null}`).join("\n");
+  document.querySelectorAll("#cli pre").forEach(p => { if (p.textContent.includes("freight devices")) p.innerHTML = p.innerHTML.replace("143G", hs(Math.round(u.free))).replace("143000000000", String(u.free)); });
+  delete scans.pixel;
+}
+
+/* ---------------- overlays ---------------- */
+let overlayResolve = null;
+function openOverlay(kind, html, onKey) {
+  st.overlay = { kind, onKey };
+  $("#tDialog").classList.toggle("wide", kind === "queue" || kind === "storage");
+  $("#tDialog").classList.toggle("pair", kind === "pair");
+  $("#tDialog").innerHTML = html;
+  $("#tOverlay").hidden = false;
+  const inp = $("#tDialog input");
+  (inp || $("#term")).focus();
+  renderSim();
+}
+function closeOverlay() { st.overlay = null; $("#tOverlay").hidden = true; $("#term").focus(); renderSim(); }
+function showHelp() {
+  openOverlay("help", `<h2 id="tDlgTitle">freight: keyboard help</h2>
+  <dl class="t-help-grid">
+    <dt>Navigate</dt><dd><kbd>↑ ↓</kbd> move · <kbd>PgUp PgDn</kbd> page · <kbd>Enter</kbd> open · <kbd>⌫</kbd> parent · <kbd>Tab</kbd> switch pane · <kbd>d</kbd> devices</dd>
+    <dt>Select</dt><dd><kbd>Space</kbd> mark · <kbd>*</kbd> mark all · <kbd>/</kbd> filter · <kbd>h</kbd> hidden files</dd>
+    <dt>Files</dt><dd><kbd>c</kbd> or <kbd>F5</kbd> copy · <kbd>m</kbd> or <kbd>F6</kbd> move · <kbd>n</kbd> or <kbd>F7</kbd> new folder · <kbd>D</kbd> or <kbd>F8</kbd> delete · <kbd>r</kbd> or <kbd>F2</kbd> rename · <kbd>v</kbd> or <kbd>F3</kbd> info</dd>
+    <dt>Transfers</dt><dd><kbd>t</kbd> show all, retry or cancel · <kbd>p</kbd> pause or resume · <kbd>i</kbd> import photos</dd>
+    <dt>Phones</dt><dd><kbd>d</kbd> devices and folders · <kbd>s</kbd> storage by file type · <kbd>w</kbd> add or remove Wi-Fi phones · <kbd>a</kbd> show all files</dd>
+    <dt>Other</dt><dd><kbd>?</kbd> help · <kbd>q</kbd> or <kbd>F10</kbd> quit</dd>
+  </dl>
+  <p class="dim">For scripts, run <kbd>freight --help</kbd> outside this screen.</p>
+  <p class="dim">Press any key to close.</p>`, () => { closeOverlay(); return true; });
+}
+function showQueue() {
+  let cur = st.jobs.find(j => j.status === "failed") || st.jobs.find(live) || st.jobs[0];
+  const draw = () => {
+    if (!st.jobs.includes(cur)) cur = st.jobs[0];
+    const old = $("#tDialog .t-jobs"), top = old ? old.scrollTop : 0;
+    const count = s => st.jobs.filter(s).length;
+    $("#tDialog").innerHTML = `<h2 id="tDlgTitle">Transfers${st.paused ? " (paused)" : ""}</h2>` + (st.jobs.length ? `
+      <p class="dim">${count(live)} active · ${count(j => j.status === "failed")} failed · ${count(j => j.status === "done")} done</p>
+      <ul class="t-jobs" role="listbox" aria-label="Transfers">${st.jobs.map((j, i) => `<li role="option" aria-selected="${j === cur}" data-job="${i}" class="${[j.status, blockOf(j) && live(j) ? "halt" : "", j === cur ? "cur" : ""].join(" ")}"><span class="gl">${GLYPH[j.status]}</span><span>${esc(j.name)}</span><span class="sz">${hs(j.size)}</span><span class="stt">${statusText(j)}</span></li>`).join("")}</ul>
+      <p>To ${esc(cur.destLabel)}${cur.error ? `<br><span class="err">! ${esc(cur.error)}. Nothing was lost: the original is still in place.</span>` : ""}</p>` : `<p>No transfers yet.</p>`) + `
+      <p><kbd>r</kbd> retry · <kbd>x</kbd> cancel · <kbd>p</kbd> ${st.paused ? "resume" : "pause"} all · <kbd>c</kbd> clear finished · <kbd>Esc</kbd> close</p>`;
+    const list = $("#tDialog .t-jobs"), li = list && list.querySelector(".cur");
+    if (!li) return;
+    list.scrollTop = top;
+    if (li.offsetTop < top) list.scrollTop = li.offsetTop;
+    else if (li.offsetTop + li.offsetHeight > top + list.clientHeight) list.scrollTop = li.offsetTop + li.offsetHeight - list.clientHeight;
+  };
+  openOverlay("queue", "", e => {
+    const i = st.jobs.indexOf(cur), n = st.jobs.length;
+    if (["Escape", "t", "q"].includes(e.key)) { closeOverlay(); render(); return true; }
+    if (e.key === "ArrowDown" && n) cur = st.jobs[Math.min(n - 1, i + 1)];
+    else if (e.key === "ArrowUp" && n) cur = st.jobs[Math.max(0, i - 1)];
+    else if (e.key === "r" && cur) retryJob(cur);
+    else if (e.key === "x" && cur) cancelJob(cur);
+    else if (e.key === "p") st.paused = !st.paused;
+    else if (e.key === "c") st.jobs = st.jobs.filter(j => live(j) || j.status === "failed");
+    renderQueue(); draw();
+    return true;
+  });
+  st.overlay.draw = draw;
+  st.overlay.pickJob = i => { cur = st.jobs[i]; draw(); };
+  draw();
+}
+function showInfo(e) {
+  if (!e) e = curEntry();
+  if (!e || e.up) return;
+  const p = P();
+  e = shared(p.root, e);
+  openOverlay("info", `<h2 id="tDlgTitle">${esc(e.name)}</h2>
+  <pre>Location  ${esc(locLabel(p.root, p.path))}
+Kind      ${e.type === "folder" ? "folder · " + e.children.length + " items" : (e.name.split(".").pop() || "file").toUpperCase() + " file"}
+Size      ${hs(sizeOf(e))} (${sizeOf(e).toLocaleString("en-US")} bytes)
+Modified  ${esc(fmtDate(e.mtime))}</pre>
+  <p class="dim">Press any key to close.</p>`, () => { closeOverlay(); return true; });
+}
+function prompt(title, label, initial, validate, done) {
+  openOverlay("prompt", `<h2 id="tDlgTitle">${esc(title)}</h2><p><label for="tIn">${esc(label)}</label></p><input id="tIn" autocomplete="off" spellcheck="false" value="${esc(initial)}"><p class="err" id="tErr" hidden></p><p class="dim">Enter to confirm · Esc to cancel</p>`, null);
+  const inp = $("#tIn");
+  inp.select();
+  inp.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); closeOverlay(); done(null); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      const err = validate ? validate(inp.value) : null;
+      if (err) { const el = $("#tErr"); el.hidden = false; el.textContent = err; return; }
+      closeOverlay(); done(inp.value);
+    }
+  });
+  return inp;
+}
+function rename() {
+  const p = P();
+  if (!guardWrite(p.root)) return;
+  const e = curEntry(), f = getNode(p.root, p.path);
+  if (!e || e.up) { msg("nothing selected", "err"); return; }
+  if (st.jobs.some(j => live(j) && contains(e, j.node))) { msg(`${e.name} is being transferred: wait until it finishes`, "err"); return; }
+  prompt("Rename", `New name for "${e.name}"`, e.name, v => {
+    const n = v.trim();
+    if (!n) return "enter a name";
+    if (/[\/:]/.test(n)) return "names can't contain / or :";
+    if (n !== e.name && child(f, n)) return `"${n}" already exists here: choose another name`;
+    return null;
+  }, v => {
+    if (v == null || v.trim() === e.name) return;
+    if (!guardWrite(p.root)) return;
+    const node = child(f, e.name);
+    p.marks.delete(e.name);
+    node.name = v.trim();
+    p.cur = Math.max(0, entries(p).findIndex(x => x.id === node.id));
+    msg(`✓ renamed to ${node.name}`, "ok");
+    render();
+  });
+}
+function mkdir() {
+  const p = P(), f = getNode(p.root, p.path);
+  if (!guardWrite(p.root)) return;
+  prompt("New folder", `Create in ${locLabel(p.root, p.path)}`, "New Folder", v => {
+    const n = v.trim();
+    if (!n) return "enter a name";
+    if (/[\/:]/.test(n)) return "names can't contain / or :";
+    if (child(f, n)) return `"${n}" already exists here — choose another name`;
+    return null;
+  }, v => {
+    if (v == null || !guardWrite(p.root)) return;
+    const n = v.trim(), node = D(n, [], new Date());
+    f.children.push(node);
+    p.fresh.add(node.id);
+    p.q = "";
+    p.cur = entries(p).findIndex(e => e.name === n);
+    msg(`created ${n}/`, "ok");
+    render();
+  });
+}
+function filter() {
+  const p = P();
+  if (!guard(p.root)) return;
+  const inp = prompt("Filter", `Show names containing… (in ${locLabel(p.root, p.path)})`, p.q, null, v => {
+    if (v == null) { p.q = ""; render(); return; }
+    p.q = v.trim(); p.cur = 0; render();
+    msg(p.q ? `filter "${p.q}" — Esc in the pane clears it` : "");
+  });
+  inp.addEventListener("input", () => { p.q = inp.value.trim(); p.cur = 0; renderPane(st.active); });
+}
+function del() {
+  const p = P();
+  if (!guardWrite(p.root)) return;
+  const names = targets(), folder = getNode(p.root, p.path);
+  if (!names.length) { msg("nothing selected", "err"); return; }
+  if (names.some(n => st.jobs.some(j => live(j) && (contains(child(folder, n), j.node) || contains(child(folder, n), j.destFolder))))) { msg("a selected item is part of a transfer: wait until it finishes", "err"); return; }
+  const where = p.root === "mac" ? "the Mac (moves to Trash)" : ROOTS[p.root].dev;
+  openOverlay("confirm", `<h2 id="tDlgTitle">Delete ${names.length === 1 ? `"${esc(names[0])}"` : names.length + " items"}?</h2>
+  <p>From ${esc(where)}.${p.root === "mac" ? "" : " Files deleted from an Android device can't be recovered."}</p>
+  <p><kbd>y</kbd> delete · <kbd>n</kbd> / <kbd>Esc</kbd> cancel</p>`, e => {
+    if (e.key === "y" || e.key === "Y") {
+      closeOverlay();
+      if (!guardWrite(p.root)) return true;
+      folder.children = folder.children.filter(c => !names.includes(c.name));
+      p.marks.clear();
+      msg(`✓ deleted ${names.length} item${names.length > 1 ? "s" : ""}`, "ok"); render();
+    } else if (e.key === "n" || e.key === "N" || e.key === "Escape") { closeOverlay(); msg("delete cancelled"); }
+    return true;
+  });
+}
+function askConflict(name, dest) {
+  return new Promise(resolve => {
+    openOverlay("conflict", `<h2 id="tDlgTitle">"${esc(name)}" already exists</h2>
+    <p class="dim">in ${esc(dest)}</p>
+    <p><kbd>r</kbd> replace · <kbd>s</kbd> skip · <kbd>k</kbd> keep both · <kbd>Esc</kbd> cancel</p>
+    <p class="dim">Hold Shift (<kbd>R</kbd> <kbd>S</kbd> <kbd>K</kbd>) to apply to all remaining conflicts.</p>`, e => {
+      const k = e.key.toLowerCase();
+      if (["r", "s", "k"].includes(k)) { closeOverlay(); resolve({ c: k, all: e.shiftKey }); }
+      else if (e.key === "Escape") { closeOverlay(); resolve({ c: "x" }); }
+      return true;
+    });
+  });
+}
+function drives() {
+  let sel = Math.max(0, DRIVES.findIndex(d => d[0] === P().root));
+  const draw = () => {
+    $("#tDialog").innerHTML = `<h2 id="tDlgTitle">Choose a location for the ${st.active ? "right" : "left"} pane</h2>
+      <ul class="t-drives" role="listbox" aria-label="Locations">${DRIVES.map((d, i) => `<li role="option" aria-selected="${i === sel}" class="${i === sel ? "cur" : ""}" data-drive="${i}">${i + 1}  ${esc(d[1])}  <span class="dim">${condOf(d[0]) === "ok" ? (devOf(d[0]) ? LINK[st.link[devOf(d[0])]] + (onlyAt(d[0]) ? ", photos only" : "") + " · " : "") + hs(freeOf(d[0])) + " free" : WORD[condOf(d[0])]}</span></li>`).join("")}<li role="option" aria-selected="${sel === DRIVES.length}" class="${sel === DRIVES.length ? "cur" : ""}" data-drive="${DRIVES.length}">w  Add a phone over Wi-Fi…</li></ul>
+      <p class="dim">↑↓ or 1–4 to choose · Enter to open · Esc to cancel</p>`;
+  };
+  const pick = i => { if (i === DRIVES.length) { openPair(); return; } closeOverlay(); const p = P(); p.root = DRIVES[i][0]; enter(st.active, []); msg(`${st.active ? "right" : "left"} pane → ${DRIVES[i][1]}`); };
+  openOverlay("drives", "", e => {
+    if (e.key === "ArrowDown") sel = (sel + 1) % (DRIVES.length + 1);
+    else if (e.key === "ArrowUp") sel = (sel + DRIVES.length) % (DRIVES.length + 1);
+    else if (e.key === "Enter") { pick(sel); return true; }
+    else if (e.key === "w") { openPair(); return true; }
+    else if (/^[1-4]$/.test(e.key)) { pick(+e.key - 1); return true; }
+    else if (e.key === "Escape") { closeOverlay(); return true; }
+    draw();
+    return true;
+  });
+  draw();
+  st.overlay.draw = draw;
+  st.overlay.pick = pick;
+}
+function quit() {
+  const n = st.jobs.filter(live).length;
+  openOverlay("confirm", `<h2 id="tDlgTitle">Quit freight?</h2><p>${n ? `${plural(n, "transfer")} will stop. The list is saved, so you can continue next time.` : "No transfers are running."}</p><p><kbd>y</kbd> quit · <kbd>n</kbd> / <kbd>Esc</kbd> stay</p>`, e => {
+    if (e.key === "y" || e.key === "Y") {
+      closeOverlay();
+      st.exited = true;
+      if (n) st.paused = true;
+      const x = $("#tExit");
+      x.hidden = false;
+      x.innerHTML = `<span style="color:var(--dim)">freight closed${n ? `: ${plural(n, "unfinished transfer")} saved` : ""}</span>\n\n~ % <span class="caret">&nbsp;</span>\n\n<span style="color:var(--dim)">Press any key to start freight again.</span>`;
+      st.overlay = { kind: "exit", onKey: () => { x.hidden = true; st.overlay = null; st.exited = false; msg(n ? `${plural(n, "unfinished transfer")} from last time: press p to continue` : "freight 1.1: press ? for help"); render(); return true; } };
+    } else if (e.key === "n" || e.key === "N" || e.key === "Escape") closeOverlay();
+    return true;
+  });
+}
+
+/* ---------------- input ---------------- */
+function act(a) {
+  ({ help: showHelp, info: () => showInfo(), copy: () => transfer("copy"), move: () => transfer("move"), mkdir, rename, delete: del, filter, import: () => importScreen(), queue: showQueue, drives, wifi: () => wifiScreen(), storage: () => storageScreen(), quit })[a]();
+}
+$("#term").addEventListener("keydown", e => {
+  if (st.overlay) {
+    if (st.overlay.onKey) { if (st.overlay.onKey(e)) e.preventDefault(); }
+    return;
+  }
+  const p = P();
+  const map = {
+    ArrowDown: () => move(1), ArrowUp: () => move(-1), PageDown: () => move(pageSize()), PageUp: () => move(-pageSize()),
+    Home: () => move(-1e6), End: () => move(1e6), Enter: openCur, ArrowRight: openCur, Backspace: up, ArrowLeft: up,
+    Tab: switchPane, " ": toggleMark, Insert: toggleMark, "*": markAll,
+    F1: showHelp, "?": showHelp, F3: () => showInfo(), F5: () => transfer("copy"), F6: () => transfer("move"), F7: mkdir, F8: del, Delete: del,
+    F10: quit, q: quit, "/": filter, i: () => importScreen(), t: showQueue, x: () => { if (condOf(P().root) === "held") retryPhone(); }, r: rename, F2: rename, v: () => showInfo(), D: del, d: drives, w: () => wifiScreen(), a: () => shareScreen(), s: () => storageScreen(), c: () => transfer("copy"), m: () => transfer("move"), n: mkdir,
+    h: () => { st.hidden = !st.hidden; msg(st.hidden ? "showing hidden files" : "hiding hidden files"); render(); },
+    p: () => { st.paused = !st.paused; msg(st.paused ? "queue paused" : "queue resumed"); renderQueue(); },
+    Escape: () => { if (p.q) { p.q = ""; msg("filter cleared"); render(); } else if (p.marks.size) { p.marks.clear(); render(); } }
+  };
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const fn = map[e.key];
+  if (fn) { e.preventDefault(); fn(); }
+});
+$("#tKeys").addEventListener("click", e => { const b = e.target.closest("[data-act]"); if (b && !st.overlay) { act(b.dataset.act); if (!st.overlay) $("#term").focus(); } });
+document.querySelector(".t-panes").addEventListener("click", e => {
+  if (st.overlay) return;
+  const pane = e.target.closest(".t-pane"), row = e.target.closest(".t-row");
+  if (!pane) return;
+  const share = e.target.closest("[data-share]");
+  if (share) { st.active = +pane.dataset.pane; render(); shareScreen(share.dataset.share); return; }
+  st.active = +pane.dataset.pane;
+  if (row) {
+    P().cur = +row.dataset.idx;
+    if (e.detail >= 2) { openCur(); $("#term").focus(); return; }
+  }
+  render();
+  $("#term").focus();
+});
+$("#tOverlay").addEventListener("click", e => {
+  const kb = e.target.closest("[data-k]");
+  if (kb && st.overlay && st.overlay.onKey) { st.overlay.onKey({ key: kb.dataset.k }); $("#term").focus(); return; }
+  const sf = e.target.closest("[data-file]");
+  if (sf && st.overlay && st.overlay.pickFile) { st.overlay.pickFile(+sf.dataset.file); return; }
+  const wf = e.target.closest("[data-wifi]");
+  if (wf && st.overlay && st.overlay.pickWifi) { st.overlay.pickWifi(+wf.dataset.wifi); return; }
+  const jb = e.target.closest("[data-job]");
+  if (jb && st.overlay && st.overlay.pickJob) { st.overlay.pickJob(+jb.dataset.job); return; }
+  const li = e.target.closest("[data-drive]");
+  if (li && st.overlay && st.overlay.pick) { st.overlay.pick(+li.dataset.drive); return; }
+  if (e.target === $("#tOverlay") && st.overlay && st.overlay.kind !== "conflict") {
+    if (st.overlay.kind === "prompt") { const i = $("#tIn"); if (i) i.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }
+    else if (st.overlay.kind === "pair") pairKey({ key: "Escape" });
+    else closeOverlay();
+  }
+});
+
+/* ---------------- prototype controls ---------------- */
+function refocus() { if (!$("#cli").hidden) { $("#cli").focus(); return; } ($("#tDialog input") && st.overlay ? $("#tDialog input") : $("#term")).focus(); }
+function title() { $("#tTitle").textContent = `${$("#cli").hidden ? "freight" : "zsh"} — ${st.small ? "80×24" : "132×38"}`; }
+$("#sView").addEventListener("change", e => { const c = e.target.value === "cli"; $("#cli").hidden = !c; $("#term").hidden = c; $("#sPhone").hidden = c; title(); refocus(); });
+$("#sCond").addEventListener("change", e => {
+  const v = e.target.value, all = v === "all";
+  if (all) st.wifi.pixel = st.wifi.tab = "off";
+  st.usb.tab = all ? "none" : "ok";
+  st.usb.pixel = all ? "none" : v;
+  sync("tab"); sync("pixel");
+  if (all) msg("no phone connected", "err");
+  refocus();
+});
+const setWifi = (dev, w) => () => { st.wifi[dev] = w; st.blocked[dev] = false; sync(dev); };
+function phoneActions() {
+  if (st.overlay && st.overlay.kind === "pair") return {
+    code: [["Scan the code", () => { st.only[pair.dev] = false; pairGo("ask"); }], ["Scan, photos only", () => { st.only[pair.dev] = true; pairGo("ask"); }], ["Let the code expire", () => pairGo("expired")], ["Network blocks it", () => pairGo("blocked")]],
+    address: [["Type the address", () => { st.only[pair.dev] = false; pairGo("digits"); }], ["Network blocks it", () => pairGo("blocked")]]
+  }[pair.step] || [];
+  return Object.keys(NAMES).filter(d => st.paired[d]).flatMap(d => {
+    const w = st.wifi[d], n = NAMES[d];
+    if (w === "on") return [...(st.link[d] === "wifi" ? [[st.only[d] ? `${n}: allow all files` : `${n}: allow only photos`, () => setOnly(d, !st.only[d])]] : []), [`${n}: drop Wi-Fi`, setWifi(d, "lost")], [`${n}: close Freight Commander`, setWifi(d, "off")]];
+    if (w === "lost") return [[`${n}: Wi-Fi is back`, setWifi(d, "on")], [`${n}: close Freight Commander`, setWifi(d, "off")]];
+    return [[`${n}: open Freight Commander`, setWifi(d, "on")], [`${n}: open on a blocked network`, () => { st.blocked[d] = true; refresh(); msg(`${n} couldn’t reach this Mac: use a cable or another Wi-Fi network`, "err"); }]];
+  });
+}
+function renderSim() {
+  const acts = phoneActions(), inPair = pairing();
+  const hint = inPair ? (pair.step === "code" ? "The code is a sample. A real phone can’t connect with it." : acts.length ? "" : "Answer in the terminal.") : acts.length ? "" : "Press w in the terminal to add a phone over Wi-Fi.";
+  $("#sPhone").innerHTML = `<strong>Simulate the phone</strong>${acts.map(([l], i) => `<button type="button" data-sim="${i}">${l}</button>`).join("")}${hint ? `<span>${hint}</span>` : ""}`;
+}
+$("#sPhone").addEventListener("click", e => { const b = e.target.closest("[data-sim]"); if (b) { phoneActions()[+b.dataset.sim][1](); refocus(); } });
+$("#sFail").addEventListener("click", e => { st.failNext = !st.failNext; e.currentTarget.setAttribute("aria-pressed", String(st.failNext)); refocus(); });
+$("#sSize").addEventListener("change", e => { st.small = e.target.value === "small"; $("#win").classList.toggle("small", st.small); title(); render(); refocus(); });
+$("#sTheme").addEventListener("change", e => { $("#win").dataset.theme = e.target.value; refocus(); });
+
+/* ---------------- boot ---------------- */
+document.querySelectorAll("[data-qr]").forEach(el => { el.innerHTML = qrSvg; });
+renderSim();
+storageExamples();
+renderTop();
+renderKeys();
+render();
+title();
+msg("freight 1.1: 1 device connected · press w to add a phone over Wi-Fi, ? for help");
+$("#term").focus();
+setInterval(tick, 200);
+})();
+</script>
+</body>
+</html>

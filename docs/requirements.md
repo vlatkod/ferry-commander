@@ -1,10 +1,11 @@
-# Requirements for Freight Commander 1.0
+# Requirements for Freight Commander
 
 What Freight Commander must do and how it must behave. Each requirement has an ID, such as
 `TRF-4`, for use in issues, pull requests and tests. [architecture.md](architecture.md)
 describes how the code is laid out.
 
-These are goals for version 1.0, not a description of what works today.
+These are goals, not a description of what works today. Most of them are for version 1.0.
+What [version 1.1](#version-11-planned) adds has a part of its own.
 
 - Losing a user's file is the worst thing this app can do. Where requirements
   pull in different directions, [data safety](#rules-that-protect-files-trf)
@@ -30,6 +31,12 @@ Apple silicon and Intel) and a terminal app.
 - [Terminal app (TUI, CLI)](#terminal-app)
 - [Open source (OSS)](#open-source-oss), [builds (CI)](#builds-ci),
   [website (WEB)](#website-web) and [releases (REL)](#releases-rel)
+- [Version 1.1](#version-11-planned): [Wi-Fi (WIFI)](#wi-fi-in-the-core-wifi),
+  [Android app (AND)](#android-app-and), [files on the phone (FIL)](#files-on-the-phone-fil),
+  [pairing (PAIR)](#pairing-pair), [security (SEC)](#security-of-the-connection-sec),
+  [only photos (SHR)](#when-the-phone-shares-only-photos-shr),
+  [the same phone (SAME)](#the-same-phone-over-cable-and-wi-fi-same) and
+  [storage view (STO)](#storage-view-sto)
 - [Hardware tests](#hardware-tests)
 
 ## Core architecture (ARC)
@@ -432,6 +439,190 @@ Store version isn't available yet.
 | REL-2 | No analytics in version 1.0. "Export Diagnostics" lets users send device model, Android version, app version and error codes. It leaves out file names and serial numbers. |
 | REL-3 | The About window lists the licences of all dependencies and links to the source code. |
 | REL-4 | App Review won't necessarily have an Android phone, so prepare a demo video and review notes. |
+
+## Version 1.1 (planned)
+
+Everything from here to the [hardware tests](#hardware-tests) is planned for version 1.1.
+None of it is in a release yet. The rules above keep applying, also over Wi-Fi.
+
+Version 1.1 adds:
+
+- a connection over Wi-Fi, next to the cable
+- a free, open source app for Android 11 and later, which is also a file manager of its own
+- a view that shows what fills a phone, over the cable and over Wi-Fi
+
+Not in 1.1: transfers over the internet, connections without a common network,
+automatic imports, iPhone and Windows. There is no account and no server, and nothing is
+tracked.
+
+"First value" marks a number that will probably change once it was tried on real phones.
+The prototypes are `design/android.html`, `design/mac-wifi.html` and `design/tui-wifi.html`.
+
+### Wi-Fi in the core (WIFI)
+
+| ID | Requirement |
+|---|---|
+| WIFI-1 | Wi-Fi is another implementation of the transport interface. The queue, the rules for equal names and the checks above it stay the same (ARC-4). |
+| WIFI-2 | A phone that is connected by cable and over Wi-Fi is listed once, and the cable is used while it is plugged in. This needs a safe match, see SAME-8. |
+| WIFI-3 | A running copy keeps its connection. If the cable is unplugged, waiting files may continue over Wi-Fi. A file that was copied in part resumes only after the check in TRF-6. |
+| WIFI-4 | The message format has a version number. If the other side is newer, the app says which side needs an update. |
+| WIFI-5 | The phone answers requests and decides nothing about copies. Every message has a largest size, on both sides. |
+| WIFI-6 | Names and paths from the other side are untrusted, on both sides. The phone never leaves the folders it shares, also not through links. |
+| WIFI-7 | Start with one request at a time, as over USB (ARC-7). Then measure whether several at once are faster. |
+
+### Android app (AND)
+
+| ID | Requirement |
+|---|---|
+| AND-1 | The app starts with a welcome and then asks for access to files. The main choice opens Android's setting for all files. "Only photos" asks Android's usual question. |
+| AND-2 | Ask for the camera, the local network and notifications only when each is needed, never at the start. |
+| AND-3 | Every refusal has a way on: typing the address instead of using the camera, and a page that explains what is missing for the network or the files. |
+| AND-4 | Without any access the app still opens and shows how to change that. |
+| AND-5 | The private folders of other apps (`Android/data`) stay closed. The app says so instead of showing them as empty. |
+| AND-6 | The Macs tab lists the known Macs as nearby or not found. One tap connects. Only the person on the phone starts a connection. |
+| AND-7 | The connection screen shows the state, progress, speed, current file, what the Mac can see, and Disconnect. Disconnecting during a copy asks first. |
+| AND-8 | While connected, a permanent notification shows the progress and has a Stop button. |
+| AND-9 | During a copy on battery, suggest a charger. (Assumption, to be measured on hardware.) |
+| AND-10 | A button in the quick settings connects to the last Mac, or disconnects. If access to files or a known Mac is missing, it opens that step. |
+| AND-11 | Removing a Mac deletes its key at once. |
+
+### Files on the phone (FIL)
+
+The Android app has to be a good file manager without a Mac too.
+
+| ID | Requirement |
+|---|---|
+| FIL-1 | The files are the first tab. It lists the storages with their free space, then shortcuts to Camera, Downloads, Screenshots, Documents and Music. |
+| FIL-2 | A folder shows its names at once. Thumbnails and the number of items follow, only for the rows on the screen. Fast scrolling asks for no thumbnails. |
+| FIL-3 | Every row has the same height, so nothing jumps when details arrive. Only visible rows exist, also with 10,000 files. |
+| FIL-4 | On slow storage the first rows appear as soon as they are known, with a thin progress line. A folder that was open before appears at once. |
+| FIL-5 | Sort by name, except in the folders of the camera and the screenshots, which start with the newest. The user's choice wins everywhere. Folders come first. |
+| FIL-6 | A long press selects, and so does "Select" in the menu of the row. Then: rename one item, move, copy or delete. |
+| FIL-7 | To move or copy, pick up the items, open the target folder, and tap "Move here" or "Copy here". The bar stays until it is used or cancelled. |
+| FIL-8 | Copies check the free space first. A name that is taken gets a number, and nothing is replaced. TRF-1, TRF-2, TRF-3 and TRF-12 apply on the phone too. |
+| FIL-9 | Deleting asks first and says that it is final. |
+| FIL-10 | Search covers the open folder and everything below it, and shows where each result is. |
+| FIL-11 | If the SD card is taken out, the app returns to the first page, stops the copies on that card and says what happened. |
+| FIL-12 | While a Mac is connected, a slim bar above the tabs shows the state and the progress. Tapping it opens the connection screen. |
+
+### Pairing (PAIR)
+
+A phone is paired once with each app, so the Mac app and the terminal app are paired
+separately:
+
+1. The Mac shows a code, and the phone scans it.
+2. The phone connects, encrypted. It compares the Mac's fingerprint with the code before it
+   sends the key from the code.
+3. The Mac checks the key and asks its user whether this phone may connect.
+4. Both store the full fingerprint of the other.
+
+The code holds a prefix, so that the app knows its own codes, a version number, the port,
+one or two IPv4 addresses, the key for one use, and half of the Mac's fingerprint. It holds
+no names. It has to stay small enough for a terminal with 80 × 24 characters.
+
+| ID | Requirement |
+|---|---|
+| PAIR-1 | The key works once, for two minutes, and only while the code is on the screen. The Mac enforces this, because the phone's clock can be wrong. |
+| PAIR-2 | The code is black on white in every theme, with a border of four squares. In a terminal that is too small for it, show the address instead. |
+| PAIR-3 | Without a camera, the user types the Mac's address. Both screens then show the same six digits to compare. Use a published method that makes the digits safe against somebody in the middle, never one of our own. |
+| PAIR-4 | A phone finds a known Mac with Bonjour, then tries its last address, then offers to scan a new code. |
+| PAIR-5 | A connection that was lost comes back by itself while the app on the phone is open. The copies wait. |
+| PAIR-6 | A network that keeps devices apart gets a message of its own within 10 seconds, and the cable is the first suggestion. |
+| PAIR-7 | A paired phone that is away stays in the list, which says how to connect it. |
+
+### Security of the connection (SEC)
+
+| ID | Requirement |
+|---|---|
+| SEC-1 | Every connection uses TLS 1.3, and both sides check the fingerprint they stored. |
+| SEC-2 | Private keys stay on their device: in the Keychain on the Mac and in the Keystore on Android. Where the terminal app keeps its key is still to be decided. |
+| SEC-3 | A device that isn't paired learns only a random ID from what is announced in the network, and no name or model. |
+| SEC-4 | Either side can remove the other, which ends the connection at once. |
+| SEC-5 | Failed attempts, message sizes and open connections have limits. The code that reads messages is tested with random input. |
+| SEC-6 | Somebody independent reviews pairing and the connection before the release. |
+
+### When the phone shares only photos (SHR)
+
+The choice is made on the phone and applies to Wi-Fi only. Over the cable, Android itself
+shares the files, so the Mac sees everything.
+
+| ID | Requirement |
+|---|---|
+| SHR-1 | The Mac can view, copy and import photos and videos. It can't move, rename or delete anything, create folders or copy to the phone. The phone enforces this, not only the Mac. |
+| SHR-2 | The Mac app says so in a strip above the files and in the sidebar, and dims what can't work. "Show All Files…" explains the steps on the phone. |
+| SHR-3 | Folders show only photos and videos. Copying a folder leaves out the other files and says so. |
+| SHR-4 | The import doesn't offer "Delete from device after import". |
+| SHR-5 | If the phone changes to photos only during a copy, the files that aren't allowed any more wait. They continue once all files are shared again or the cable is plugged in. |
+| SHR-6 | Android 14 and later can share a selection of photos. Say then that it is a selection. |
+
+### The same phone over cable and Wi-Fi (SAME)
+
+Over the cable, a phone is recognised by its serial number. An Android app can't read that
+number. So over Wi-Fi the same phone looks like a new one, and all its photos would be
+offered again. Only its owner can say that it is the same phone.
+
+| ID | Requirement |
+|---|---|
+| SAME-1 | Ask at the first import over Wi-Fi, and only if the history has a phone of the same model that was imported over the cable. Never ask while pairing. |
+| SAME-2 | "Same Phone" links the two histories, and "Different Phone" keeps them apart. The question doesn't come back after either. |
+| SAME-3 | "Not Sure" links nothing and goes on with the import. The question comes back next time. |
+| SAME-4 | Until the histories are linked, the import says that it only knows what was imported over Wi-Fi, so photos from the cable can be in the list. |
+| SAME-5 | The answer can be changed later, in the settings of the Mac app and in the terminal app. |
+| SAME-6 | Link the histories, never merge them. The link is a line of its own in the history, so it can be taken back without losing anything. Version 1.0 skips lines it doesn't know, and a test confirms that. |
+| SAME-7 | If several phones of that model are known, list them with the date of their last import. |
+| SAME-8 | The link also decides whether cable and Wi-Fi are shown as one phone (WIFI-2). Without an answer, there are two entries. |
+| SAME-9 | Installing the Android app again gives it a new ID, so the question comes back. |
+
+Cable and Wi-Fi can report the same photo differently. Once two histories are linked:
+
+- The path and the size have to be equal.
+- Many phones report local time over the cable, without a time zone. So the dates may differ by
+  whole quarter hours, up to 14 hours, and by 2 seconds on SD cards (first value).
+- Of the storage, compare only whether it is internal or a card.
+- If in doubt, offer the photo. A second copy is a nuisance, but a photo that is wrongly
+  taken for imported can be lost.
+
+### Storage view (STO)
+
+| ID | Requirement |
+|---|---|
+| STO-1 | A bar shows photos, videos, music, documents, archives and installers, other files, and free space. |
+| STO-2 | "Apps and system" is the used space without the files that Freight Commander can see. The text says that it can't look into that part. |
+| STO-3 | Sizes appear while the phone is read, and what isn't read yet is hatched. Reading can be stopped and continued, and it gives way to copies. |
+| STO-4 | Filters: large files (100 MB, 500 MB, 1 GB), files that didn't change for over a year, Downloads, and Screenshots. Clicking a type shows only that type. |
+| STO-5 | The files are sorted by size. They can be shown in their folder, copied to the Mac, or deleted with the usual question. |
+| STO-6 | Below 5% free space (first value), the Mac app shows a hint that opens the large files. It can be hidden. |
+| STO-7 | If the phone shares only photos, everything else is counted together, and nothing can be deleted. |
+| STO-8 | Never rely on colour alone. Every type has a label, and a character of its own in the terminal. |
+
+In the Mac app the view is in the View menu, with ⌘3, and a click on the storage bar opens it.
+
+### Additions to the terminal app
+
+Every screen still has to fit into 80 × 24 characters and work without colours. Names of
+commands, fields and exit codes can't change any more once they are released.
+
+| Where | What | Does |
+|---|---|---|
+| Full screen | `w` | Phones over Wi-Fi: add, remove, and change the answer about the same phone |
+| Full screen | `s` | Storage view |
+| Full screen | `a` | How to show all files, if the phone shares only photos |
+| Command | `freight pair` | Shows the code and waits for a phone |
+| Command | `freight import --same-phone yes` or `no` | Answers the question about the same phone and remembers it |
+| JSON | `connection` | `usb` or `wifi`. More values may follow |
+| JSON | `access` | `all` or `photos` |
+| Exit code | 6 | Pairing wasn't completed |
+| Exit code | 7 | The phone doesn't allow this |
+
+Scripts never wait for an answer. If the question about the same phone is open, an import
+in a script stops before anything is copied, with exit code 2, and names the option.
+
+### Texts in 1.1
+
+The prototypes have the new texts in English, German, Spanish, Japanese and Arabic, in
+`design/android-i18n.js` and `design/mac-wifi-i18n.js`. LOC and A11Y apply to the Android
+app too. Whatever a long press does can also be reached another way. Changes of the state are
+announced, not every percentage.
 
 ## Hardware tests
 

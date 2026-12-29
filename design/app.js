@@ -1,7 +1,7 @@
-/* Ferry Commander — macOS prototype logic (simulated devices, no real USB access). */
+/* Freight Commander — macOS prototype logic (simulated devices, no real USB access). */
 (() => {
 "use strict";
-const STR = window.FERRY_STRINGS, LANGS = window.FERRY_LANGS;
+const STR = window.FREIGHT_STRINGS, LANGS = window.FREIGHT_LANGS;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -154,11 +154,11 @@ const macHome = Dir("Home", [
   Dir("Documents", [Dir("Projects", [], day(10)), F("Notes.txt", 4e3, day(1))], day(1)),
   Dir("Downloads", [
     F("Invoice_2026-11.pdf", 228e3, day(19, 10, 4)),
-    F("ferry-0.1-prototype.dmg", 9.8e6, day(0, 9)),
+    F("freight-0.1-prototype.dmg", 9.8e6, day(0, 9)),
     F("Holiday playlist.m4a", 64e6, day(8))
   ], day(0)),
   Dir("Music", [], day(100)),
-  Dir("Pictures", [Dir("Ferry Imports", [], day(6)), Dir("Wallpapers", [F("Coast at dusk.png", 8.2e6, day(70))], day(70))], day(6))
+  Dir("Pictures", [Dir("Freight Commander", [], day(6)), Dir("Wallpapers", [F("Coast at dusk.png", 8.2e6, day(70))], day(70))], day(6))
 ], day(0));
 
 const ROOTS = {
@@ -183,7 +183,7 @@ const FAVORITES = [
 const MAC_PLACES = [
   { name: "Desktop", icon: "desktop" }, { name: "Documents", icon: "doc" }, { name: "Downloads", icon: "download" }, { name: "Pictures", icon: "photo" }
 ];
-const IMPORT_DESTS = [["Pictures", "Ferry Imports"], ["Downloads"], ["Desktop"]];
+const IMPORT_DESTS = [["Pictures", "Freight Commander"], ["Downloads"], ["Desktop"]];
 
 /* ---------------- State ---------------- */
 const mkPane = (root, path, sort) => ({ root, path, sel: new Set(), cursor: null, anchor: null, back: [], fwd: [], q: "", sort: sort || { key: "name", dir: 1 }, scroll: {} });
@@ -702,7 +702,7 @@ function renderToolbar() {
   $("#btnIcons").setAttribute("aria-pressed", String(state.view === "icons"));
   $("#btnDual").setAttribute("aria-pressed", String(state.dual));
   const dev = deviceOf(p.root);
-  $("#tbTitleMain").textContent = ready ? folderLabel(p.root, p.path) : "Ferry Commander";
+  $("#tbTitleMain").textContent = ready ? folderLabel(p.root, p.path) : "Freight Commander";
   $("#tbTitleSub").textContent = ready ? (dev ? DEVICES[dev].name : t("sb.mac")) : "";
   updateTransferButton(true);
 }
@@ -1786,7 +1786,7 @@ function renderExtra() {
     : state.phase === "blocked" ? t("mx.inUse")
     : state.phase === "connecting" ? t("cn.connecting", { device: "Pixel 9 Pro" })
     : t("cn.looking");
-  let h = `<div class="mx-head od-row"><span class="mx-logo od-fixed">${APP_GLYPH}</span><div class="od-field od-fill"><h2 id="exTitle">Ferry</h2><span>${esc(status)}</span></div></div>`;
+  let h = `<div class="mx-head od-row"><span class="mx-logo od-fixed">${APP_GLYPH}</span><div class="od-field od-fill"><h2 id="exTitle">Freight Commander</h2><span>${esc(status)}</span></div></div>`;
 
   h += `<div class="mx-sep"></div><h3 class="mx-h">${esc(t("sb.devices"))}</h3>`;
   if (devs.length) {
@@ -1930,7 +1930,7 @@ function resumeInterrupted() {
     notify({ title: t("nt.recTitle", { device: DEVICES[dev] ? DEVICES[dev].name : "Mac" }), body: t("nt.recBody", { items: items(back.length) }) });
   }
 }
-/* Only one app can hold a phone. The terminal app can take it when Ferry has no transfer running on it. */
+/* Only one app can hold a phone. The terminal app can take it when Freight Commander has no transfer running on it. */
 const busyWith = dev => state.transfers.some(j => j.devs.includes(dev) && ["running", "queued", "paused", "locked", "checking"].includes(j.status));
 function toastInUse(devs) {
   const d = devs.find(k => k && state.inUse[k]);
