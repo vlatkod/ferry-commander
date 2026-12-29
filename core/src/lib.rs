@@ -48,11 +48,12 @@ mod pull;
 mod push;
 mod queue;
 mod session;
-#[cfg(feature = "stand-ins")]
+#[cfg(all(feature = "stand-ins", not(target_os = "android")))]
 mod stand_in;
 mod steps;
 mod traffic;
 mod transport;
+#[cfg(not(target_os = "android"))]
 mod usb;
 mod watch;
 
@@ -89,7 +90,7 @@ pub use queue::{
     TransferState,
 };
 pub use session::{Listing, Session};
-#[cfg(feature = "stand-ins")]
+#[cfg(all(feature = "stand-ins", not(target_os = "android")))]
 pub use usb::virtual_bus::{
     list_devices as list_virtual_devices, open_device as open_virtual_device,
     register_virtual_device, unregister_virtual_device,

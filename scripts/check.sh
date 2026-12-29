@@ -85,6 +85,9 @@ check_rust() {
   rustup target add x86_64-unknown-linux-gnu
   cargo clippy --locked --workspace --all-targets --all-features --target x86_64-unknown-linux-gnu -- -D warnings
 
+  step "The core for Android"
+  scripts/check-android-core.sh
+
   step "Rust tests, Apple silicon and Intel"
   scripts/without-usb.sh \
     cargo test --no-fail-fast --locked --workspace --target aarch64-apple-darwin --target x86_64-apple-darwin

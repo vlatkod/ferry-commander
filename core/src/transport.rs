@@ -42,6 +42,10 @@ pub(crate) type Changes = Pin<Box<dyn Stream<Item = Change> + Send>>;
 
 /// Something that happened to a connected device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    target_os = "android",
+    expect(dead_code, reason = "only USB uses it so far")
+)]
 pub(crate) enum Change {
     Arrived,
     /// The device at this address was unplugged. The same or another one can be
@@ -232,6 +236,10 @@ impl From<Error> for SendError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    target_os = "android",
+    expect(dead_code, reason = "only USB uses it so far")
+)]
 pub(crate) enum SendFailure {
     /// The storage is full.
     Full,
@@ -240,6 +248,10 @@ pub(crate) enum SendFailure {
 
 /// One item in a folder.
 #[derive(Debug, Clone)]
+#[cfg_attr(
+    target_os = "android",
+    expect(dead_code, reason = "only USB uses it so far")
+)]
 pub(crate) enum Item {
     /// A file or folder.
     Known(ObjectId, Entry),

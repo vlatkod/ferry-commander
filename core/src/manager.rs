@@ -34,12 +34,14 @@ pub struct DeviceManager {
 }
 
 impl DeviceManager {
-    /// Creates a manager for devices connected over USB.
+    /// Creates a manager for devices connected over USB. Android doesn't have this: the app
+    /// there works with the phone's own files.
     ///
     /// # Panics
     ///
     /// Always in a build for tests, with the feature `stand-ins`, because tests must never
     /// touch a real phone. They use `for_virtual_phones` instead.
+    #[cfg(not(target_os = "android"))]
     #[must_use]
     #[cfg_attr(feature = "stand-ins", track_caller)]
     pub fn new() -> Self {
@@ -53,6 +55,10 @@ impl DeviceManager {
         Self::with_transport(Box::new(crate::usb::Usb::default()))
     }
 
+    #[cfg_attr(
+        target_os = "android",
+        expect(dead_code, reason = "only USB uses it so far")
+    )]
     pub(crate) fn with_transport(transport: Box<dyn Transport>) -> Self {
         Self {
             transport,
@@ -359,6 +365,7 @@ impl DeviceManager {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl Default for DeviceManager {
     fn default() -> Self {
         Self::new()

@@ -6,7 +6,13 @@
 #   cargo deny --config deny.toml --locked check
 
 [graph]
-targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "x86_64-linux-android",
+]
 all-features = true
 
 [advisories]
@@ -19,11 +25,13 @@ unused-ignored-advisory = "deny"
 unused-allowed-license = "deny"
 # MPL-2.0 is also the licence of Freight Commander itself.
 allow = ["MIT", "Apache-2.0", "MPL-2.0", "Unicode-3.0"]
-# Permissive licences of single crates. The first three are never shipped: two belong to
-# the virtual test phone, the third to the generator of the Swift code.
+# Permissive licences of single crates. The first five are never shipped: four belong to
+# the virtual test phone, the fifth to the generator of the Swift code.
 exceptions = [
     { crate = "notify", allow = ["CC0-1.0"] },
     { crate = "xxhash-rust", allow = ["BSL-1.0"] },
+    { crate = "inotify", allow = ["ISC"] },
+    { crate = "inotify-sys", allow = ["ISC"] },
     { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
     # In the terminal app, through ratatui. As permissive as MIT.
     { crate = "foldhash", allow = ["Zlib"] },

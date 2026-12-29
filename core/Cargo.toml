@@ -22,12 +22,15 @@ stand-ins = ["mtp-rs/virtual-device"]
 futures-executor.workspace = true
 futures-util.workspace = true
 jiff.workspace = true
-mtp-rs.workspace = true
 rustix.workspace = true
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
+
+# USB. The Android app works with the phone's own files, and never looks for other phones.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+mtp-rs.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
