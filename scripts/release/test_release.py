@@ -402,7 +402,9 @@ class Tap(Quiet):
         self.assertEqual({name for names in release.RENAMES.values() for name in names.values()}, new)
         for path, names in release.RENAMES.items():
             self.assertEqual(json.loads(base64.b64decode(self.tap.files[f"contents/{path}"])), names)
-        # Again, nothing is left to do for the names.
+        # Other names in there stay, and nothing is left to do for these.
+        with_more = json.dumps({**release.RENAMES["cask_renames.json"], "a": "b"})
+        self.tap.files["contents/cask_renames.json"] = base64.b64encode(with_more.encode()).decode()
         self.tap.changes.clear()
         self.update()
         self.assertFalse([path for _, path, _ in self.tap.changes if "renames" in path])

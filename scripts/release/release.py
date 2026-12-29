@@ -530,9 +530,10 @@ def tap(tag, github, tap_github, commit, fetch=download):
         print(f"{path} is {said[step]}.")
     # Only now, because these lead to the files above.
     for path, names in RENAMES.items():
-        text = json.dumps(names, indent=2) + "\n"
         there, current = tap_file(tap_github, path)
-        if current != text:
+        old = json.loads(current) if current else {}
+        text = json.dumps({**old, **names}, indent=2) + "\n"
+        if any(old.get(name) != new for name, new in names.items()):
             write_tap_file(tap_github, path, text, there, f"Lead to the new names in {path}")
             print(f"{path} is updated.")
     for path in OLD_FILES:

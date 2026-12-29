@@ -4,7 +4,7 @@ Copy the text below the line into Notes. The field takes 4,000 bytes.
 
 ---
 
-Freight Commander copies files between this Mac and an Android phone over a USB cable, with MTP (Media Transfer Protocol). No account or sign-in is needed. On the Mac, the app is called Freight Commander.
+Freight Commander copies files between this Mac and an Android phone over a USB cable, with MTP (Media Transfer Protocol). No account or sign-in is needed.
 
 HARDWARE
 Copying needs an Android phone and a USB cable. Without a phone, the rest of the app can still be reviewed, see below. If you would like to see it working with a phone, please tell us and we will send a video.

@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 /// The start of the name of the kit's folder on a phone.
 pub const FOLDER: &str = "Freight-Hardware-Test-";
 
+/// What it was until 1.0.0. Such a folder can still be there.
+pub const OLD_FOLDER: &str = "Ferry-Hardware-Test-";
+
 /// The names of everything that the kit creates in its folders.
 pub const SMALL: &str = "freight-test-small.bin";
 pub const BIG: &str = "freight-test-big.bin";

@@ -38,6 +38,7 @@ final class OpenOnConnect {
     /// `nil` until macOS has listed the devices for the first time.
     @ObservationIgnored private var known: Set<DeviceId>?
     private static let key = "opensOnConnect"
+    private static let renamedKey = "opensOnConnectUnderNewName"
 
     /// Speaks a text to people who use VoiceOver.
     @ObservationIgnored private let announce: @MainActor (String) -> Void
@@ -55,7 +56,17 @@ final class OpenOnConnect {
         self.defaults = defaults
         self.item = item
         isOn = defaults.bool(forKey: Self.key)
+        followNewName()
         refresh()
+    }
+
+    /// Until 1.0.0 the app was called Ferry.app. macOS may not know it as a login item under its
+    /// new name, and that looks as if the user had removed it. So this asks once more, but only
+    /// once: after that, what the user does in the System Settings counts.
+    private func followNewName() {
+        guard !defaults.bool(forKey: Self.renamedKey) else { return }
+        defaults.set(true, forKey: Self.renamedKey)
+        if isOn, item.status == .notRegistered || item.status == .notFound { try? item.register() }
     }
 
     /// The user can also change it in the System Settings.

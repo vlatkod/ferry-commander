@@ -34,7 +34,7 @@ pub struct Holder {
 
 /// Programs known to use phones. Anything else gets a name in the report only if it
 /// belongs to macOS.
-const KNOWN: [&str; 14] = [
+const KNOWN: [&str; 16] = [
     "adb",
     "Android File Transfer",
     "Android File Transfer Agent",
@@ -48,6 +48,9 @@ const KNOWN: [&str; 14] = [
     "mscamerad-xpc",
     "freight",
     "Freight Commander",
+    // Their names until 1.0.0.
+    "ferry",
+    "Ferry",
     "ferry-hardware-kit",
 ];
 

@@ -48,7 +48,7 @@ pub const NOT_SAVED: &str =
 pub const QUEUE_IN_USE: &str =
     "Another freight window is open and does the copying. Use that one, or quit it.";
 pub const QUEUE_NEWER: &str =
-    "A newer version of freight has saved the transfers. Update freight to copy files.";
+    "A newer version of freight has saved the transfers. Update it to copy files.";
 pub const NO_HOME: &str = "Your home folder can't be found, so transfers can't be saved.";
 pub const NOT_ADDED: &str = "The transfer couldn't be saved, so nothing is copied.";
 pub const NO_ACCESS: &str = "macOS doesn't let this terminal read the folder. Allow it in System Settings, under Privacy & Security > Files & Folders, then press Ctrl-L.";

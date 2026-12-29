@@ -72,6 +72,25 @@ struct SettingsTests {
         #expect(!OpenOnConnect(defaults: files.defaults, item: item).isOn)
     }
 
+    @Test("Opening on connect stays on after the app got its new name, but only once")
+    func openOnConnectAfterRename() {
+        files.defaults.set(true, forKey: "opensOnConnect")
+        for lost in [SMAppService.Status.notFound, .notRegistered] {
+            files.defaults.removeObject(forKey: "opensOnConnectUnderNewName")
+            files.defaults.set(true, forKey: "opensOnConnect")
+            item.status = lost
+            #expect(OpenOnConnect(defaults: files.defaults, item: item).isOn && item.status == .enabled)
+        }
+        // Now the user removes it in the System Settings.
+        item.status = .notRegistered
+        #expect(!OpenOnConnect(defaults: files.defaults, item: item).isOn && item.status == .notRegistered)
+    }
+
+    @Test("Opening on connect isn't turned on by the new name")
+    func offAfterRename() {
+        #expect(!OpenOnConnect(defaults: files.defaults, item: item).isOn && item.status == .notRegistered)
+    }
+
     @Test("macOS can refuse to open Freight Commander at login")
     func refused() async {
         item.needsApproval = true
