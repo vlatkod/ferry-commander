@@ -8,7 +8,7 @@
 #                                         ├─► tap (waits until it is published)
 #                                         └─► app-store
 #
-# Started by hand, it only checks, tests and builds, without any secret.
+# Started by hand, it only checks, tests, builds and packs, without any secret.
 #
 # The secrets are in the environment "release", which needs a person's approval (CI-2).
 # The jobs that use them never compile or start anything that was built: a crate or a tool
@@ -108,13 +108,46 @@ jobs:
           retention-days: 90
           overwrite: true
 
+  # On the same kind of machine as the real jobs below, so that a mistake there shows before
+  # a release.
+  try-packing:
+    name: Pack without keys
+    needs: build
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/artifact
+      - name: Take the expected files out of the build
+        run: |
+          python3 -I scripts/release/release.py unpack \
+            "$RUNNER_TEMP/artifact/unsigned.tar.gz" "$RUNNER_TEMP/files"
+          echo "UNSIGNED=$RUNNER_TEMP/files/unsigned" >> "$GITHUB_ENV"
+      - run: scripts/release/package.sh homebrew
+      - run: scripts/release/package.sh cli
+      - run: scripts/release/package.sh app-store
+
   # The next three wait for the same approval. A job that began later would need its own.
+  #
+  # Those that sign compile nothing, so they can use an Intel Mac. GitHub often has no free
+  # Mac with Apple silicon, and each new attempt would need another approval.
 
   sign:
     name: Sign and notarise
     needs: [test, build]
     if: github.event_name == 'push'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 240
     environment: release
     permissions:
@@ -165,7 +198,7 @@ jobs:
     name: Upload to App Store Connect
     needs: [test, build]
     if: github.event_name == 'push' && !contains(github.ref_name, '-')
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     environment: release
     permissions:
