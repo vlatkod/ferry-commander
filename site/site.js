@@ -15,9 +15,12 @@
   const cli = document.querySelector("#cli");
   if (cli && c.terminal) cli.classList.add("is-live");
 
-  if (c.appStore || c.homebrew || c.terminal) {
+  const download = document.querySelector("#download");
+  if (download && c.download) download.classList.add("is-live");
+
+  if (c.appStore || c.homebrew || c.terminal || c.download) {
     all("[data-status]").forEach(el => { el.hidden = true; });
-    all("[data-main]").forEach(a => { a.href = "#install"; a.textContent = "Get Ferry"; });
+    all("[data-main]").forEach(a => { a.hidden = false; });
   }
 
   all(".copy").forEach(copy => copy.addEventListener("click", async () => {
