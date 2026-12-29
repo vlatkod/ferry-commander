@@ -27,8 +27,8 @@ If a step doesn't work with the phone, that is a bug to fix first, not one to cu
 ## Screenshots
 
 Apple takes 1 to 10 for each language, as PNG or JPEG without transparency, in 1280 × 800,
-1440 × 900, 2560 × 1600 or 2880 × 1800 pixels. Use 2880 × 1800 for all. The pictures in
-`site/img` are design previews with another size, so they can't be used.
+1440 × 900, 2560 × 1600 or 2880 × 1800 pixels. Use 2880 × 1800 for all. The website
+shows smaller versions of the English ones, in `site/img`.
 
 The first three matter most, because they can be seen without scrolling:
 
