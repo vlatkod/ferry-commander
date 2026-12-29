@@ -9,7 +9,7 @@ on one Rust core.
 You need macOS 14 or later. This installs both apps:
 
 ```sh
-brew install vlatkod/tap/ferry vlatkod/tap/ferry-cli
+brew install vlatkod/tap/freight-commander vlatkod/tap/freight-cli
 ```
 
 For only one of them, leave out the other name. Without Homebrew, download them from the
