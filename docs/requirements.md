@@ -464,7 +464,7 @@ The prototypes are `design/android.html`, `design/mac-wifi.html` and `design/tui
 |---|---|
 | WIFI-1 | Wi-Fi is another implementation of the transport interface. The queue, the rules for equal names and the checks above it stay the same (ARC-4). |
 | WIFI-2 | A phone that is connected by cable and over Wi-Fi is listed once, and the cable is used while it is plugged in. This needs a safe match, see SAME-8. |
-| WIFI-3 | A running copy keeps its connection. If the cable is unplugged, waiting files may continue over Wi-Fi. A file that was copied in part resumes only after the check in TRF-6. |
+| WIFI-3 | A running copy keeps its connection. If the cable is unplugged, waiting files may continue over Wi-Fi. A file that was copied in part resumes only after the check in TRF-6, in both directions. That a copy to the phone starts again (TRF-7) applies to the cable only. |
 | WIFI-4 | The message format has a version number. If the other side is newer, the app says which side needs an update. |
 | WIFI-5 | The phone answers requests and decides nothing about copies. Every message has a largest size, on both sides. |
 | WIFI-6 | Names and paths from the other side are untrusted, on both sides. The phone never leaves the folders it shares, also not through links. |
@@ -481,7 +481,7 @@ The prototypes are `design/android.html`, `design/mac-wifi.html` and `design/tui
 | AND-5 | The private folders of other apps (`Android/data`) stay closed. The app says so instead of showing them as empty. |
 | AND-6 | The Macs tab lists the known Macs as nearby or not found. One tap connects. Only the person on the phone starts a connection. |
 | AND-7 | The connection screen shows the state, progress, speed, current file, what the Mac can see, and Disconnect. Disconnecting during a copy asks first. |
-| AND-8 | While connected, a permanent notification shows the progress and has a Stop button. |
+| AND-8 | While connected, a permanent notification shows the progress and has a Stop button. The service has the type for connected devices, because Android stops the one for data transfers after 6 hours a day. |
 | AND-9 | During a copy on battery, suggest a charger. (Assumption, to be measured on hardware.) |
 | AND-10 | A button in the quick settings connects to the last Mac, or disconnects. If access to files or a known Mac is missing, it opens that step. |
 | AND-11 | Removing a Mac deletes its key at once. |
@@ -496,7 +496,7 @@ The Android app has to be a good file manager without a Mac too.
 | FIL-2 | A folder shows its names at once. Thumbnails and the number of items follow, only for the rows on the screen. Fast scrolling asks for no thumbnails. |
 | FIL-3 | Every row has the same height, so nothing jumps when details arrive. Only visible rows exist, also with 10,000 files. |
 | FIL-4 | On slow storage the first rows appear as soon as they are known, with a thin progress line. A folder that was open before appears at once. |
-| FIL-5 | Sort by name, except in the folders of the camera and the screenshots, which start with the newest. The user's choice wins everywhere. Folders come first. |
+| FIL-5 | Sort by name, except in the folders of the camera and of pictures, which start with the newest. The user's choice wins everywhere. Folders come first. |
 | FIL-6 | A long press selects, and so does "Select" in the menu of the row. Then: rename one item, move, copy or delete. |
 | FIL-7 | To move or copy, pick up the items, open the target folder, and tap "Move here" or "Copy here". The bar stays until it is used or cancelled. |
 | FIL-8 | Copies check the free space first. A name that is taken gets a number, and nothing is replaced. TRF-1, TRF-2, TRF-3 and TRF-12 apply on the phone too. |
@@ -576,8 +576,9 @@ offered again. Only its owner can say that it is the same phone.
 Cable and Wi-Fi can report the same photo differently. Once two histories are linked:
 
 - The path and the size have to be equal.
-- Many phones report local time over the cable, without a time zone. So the dates may differ by
-  whole quarter hours, up to 14 hours, and by 2 seconds on SD cards (first value).
+- Many phones report local time over the cable, without a time zone. Over Wi-Fi the exact time
+  is known, so first convert it with the time zone of the phone. If the dates still differ,
+  accept whole quarter hours up to 14 hours, and 2 seconds on SD cards (first value).
 - Of the storage, compare only whether it is internal or a card.
 - If in doubt, offer the photo. A second copy is a nuisance, but a photo that is wrongly
   taken for imported can be lost.
@@ -614,14 +615,23 @@ commands, fields and exit codes can't change any more once they are released.
 | Exit code | 6 | Pairing wasn't completed |
 | Exit code | 7 | The phone doesn't allow this |
 
-Scripts never wait for an answer. If the question about the same phone is open, an import
-in a script stops before anything is copied, with exit code 2, and names the option.
+`freight pair` is the exception to CLI-6: it waits for a phone and asks whether it may connect,
+because only a person can decide that. Without a terminal it stops at once, with exit code 2.
+
+`freight import` asks about the same phone only in a terminal. Without one it never waits: if
+the question is open, it stops before anything is copied, with exit code 2, and names the
+option.
+
+[cli.md](cli.md) wins over the examples in the prototypes, whose JSON is partly older. The command
+`freight storage` in the prototype is only an idea, and not planned for 1.1.
 
 ### Texts in 1.1
 
-The prototypes have the new texts in English, German, Spanish, Japanese and Arabic, in
-`design/android-i18n.js` and `design/mac-wifi-i18n.js`. LOC and A11Y apply to the Android
-app too. Whatever a long press does can also be reached another way. Changes of the state are
+The Android app comes in English, German, Spanish, Japanese and Arabic, with the texts in
+Android's own string resources. The Mac app keeps all its languages, so its new texts need
+French, Portuguese (Brazil) and Simplified Chinese too. The prototypes have the texts in
+`design/android-i18n.js` and `design/mac-wifi-i18n.js`. The rest of LOC, and A11Y, apply to
+the Android app too. Whatever a long press does can also be reached another way. Changes of the state are
 announced, not every percentage.
 
 ## Hardware tests
