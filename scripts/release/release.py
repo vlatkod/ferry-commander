@@ -360,6 +360,18 @@ def project_versions():
     return cargo[1], marketing[1]
 
 
+def release_notes(version):
+    """What people read on the page of the release. A candidate can do without."""
+    path = f"docs/release-notes/{version}.md"
+    try:
+        notes = (ROOT / path).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        notes = ""
+    if not notes and version.stable:
+        raise Problem(f"Write what is new for people in {path}, and tag the commit with it.")
+    return notes
+
+
 def build_number():
     """The number of commits, which only grows on main. The same commit always gets the same."""
     if git("rev-parse", "--is-shallow-repository") != "false":
@@ -411,6 +423,7 @@ def unpack(archive, folder):
 def check(tag, github):
     version = parse_tag(tag)
     check_versions(version, *project_versions())
+    release_notes(version)
     head = git("rev-parse", "HEAD")
     if git("rev-parse", f"refs/tags/{tag}^{{commit}}") != head:
         raise Problem(f"{tag} is not the commit that is checked out.")
@@ -447,12 +460,15 @@ def publish(tag, directory, github, commit, fetch=download):
             "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in files)
         )
         if step == "create":
+            notes = release_notes(version)
             release = github.call("releases", "POST", {
                 "tag_name": tag,
                 "name": f"Ferry {version}",
                 "draft": True,
                 "prerelease": not version.stable,
-                "generate_release_notes": True,
+                # Without a text, GitHub lists the pull requests.
+                "body": notes,
+                "generate_release_notes": not notes,
             })  # fmt: skip
         # Nobody can see a draft. So the files appear all at once, or not at all.
         github.attach(tag, [*files, sums])

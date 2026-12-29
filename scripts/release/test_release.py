@@ -148,6 +148,8 @@ class Checks(Quiet):
         (self.folder / "macos/Config").mkdir(parents=True)
         (self.folder / "Cargo.toml").write_text('[workspace.package]\nversion = "1.2.3"\n')
         (self.folder / "macos/Config/Shared.xcconfig").write_text("MARKETING_VERSION = 1.2.3\n")
+        (self.folder / "docs/release-notes").mkdir(parents=True)
+        (self.folder / "docs/release-notes/1.2.3.md").write_text("New")
         patch = mock.patch.object(release, "ROOT", self.folder)
         patch.start()
         self.addCleanup(patch.stop)
@@ -173,6 +175,12 @@ class Checks(Quiet):
     def test_accepts_a_tag_on_main(self):
         release.check("v1.2.3", self.github)
         self.assertIn("as build 1", self.output.getvalue())
+
+    def test_refuses_a_version_without_release_notes(self):
+        notes = self.folder / "docs/release-notes/1.2.3.md"
+        for change in (lambda: notes.write_text("\n"), notes.unlink):
+            change()
+            self.refuses("docs/release-notes/1.2.3.md")
 
     def test_refuses_a_commit_that_is_not_on_main(self):
         self.git("commit", "-q", "--allow-empty", "-m", "2")
@@ -215,6 +223,11 @@ class Publishing(Quiet):
         super().setUp()
         self.folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.folder)
+        (self.folder / "docs/release-notes").mkdir(parents=True)
+        (self.folder / "docs/release-notes/1.2.3.md").write_text("What is new")
+        patch = mock.patch.object(release, "ROOT", self.folder)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.build(DMG)
 
     def build(self, dmg):
@@ -230,6 +243,8 @@ class Publishing(Quiet):
         self.assertEqual([change[0] for change in github.changes], ["POST", "PATCH"])
         # It is a draft until all files are there.
         self.assertTrue(github.changes[0][2]["draft"])
+        self.assertEqual(github.changes[0][2]["body"], "What is new")
+        self.assertFalse(github.changes[0][2]["generate_release_notes"])
         self.assertEqual(github.changes[1][2],
                          {"draft": False, "prerelease": False, "make_latest": "true"})  # fmt: skip
         self.assertEqual(sorted(github.attached), sorted(NAMES))
@@ -240,10 +255,11 @@ class Publishing(Quiet):
         self.publish(github)
         self.assertEqual(github.changes[1][2]["make_latest"], "false")
 
-        for name in list(self.folder.iterdir()):
+        for name in [self.folder / name for name in NAMES[:2]]:
             name.rename(self.folder / name.name.replace("1.2.3", "1.2.3-rc.1"))
         github = FakeGitHub()
         self.publish(github, "v1.2.3-rc.1")
+        self.assertTrue(github.changes[0][2]["generate_release_notes"])
         self.assertEqual(github.changes[1][2],
                          {"draft": False, "prerelease": True, "make_latest": "false"})  # fmt: skip
 
@@ -543,7 +559,7 @@ class Workflow(unittest.TestCase):
     def test_nothing_is_unpacked_into_the_checkout(self):
         steps = re.split(r"(?m)^      - ", self.text)
         downloads = [step for step in steps if "download-artifact@" in step]
-        self.assertEqual(len(downloads), 3)
+        self.assertEqual(len(downloads), 4)
         for step in downloads:
             self.assertRegex(step, r"\n          path: \$\{\{ runner\.temp \}\}/\w+\n")
         self.assertNotRegex(self.text, r"\b(tar|unzip|ditto|bsdtar|cpio)\s")
