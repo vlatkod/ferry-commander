@@ -2,6 +2,9 @@
 
 ## Video for App Review
 
+The first submission goes without a video. The [review notes](review-notes.md) offer one, so this
+is the plan if App Review asks for it. Then add its address to the notes.
+
 About two minutes, one take if possible, in English. Film the phone and the screen of the Mac
 together at the beginning, so that it is clear that the phone is real. Upload it where it can be
 watched without signing in.

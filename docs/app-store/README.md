@@ -20,7 +20,7 @@ Drafts for App Store Connect. Nothing here has been submitted.
 - [ ] Native speakers have read the translations. They were written together with the
       interface texts and use the same words.
 - [ ] The website is live, because the listing links to it.
-- [ ] The video is online, and its address is in the review notes.
+- [ ] The review notes offer a video, or have the address of one that is online.
 - [ ] The screenshots show the submitted version.
 
 ## The same in every language
