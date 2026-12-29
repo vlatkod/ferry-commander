@@ -152,7 +152,7 @@ fn paths_that_lead_elsewhere_are_not_used() {
 fn a_newer_file_is_not_touched() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join(NAME);
-    let contents = b"{\"format\":\"ferry-queue\",\"version\":4,\"new\":[]}\nsomething new\n";
+    let contents = b"{\"format\":\"ferry-queue\",\"version\":5,\"new\":[]}\nsomething new\n";
     fs::write(&path, contents).unwrap();
     assert_eq!(open(folder.path()).err(), Some(QueueError::Newer));
     assert_eq!(fs::read(&path).unwrap(), contents);
@@ -217,6 +217,28 @@ fn copies_that_were_begun_by_an_older_version_have_no_mark() {
     );
 }
 
+/// Before version 4, a question didn't say which earlier copies were gone.
+#[test]
+fn a_question_says_which_copies_were_gone() {
+    let old = r#"{"Question":{"id":1,"files":{"/a":{"number":1,"size":2,"stamp":{"Mac":[3,4]}}}}}"#;
+    let new = |added| old.replace("[3,4]}", &format!("[3,4]}}{added}"));
+    let none = new(r#","changed":null"#);
+    let one = new(concat!(
+        r#","strays":[{"folder":[1,2],"file":[1,3],"size":2,"modified":3}],"#,
+        r#""changed":[5,6]"#
+    ));
+    for (json, count, saved) in [(old, 0, &none), (&none, 0, &none), (&one, 1, &one)] {
+        let Some(record) = read_line(&format!("{:016x} {json}", stable_hash(json))) else {
+            panic!("it can't be read: {json}");
+        };
+        let Record::Question { files, .. } = &record else {
+            panic!("it is something else");
+        };
+        assert_eq!(files["/a"].strays.len(), count);
+        assert_eq!(&serde_json::to_string(&record).unwrap(), saved);
+    }
+}
+
 /// A change to a saved type changes this text, and then needs a new version.
 #[test]
 fn the_format_stays_the_same() {
@@ -225,7 +247,7 @@ fn the_format_stays_the_same() {
     let mut lines = all.lines();
     assert_eq!(
         lines.next(),
-        Some(r#"{"format":"ferry-queue","version":3}"#)
+        Some(r#"{"format":"ferry-queue","version":4}"#)
     );
     let expected = concat!(
         r#"{"Transfer":{"id":1,"operation":1,"device":"serial-number","device_name":null,"#,

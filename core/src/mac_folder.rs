@@ -29,7 +29,7 @@ use crate::{DateTime, DeviceId, DevicePath, OnConflict, PullError, StorageId};
 
 mod read;
 
-use read::modified;
+use read::{changed, modified};
 
 pub(crate) use read::{Copied, MacItem, Original, is_same_date};
 
@@ -479,6 +479,11 @@ impl Replaceable {
             u64::try_from(self.0.st_size).unwrap_or(0),
             modified(&self.0),
         )
+    }
+
+    /// When anything about the file was changed last. Unlike its date, no app can set this.
+    pub(crate) fn changed(&self) -> (i64, i64) {
+        changed(&self.0)
     }
 
     /// Whether the same file has other names too.

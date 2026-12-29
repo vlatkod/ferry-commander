@@ -18,7 +18,7 @@ use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
 use crate::follow::{Alone, Follow, Survey, Temporary, Version};
-use crate::guard::{Found, Guard, Ledger, Verdict};
+use crate::guard::{Guard, Ledger, Verdict};
 use crate::mac_folder::{Guarded, Partial, Placed, Source};
 use crate::transport::{Contents, ObjectId};
 use crate::{DateTime, DevicePath, Entry, EntryKind, Error, MacFolder, Session, StorageId};
@@ -685,7 +685,7 @@ impl Session {
 fn see(guard: &Guard<'_>, into: &MacFolder, name: &str, original: &str) {
     // Anything but a file is never replaced.
     if let Ok(Some(file)) = into.replaceable(name) {
-        guard.see(original, Found::on_mac(&file));
+        guard.see_on_mac(original, &file);
     }
 }
 

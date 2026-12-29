@@ -405,6 +405,12 @@ fn two_apps_can_use_it_at_the_same_time() {
     let caches = [(); 2].map(|()| Arc::new(cache(folder.path())));
     caches[0].prepare().unwrap();
     let files = caches[0].files.folder.clone();
+    // The other one can put its own file in the place of one that is shown. That one isn't
+    // locked, so it can be removed. Then a preview is missing for once, but it is never wrong.
+    let check = |file: &PreviewFile, number| match fs::read(file.path()) {
+        Ok(bytes) => assert_eq!(bytes, contents(number)),
+        Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::NotFound),
+    };
     std::thread::scope(|scope| {
         for (offset, cache) in (0..).zip(&caches) {
             scope.spawn(move || {
@@ -413,10 +419,10 @@ fn two_apps_can_use_it_at_the_same_time() {
                     let number = (round + offset * 5) % 30 + 1;
                     // Without room for it, or removed by the other one: then it isn't kept.
                     if let Ok(file) = try_put(cache, number) {
-                        assert_eq!(fs::read(file.path()).unwrap(), contents(number));
+                        check(&file, number);
                     }
                     if let Some(file) = cache.file(&key(number), "jpg", NOBODY) {
-                        assert_eq!(fs::read(file.path()).unwrap(), contents(number));
+                        check(&file, number);
                     }
                     cache.keep_small(&key(number), Kind::Start, &contents(number));
                     if let Some(bytes) = cache.small(&key(number), Kind::Start) {

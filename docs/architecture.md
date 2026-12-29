@@ -681,7 +681,7 @@ each photo.
 |---|---|
 | The last line is cut off or damaged | It was being written during a crash, and nobody was told that it was saved. It is left out |
 | Another line is damaged | The file is kept as `….damaged-1`. Whatever can be read is in the queue, but paused, and `damaged_file` says so. Every "Replace" is taken back and asked again, because the queue may not know all its copies any more |
-| An older version | It is read. Version 1 had no [imports](#importing-photos), and before version 3 there were no [marks](#crashes) |
+| An older version | It is read. Version 1 had no [imports](#importing-photos), before version 3 there were no [marks](#crashes), and before version 4 a question didn't say which earlier copies were gone |
 | A newer version | It isn't touched, and the queue doesn't open (`Newer`) |
 
 If the file was deleted or replaced while the app runs, it is written anew.
@@ -787,7 +787,7 @@ After a move, the copy is the only one there is. So there is one rule, and one f
 | Not put there by this queue | The guard knows every copy by folder and name, and on the Mac also by the number of the file. So a copy that was edited still counts, although many apps give it a new number, and so does one that got another name on the Mac |
 | Not known: earlier copy | Its folder can't be opened, for example because the drive is away, or there is another one in its place. The transfer waits as `EarlierCopyMissing`. Once the folder is back, "Try Again" continues with the same answer. "Keep both" and "Skip" work at once |
 | Not known: damaged file | The user is asked again |
-| Looks like a copy | Size and date are those of a copy that isn't where it was made, or whose folder can't be opened. If "Replace" was given in advance, the user is asked once. Then the answer counts |
+| Looks like a copy | Size and date are those of a copy that isn't where it was made, or whose folder can't be opened. If "Replace" was given in advance, the user is asked once. Then the answer counts. On the Mac, the queue saves with each question which of these copies were gone. If another one is gone later, or if one was gone and anything about the file in question has changed since, the copy could have been moved over that file, so the user is asked again. Disks that don't know when a file was changed only show the first of the two |
 
 The number of a drive on the Mac changes when it is connected again, and so does that of a
 storage of a phone. So the guard opens the folders of earlier copies again, and tells
@@ -802,7 +802,9 @@ like any other file there. If the phone gives no dates, the size alone has to do
 On a phone, this looks at the copies on all its storages, because a file can be moved from
 the card to the phone. A copy only counts as still in its place if the file there has its
 size and date: another file could have got its old name. The guard doesn't recognise a copy
-that was moved from one phone to another, or between a phone and the Mac.
+that was moved from one phone to another, or between a phone and the Mac. Nor does it notice
+if somebody moves a copy on the phone over the file in question before the answer is used, and
+the phone gives it the number, size and date of that file.
 
 ## Importing photos
 
