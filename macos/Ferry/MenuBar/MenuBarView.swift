@@ -21,7 +21,7 @@ struct MenuBarLabel: View {
     /// image. So VoiceOver gets all that it says from there.
     static func symbol(_ totals: TransferTotals, needsLook: Bool) -> NSImage {
         let summary = TransfersText.summary(totals, needsLook: needsLook)
-        let text = summary.isEmpty ? "Ferry" : "Ferry, \(summary)"
+        let text = summary.isEmpty ? "Freight Commander" : "Freight Commander, \(summary)"
         if needsLook, let symbol = NSImage(systemSymbolName: "exclamationmark.arrow.triangle.2.circlepath", accessibilityDescription: text) {
             return symbol
         }
@@ -56,7 +56,7 @@ struct MenuBarView: View {
                 command(BrowserText.importPhotos, act: browser.showImportInWindow)
                     .disabled(browser.importSource == nil)
                 command(Text("Show All Transfers", bundle: #bundle, comment: "Command of the menu bar item."), act: browser.showTransfers)
-                command(Text("Open Ferry Window", bundle: #bundle, comment: "Command of the menu bar item. “Ferry” is the app’s name."), act: browser.showWindow)
+                command(Text("Open Freight Commander Window", bundle: #bundle, comment: "Command of the menu bar item. “Freight Commander” is the app’s name."), act: browser.showWindow)
                 command(Text("Settings…", bundle: #bundle, comment: "Command of the menu bar item.")) {
                     NSApp?.activate()
                     openSettings()

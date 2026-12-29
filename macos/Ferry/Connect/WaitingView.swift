@@ -68,9 +68,9 @@ struct ConnectSteps: View {
 
             Label {
                 Text(
-                    "Ferry connects over USB.",
+                    "Freight Commander connects over USB.",
                     bundle: #bundle,
-                    comment: "Note below the steps for connecting a phone. “Ferry” is the app’s name."
+                    comment: "Note below the steps for connecting a phone. “Freight Commander” is the app’s name."
                 )
             } icon: {
                 Image(systemName: "info.circle")

@@ -29,7 +29,7 @@ struct FolderChoiceRequest: Equatable, Sendable {
 /// The folders the user chose, and the only way to files on the Mac.
 ///
 /// macOS limits only the App Store version to these folders. In the Homebrew version
-/// this type is what keeps Ferry inside them, so file operations must take their
+/// this type is what keeps Freight Commander inside them, so file operations must take their
 /// paths from a `FolderLocation`.
 @MainActor
 @Observable
@@ -83,7 +83,7 @@ final class FolderAccess {
         case cancelled
     }
 
-    /// Opens the existing folder at a path, and asks the user for it if Ferry has no
+    /// Opens the existing folder at a path, and asks the user for it if Freight Commander has no
     /// access (ACC-5).
     func requestAccess(toFolderAt path: String, forWriting: Bool) async -> RequestResult {
         let failure: SearchFailure

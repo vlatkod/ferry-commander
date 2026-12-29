@@ -155,7 +155,7 @@ struct TransferWording {
             notes.append(Self.kept(Int(clamping: transfer.kept)))
         }
         if transfer.leftovers > 0 {
-            notes.append(String(localized: "\(Int(clamping: transfer.leftovers)) extra files were left behind", bundle: #bundle, comment: "Below a transfer. Ferry couldn’t tidy up its own temporary files."))
+            notes.append(String(localized: "\(Int(clamping: transfer.leftovers)) extra files were left behind", bundle: #bundle, comment: "Below a transfer. Freight Commander couldn’t tidy up its own temporary files."))
         }
         return notes
     }
@@ -195,7 +195,7 @@ struct TransferWording {
         case .interrupted:
             String(localized: "The transfer was interrupted. The copy is complete. The original may still be there.", bundle: #bundle, comment: "Why a moved file may still be in its old place.")
         case .notSaved:
-            String(localized: "Ferry couldn’t save its list of transfers, so the original stayed.", bundle: #bundle, comment: "Why a moved file is still in its old place. “Ferry” is the app’s name.")
+            String(localized: "Freight Commander couldn’t save its list of transfers, so the original stayed.", bundle: #bundle, comment: "Why a moved file is still in its old place. “Freight Commander” is the app’s name.")
         case .problem:
             String(localized: "There was a problem before the original was deleted, so it stayed.", bundle: #bundle, comment: "Why a moved file is still in its old place.")
         case .unknown:
@@ -227,7 +227,7 @@ struct TransferWording {
         case .targetMissing:
             String(localized: "The folder for the copy isn’t there any more.", bundle: #bundle, comment: "Why something wasn’t copied.")
         case .noAccess:
-            String(localized: "Ferry can’t use the folder on your Mac. Connect its drive and try again, or choose the folder again.", bundle: #bundle, comment: "Why something wasn’t copied. “Ferry” is the app’s name.")
+            String(localized: "Freight Commander can’t use the folder on your Mac. Connect its drive and try again, or choose the folder again.", bundle: #bundle, comment: "Why something wasn’t copied. “Freight Commander” is the app’s name.")
         case .storageMissing:
             String(localized: "The storage isn’t in the phone any more. Put the card back and try again.", bundle: #bundle, comment: "Why something wasn’t copied, usually because an SD card was taken out.")
         case .notEnoughSpace(let needed, let available):
@@ -237,7 +237,7 @@ struct TransferWording {
         case .nameNotAllowed:
             String(localized: "The name can’t be used there. Rename the original and try again.", bundle: #bundle, comment: "Why something wasn’t copied: some characters aren’t allowed in names on phones or drives.")
         case .nameTaken:
-            String(localized: "Something else with this name is in the way, and Ferry never replaces it.", bundle: #bundle, comment: "Why something wasn’t copied. “Ferry” is the app’s name.")
+            String(localized: "Something else with this name is in the way, and Freight Commander never replaces it.", bundle: #bundle, comment: "Why something wasn’t copied. “Freight Commander” is the app’s name.")
         case .readOnly:
             String(localized: "Files can’t be saved there, only read.", bundle: #bundle, comment: "Why something wasn’t copied.")
         case .unsupported:
@@ -257,7 +257,7 @@ struct TransferWording {
         case .disk(let detail):
             String(localized: "The Mac reported a problem: \(SafeText.quoted(detail.text()))", bundle: #bundle, comment: "Why something wasn’t copied. The variable is a technical text.")
         case .internal:
-            String(localized: "Something went wrong in Ferry. Try again.", bundle: #bundle, comment: "Why something wasn’t copied. “Ferry” is the app’s name.")
+            String(localized: "Something went wrong in Freight Commander. Try again.", bundle: #bundle, comment: "Why something wasn’t copied. “Freight Commander” is the app’s name.")
         }
     }
 
@@ -284,13 +284,13 @@ struct TransferWording {
         case QueueAddError.InvalidPath, is DeviceError:
             String(localized: "At least one of the names can’t be used. Rename it, and try again.", bundle: #bundle, comment: "Text of the message “Nothing was copied”.")
         case QueueAddError.NotSaved:
-            String(localized: "Ferry can’t save its list of transfers. Free up some space on your Mac, and try again.", bundle: #bundle, comment: "Text of the message “Nothing was copied”. “Ferry” is the app’s name.")
+            String(localized: "Freight Commander can’t save its list of transfers. Free up some space on your Mac, and try again.", bundle: #bundle, comment: "Text of the message “Nothing was copied”. “Freight Commander” is the app’s name.")
         case QueueAddError.Stopped:
             String(localized: "The list of transfers isn’t available. Open Transfers in the toolbar to see why.", bundle: #bundle, comment: "Text of the message “Nothing was copied”.")
         case is FolderPathError:
             FolderProblem.notReadable.explanation
         default:
-            String(localized: "Something went wrong in Ferry. Try again.", bundle: #bundle, comment: "Why something wasn’t copied. “Ferry” is the app’s name.")
+            String(localized: "Something went wrong in Freight Commander. Try again.", bundle: #bundle, comment: "Why something wasn’t copied. “Freight Commander” is the app’s name.")
         }
         return CopyStarter.Problem(title: notCopiedTitle, text: text)
     }
@@ -310,13 +310,13 @@ struct TransferWording {
             return nil
         case .unavailable(.InUse):
             return Banner(text: String(
-                localized: "Another copy of Ferry is open and uses the list of transfers. Quit it, then try again.",
-                bundle: #bundle, comment: "Above the list of transfers, which is empty then. “Ferry” is the app’s name."
+                localized: "Another copy of Freight Commander is open and uses the list of transfers. Quit it, then try again.",
+                bundle: #bundle, comment: "Above the list of transfers, which is empty then. “Freight Commander” is the app’s name."
             ), canTryAgain: true)
         case .unavailable(.Newer):
             return Banner(text: String(
-                localized: "A newer version of Ferry has saved the list of transfers. Update Ferry to use it. Nothing was changed.",
-                bundle: #bundle, comment: "Above the list of transfers, which is empty then. “Ferry” is the app’s name."
+                localized: "A newer version of Freight Commander has saved the list of transfers. Update Freight Commander to use it. Nothing was changed.",
+                bundle: #bundle, comment: "Above the list of transfers, which is empty then. “Freight Commander” is the app’s name."
             ))
         case .unavailable(.Disk(let detail)):
             return Banner(text: String(
@@ -331,8 +331,8 @@ struct TransferWording {
         case .open:
             if transfers.isUnsaved {
                 return Banner(text: String(
-                    localized: "Ferry can’t save this list right now. Free up some space on your Mac. Until then, no originals are deleted.",
-                    bundle: #bundle, comment: "Above the list of transfers. “Ferry” is the app’s name."
+                    localized: "Freight Commander can’t save this list right now. Free up some space on your Mac. Until then, no originals are deleted.",
+                    bundle: #bundle, comment: "Above the list of transfers. “Freight Commander” is the app’s name."
                 ))
             }
             if let file = transfers.damagedFile {
@@ -371,8 +371,8 @@ struct TransferWording {
         let files = conflict.files(all: all)
         if conflict.isEarlierCopyMissing {
             return String(
-                localized: "The file in the way could be a copy that Ferry made earlier, on a drive or in a folder that isn’t there now. So it can’t be replaced. Connect the drive and try again, or choose something else.",
-                bundle: #bundle, comment: "Text of a dialog. “Ferry” is the app’s name."
+                localized: "The file in the way could be a copy that Freight Commander made earlier, on a drive or in a folder that isn’t there now. So it can’t be replaced. Connect the drive and try again, or choose something else.",
+                bundle: #bundle, comment: "Text of a dialog. “Freight Commander” is the app’s name."
             )
         }
         if files == 1 {

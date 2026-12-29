@@ -54,7 +54,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		7E7E00000000000000000010 /* Ferry.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ferry.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E7E00000000000000000010 /* Freight Commander.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Freight Commander.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7E7E00000000000000000011 /* FerryTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FerryTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7E7E00000000000000000019 /* Core.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Core.xcconfig; sourceTree = "<group>"; };
 		7E7E00000000000000000020 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
@@ -125,7 +125,7 @@
 		7E7E00000000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				7E7E00000000000000000010 /* Ferry.app */,
+				7E7E00000000000000000010 /* Freight Commander.app */,
 				7E7E00000000000000000011 /* FerryTests.xctest */,
 			);
 			name = Products;
@@ -175,7 +175,7 @@
 			);
 			name = Ferry;
 			productName = Ferry;
-			productReference = 7E7E00000000000000000010 /* Ferry.app */;
+			productReference = 7E7E00000000000000000010 /* Freight Commander.app */;
 			productType = "com.apple.product-type.application";
 		};
 		7E7E00000000000000000008 /* FerryTests */ = {

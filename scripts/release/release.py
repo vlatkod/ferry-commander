@@ -39,20 +39,26 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 ROOT = Path(__file__).resolve().parents[2]
-REPOSITORY = "vlatkod/ferry-commander"
+REPOSITORY = "vlatkod/freight-commander"
 TAP = "vlatkod/homebrew-tap"
-CASK = "Casks/ferry.rb"
-FORMULA = "Formula/ferry-cli.rb"
+CASK = "Casks/freight-commander.rb"
+FORMULA = "Formula/freight-cli.rb"
 SUMS = "SHA256SUMS"
+# The names until 1.0.0. Homebrew leads people from there to the new ones.
+RENAMES = {
+    "cask_renames.json": {"ferry": "freight-commander"},
+    "formula_renames.json": {"ferry-cli": "freight-cli"},
+}
+OLD_FILES = ["Casks/ferry.rb", "Formula/ferry-cli.rb"]
 # The name of the job in release.yml. A test compares them.
 PUBLISH_JOB = "Publish the GitHub Release"
 # All that build.sh passes on. The names of resources can't begin with a dot.
 UNSIGNED = re.compile(
-    r"unsigned/(?:ferry|(?:homebrew|app-store)/Ferry\.app/Contents/(?:Info\.plist|PkgInfo"
-    r"|MacOS/Ferry|_CodeSignature/CodeResources|Resources(?:/[A-Za-z0-9_-][A-Za-z0-9_. -]*)+))"
+    r"unsigned/(?:freight|(?:homebrew|app-store)/Freight Commander\.app/Contents/(?:Info\.plist|PkgInfo"
+    r"|MacOS/Freight Commander|_CodeSignature/CodeResources|Resources(?:/[A-Za-z0-9_-][A-Za-z0-9_. -]*)+))"
 )
-PROGRAMS = {"unsigned/ferry"} | {
-    f"unsigned/{kind}/Ferry.app/Contents/MacOS/Ferry" for kind in ("homebrew", "app-store")
+PROGRAMS = {"unsigned/freight"} | {
+    f"unsigned/{kind}/Freight Commander.app/Contents/MacOS/Freight Commander" for kind in ("homebrew", "app-store")
 }
 
 
@@ -93,11 +99,11 @@ def parse_tag(tag) -> Version:
 
 
 def dmg_name(version):
-    return f"Ferry-{version}.dmg"
+    return f"Freight-Commander-{version}.dmg"
 
 
 def cli_name(version):
-    return f"ferry-cli-{version}.zip"
+    return f"freight-cli-{version}.zip"
 
 
 # Decisions. They only look at what they are given, so that tests can try every case.
@@ -194,18 +200,18 @@ def publish_job_failed(jobs):
 
 
 def render_cask(version, sha256):
-    return f'''cask "ferry" do
+    return f'''cask "freight-commander" do
   version "{version}"
   sha256 "{sha256}"
 
-  url "https://github.com/{REPOSITORY}/releases/download/v#{{version}}/Ferry-#{{version}}.dmg"
-  name "Ferry"
+  url "https://github.com/{REPOSITORY}/releases/download/v#{{version}}/Freight-Commander-#{{version}}.dmg"
+  name "Freight Commander"
   desc "Move files to and from Android devices over USB"
-  homepage "https://vlatkod.github.io/ferry-commander/"
+  homepage "https://vlatkod.github.io/freight-commander/"
 
   depends_on macos: :sonoma
 
-  app "Ferry.app"
+  app "Freight Commander.app"
 
   zap trash: [
     "~/Library/Application Support/cc.alwayscompile.ferrycommander",
@@ -217,9 +223,9 @@ end
 
 
 def render_formula(version, sha256):
-    return f'''class FerryCli < Formula
+    return f'''class FreightCli < Formula
   desc "Move files to and from Android devices in the terminal"
-  homepage "https://vlatkod.github.io/ferry-commander/"
+  homepage "https://vlatkod.github.io/freight-commander/"
   url "https://github.com/{REPOSITORY}/releases/download/v{version}/{cli_name(version)}"
   sha256 "{sha256}"
   license "MPL-2.0"
@@ -227,16 +233,18 @@ def render_formula(version, sha256):
   depends_on macos: :sonoma
 
   def install
-    bin.install "ferry"
+    bin.install "freight"
+    # The old name, for one release. It says what it is called now.
+    bin.install_symlink "freight" => "ferry"
     zsh_completion.install "completions/_ferry"
-    bash_completion.install "completions/ferry.bash" => "ferry"
-    fish_completion.install "completions/ferry.fish"
+    bash_completion.install "completions/freight.bash" => "freight"
+    fish_completion.install "completions/freight.fish"
     man1.install Dir["man/*.1"]
     prefix.install "Licenses.txt"
   end
 
   test do
-    assert_match version.to_s, shell_output("#{{bin}}/ferry --version")
+    assert_match version.to_s, shell_output("#{{bin}}/freight --version")
   end
 end
 '''
@@ -463,7 +471,7 @@ def publish(tag, directory, github, commit, fetch=download):
             notes = release_notes(version)
             release = github.call("releases", "POST", {
                 "tag_name": tag,
-                "name": f"Ferry {version}",
+                "name": f"Freight Commander {version}",
                 "draft": True,
                 "prerelease": not version.stable,
                 # Without a text, GitHub lists the pull requests.
@@ -510,24 +518,42 @@ def tap(tag, github, tap_github, commit, fetch=download):
     dmg, cli = dmg_name(version), cli_name(version)
     sums = public_checksums(tag, [dmg, cli], fetch)
     check_commit(tag, github, commit)
+    said = {"write": "updated", "keep": "up to date already", "newer": "newer already"}
     for path, text in [
         (CASK, render_cask(version, sums[dmg])),
         (FORMULA, render_formula(version, sums[cli])),
     ]:
-        there = tap_github.find(f"contents/{path}")
-        current = base64.b64decode(there["content"]).decode() if there else None
+        there, current = tap_file(tap_github, path)
         step = tap_step(current, text, version)
         if step == "write":
-            body = {
-                "message": f"{Path(path).stem} {version}",
-                "content": base64.b64encode(text.encode()).decode(),
-            }
-            if there:
-                # GitHub refuses the change if the file is another one by now.
-                body["sha"] = there["sha"]
-            tap_github.call(f"contents/{path}", "PUT", body)
-        said = {"write": "updated", "keep": "up to date already", "newer": "newer already"}
+            write_tap_file(tap_github, path, text, there, f"{Path(path).stem} {version}")
         print(f"{path} is {said[step]}.")
+    # Only now, because these lead to the files above.
+    for path, names in RENAMES.items():
+        text = json.dumps(names, indent=2) + "\n"
+        there, current = tap_file(tap_github, path)
+        if current != text:
+            write_tap_file(tap_github, path, text, there, f"Lead to the new names in {path}")
+            print(f"{path} is updated.")
+    for path in OLD_FILES:
+        there, _ = tap_file(tap_github, path)
+        if there:
+            body = {"message": f"{Path(path).stem} has a new name", "sha": there["sha"]}
+            tap_github.call(f"contents/{path}", "DELETE", body)
+            print(f"{path} is removed.")
+
+
+def tap_file(github, path):
+    there = github.find(f"contents/{path}")
+    return there, base64.b64decode(there["content"]).decode() if there else None
+
+
+def write_tap_file(github, path, text, there, message):
+    body = {"message": message, "content": base64.b64encode(text.encode()).decode()}
+    if there:
+        # GitHub refuses the change if the file is another one by now.
+        body["sha"] = there["sha"]
+    github.call(f"contents/{path}", "PUT", body)
 
 
 def app_store_get(token, path, **filters):

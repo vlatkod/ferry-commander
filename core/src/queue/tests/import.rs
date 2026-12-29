@@ -60,7 +60,7 @@ impl World {
         }
     }
 
-    /// Imports with the `ferry` command, which has the phone for itself meanwhile.
+    /// Imports with the `freight` command, which has the phone for itself meanwhile.
     fn import_in_terminal(&self) -> Vec<ImportResult> {
         let session = block_on(self.manager.open(&id(0))).unwrap();
         let (history, stop) = (self.history(), Stop::new());

@@ -6,9 +6,9 @@
 # Builds one download for Apple silicon and Intel, and checks it. It needs no keys: this
 # compiles code of many other projects, which must never run next to a key. package.sh signs.
 #
-#   scripts/release/build.sh homebrew    build/release/unsigned/homebrew/Ferry.app
-#   scripts/release/build.sh cli         build/release/unsigned/ferry
-#   scripts/release/build.sh app-store   build/release/unsigned/app-store/Ferry.app
+#   scripts/release/build.sh homebrew    build/release/unsigned/homebrew/Freight Commander.app
+#   scripts/release/build.sh cli         build/release/unsigned/freight
+#   scripts/release/build.sh app-store   build/release/unsigned/app-store/Freight Commander.app
 #                                        (after homebrew, which it is compared with)
 #   scripts/release/build.sh pack        build/release/unsigned.tar.gz with all of these, for
 #                                        "release.py unpack", and symbols.tar.gz, which makes
@@ -53,8 +53,8 @@ archive() {
   xcodebuild archive -quiet -project macos/Ferry.xcodeproj -scheme "Ferry-$1" \
     -destination 'generic/platform=macOS' -derivedDataPath build -archivePath "$archive" \
     CURRENT_PROJECT_VERSION="$number" CODE_SIGN_IDENTITY=- SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
-  app="$archive/Products/Applications/Ferry.app"
-  check_program "$app/Contents/MacOS/Ferry"
+  app="$archive/Products/Applications/Freight Commander.app"
+  check_program "$app/Contents/MacOS/Freight Commander"
   [[ $(ls "$archive/Products") == Applications ]] || fail "$archive has more in it than the app."
   # package.sh signs only the app itself.
   [[ ! -e $app/Contents/Frameworks && ! -e $app/Contents/PlugIns ]] ||
@@ -76,7 +76,7 @@ END
   entitlements=$(codesign --display --entitlements - --xml "$app" 2>/dev/null)
   [[ $entitlements != *get-task-allow* ]] || fail "the app lets debuggers in."
   mkdir "$out/$2"
-  ditto "$app" "$out/$2/Ferry.app"
+  ditto "$app" "$out/$2/Freight Commander.app"
 }
 
 case ${1:-} in
@@ -87,16 +87,16 @@ case ${1:-} in
   app-store)
     archive AppStore app-store
     [[ $entitlements == *com.apple.security.app-sandbox* ]] || fail "the app isn't sandboxed."
-    macos/check-app-store.sh "$app" "$out/homebrew/Ferry.app"
+    macos/check-app-store.sh "$app" "$out/homebrew/Freight Commander.app"
     ;;
   cli)
     cargo build --locked --release --package ferry-cli --target-dir target \
       --target aarch64-apple-darwin --target x86_64-apple-darwin
-    lipo -create target/{x86_64,aarch64}-apple-darwin/release/ferry -output "$out/ferry"
-    check_program "$out/ferry"
+    lipo -create target/{x86_64,aarch64}-apple-darwin/release/freight -output "$out/freight"
+    check_program "$out/freight"
     # Not in package.sh, where the keys are.
     for processor in arm64 x86_64; do
-      [[ $(arch "-$processor" "$out/ferry" --version) == "ferry $version" ]] ||
+      [[ $(arch "-$processor" "$out/freight" --version) == "freight $version" ]] ||
         fail "the program for $processor doesn't start, or has another version."
     done
     ;;

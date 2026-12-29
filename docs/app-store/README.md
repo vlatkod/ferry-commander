@@ -13,8 +13,8 @@ Drafts for App Store Connect. Nothing here has been submitted.
 
 ## Before submitting
 
-- [ ] The trademark registers have been searched for "Ferry Commander" and "Ferry". The app on the
-      Mac is called "Ferry", and guideline 2.3.8 asks for similar names.
+- [ ] The trademark registers have been searched for "Freight Commander" and "Freight Commander". The app on the
+      Mac is called "Freight Commander", and guideline 2.3.8 asks for similar names.
 - [ ] Every sentence is true for the submitted version. The hardware checklist in
       [releasing.md](../releasing.md#hardware-checklist) is done.
 - [ ] Native speakers have read the translations. They were written together with the
@@ -30,9 +30,9 @@ Drafts for App Store Connect. Nothing here has been submitted.
 | Bundle identifier | `cc.alwayscompile.ferrycommander` |
 | Category | Utilities, as in `macos/Config/App.xcconfig`. Second: Productivity |
 | Price | Free, without in-app purchases |
-| Privacy Policy URL | `https://vlatkod.github.io/ferry-commander/privacy.html` |
-| Support URL | `https://vlatkod.github.io/ferry-commander/support.html` |
-| Marketing URL | `https://vlatkod.github.io/ferry-commander/` |
+| Privacy Policy URL | `https://vlatkod.github.io/freight-commander/privacy.html` |
+| Support URL | `https://vlatkod.github.io/freight-commander/support.html` |
+| Marketing URL | `https://vlatkod.github.io/freight-commander/` |
 | App Privacy | Data Not Collected. The app sends nothing, and diagnostics are only saved to a file |
 | Encryption | None of its own (`ITSAppUsesNonExemptEncryption` is `NO`) |
 | Sign-in | Not required |
@@ -44,7 +44,7 @@ The files are named after the languages of the app. In App Store Connect, `en` i
 ## Other companies' names
 
 Apple's guideline 2.3.10 forbids names of other mobile platforms in the listing "unless there is
-specific, approved interactive functionality". Ferry exchanges files with Android phones, and the
+specific, approved interactive functionality". Freight Commander exchanges files with Android phones, and the
 review notes say so, but **Apple can still refuse the word**. The subtitle is the riskiest place.
 If that happens, use these instead:
 

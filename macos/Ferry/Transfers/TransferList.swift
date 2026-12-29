@@ -15,7 +15,7 @@ final class TransferList {
         case open
         /// The file of the queue can't be used. Its transfers aren't lost.
         case unavailable(QueueOpenError)
-        /// The queue has stopped because of a mistake in Ferry.
+        /// The queue has stopped because of a mistake in Freight Commander.
         case failed
     }
 

@@ -47,7 +47,7 @@ struct DiagnosticsTests {
         }
         #expect(text.contains("Pixel 9 Pro: ready, connections: 1") && text.contains("no model name: unavailable"))
         #expect(text.contains("1 × from device, copy, failed") && text.contains(" × not copied: device"))
-        #expect(text.contains("Ferry ") && text.contains("macOS "))
+        #expect(text.contains("Freight Commander ") && text.contains("macOS "))
     }
 
     @Test("Of an error, only its kind is told, also of one inside another")

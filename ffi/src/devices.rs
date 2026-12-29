@@ -287,7 +287,7 @@ impl CoreUpdates {
     /// # Errors
     ///
     /// Returns `Internal` if following the devices failed because of a mistake in
-    /// Ferry. `updates` then starts afresh.
+    /// Freight Commander. `updates` then starts afresh.
     pub async fn next(&self) -> Result<Option<DeviceSnapshot>, DeviceError> {
         let snapshot = self.snapshots.lock().await.next().await;
         if snapshot.is_none() && !self.end.is_aborted() && self.watch.has_failed() {

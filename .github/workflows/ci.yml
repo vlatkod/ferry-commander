@@ -187,7 +187,7 @@ jobs:
           products=build/Build/Products
           grep -q VirtualPhone "$products/Debug-Homebrew/FerryTests.xctest/Contents/MacOS/FerryTests"
           for version in AppStore Homebrew; do
-            app="$products/Release-$version/Ferry.app/Contents/MacOS/Ferry"
+            app="$products/Release-$version/Freight Commander.app/Contents/MacOS/Freight Commander"
             test -f "$app"
             if grep -q -e VirtualPhone -e virtual_device "$app"; then
               echo "::error::The virtual phone is in the released app ($version)."
@@ -198,9 +198,9 @@ jobs:
       - name: Check that the App Store version has nothing of "Fix Connection"
         run: |
           products=build/Build/Products
-          homebrew="$products/Release-Homebrew/Ferry.app"
-          macos/check-app-store.sh "$products/Release-AppStore/Ferry.app" "$homebrew"
-          for wrong in "$products/missing/Ferry.app" "$homebrew"; do
+          homebrew="$products/Release-Homebrew/Freight Commander.app"
+          macos/check-app-store.sh "$products/Release-AppStore/Freight Commander.app" "$homebrew"
+          for wrong in "$products/missing/Freight Commander.app" "$homebrew"; do
             if macos/check-app-store.sh "$wrong" "$homebrew" 2>/dev/null; then
               echo "::error::check-app-store.sh accepts $wrong."
               exit 1

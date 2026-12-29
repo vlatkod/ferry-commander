@@ -6,7 +6,7 @@ import Foundation
 import Observation
 
 /// Starts copies: with a menu command, by dropping files, and by dragging files to the
-/// Finder. Makes sure that Ferry may use the folder on the Mac first.
+/// Finder. Makes sure that Freight Commander may use the folder on the Mac first.
 @MainActor
 @Observable
 final class CopyStarter {
@@ -151,7 +151,7 @@ final class CopyStarter {
 
     // MARK: Failed transfers
 
-    /// Asks for the folder of a transfer that Ferry can't use, and tries again.
+    /// Asks for the folder of a transfer that Freight Commander can't use, and tries again.
     func chooseFolder(for item: TransferItem) async {
         let transfer = item.transfer
         do {
@@ -166,7 +166,7 @@ final class CopyStarter {
 
     /// Copies an item to a place that the Finder names after the files were dropped there.
     ///
-    /// The queue can only write to folders that Ferry may use, also after a restart. The
+    /// The queue can only write to folders that Freight Commander may use, also after a restart. The
     /// Finder gives access to this one file, and only now. So the copy goes to a folder of the
     /// app first, and is moved from there once it is checked. See `Delivery`.
     func deliver(_ item: FileItem, from folder: PhoneFolder, to place: URL) async throws {

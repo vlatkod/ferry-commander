@@ -11,7 +11,7 @@ version = "1.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MPL-2.0"
-repository = "https://github.com/vlatkod/ferry-commander"
+repository = "https://github.com/vlatkod/freight-commander"
 publish = false
 
 [workspace.dependencies]

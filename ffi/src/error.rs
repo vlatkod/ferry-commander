@@ -67,7 +67,7 @@ pub enum DeviceError {
         /// What the device or the connection said.
         detail: Arc<Detail>,
     },
-    /// A mistake in Ferry itself, or the system is out of threads.
+    /// A mistake in Freight Commander itself, or the system is out of threads.
     Internal,
 }
 

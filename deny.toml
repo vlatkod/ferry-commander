@@ -17,7 +17,7 @@ unused-ignored-advisory = "deny"
 [licenses]
 # Only licences that allow App Store distribution. Review before adding one.
 unused-allowed-license = "deny"
-# MPL-2.0 is also the licence of Ferry itself.
+# MPL-2.0 is also the licence of Freight Commander itself.
 allow = ["MIT", "Apache-2.0", "MPL-2.0", "Unicode-3.0"]
 # Permissive licences of single crates. The first three are never shipped: two belong to
 # the virtual test phone, the third to the generator of the Swift code.

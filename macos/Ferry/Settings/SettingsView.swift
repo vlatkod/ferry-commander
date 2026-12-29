@@ -54,7 +54,7 @@ struct SettingsView: View {
             FolderAccessSection(access: access)
             Section {
             } footer: {
-                Text("Ferry is free — no account, no ads, no subscription.", bundle: #bundle, comment: "At the end of Settings. “Ferry” is the app’s name.")
+                Text("Freight Commander is free — no account, no ads, no subscription.", bundle: #bundle, comment: "At the end of Settings. “Freight Commander” is the app’s name.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -95,7 +95,7 @@ struct LanguagePicker: View {
         } label: {
             Text("Language", bundle: #bundle, comment: "Setting: the language of the app.")
             if language.needsRestart {
-                Text("Quit Ferry and open it again to see the change.", bundle: #bundle, comment: "Below the setting “Language”. “Ferry” is the app’s name.")
+                Text("Quit Freight Commander and open it again to see the change.", bundle: #bundle, comment: "Below the setting “Language”. “Freight Commander” is the app’s name.")
             }
         }
     }
@@ -106,8 +106,8 @@ struct OpenOnConnectToggle: View {
 
     var body: some View {
         Toggle(isOn: Binding(get: { openOnConnect.isOn }, set: { new in Task { await openOnConnect.set(new) } })) {
-            Text("Open Ferry when an Android device is connected", bundle: #bundle, comment: "Setting. “Ferry” is the app’s name.")
-            Text("Ferry then starts when you log in, and waits in the menu bar.", bundle: #bundle, comment: "Below the setting “Open Ferry when an Android device is connected”.")
+            Text("Open Freight Commander when an Android device is connected", bundle: #bundle, comment: "Setting. “Freight Commander” is the app’s name.")
+            Text("Freight Commander then starts when you log in, and waits in the menu bar.", bundle: #bundle, comment: "Below the setting “Open Freight Commander when an Android device is connected”.")
         }
         .disabled(openOnConnect.isChanging)
         .onAppear { openOnConnect.refresh() }

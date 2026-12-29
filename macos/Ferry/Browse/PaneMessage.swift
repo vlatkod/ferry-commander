@@ -140,18 +140,18 @@ extension PaneMessage {
                 action: .tryAgain
             )
         case .inUse:
-            // The core can't tell which app it is. It may be Photos, but also Ferry in a
+            // The core can't tell which app it is. It may be Photos, but also Freight Commander in a
             // terminal, or a part of macOS (CON-2, CON-7).
             self.init(
                 symbol: "lock.laptopcomputer",
                 title: DeviceWording.inUse(device),
                 text: String(
-                    localized: "Only one app can use the device at a time. Ferry connects by itself once it’s free.", bundle: #bundle,
-                    comment: "Below “… is in use by another app”. “Ferry” is the app’s name."
+                    localized: "Only one app can use the device at a time. Freight Commander connects by itself once it’s free.", bundle: #bundle,
+                    comment: "Below “… is in use by another app”. “Freight Commander” is the app’s name."
                 ),
                 steps: [
                     String(
-                        localized: "Quit Photos, Image Capture, and Ferry in your terminal.", bundle: #bundle,
+                        localized: "Quit Photos, Image Capture, and Freight Commander in your terminal.", bundle: #bundle,
                         comment: "Step 1 of 3 for a phone that another app uses. Photos and Image Capture are Apple’s apps."
                     ),
                     String(
@@ -177,7 +177,7 @@ extension PaneMessage {
                 title: DeviceWording.cannotOpen(device),
                 text: String(
                     localized: "Unplug the device, then plug it back in. If that doesn’t help, restart it.", bundle: #bundle,
-                    comment: "Below “Ferry can’t open …”. The device is a phone."
+                    comment: "Below “Freight Commander can’t open …”. The device is a phone."
                 ),
                 action: .tryAgain
             )
@@ -194,7 +194,7 @@ extension PaneMessage {
     }
 
     private static var cannotOpen: String {
-        String(localized: "Ferry can’t open this folder", bundle: #bundle, comment: "Title in place of the file list. “Ferry” is the app’s name.")
+        String(localized: "Freight Commander can’t open this folder", bundle: #bundle, comment: "Title in place of the file list. “Freight Commander” is the app’s name.")
     }
 
     private static func title(_ error: DeviceError) -> String {
@@ -215,12 +215,12 @@ extension PaneMessage {
         case .DuplicateName:
             String(
                 localized: "Several items have the same name, so it isn’t clear which one is meant. Rename one of them on the device.",
-                bundle: #bundle, comment: "Below “Ferry can’t open this folder”. The device is a phone."
+                bundle: #bundle, comment: "Below “Freight Commander can’t open this folder”. The device is a phone."
             )
         case .Changed:
             String(
-                localized: "Its contents changed while Ferry was reading them.", bundle: #bundle,
-                comment: "Below “The folder couldn’t be loaded”. “Ferry” is the app’s name."
+                localized: "Its contents changed while Freight Commander was reading them.", bundle: #bundle,
+                comment: "Below “The folder couldn’t be loaded”. “Freight Commander” is the app’s name."
             )
         case .Discovery, .Disconnected, .NotReady, .InUse, .Device:
             String(

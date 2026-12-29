@@ -1,6 +1,6 @@
 ## Name
 
-Ferry Commander
+Freight Commander
 
 ## Subtitle
 
@@ -16,7 +16,7 @@ Ferry Commander
 
 ## Description
 
-Ferry Commander 通过 USB 线缆在 Android 手机和 Mac 之间传输文件。连接手机，解锁并选择“文件传输”，手机上的文件夹就会在窗口中打开，操作方式与 Mac 上的其他 App 一样。
+Freight Commander 通过 USB 线缆在 Android 手机和 Mac 之间传输文件。连接手机，解锁并选择“文件传输”，手机上的文件夹就会在窗口中打开，操作方式与 Mac 上的其他 App 一样。
 
 浏览和拷贝
 • 以列表或图标查看手机上的文件夹，拷贝前可预览文件
@@ -43,4 +43,4 @@ Ferry Commander 通过 USB 线缆在 Android 手机和 Mac 之间传输文件。
 所需条件
 支持“文件传输”（MTP）的 Android 手机或平板电脑，以及可传输数据的 USB 线缆。有些线缆只能充电。同一时间只有一个 App 可以使用手机，因此请先退出“照片”和“图像捕捉”。
 
-Android 是 Google LLC 的商标。Ferry Commander 是独立项目，与 Google 没有关联。
+Android 是 Google LLC 的商标。Freight Commander 是独立项目，与 Google 没有关联。

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `ferry ls`
+//! `freight ls`
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};

@@ -1011,7 +1011,7 @@ fn in_use_hint(holder: Option<&str>) -> String {
         ),
         Some(name) => format!("{} uses the phone. Quit it. {again}", printable(name)),
         None => format!(
-            "Something else uses the phone. Quit Ferry, Photos, Image Capture and Android tools. {again}"
+            "Something else uses the phone. Quit Freight Commander, Photos, Image Capture and Android tools. {again}"
         ),
     }
 }
@@ -1246,8 +1246,8 @@ mod unit {
     fn paths_on_the_screen_do_not_name_the_person() {
         let home = std::env::home_dir().unwrap();
         assert_eq!(
-            short(&home.join("Ferry Hardware Test")),
-            "~/Ferry Hardware Test"
+            short(&home.join("Freight Commander Hardware Test")),
+            "~/Freight Commander Hardware Test"
         );
         assert_eq!(short(Path::new("/tmp/x")), "/tmp/x");
     }

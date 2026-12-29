@@ -4,7 +4,7 @@
 
 [package]
 name = "ferry-core"
-description = "Device access and transfers for Ferry, with no user interface"
+description = "Device access and transfers for Freight Commander, with no user interface"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

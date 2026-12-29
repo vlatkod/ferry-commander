@@ -11,15 +11,15 @@ enum TransferConfirmation {
     /// `dragged` of the `count` transfers go to the Finder, which doesn't wait for the next time.
     static func quit(_ count: Int, dragged: Int) -> NSAlert {
         let others = String(
-            localized: "Unfinished transfers will stop (\(count - dragged)). Ferry saves the list and continues next time you open it.",
-            bundle: #bundle, comment: "Text of a message before the app quits. “Ferry” is the app’s name. The variable is the number of transfers."
+            localized: "Unfinished transfers will stop (\(count - dragged)). Freight Commander saves the list and continues next time you open it.",
+            bundle: #bundle, comment: "Text of a message before the app quits. “Freight Commander” is the app’s name. The variable is the number of transfers."
         )
         let ends = String(
             localized: "Items you dragged to the Finder will be canceled (\(dragged)). The originals stay on the phone.",
             bundle: #bundle, comment: "Text of a message before the app quits. The variable is the number of files and folders."
         )
         return alert(
-            title: String(localized: "Quit Ferry during a transfer?", bundle: #bundle, comment: "Title of a message. “Ferry” is the app’s name."),
+            title: String(localized: "Quit Freight Commander during a transfer?", bundle: #bundle, comment: "Title of a message. “Freight Commander” is the app’s name."),
             text: [count > dragged ? others : nil, dragged > 0 ? ends : nil].compactMap(\.self).joined(separator: "\n\n"),
             action: String(localized: "Quit Anyway", bundle: #bundle, comment: "Button that quits the app although it is still busy with a phone.")
         )

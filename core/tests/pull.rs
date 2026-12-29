@@ -114,7 +114,7 @@ fn copies_folders_with_structure_contents_and_dates() {
     write(&camera.join("写真 😀/a:b.jpg"), b"photo", date());
     write(&camera.join("写真 😀/nothing"), b"", date());
 
-    let config = phone("ferry-pull-folder", folder.path());
+    let config = phone("freight-pull-folder", folder.path());
     with_phone(&config, async |session, storage| {
         let report = pull(&session, storage, "/DCIM/Camera", mac.path(), None).await;
         let report = report.unwrap();
@@ -154,9 +154,9 @@ fn a_stopped_copy_continues_and_the_phone_still_answers() {
     let whole_files_only = VirtualDeviceConfig {
         supports_partial_object: false,
         supports_partial_object_64: false,
-        ..phone("ferry-pull-whole", folder.path())
+        ..phone("freight-pull-whole", folder.path())
     };
-    for config in [phone("ferry-pull-stop", folder.path()), whole_files_only] {
+    for config in [phone("freight-pull-stop", folder.path()), whole_files_only] {
         with_phone(&config, async |session, storage| {
             let path = "/video.mp4";
             let report = pull(&session, storage, path, mac.path(), Some(1)).await;
@@ -191,7 +191,7 @@ fn a_file_over_4_gb_continues_after_4_gb() {
     original.write_all(b"end").unwrap();
     original.set_modified(date()).unwrap();
 
-    let config = phone("ferry-pull-4gb", folder.path());
+    let config = phone("freight-pull-4gb", folder.path());
     with_phone(&config, async |session, storage| {
         let stopped = pull(&session, storage, "/film.mp4", mac.path(), Some(1)).await;
         assert!(!stopped.unwrap().is_complete());
@@ -264,7 +264,7 @@ fn is_marked(path: &Path) -> bool {
     let mut mark = [0; 64];
     let len = rustix::fs::getxattr(path, "com.apple.quarantine", &mut mark).unwrap_or(0);
     let mark = std::str::from_utf8(&mark[..len]).unwrap();
-    mark.starts_with("0081;") && mark.contains(";Ferry Commander;")
+    mark.starts_with("0081;") && mark.contains(";Freight Commander;")
 }
 
 #[expect(clippy::unwrap_used, reason = "a missing file should fail the test")]
@@ -339,7 +339,15 @@ fn with_disk(format: &str, test: impl FnOnce(&Path)) {
     };
     let (image, mount) = (image.to_str().unwrap(), disk.to_str().unwrap());
     hdiutil(&[
-        "create", "-quiet", "-size", "40m", "-fs", format, "-volname", "Ferry", image,
+        "create",
+        "-quiet",
+        "-size",
+        "40m",
+        "-fs",
+        format,
+        "-volname",
+        "Freight Commander",
+        image,
     ]);
     hdiutil(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount, image]);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&disk)));
@@ -367,7 +375,7 @@ fn copies_to_other_file_systems_and_to_a_disk_that_fills_up() {
         // There, "._pair" is where macOS keeps the attributes of "pair".
         let has_companions = ["ExFAT", "MS-DOS FAT32"].contains(&format);
         with_disk(format, |disk| {
-            let config = phone(&format!("ferry-pull-{format}"), folder.path());
+            let config = phone(&format!("freight-pull-{format}"), folder.path());
             with_phone(&config, async |session, storage| {
                 let stopped = pull(&session, storage, "/video.mp4", disk, Some(1)).await;
                 assert!(!stopped.unwrap().is_complete());

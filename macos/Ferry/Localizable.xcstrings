@@ -496,7 +496,7 @@
       }
     },
     "%lld extra files were left behind" : {
-      "comment" : "Below a transfer. Ferry couldn’t tidy up its own temporary files.",
+      "comment" : "Below a transfer. Freight Commander couldn’t tidy up its own temporary files.",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -3454,190 +3454,190 @@
         }
       }
     },
-    "A newer version of Ferry has saved the list of imported files. Update Ferry to import." : {
-      "comment" : "In the import dialog. “Ferry” is the app’s name.",
+    "A newer version of Freight Commander has saved the list of imported files. Update Freight Commander to import." : {
+      "comment" : "In the import dialog. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "حفظ إصدار أحدث من Ferry قائمة الملفات المستوردة. حدّث Ferry للاستيراد."
+            "value" : "حفظ إصدار أحدث من Freight Commander قائمة الملفات المستوردة. حدّث Freight Commander للاستيراد."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eine neuere Version von Ferry hat die Liste der importierten Dateien gesichert. Aktualisiere Ferry, um zu importieren."
+            "value" : "Eine neuere Version von Freight Commander hat die Liste der importierten Dateien gesichert. Aktualisiere Freight Commander, um zu importieren."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una versión más reciente de Ferry guardó la lista de archivos importados. Actualiza Ferry para importar."
+            "value" : "Una versión más reciente de Freight Commander guardó la lista de archivos importados. Actualiza Freight Commander para importar."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une version plus récente de Ferry a enregistré la liste des fichiers importés. Mettez Ferry à jour pour importer."
+            "value" : "Une version plus récente de Freight Commander a enregistré la liste des fichiers importés. Mettez Freight Commander à jour pour importer."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "読み込み済みファイルのリストは、新しいバージョンの Ferry で保存されています。読み込むには Ferry をアップデートしてください。"
+            "value" : "読み込み済みファイルのリストは、新しいバージョンの Freight Commander で保存されています。読み込むには Freight Commander をアップデートしてください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uma versão mais recente do Ferry salvou a lista de arquivos importados. Atualize o Ferry para importar."
+            "value" : "Uma versão mais recente do Freight Commander salvou a lista de arquivos importados. Atualize o Freight Commander para importar."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已导入文件的列表由较新版本的 Ferry 存储。请更新 Ferry 后再导入。"
+            "value" : "已导入文件的列表由较新版本的 Freight Commander 存储。请更新 Freight Commander 后再导入。"
           }
         }
       }
     },
-    "A newer version of Ferry has saved the list of transfers. Update Ferry to use it. Nothing was changed." : {
-      "comment" : "Above the list of transfers, which is empty then. “Ferry” is the app’s name.",
+    "A newer version of Freight Commander has saved the list of transfers. Update Freight Commander to use it. Nothing was changed." : {
+      "comment" : "Above the list of transfers, which is empty then. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "حفظ إصدار أحدث من Ferry قائمة عمليات النقل. حدّث Ferry لاستخدامها. لم يتغيّر أي شيء."
+            "value" : "حفظ إصدار أحدث من Freight Commander قائمة عمليات النقل. حدّث Freight Commander لاستخدامها. لم يتغيّر أي شيء."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eine neuere Version von Ferry hat die Liste der Übertragungen gesichert. Aktualisiere Ferry, um sie zu verwenden. Es wurde nichts geändert."
+            "value" : "Eine neuere Version von Freight Commander hat die Liste der Übertragungen gesichert. Aktualisiere Freight Commander, um sie zu verwenden. Es wurde nichts geändert."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una versión más reciente de Ferry guardó la lista de transferencias. Actualiza Ferry para usarla. No se ha cambiado nada."
+            "value" : "Una versión más reciente de Freight Commander guardó la lista de transferencias. Actualiza Freight Commander para usarla. No se ha cambiado nada."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une version plus récente de Ferry a enregistré la liste des transferts. Mettez Ferry à jour pour l’utiliser. Rien n’a été modifié."
+            "value" : "Une version plus récente de Freight Commander a enregistré la liste des transferts. Mettez Freight Commander à jour pour l’utiliser. Rien n’a été modifié."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "転送リストは、新しいバージョンの Ferry で保存されています。使用するには Ferry をアップデートしてください。何も変更されていません。"
+            "value" : "転送リストは、新しいバージョンの Freight Commander で保存されています。使用するには Freight Commander をアップデートしてください。何も変更されていません。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uma versão mais recente do Ferry salvou a lista de transferências. Atualize o Ferry para usá-la. Nada foi alterado."
+            "value" : "Uma versão mais recente do Freight Commander salvou a lista de transferências. Atualize o Freight Commander para usá-la. Nada foi alterado."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "传输列表由较新版本的 Ferry 存储。请更新 Ferry 后再使用。未做任何更改。"
+            "value" : "传输列表由较新版本的 Freight Commander 存储。请更新 Freight Commander 后再使用。未做任何更改。"
           }
         }
       }
     },
-    "About Ferry" : {
-      "comment" : "Menu command and title of the window with the version and the licences. “Ferry” is the app’s name.",
+    "About Freight Commander" : {
+      "comment" : "Menu command and title of the window with the version and the licences. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "حول Ferry"
+            "value" : "حول Freight Commander"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Über Ferry"
+            "value" : "Über Freight Commander"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Acerca de Ferry"
+            "value" : "Acerca de Freight Commander"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "À propos de Ferry"
+            "value" : "À propos de Freight Commander"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry について"
+            "value" : "Freight Commander について"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sobre o Ferry"
+            "value" : "Sobre o Freight Commander"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关于 Ferry"
+            "value" : "关于 Freight Commander"
           }
         }
       }
     },
-    "Allow Ferry under Login Items in System Settings." : {
+    "Allow Freight Commander under Login Items in System Settings." : {
       "comment" : "Below a setting that macOS has to allow. “Login Items” is a page there: use Apple’s wording.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "اسمح لـ Ferry ضمن عناصر الدخول في إعدادات النظام."
+            "value" : "اسمح لـ Freight Commander ضمن عناصر الدخول في إعدادات النظام."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erlaube Ferry in den Systemeinstellungen unter „Anmeldeobjekte“."
+            "value" : "Erlaube Freight Commander in den Systemeinstellungen unter „Anmeldeobjekte“."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permite Ferry en Ítems de inicio, en Ajustes del Sistema."
+            "value" : "Permite Freight Commander en Ítems de inicio, en Ajustes del Sistema."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Autorisez Ferry sous Ouverture dans Réglages Système."
+            "value" : "Autorisez Freight Commander sous Ouverture dans Réglages Système."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "システム設定の「ログイン項目」で Ferry を許可してください。"
+            "value" : "システム設定の「ログイン項目」で Freight Commander を許可してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permita o Ferry em Itens de Início de Sessão, nos Ajustes do Sistema."
+            "value" : "Permita o Freight Commander em Itens de Início de Sessão, nos Ajustes do Sistema."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在“系统设置”的“登录项”中允许 Ferry。"
+            "value" : "请在“系统设置”的“登录项”中允许 Freight Commander。"
           }
         }
       }
@@ -4065,49 +4065,49 @@
         }
       }
     },
-    "Another copy of Ferry is open and uses the list of transfers. Quit it, then try again." : {
-      "comment" : "Above the list of transfers, which is empty then. “Ferry” is the app’s name.",
+    "Another copy of Freight Commander is open and uses the list of transfers. Quit it, then try again." : {
+      "comment" : "Above the list of transfers, which is empty then. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "توجد نسخة أخرى مفتوحة من Ferry تستخدم قائمة عمليات النقل. أنهِها ثم حاول مرة أخرى."
+            "value" : "توجد نسخة أخرى مفتوحة من Freight Commander تستخدم قائمة عمليات النقل. أنهِها ثم حاول مرة أخرى."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ist ein zweites Mal geöffnet und verwendet die Liste der Übertragungen. Beende es dort und versuche es erneut."
+            "value" : "Freight Commander ist ein zweites Mal geöffnet und verwendet die Liste der Übertragungen. Beende es dort und versuche es erneut."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hay otra copia de Ferry abierta que usa la lista de transferencias. Sal de ella e inténtalo de nuevo."
+            "value" : "Hay otra copia de Freight Commander abierta que usa la lista de transferencias. Sal de ella e inténtalo de nuevo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une autre copie de Ferry est ouverte et utilise la liste des transferts. Quittez-la, puis réessayez."
+            "value" : "Une autre copie de Freight Commander est ouverte et utilise la liste des transferts. Quittez-la, puis réessayez."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "別の Ferry が開いていて、転送リストを使用しています。そちらを終了してから、もう一度お試しください。"
+            "value" : "別の Freight Commander が開いていて、転送リストを使用しています。そちらを終了してから、もう一度お試しください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Outra cópia do Ferry está aberta e usa a lista de transferências. Encerre-a e tente novamente."
+            "value" : "Outra cópia do Freight Commander está aberta e usa a lista de transferências. Encerre-a e tente novamente."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "另一个 Ferry 已打开并正在使用传输列表。请将其退出，然后再试一次。"
+            "value" : "另一个 Freight Commander 已打开并正在使用传输列表。请将其退出，然后再试一次。"
           }
         }
       }
@@ -8213,754 +8213,754 @@
         }
       }
     },
-    "Ferry can open and save files in the folder you choose, and in the folders inside it." : {
-      "comment" : "Explanation in the macOS dialog for choosing a folder. “Ferry” is the app’s name.",
+    "Freight Commander can open and save files in the folder you choose, and in the folders inside it." : {
+      "comment" : "Explanation in the macOS dialog for choosing a folder. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يمكن لـ Ferry فتح الملفات وحفظها في المجلد الذي تختاره وفي المجلدات داخله."
+            "value" : "يمكن لـ Freight Commander فتح الملفات وحفظها في المجلد الذي تختاره وفي المجلدات داخله."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry kann Dateien in dem Ordner, den du auswählst, und in seinen Unterordnern öffnen und sichern."
+            "value" : "Freight Commander kann Dateien in dem Ordner, den du auswählst, und in seinen Unterordnern öffnen und sichern."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry podrá abrir y guardar archivos en la carpeta que elijas y en sus subcarpetas."
+            "value" : "Freight Commander podrá abrir y guardar archivos en la carpeta que elijas y en sus subcarpetas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry peut ouvrir et enregistrer des fichiers dans le dossier que vous choisissez et dans ses sous-dossiers."
+            "value" : "Freight Commander peut ouvrir et enregistrer des fichiers dans le dossier que vous choisissez et dans ses sous-dossiers."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選択したフォルダとその中のフォルダで、Ferry がファイルを開いたり保存したりできます。"
+            "value" : "選択したフォルダとその中のフォルダで、Freight Commander がファイルを開いたり保存したりできます。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry pode abrir e salvar arquivos na pasta que você escolher e nas pastas dentro dela."
+            "value" : "O Freight Commander pode abrir e salvar arquivos na pasta que você escolher e nas pastas dentro dela."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 可以在你选取的文件夹及其子文件夹中打开和存储文件。"
+            "value" : "Freight Commander 可以在你选取的文件夹及其子文件夹中打开和存储文件。"
           }
         }
       }
     },
-    "Ferry can’t open %@" : {
-      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone. “Ferry” is the app’s name.",
+    "Freight Commander can’t open %@" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن لـ Ferry فتح %@"
+            "value" : "لا يمكن لـ Freight Commander فتح %@"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry kann „%@“ nicht öffnen"
+            "value" : "Freight Commander kann „%@“ nicht öffnen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry no puede abrir %@"
+            "value" : "Freight Commander no puede abrir %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ne peut pas ouvrir « %@ »"
+            "value" : "Freight Commander ne peut pas ouvrir « %@ »"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry で %@ を開けません"
+            "value" : "Freight Commander で %@ を開けません"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry não consegue abrir %@"
+            "value" : "O Freight Commander não consegue abrir %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 无法打开“%@”"
+            "value" : "Freight Commander 无法打开“%@”"
           }
         }
       }
     },
-    "Ferry can’t open this folder" : {
-      "comment" : "Title in place of the file list. “Ferry” is the app’s name.",
+    "Freight Commander can’t open this folder" : {
+      "comment" : "Title in place of the file list. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن لـ Ferry فتح هذا المجلد"
+            "value" : "لا يمكن لـ Freight Commander فتح هذا المجلد"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry kann diesen Ordner nicht öffnen"
+            "value" : "Freight Commander kann diesen Ordner nicht öffnen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry no puede abrir esta carpeta"
+            "value" : "Freight Commander no puede abrir esta carpeta"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ne peut pas ouvrir ce dossier"
+            "value" : "Freight Commander ne peut pas ouvrir ce dossier"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry でこのフォルダを開けません"
+            "value" : "Freight Commander でこのフォルダを開けません"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry não consegue abrir esta pasta"
+            "value" : "O Freight Commander não consegue abrir esta pasta"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 无法打开此文件夹"
+            "value" : "Freight Commander 无法打开此文件夹"
           }
         }
       }
     },
-    "Ferry can’t open “%@” yet." : {
-      "comment" : "Explanation in the macOS dialog for choosing a folder. “Ferry” is the app’s name. The variable is the name of a folder.",
+    "Freight Commander can’t open “%@” yet." : {
+      "comment" : "Explanation in the macOS dialog for choosing a folder. “Freight Commander” is the app’s name. The variable is the name of a folder.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن لـ Ferry فتح «%@» بعد."
+            "value" : "لا يمكن لـ Freight Commander فتح «%@» بعد."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry kann „%@“ noch nicht öffnen."
+            "value" : "Freight Commander kann „%@“ noch nicht öffnen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry aún no puede abrir «%@»."
+            "value" : "Freight Commander aún no puede abrir «%@»."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ne peut pas encore ouvrir « %@ »."
+            "value" : "Freight Commander ne peut pas encore ouvrir « %@ »."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry はまだ“%@”を開けません。"
+            "value" : "Freight Commander はまだ“%@”を開けません。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry ainda não pode abrir “%@”."
+            "value" : "O Freight Commander ainda não pode abrir “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 尚无法打开“%@”。"
+            "value" : "Freight Commander 尚无法打开“%@”。"
           }
         }
       }
     },
-    "Ferry can’t read or save the list of imported files: %@" : {
-      "comment" : "In the import dialog. “Ferry” is the app’s name. The variable is a technical text.",
+    "Freight Commander can’t read or save the list of imported files: %@" : {
+      "comment" : "In the import dialog. “Freight Commander” is the app’s name. The variable is a technical text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن لـ Ferry قراءة قائمة الملفات المستوردة أو حفظها: %@"
+            "value" : "لا يمكن لـ Freight Commander قراءة قائمة الملفات المستوردة أو حفظها: %@"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry kann die Liste der importierten Dateien nicht lesen oder sichern: %@"
+            "value" : "Freight Commander kann die Liste der importierten Dateien nicht lesen oder sichern: %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry no puede leer o guardar la lista de archivos importados: %@"
+            "value" : "Freight Commander no puede leer o guardar la lista de archivos importados: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ne peut pas lire ou enregistrer la liste des fichiers importés : %@"
+            "value" : "Freight Commander ne peut pas lire ou enregistrer la liste des fichiers importés : %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "読み込み済みファイルのリストを Ferry で読み込めないか、保存できません: %@"
+            "value" : "読み込み済みファイルのリストを Freight Commander で読み込めないか、保存できません: %@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry não consegue ler ou salvar a lista de arquivos importados: %@"
+            "value" : "O Freight Commander não consegue ler ou salvar a lista de arquivos importados: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 无法读取或存储已导入文件的列表：%@"
+            "value" : "Freight Commander 无法读取或存储已导入文件的列表：%@"
           }
         }
       }
     },
-    "Ferry can’t save its list of transfers. Free up some space on your Mac, and try again." : {
-      "comment" : "Text of the message “Nothing was copied”. “Ferry” is the app’s name.",
+    "Freight Commander can’t save its list of transfers. Free up some space on your Mac, and try again." : {
+      "comment" : "Text of the message “Nothing was copied”. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن لـ Ferry حفظ قائمة عمليات النقل. حرّر بعض المساحة على الـ Mac وحاول مرة أخرى."
+            "value" : "لا يمكن لـ Freight Commander حفظ قائمة عمليات النقل. حرّر بعض المساحة على الـ Mac وحاول مرة أخرى."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry kann die Liste der Übertragungen nicht sichern. Gib Speicher auf deinem Mac frei und versuche es erneut."
+            "value" : "Freight Commander kann die Liste der Übertragungen nicht sichern. Gib Speicher auf deinem Mac frei und versuche es erneut."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry no puede guardar su lista de transferencias. Libera espacio en tu Mac e inténtalo de nuevo."
+            "value" : "Freight Commander no puede guardar su lista de transferencias. Libera espacio en tu Mac e inténtalo de nuevo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ne peut pas enregistrer sa liste de transferts. Libérez de l’espace sur votre Mac et réessayez."
+            "value" : "Freight Commander ne peut pas enregistrer sa liste de transferts. Libérez de l’espace sur votre Mac et réessayez."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry が転送リストを保存できません。Mac の空き容量を増やしてから、もう一度お試しください。"
+            "value" : "Freight Commander が転送リストを保存できません。Mac の空き容量を増やしてから、もう一度お試しください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry não consegue salvar a lista de transferências. Libere espaço no seu Mac e tente novamente."
+            "value" : "O Freight Commander não consegue salvar a lista de transferências. Libere espaço no seu Mac e tente novamente."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 无法存储传输列表。请在 Mac 上腾出一些空间，然后再试一次。"
+            "value" : "Freight Commander 无法存储传输列表。请在 Mac 上腾出一些空间，然后再试一次。"
           }
         }
       }
     },
-    "Ferry can’t save this list right now. Free up some space on your Mac. Until then, no originals are deleted." : {
-      "comment" : "Above the list of transfers. “Ferry” is the app’s name.",
+    "Freight Commander can’t save this list right now. Free up some space on your Mac. Until then, no originals are deleted." : {
+      "comment" : "Above the list of transfers. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن لـ Ferry حفظ هذه القائمة الآن. حرّر بعض المساحة على الـ Mac. لن تُحذف أي ملفات أصلية حتى ذلك الحين."
+            "value" : "لا يمكن لـ Freight Commander حفظ هذه القائمة الآن. حرّر بعض المساحة على الـ Mac. لن تُحذف أي ملفات أصلية حتى ذلك الحين."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry kann diese Liste gerade nicht sichern. Gib Speicher auf deinem Mac frei. Bis dahin werden keine Originale gelöscht."
+            "value" : "Freight Commander kann diese Liste gerade nicht sichern. Gib Speicher auf deinem Mac frei. Bis dahin werden keine Originale gelöscht."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry no puede guardar esta lista ahora mismo. Libera espacio en tu Mac. Hasta entonces, no se elimina ningún original."
+            "value" : "Freight Commander no puede guardar esta lista ahora mismo. Libera espacio en tu Mac. Hasta entonces, no se elimina ningún original."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ne peut pas enregistrer cette liste pour le moment. Libérez de l’espace sur votre Mac. D’ici là, aucun original n’est supprimé."
+            "value" : "Freight Commander ne peut pas enregistrer cette liste pour le moment. Libérez de l’espace sur votre Mac. D’ici là, aucun original n’est supprimé."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "現在、Ferry はこのリストを保存できません。Mac の空き容量を増やしてください。それまでオリジナルは削除されません。"
+            "value" : "現在、Freight Commander はこのリストを保存できません。Mac の空き容量を増やしてください。それまでオリジナルは削除されません。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry não consegue salvar esta lista agora. Libere espaço no seu Mac. Até lá, nenhum original será apagado."
+            "value" : "O Freight Commander não consegue salvar esta lista agora. Libere espaço no seu Mac. Até lá, nenhum original será apagado."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 目前无法存储此列表。请在 Mac 上腾出一些空间。在此之前，不会删除任何原始文件。"
+            "value" : "Freight Commander 目前无法存储此列表。请在 Mac 上腾出一些空间。在此之前，不会删除任何原始文件。"
           }
         }
       }
     },
-    "Ferry can’t use the folder on your Mac. Connect its drive and try again, or choose the folder again." : {
-      "comment" : "Why something wasn’t copied. “Ferry” is the app’s name.",
+    "Freight Commander can’t use the folder on your Mac. Connect its drive and try again, or choose the folder again." : {
+      "comment" : "Why something wasn’t copied. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن لـ Ferry استخدام المجلد على الـ Mac. وصّل القرص الذي يحتويه وحاول مرة أخرى، أو اختر المجلد من جديد."
+            "value" : "لا يمكن لـ Freight Commander استخدام المجلد على الـ Mac. وصّل القرص الذي يحتويه وحاول مرة أخرى، أو اختر المجلد من جديد."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry kann den Ordner auf deinem Mac nicht verwenden. Schließe das Laufwerk an und versuche es erneut, oder wähle den Ordner noch einmal aus."
+            "value" : "Freight Commander kann den Ordner auf deinem Mac nicht verwenden. Schließe das Laufwerk an und versuche es erneut, oder wähle den Ordner noch einmal aus."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry no puede usar la carpeta de tu Mac. Conecta su disco e inténtalo de nuevo, o vuelve a elegir la carpeta."
+            "value" : "Freight Commander no puede usar la carpeta de tu Mac. Conecta su disco e inténtalo de nuevo, o vuelve a elegir la carpeta."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ne peut pas utiliser le dossier sur votre Mac. Connectez son disque et réessayez, ou choisissez à nouveau le dossier."
+            "value" : "Freight Commander ne peut pas utiliser le dossier sur votre Mac. Connectez son disque et réessayez, ou choisissez à nouveau le dossier."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry が Mac のフォルダを使用できません。ドライブを接続してもう一度試すか、フォルダを選択し直してください。"
+            "value" : "Freight Commander が Mac のフォルダを使用できません。ドライブを接続してもう一度試すか、フォルダを選択し直してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry não consegue usar a pasta no seu Mac. Conecte o disco dela e tente novamente, ou escolha a pasta de novo."
+            "value" : "O Freight Commander não consegue usar a pasta no seu Mac. Conecte o disco dela e tente novamente, ou escolha a pasta de novo."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 无法使用 Mac 上的文件夹。请连接其所在的磁盘后再试一次，或重新选取该文件夹。"
+            "value" : "Freight Commander 无法使用 Mac 上的文件夹。请连接其所在的磁盘后再试一次，或重新选取该文件夹。"
           }
         }
       }
     },
-    "Ferry can’t use this folder" : {
-      "comment" : "Title of the message after choosing a folder that can’t be used. “Ferry” is the app’s name.",
+    "Freight Commander can’t use this folder" : {
+      "comment" : "Title of the message after choosing a folder that can’t be used. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن لـ Ferry استخدام هذا المجلد"
+            "value" : "لا يمكن لـ Freight Commander استخدام هذا المجلد"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry kann diesen Ordner nicht verwenden"
+            "value" : "Freight Commander kann diesen Ordner nicht verwenden"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry no puede usar esta carpeta"
+            "value" : "Freight Commander no puede usar esta carpeta"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ne peut pas utiliser ce dossier"
+            "value" : "Freight Commander ne peut pas utiliser ce dossier"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry でこのフォルダを使用できません"
+            "value" : "Freight Commander でこのフォルダを使用できません"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry não pode usar esta pasta"
+            "value" : "O Freight Commander não pode usar esta pasta"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 无法使用此文件夹"
+            "value" : "Freight Commander 无法使用此文件夹"
           }
         }
       }
     },
-    "Ferry connects over USB." : {
-      "comment" : "Note below the steps for connecting a phone. “Ferry” is the app’s name.",
+    "Freight Commander connects over USB." : {
+      "comment" : "Note below the steps for connecting a phone. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يتصل Ferry عبر USB."
+            "value" : "يتصل Freight Commander عبر USB."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry verbindet sich per USB."
+            "value" : "Freight Commander verbindet sich per USB."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry se conecta por USB."
+            "value" : "Freight Commander se conecta por USB."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry se connecte par USB."
+            "value" : "Freight Commander se connecte par USB."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry は USB で接続します。"
+            "value" : "Freight Commander は USB で接続します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry se conecta por USB."
+            "value" : "O Freight Commander se conecta por USB."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 通过 USB 连接。"
+            "value" : "Freight Commander 通过 USB 连接。"
           }
         }
       }
     },
-    "Ferry couldn’t save its list of transfers, so the original stayed." : {
-      "comment" : "Why a moved file is still in its old place. “Ferry” is the app’s name.",
+    "Freight Commander couldn’t save its list of transfers, so the original stayed." : {
+      "comment" : "Why a moved file is still in its old place. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تعذّر على Ferry حفظ قائمة عمليات النقل، لذا بقي الملف الأصلي."
+            "value" : "تعذّر على Freight Commander حفظ قائمة عمليات النقل، لذا بقي الملف الأصلي."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry konnte die Liste der Übertragungen nicht sichern, daher ist das Original geblieben."
+            "value" : "Freight Commander konnte die Liste der Übertragungen nicht sichern, daher ist das Original geblieben."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry no pudo guardar su lista de transferencias, así que el original se quedó."
+            "value" : "Freight Commander no pudo guardar su lista de transferencias, así que el original se quedó."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry n’a pas pu enregistrer sa liste de transferts, l’original a donc été conservé."
+            "value" : "Freight Commander n’a pas pu enregistrer sa liste de transferts, l’original a donc été conservé."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry が転送リストを保存できなかったため、オリジナルは残されました。"
+            "value" : "Freight Commander が転送リストを保存できなかったため、オリジナルは残されました。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry não conseguiu salvar a lista de transferências, por isso o original foi mantido."
+            "value" : "O Freight Commander não conseguiu salvar a lista de transferências, por isso o original foi mantido."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 无法存储传输列表，因此保留了原始文件。"
+            "value" : "Freight Commander 无法存储传输列表，因此保留了原始文件。"
           }
         }
       }
     },
-    "Ferry is free — no account, no ads, no subscription." : {
-      "comment" : "At the end of Settings. “Ferry” is the app’s name.",
+    "Freight Commander is free — no account, no ads, no subscription." : {
+      "comment" : "At the end of Settings. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‏Ferry مجاني — بلا حساب ولا إعلانات ولا اشتراك."
+            "value" : "‏Freight Commander مجاني — بلا حساب ولا إعلانات ولا اشتراك."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ist kostenlos – kein Konto, keine Werbung, kein Abo."
+            "value" : "Freight Commander ist kostenlos – kein Konto, keine Werbung, kein Abo."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry es gratis: sin cuenta, sin anuncios, sin suscripción."
+            "value" : "Freight Commander es gratis: sin cuenta, sin anuncios, sin suscripción."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry est gratuit : pas de compte, pas de publicité, pas d’abonnement."
+            "value" : "Freight Commander est gratuit : pas de compte, pas de publicité, pas d’abonnement."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry は無料です。アカウント、広告、サブスクリプションは不要です。"
+            "value" : "Freight Commander は無料です。アカウント、広告、サブスクリプションは不要です。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry é grátis — sem conta, sem anúncios, sem assinatura."
+            "value" : "O Freight Commander é grátis — sem conta, sem anúncios, sem assinatura."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 完全免费：无需帐户，没有广告，也没有订阅。"
+            "value" : "Freight Commander 完全免费：无需帐户，没有广告，也没有订阅。"
           }
         }
       }
     },
-    "Ferry lost its access to this folder. Choose it again." : {
-      "comment" : "Why a folder can’t be used: the saved permission is damaged. “Ferry” is the app’s name.",
+    "Freight Commander lost its access to this folder. Choose it again." : {
+      "comment" : "Why a folder can’t be used: the saved permission is damaged. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "فقد Ferry إمكانية الوصول إلى هذا المجلد. اختره مرة أخرى."
+            "value" : "فقد Freight Commander إمكانية الوصول إلى هذا المجلد. اختره مرة أخرى."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry hat keinen Zugriff mehr auf diesen Ordner. Wähle ihn erneut aus."
+            "value" : "Freight Commander hat keinen Zugriff mehr auf diesen Ordner. Wähle ihn erneut aus."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry ha perdido el acceso a esta carpeta. Vuelve a elegirla."
+            "value" : "Freight Commander ha perdido el acceso a esta carpeta. Vuelve a elegirla."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry n’a plus accès à ce dossier. Choisissez-le à nouveau."
+            "value" : "Freight Commander n’a plus accès à ce dossier. Choisissez-le à nouveau."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry がこのフォルダにアクセスできなくなりました。もう一度選択してください。"
+            "value" : "Freight Commander がこのフォルダにアクセスできなくなりました。もう一度選択してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry perdeu o acesso a esta pasta. Escolha-a novamente."
+            "value" : "O Freight Commander perdeu o acesso a esta pasta. Escolha-a novamente."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 失去了对此文件夹的访问权限。请重新选取。"
+            "value" : "Freight Commander 失去了对此文件夹的访问权限。请重新选取。"
           }
         }
       }
     },
-    "Ferry only opens the folders you choose, and the folders inside them." : {
-      "comment" : "Note in Settings below the folders that Ferry may use. “Ferry” is the app’s name.",
+    "Freight Commander only opens the folders you choose, and the folders inside them." : {
+      "comment" : "Note in Settings below the folders that Freight Commander may use. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يفتح Ferry إلا المجلدات التي تختارها والمجلدات داخلها."
+            "value" : "لا يفتح Freight Commander إلا المجلدات التي تختارها والمجلدات داخلها."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry öffnet nur die Ordner, die du auswählst, und die Ordner darin."
+            "value" : "Freight Commander öffnet nur die Ordner, die du auswählst, und die Ordner darin."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry solo abre las carpetas que elijas y las carpetas que contienen."
+            "value" : "Freight Commander solo abre las carpetas que elijas y las carpetas que contienen."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry n’ouvre que les dossiers que vous choisissez et ceux qu’ils contiennent."
+            "value" : "Freight Commander n’ouvre que les dossiers que vous choisissez et ceux qu’ils contiennent."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry が開くのは、選択したフォルダとその中のフォルダだけです。"
+            "value" : "Freight Commander が開くのは、選択したフォルダとその中のフォルダだけです。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry só abre as pastas que você escolhe e as pastas dentro delas."
+            "value" : "O Freight Commander só abre as pastas que você escolhe e as pastas dentro delas."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 仅会打开你选取的文件夹及其中的文件夹。"
+            "value" : "Freight Commander 仅会打开你选取的文件夹及其中的文件夹。"
           }
         }
       }
     },
-    "Ferry then starts when you log in, and waits in the menu bar." : {
-      "comment" : "Below the setting “Open Ferry when an Android device is connected”.",
+    "Freight Commander then starts when you log in, and waits in the menu bar." : {
+      "comment" : "Below the setting “Open Freight Commander when an Android device is connected”.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "سيبدأ Ferry عند تسجيل دخولك وينتظر في شريط القوائم."
+            "value" : "سيبدأ Freight Commander عند تسجيل دخولك وينتظر في شريط القوائم."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry startet dann, wenn du dich anmeldest, und wartet in der Menüleiste."
+            "value" : "Freight Commander startet dann, wenn du dich anmeldest, und wartet in der Menüleiste."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry se abrirá al iniciar sesión y esperará en la barra de menús."
+            "value" : "Freight Commander se abrirá al iniciar sesión y esperará en la barra de menús."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry démarre alors à l’ouverture de session et attend dans la barre des menus."
+            "value" : "Freight Commander démarre alors à l’ouverture de session et attend dans la barre des menus."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ログイン時に Ferry が起動し、メニューバーで待機します。"
+            "value" : "ログイン時に Freight Commander が起動し、メニューバーで待機します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry passa a abrir quando você inicia a sessão e aguarda na barra de menus."
+            "value" : "O Freight Commander passa a abrir quando você inicia a sessão e aguarda na barra de menus."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 会在你登录时启动，并在菜单栏中等待。"
+            "value" : "Freight Commander 会在你登录时启动，并在菜单栏中等待。"
           }
         }
       }
     },
-    "Ferry will quit by itself when this is done. If you quit now, a change on the device may be left unfinished." : {
-      "comment" : "Text of a message while the app waits for a phone before it quits. “Ferry” is the app’s name.",
+    "Freight Commander will quit by itself when this is done. If you quit now, a change on the device may be left unfinished." : {
+      "comment" : "Text of a message while the app waits for a phone before it quits. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "سيُغلق Ferry تلقائيًا عند الانتهاء. إذا أنهيته الآن، فقد يبقى تغيير على الجهاز غير مكتمل."
+            "value" : "سيُغلق Freight Commander تلقائيًا عند الانتهاء. إذا أنهيته الآن، فقد يبقى تغيير على الجهاز غير مكتمل."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry beendet sich danach von selbst. Wenn du es jetzt beendest, bleibt eine Änderung auf dem Gerät vielleicht unfertig."
+            "value" : "Freight Commander beendet sich danach von selbst. Wenn du es jetzt beendest, bleibt eine Änderung auf dem Gerät vielleicht unfertig."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry se cerrará solo cuando termine. Si lo cierras ahora, un cambio en el dispositivo podría quedar a medias."
+            "value" : "Freight Commander se cerrará solo cuando termine. Si lo cierras ahora, un cambio en el dispositivo podría quedar a medias."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry se fermera de lui-même une fois terminé. Si vous quittez maintenant, une modification sur l’appareil peut rester inachevée."
+            "value" : "Freight Commander se fermera de lui-même une fois terminé. Si vous quittez maintenant, une modification sur l’appareil peut rester inachevée."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "処理が終わると Ferry は自動的に終了します。今すぐ終了すると、デバイスでの変更が途中のままになる可能性があります。"
+            "value" : "処理が終わると Freight Commander は自動的に終了します。今すぐ終了すると、デバイスでの変更が途中のままになる可能性があります。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Ferry será encerrado sozinho quando terminar. Se você encerrar agora, uma alteração no dispositivo pode ficar incompleta."
+            "value" : "O Freight Commander será encerrado sozinho quando terminar. Se você encerrar agora, uma alteração no dispositivo pode ficar incompleta."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "完成后 Ferry 会自动退出。如果现在退出，设备上的更改可能无法完成。"
+            "value" : "完成后 Freight Commander 会自动退出。如果现在退出，设备上的更改可能无法完成。"
           }
         }
       }
@@ -9395,7 +9395,7 @@
       }
     },
     "Folder access" : {
-      "comment" : "Heading in Settings above the folders that Ferry may use.",
+      "comment" : "Heading in Settings above the folders that Freight Commander may use.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -10548,49 +10548,49 @@
         }
       }
     },
-    "Its contents changed while Ferry was reading them." : {
-      "comment" : "Below “The folder couldn’t be loaded”. “Ferry” is the app’s name.",
+    "Its contents changed while Freight Commander was reading them." : {
+      "comment" : "Below “The folder couldn’t be loaded”. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تغيّرت محتوياته أثناء قراءة Ferry لها."
+            "value" : "تغيّرت محتوياته أثناء قراءة Freight Commander لها."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Inhalt hat sich geändert, während Ferry ihn gelesen hat."
+            "value" : "Der Inhalt hat sich geändert, während Freight Commander ihn gelesen hat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Su contenido cambió mientras Ferry lo leía."
+            "value" : "Su contenido cambió mientras Freight Commander lo leía."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Son contenu a changé pendant que Ferry le lisait."
+            "value" : "Son contenu a changé pendant que Freight Commander le lisait."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry が読み込んでいる間に内容が変更されました。"
+            "value" : "Freight Commander が読み込んでいる間に内容が変更されました。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O conteúdo mudou enquanto o Ferry o lia."
+            "value" : "O conteúdo mudou enquanto o Freight Commander o lia."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 读取时，其内容发生了更改。"
+            "value" : "Freight Commander 读取时，其内容发生了更改。"
           }
         }
       }
@@ -10878,7 +10878,7 @@
       }
     },
     "Licenses" : {
-      "comment" : "Heading in the About window above the licences of the software that Ferry contains.",
+      "comment" : "Heading in the About window above the licences of the software that Freight Commander contains.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -12824,7 +12824,7 @@
       }
     },
     "No folders chosen yet" : {
-      "comment" : "Shown in Settings instead of the list of folders that Ferry may use.",
+      "comment" : "Shown in Settings instead of the list of folders that Freight Commander may use.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -13628,49 +13628,49 @@
         }
       }
     },
-    "Only one app can use the device at a time. Ferry connects by itself once it’s free." : {
-      "comment" : "Below “… is in use by another app”. “Ferry” is the app’s name.",
+    "Only one app can use the device at a time. Freight Commander connects by itself once it’s free." : {
+      "comment" : "Below “… is in use by another app”. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. يتصل Ferry تلقائيًا بمجرد أن يصبح متاحًا."
+            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. يتصل Freight Commander تلقائيًا بمجرد أن يصبح متاحًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nur eine App kann das Gerät gleichzeitig verwenden. Ferry verbindet sich von selbst, sobald es frei ist."
+            "value" : "Nur eine App kann das Gerät gleichzeitig verwenden. Freight Commander verbindet sich von selbst, sobald es frei ist."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo una app puede usar el dispositivo a la vez. Ferry se conecta solo en cuanto quede libre."
+            "value" : "Solo una app puede usar el dispositivo a la vez. Freight Commander se conecta solo en cuanto quede libre."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une seule app peut utiliser l’appareil à la fois. Ferry se connecte automatiquement dès qu’il est libre."
+            "value" : "Une seule app peut utiliser l’appareil à la fois. Freight Commander se connecte automatiquement dès qu’il est libre."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デバイスを同時に使えるアプリは 1 つだけです。使用可能になると、Ferry が自動的に接続します。"
+            "value" : "デバイスを同時に使えるアプリは 1 つだけです。使用可能になると、Freight Commander が自動的に接続します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apenas um app pode usar o dispositivo por vez. O Ferry se conecta sozinho assim que ele estiver livre."
+            "value" : "Apenas um app pode usar o dispositivo por vez. O Freight Commander se conecta sozinho assim que ele estiver livre."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一次只能有一个 App 使用设备。设备空闲后，Ferry 会自动连接。"
+            "value" : "一次只能有一个 App 使用设备。设备空闲后，Freight Commander 会自动连接。"
           }
         }
       }
@@ -13722,96 +13722,96 @@
         }
       }
     },
-    "Open Ferry Window" : {
-      "comment" : "Command of the menu bar item. “Ferry” is the app’s name.",
+    "Open Freight Commander Window" : {
+      "comment" : "Command of the menu bar item. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "فتح نافذة Ferry"
+            "value" : "فتح نافذة Freight Commander"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry-Fenster öffnen"
+            "value" : "Freight-Commander-Fenster öffnen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abrir la ventana de Ferry"
+            "value" : "Abrir la ventana de Freight Commander"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrir la fenêtre de Ferry"
+            "value" : "Ouvrir la fenêtre de Freight Commander"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry のウインドウを開く"
+            "value" : "Freight Commander のウインドウを開く"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abrir Janela do Ferry"
+            "value" : "Abrir Janela do Freight Commander"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开 Ferry 窗口"
+            "value" : "打开 Freight Commander 窗口"
           }
         }
       }
     },
-    "Open Ferry when an Android device is connected" : {
-      "comment" : "Setting. “Ferry” is the app’s name.",
+    "Open Freight Commander when an Android device is connected" : {
+      "comment" : "Setting. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "فتح Ferry عند توصيل جهاز أندرويد"
+            "value" : "فتح Freight Commander عند توصيل جهاز أندرويد"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry öffnen, wenn ein Android-Gerät angeschlossen wird"
+            "value" : "Freight Commander öffnen, wenn ein Android-Gerät angeschlossen wird"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abrir Ferry al conectar un dispositivo Android"
+            "value" : "Abrir Freight Commander al conectar un dispositivo Android"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrir Ferry à la connexion d’un appareil Android"
+            "value" : "Ouvrir Freight Commander à la connexion d’un appareil Android"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Android デバイスの接続時に Ferry を開く"
+            "value" : "Android デバイスの接続時に Freight Commander を開く"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abrir o Ferry ao conectar um dispositivo Android"
+            "value" : "Abrir o Freight Commander ao conectar um dispositivo Android"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "连接 Android 设备时打开 Ferry"
+            "value" : "连接 Android 设备时打开 Freight Commander"
           }
         }
       }
@@ -14527,143 +14527,143 @@
         }
       }
     },
-    "Quit Ferry and open it again to see the change." : {
-      "comment" : "Below the setting “Language”. “Ferry” is the app’s name.",
+    "Quit Freight Commander and open it again to see the change." : {
+      "comment" : "Below the setting “Language”. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "أنهِ Ferry وافتحه مرة أخرى لرؤية التغيير."
+            "value" : "أنهِ Freight Commander وافتحه مرة أخرى لرؤية التغيير."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beende Ferry und öffne es erneut, um die Änderung zu sehen."
+            "value" : "Beende Freight Commander und öffne es erneut, um die Änderung zu sehen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sal de Ferry y vuelve a abrirlo para ver el cambio."
+            "value" : "Sal de Freight Commander y vuelve a abrirlo para ver el cambio."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quittez Ferry et rouvrez-le pour voir le changement."
+            "value" : "Quittez Freight Commander et rouvrez-le pour voir le changement."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "変更を反映するには、Ferry を終了してもう一度開いてください。"
+            "value" : "変更を反映するには、Freight Commander を終了してもう一度開いてください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encerre o Ferry e abra-o novamente para ver a mudança."
+            "value" : "Encerre o Freight Commander e abra-o novamente para ver a mudança."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请退出并重新打开 Ferry 以查看更改。"
+            "value" : "请退出并重新打开 Freight Commander 以查看更改。"
           }
         }
       }
     },
-    "Quit Ferry during a transfer?" : {
-      "comment" : "Title of a message. “Ferry” is the app’s name.",
+    "Quit Freight Commander during a transfer?" : {
+      "comment" : "Title of a message. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إنهاء Ferry أثناء النقل؟"
+            "value" : "إنهاء Freight Commander أثناء النقل؟"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry während einer Übertragung beenden?"
+            "value" : "Freight Commander während einer Übertragung beenden?"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Salir de Ferry durante una transferencia?"
+            "value" : "¿Salir de Freight Commander durante una transferencia?"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quitter Ferry pendant un transfert ?"
+            "value" : "Quitter Freight Commander pendant un transfert ?"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "転送中に Ferry を終了しますか？"
+            "value" : "転送中に Freight Commander を終了しますか？"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encerrar o Ferry durante uma transferência?"
+            "value" : "Encerrar o Freight Commander durante uma transferência?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要在传输期间退出 Ferry 吗？"
+            "value" : "要在传输期间退出 Freight Commander 吗？"
           }
         }
       }
     },
-    "Quit Photos, Image Capture, and Ferry in your terminal." : {
+    "Quit Photos, Image Capture, and Freight Commander in your terminal." : {
       "comment" : "Step 1 of 3 for a phone that another app uses. Photos and Image Capture are Apple’s apps.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "أنهِ تطبيقَي الصور والتقاط الصور، وFerry في الوحدة الطرفية."
+            "value" : "أنهِ تطبيقَي الصور والتقاط الصور، وFreight Commander في الوحدة الطرفية."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beende Fotos, Digitale Bilder und Ferry im Terminal."
+            "value" : "Beende Fotos, Digitale Bilder und Freight Commander im Terminal."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sal de Fotos, Captura de Imagen y Ferry en el terminal."
+            "value" : "Sal de Fotos, Captura de Imagen y Freight Commander en el terminal."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quittez Photos, Transfert d’images et Ferry dans votre terminal."
+            "value" : "Quittez Photos, Transfert d’images et Freight Commander dans votre terminal."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真、イメージキャプチャ、ターミナルの Ferry を終了します。"
+            "value" : "写真、イメージキャプチャ、ターミナルの Freight Commander を終了します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encerre o Fotos, a Captura de Imagem e o Ferry no terminal."
+            "value" : "Encerre o Fotos, a Captura de Imagem e o Freight Commander no terminal."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "退出“照片”、“图像捕捉”以及终端中的 Ferry。"
+            "value" : "退出“照片”、“图像捕捉”以及终端中的 Freight Commander。"
           }
         }
       }
@@ -15703,7 +15703,7 @@
       }
     },
     "Several items have the same name, so it isn’t clear which one is meant. Rename one of them on the device." : {
-      "comment" : "Below “Ferry can’t open this folder”. The device is a phone.",
+      "comment" : "Below “Freight Commander can’t open this folder”. The device is a phone.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15749,49 +15749,49 @@
         }
       }
     },
-    "Several items here have the same name, so Ferry can’t tell which one you mean. Rename one of them on the phone first." : {
-      "comment" : "Why something on a phone couldn’t be changed. “Ferry” is the app’s name.",
+    "Several items here have the same name, so Freight Commander can’t tell which one you mean. Rename one of them on the phone first." : {
+      "comment" : "Why something on a phone couldn’t be changed. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "توجد هنا عدة عناصر بالاسم نفسه، لذا لا يعرف Ferry أيها تقصد. أعد تسمية أحدها على الهاتف أولًا."
+            "value" : "توجد هنا عدة عناصر بالاسم نفسه، لذا لا يعرف Freight Commander أيها تقصد. أعد تسمية أحدها على الهاتف أولًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mehrere Objekte haben hier denselben Namen, daher weiß Ferry nicht, welches du meinst. Benenne zuerst eines davon auf dem Telefon um."
+            "value" : "Mehrere Objekte haben hier denselben Namen, daher weiß Freight Commander nicht, welches du meinst. Benenne zuerst eines davon auf dem Telefon um."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aquí hay varios elementos con el mismo nombre, así que Ferry no sabe a cuál te refieres. Cambia antes el nombre de uno de ellos en el teléfono."
+            "value" : "Aquí hay varios elementos con el mismo nombre, así que Freight Commander no sabe a cuál te refieres. Cambia antes el nombre de uno de ellos en el teléfono."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plusieurs éléments portent ici le même nom : Ferry ne peut pas savoir duquel il s’agit. Renommez d’abord l’un d’eux sur le téléphone."
+            "value" : "Plusieurs éléments portent ici le même nom : Freight Commander ne peut pas savoir duquel il s’agit. Renommez d’abord l’un d’eux sur le téléphone."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同じ名前の項目が複数あるため、Ferry にはどれを指しているかわかりません。先にスマートフォンでどれかの名前を変更してください。"
+            "value" : "同じ名前の項目が複数あるため、Freight Commander にはどれを指しているかわかりません。先にスマートフォンでどれかの名前を変更してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vários itens aqui têm o mesmo nome, então o Ferry não sabe qual deles você quer. Primeiro, renomeie um deles no telefone."
+            "value" : "Vários itens aqui têm o mesmo nome, então o Freight Commander não sabe qual deles você quer. Primeiro, renomeie um deles no telefone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此处有多个项目名称相同，因此 Ferry 无法确定你指的是哪一个。请先在手机上重新命名其中一个。"
+            "value" : "此处有多个项目名称相同，因此 Freight Commander 无法确定你指的是哪一个。请先在手机上重新命名其中一个。"
           }
         }
       }
@@ -16219,49 +16219,49 @@
         }
       }
     },
-    "Something else with this name is in the way, and Ferry never replaces it." : {
-      "comment" : "Why something wasn’t copied. “Ferry” is the app’s name.",
+    "Something else with this name is in the way, and Freight Commander never replaces it." : {
+      "comment" : "Why something wasn’t copied. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يوجد شيء آخر بهذا الاسم، ولا يستبدله Ferry أبدًا."
+            "value" : "يوجد شيء آخر بهذا الاسم، ولا يستبدله Freight Commander أبدًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Etwas anderes mit diesem Namen ist im Weg, und Ferry ersetzt es nie."
+            "value" : "Etwas anderes mit diesem Namen ist im Weg, und Freight Commander ersetzt es nie."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hay otra cosa con este nombre, y Ferry nunca la reemplaza."
+            "value" : "Hay otra cosa con este nombre, y Freight Commander nunca la reemplaza."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un autre élément porte déjà ce nom, et Ferry ne le remplace jamais."
+            "value" : "Un autre élément porte déjà ce nom, et Freight Commander ne le remplace jamais."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この名前の別の項目があります。Ferry がそれを置き換えることはありません。"
+            "value" : "この名前の別の項目があります。Freight Commander がそれを置き換えることはありません。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Já existe outra coisa com este nome, e o Ferry nunca a substitui."
+            "value" : "Já existe outra coisa com este nome, e o Freight Commander nunca a substitui."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已有其他同名项目，而 Ferry 绝不会替换它。"
+            "value" : "已有其他同名项目，而 Freight Commander 绝不会替换它。"
           }
         }
       }
@@ -16360,49 +16360,49 @@
         }
       }
     },
-    "Something went wrong in Ferry. Try again." : {
-      "comment" : "Why something wasn’t copied. “Ferry” is the app’s name.",
+    "Something went wrong in Freight Commander. Try again." : {
+      "comment" : "Why something wasn’t copied. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "حدث خطأ في Ferry. حاول مرة أخرى."
+            "value" : "حدث خطأ في Freight Commander. حاول مرة أخرى."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In Ferry ist etwas schiefgegangen. Versuche es erneut."
+            "value" : "In Freight Commander ist etwas schiefgegangen. Versuche es erneut."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Algo salió mal en Ferry. Inténtalo de nuevo."
+            "value" : "Algo salió mal en Freight Commander. Inténtalo de nuevo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un problème est survenu dans Ferry. Réessayez."
+            "value" : "Un problème est survenu dans Freight Commander. Réessayez."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry で問題が発生しました。もう一度お試しください。"
+            "value" : "Freight Commander で問題が発生しました。もう一度お試しください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Algo deu errado no Ferry. Tente novamente."
+            "value" : "Algo deu errado no Freight Commander. Tente novamente."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 出现问题。请再试一次。"
+            "value" : "Freight Commander 出现问题。请再试一次。"
           }
         }
       }
@@ -17259,49 +17259,49 @@
         }
       }
     },
-    "The file in the way could be a copy that Ferry made earlier, on a drive or in a folder that isn’t there now. So it can’t be replaced. Connect the drive and try again, or choose something else." : {
-      "comment" : "Text of a dialog. “Ferry” is the app’s name.",
+    "The file in the way could be a copy that Freight Commander made earlier, on a drive or in a folder that isn’t there now. So it can’t be replaced. Connect the drive and try again, or choose something else." : {
+      "comment" : "Text of a dialog. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "قد يكون الملف الموجود نسخة أنشأها Ferry سابقًا على قرص أو في مجلد غير متاح الآن، لذا لا يمكن استبداله. وصّل القرص وحاول مرة أخرى، أو اختر إجراءً آخر."
+            "value" : "قد يكون الملف الموجود نسخة أنشأها Freight Commander سابقًا على قرص أو في مجلد غير متاح الآن، لذا لا يمكن استبداله. وصّل القرص وحاول مرة أخرى، أو اختر إجراءً آخر."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Datei, die im Weg ist, könnte eine Kopie sein, die Ferry früher auf einem Laufwerk oder in einem Ordner erstellt hat, der gerade fehlt. Daher kann sie nicht ersetzt werden. Schließe das Laufwerk an und versuche es erneut, oder wähle etwas anderes."
+            "value" : "Die Datei, die im Weg ist, könnte eine Kopie sein, die Freight Commander früher auf einem Laufwerk oder in einem Ordner erstellt hat, der gerade fehlt. Daher kann sie nicht ersetzt werden. Schließe das Laufwerk an und versuche es erneut, oder wähle etwas anderes."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El archivo que ya existe podría ser una copia que Ferry hizo antes, en un disco o una carpeta que ahora no está. Por eso no se puede reemplazar. Conecta el disco e inténtalo de nuevo, o elige otra opción."
+            "value" : "El archivo que ya existe podría ser una copia que Freight Commander hizo antes, en un disco o una carpeta que ahora no está. Por eso no se puede reemplazar. Conecta el disco e inténtalo de nuevo, o elige otra opción."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le fichier déjà présent est peut-être une copie que Ferry a faite auparavant, sur un disque ou dans un dossier absent pour l’instant. Il ne peut donc pas être remplacé. Connectez le disque et réessayez, ou faites un autre choix."
+            "value" : "Le fichier déjà présent est peut-être une copie que Freight Commander a faite auparavant, sur un disque ou dans un dossier absent pour l’instant. Il ne peut donc pas être remplacé. Connectez le disque et réessayez, ou faites un autre choix."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "既存のファイルは、現在見つからないドライブまたはフォルダに Ferry が以前作成したコピーの可能性があるため、置き換えられません。ドライブを接続してもう一度試すか、別の方法を選択してください。"
+            "value" : "既存のファイルは、現在見つからないドライブまたはフォルダに Freight Commander が以前作成したコピーの可能性があるため、置き換えられません。ドライブを接続してもう一度試すか、別の方法を選択してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O arquivo já existente pode ser uma cópia que o Ferry fez antes, em um disco ou uma pasta que não está disponível agora. Por isso, ele não pode ser substituído. Conecte o disco e tente novamente, ou escolha outra opção."
+            "value" : "O arquivo já existente pode ser uma cópia que o Freight Commander fez antes, em um disco ou uma pasta que não está disponível agora. Por isso, ele não pode ser substituído. Conecte o disco e tente novamente, ou escolha outra opção."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已存在的文件可能是 Ferry 之前在某个磁盘或文件夹中创建的拷贝，而该位置目前不可用，因此无法替换。请连接磁盘后再试一次，或选取其他操作。"
+            "value" : "已存在的文件可能是 Freight Commander 之前在某个磁盘或文件夹中创建的拷贝，而该位置目前不可用，因此无法替换。请连接磁盘后再试一次，或选取其他操作。"
           }
         }
       }
@@ -17547,49 +17547,49 @@
         }
       }
     },
-    "The list of files changed while Ferry was asking. Look at it again, then repeat this." : {
-      "comment" : "Text of a message such as “Nothing was deleted”. “Ferry” is the app’s name.",
+    "The list of files changed while Freight Commander was asking. Look at it again, then repeat this." : {
+      "comment" : "Text of a message such as “Nothing was deleted”. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تغيّرت قائمة الملفات أثناء سؤال Ferry. راجعها مرة أخرى، ثم كرر الإجراء."
+            "value" : "تغيّرت قائمة الملفات أثناء سؤال Freight Commander. راجعها مرة أخرى، ثم كرر الإجراء."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Dateiliste hat sich geändert, während Ferry gefragt hat. Sieh sie dir noch einmal an und wiederhole dann den Befehl."
+            "value" : "Die Dateiliste hat sich geändert, während Freight Commander gefragt hat. Sieh sie dir noch einmal an und wiederhole dann den Befehl."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La lista de archivos cambió mientras Ferry preguntaba. Vuelve a mirarla y repite la acción."
+            "value" : "La lista de archivos cambió mientras Freight Commander preguntaba. Vuelve a mirarla y repite la acción."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La liste des fichiers a changé pendant que Ferry posait la question. Regardez-la à nouveau, puis recommencez."
+            "value" : "La liste des fichiers a changé pendant que Freight Commander posait la question. Regardez-la à nouveau, puis recommencez."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry が確認している間にファイルのリストが変わりました。もう一度確認してから、操作をやり直してください。"
+            "value" : "Freight Commander が確認している間にファイルのリストが変わりました。もう一度確認してから、操作をやり直してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A lista de arquivos mudou enquanto o Ferry perguntava. Veja-a de novo e repita a ação."
+            "value" : "A lista de arquivos mudou enquanto o Freight Commander perguntava. Veja-a de novo e repita a ação."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 询问期间，文件列表发生了更改。请重新查看，然后重复此操作。"
+            "value" : "Freight Commander 询问期间，文件列表发生了更改。请重新查看，然后重复此操作。"
           }
         }
       }
@@ -18111,49 +18111,49 @@
         }
       }
     },
-    "The phone didn’t answer, so Ferry doesn’t know whether this worked. Look at the folder before you try again." : {
-      "comment" : "Why something on a phone may not have been changed. “Ferry” is the app’s name.",
+    "The phone didn’t answer, so Freight Commander doesn’t know whether this worked. Look at the folder before you try again." : {
+      "comment" : "Why something on a phone may not have been changed. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لم يستجب الهاتف، لذا لا يعرف Ferry ما إذا نجح ذلك. راجع المجلد قبل أن تحاول مرة أخرى."
+            "value" : "لم يستجب الهاتف، لذا لا يعرف Freight Commander ما إذا نجح ذلك. راجع المجلد قبل أن تحاول مرة أخرى."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Telefon hat nicht geantwortet. Ferry weiß daher nicht, ob es geklappt hat. Sieh im Ordner nach, bevor du es erneut versuchst."
+            "value" : "Das Telefon hat nicht geantwortet. Freight Commander weiß daher nicht, ob es geklappt hat. Sieh im Ordner nach, bevor du es erneut versuchst."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El teléfono no respondió, así que Ferry no sabe si funcionó. Mira la carpeta antes de intentarlo de nuevo."
+            "value" : "El teléfono no respondió, así que Freight Commander no sabe si funcionó. Mira la carpeta antes de intentarlo de nuevo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le téléphone n’a pas répondu, Ferry ne sait donc pas si l’opération a réussi. Regardez dans le dossier avant de réessayer."
+            "value" : "Le téléphone n’a pas répondu, Freight Commander ne sait donc pas si l’opération a réussi. Regardez dans le dossier avant de réessayer."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スマートフォンが応答しなかったため、成功したかどうか Ferry にはわかりません。もう一度試す前に、フォルダを確認してください。"
+            "value" : "スマートフォンが応答しなかったため、成功したかどうか Freight Commander にはわかりません。もう一度試す前に、フォルダを確認してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O telefone não respondeu, então o Ferry não sabe se funcionou. Veja a pasta antes de tentar novamente."
+            "value" : "O telefone não respondeu, então o Freight Commander não sabe se funcionou. Veja a pasta antes de tentar novamente."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "手机没有响应，因此 Ferry 不知道操作是否成功。再次尝试前，请先查看该文件夹。"
+            "value" : "手机没有响应，因此 Freight Commander 不知道操作是否成功。再次尝试前，请先查看该文件夹。"
           }
         }
       }
@@ -18252,49 +18252,49 @@
         }
       }
     },
-    "The phone or its card isn’t there like before, so Ferry stopped." : {
-      "comment" : "Why some files on a phone weren’t deleted. “Ferry” is the app’s name.",
+    "The phone or its card isn’t there like before, so Freight Commander stopped." : {
+      "comment" : "Why some files on a phone weren’t deleted. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لم يعد الهاتف أو بطاقته كما كان من قبل، لذا توقف Ferry."
+            "value" : "لم يعد الهاتف أو بطاقته كما كان من قبل، لذا توقف Freight Commander."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Telefon oder seine Karte ist nicht mehr dieselbe wie vorher, daher hat Ferry aufgehört."
+            "value" : "Das Telefon oder seine Karte ist nicht mehr dieselbe wie vorher, daher hat Freight Commander aufgehört."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El teléfono o su tarjeta ya no son los mismos de antes, así que Ferry se detuvo."
+            "value" : "El teléfono o su tarjeta ya no son los mismos de antes, así que Freight Commander se detuvo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le téléphone ou sa carte n’est plus comme avant, Ferry s’est donc arrêté."
+            "value" : "Le téléphone ou sa carte n’est plus comme avant, Freight Commander s’est donc arrêté."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スマートフォンまたはカードが以前と異なるため、Ferry は処理を停止しました。"
+            "value" : "スマートフォンまたはカードが以前と異なるため、Freight Commander は処理を停止しました。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O telefone ou o cartão dele não é mais o mesmo de antes, por isso o Ferry parou."
+            "value" : "O telefone ou o cartão dele não é mais o mesmo de antes, por isso o Freight Commander parou."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "手机或其存储卡与之前不同，因此 Ferry 已停止操作。"
+            "value" : "手机或其存储卡与之前不同，因此 Freight Commander 已停止操作。"
           }
         }
       }
@@ -18393,49 +18393,49 @@
         }
       }
     },
-    "The phone uses a name here that Ferry can’t work with." : {
-      "comment" : "Why something on a phone couldn’t be changed. “Ferry” is the app’s name.",
+    "The phone uses a name here that Freight Commander can’t work with." : {
+      "comment" : "Why something on a phone couldn’t be changed. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يستخدم الهاتف هنا اسمًا لا يمكن لـ Ferry التعامل معه."
+            "value" : "يستخدم الهاتف هنا اسمًا لا يمكن لـ Freight Commander التعامل معه."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Telefon verwendet hier einen Namen, mit dem Ferry nicht umgehen kann."
+            "value" : "Das Telefon verwendet hier einen Namen, mit dem Freight Commander nicht umgehen kann."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El teléfono usa aquí un nombre con el que Ferry no puede trabajar."
+            "value" : "El teléfono usa aquí un nombre con el que Freight Commander no puede trabajar."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le téléphone utilise ici un nom que Ferry ne sait pas gérer."
+            "value" : "Le téléphone utilise ici un nom que Freight Commander ne sait pas gérer."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スマートフォンのこの名前は Ferry では扱えません。"
+            "value" : "スマートフォンのこの名前は Freight Commander では扱えません。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O telefone usa aqui um nome com o qual o Ferry não consegue trabalhar."
+            "value" : "O telefone usa aqui um nome com o qual o Freight Commander não consegue trabalhar."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "手机在此处使用了 Ferry 无法处理的名称。"
+            "value" : "手机在此处使用了 Freight Commander 无法处理的名称。"
           }
         }
       }
@@ -19098,96 +19098,96 @@
         }
       }
     },
-    "This continues as soon as Ferry can use %@ again." : {
-      "comment" : "Text of a notification “Transfer interrupted”. The variable is the name of a phone that was unplugged, or is used by another app. “Ferry” is the app’s name.",
+    "This continues as soon as Freight Commander can use %@ again." : {
+      "comment" : "Text of a notification “Transfer interrupted”. The variable is the name of a phone that was unplugged, or is used by another app. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "سيُستأنف ذلك بمجرد أن يتمكن Ferry من استخدام %@ مرة أخرى."
+            "value" : "سيُستأنف ذلك بمجرد أن يتمكن Freight Commander من استخدام %@ مرة أخرى."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es geht weiter, sobald Ferry „%@“ wieder verwenden kann."
+            "value" : "Es geht weiter, sobald Freight Commander „%@“ wieder verwenden kann."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continuará en cuanto Ferry pueda volver a usar %@."
+            "value" : "Continuará en cuanto Freight Commander pueda volver a usar %@."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le transfert reprendra dès que Ferry pourra de nouveau utiliser « %@ »."
+            "value" : "Le transfert reprendra dès que Freight Commander pourra de nouveau utiliser « %@ »."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry が %@ を再び使用できるようになると続行します。"
+            "value" : "Freight Commander が %@ を再び使用できるようになると続行します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Isto continua assim que o Ferry puder usar %@ novamente."
+            "value" : "Isto continua assim que o Freight Commander puder usar %@ novamente."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ferry 可再次使用“%@”后会立即继续。"
+            "value" : "Freight Commander 可再次使用“%@”后会立即继续。"
           }
         }
       }
     },
-    "This drive has no Trash, and Ferry never deletes files on your Mac for good. Use the Finder instead." : {
-      "comment" : "Why a file on an external or network drive wasn’t deleted. “Ferry” is the app’s name.",
+    "This drive has no Trash, and Freight Commander never deletes files on your Mac for good. Use the Finder instead." : {
+      "comment" : "Why a file on an external or network drive wasn’t deleted. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا توجد سلة مهملات على هذا القرص، ولا يحذف Ferry ملفات الـ Mac نهائيًا أبدًا. استخدم فايندر بدلًا من ذلك."
+            "value" : "لا توجد سلة مهملات على هذا القرص، ولا يحذف Freight Commander ملفات الـ Mac نهائيًا أبدًا. استخدم فايندر بدلًا من ذلك."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieses Laufwerk hat keinen Papierkorb, und Ferry löscht Dateien auf deinem Mac nie endgültig. Verwende stattdessen den Finder."
+            "value" : "Dieses Laufwerk hat keinen Papierkorb, und Freight Commander löscht Dateien auf deinem Mac nie endgültig. Verwende stattdessen den Finder."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este disco no tiene Papelera, y Ferry nunca elimina definitivamente archivos de tu Mac. Usa el Finder."
+            "value" : "Este disco no tiene Papelera, y Freight Commander nunca elimina definitivamente archivos de tu Mac. Usa el Finder."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce disque n’a pas de corbeille, et Ferry ne supprime jamais définitivement des fichiers de votre Mac. Utilisez plutôt le Finder."
+            "value" : "Ce disque n’a pas de corbeille, et Freight Commander ne supprime jamais définitivement des fichiers de votre Mac. Utilisez plutôt le Finder."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このドライブにはゴミ箱がなく、Ferry が Mac のファイルを完全に削除することはありません。代わりに Finder を使用してください。"
+            "value" : "このドライブにはゴミ箱がなく、Freight Commander が Mac のファイルを完全に削除することはありません。代わりに Finder を使用してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este disco não tem Lixo, e o Ferry nunca apaga arquivos do seu Mac definitivamente. Use o Finder."
+            "value" : "Este disco não tem Lixo, e o Freight Commander nunca apaga arquivos do seu Mac definitivamente. Use o Finder."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此磁盘没有废纸篓，而 Ferry 绝不会永久删除 Mac 上的文件。请改用“访达”。"
+            "value" : "此磁盘没有废纸篓，而 Freight Commander 绝不会永久删除 Mac 上的文件。请改用“访达”。"
           }
         }
       }
@@ -19991,49 +19991,49 @@
         }
       }
     },
-    "This report helps to find problems. It has no names of files and no serial numbers. Ferry never sends it: you decide who gets it." : {
-      "comment" : "Above a report about the app and the connected phones. “Ferry” is the app’s name.",
+    "This report helps to find problems. It has no names of files and no serial numbers. Freight Commander never sends it: you decide who gets it." : {
+      "comment" : "Above a report about the app and the connected phones. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يساعد هذا التقرير في اكتشاف المشكلات. لا يحتوي على أسماء ملفات أو أرقام تسلسلية. لا يرسله Ferry أبدًا: أنت من يقرر من يحصل عليه."
+            "value" : "يساعد هذا التقرير في اكتشاف المشكلات. لا يحتوي على أسماء ملفات أو أرقام تسلسلية. لا يرسله Freight Commander أبدًا: أنت من يقرر من يحصل عليه."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieser Bericht hilft, Probleme zu finden. Er enthält keine Dateinamen und keine Seriennummern. Ferry verschickt ihn nie: Du entscheidest, wer ihn bekommt."
+            "value" : "Dieser Bericht hilft, Probleme zu finden. Er enthält keine Dateinamen und keine Seriennummern. Freight Commander verschickt ihn nie: Du entscheidest, wer ihn bekommt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este informe ayuda a encontrar problemas. No contiene nombres de archivos ni números de serie. Ferry nunca lo envía: tú decides quién lo recibe."
+            "value" : "Este informe ayuda a encontrar problemas. No contiene nombres de archivos ni números de serie. Freight Commander nunca lo envía: tú decides quién lo recibe."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce rapport aide à trouver les problèmes. Il ne contient ni noms de fichiers ni numéros de série. Ferry ne l’envoie jamais : c’est vous qui décidez qui le reçoit."
+            "value" : "Ce rapport aide à trouver les problèmes. Il ne contient ni noms de fichiers ni numéros de série. Freight Commander ne l’envoie jamais : c’est vous qui décidez qui le reçoit."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このレポートは問題を見つけるのに役立ちます。ファイル名やシリアル番号は含まれません。Ferry が送信することはなく、誰に渡すかはあなたが決めます。"
+            "value" : "このレポートは問題を見つけるのに役立ちます。ファイル名やシリアル番号は含まれません。Freight Commander が送信することはなく、誰に渡すかはあなたが決めます。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este relatório ajuda a encontrar problemas. Ele não contém nomes de arquivos nem números de série. O Ferry nunca o envia: você decide quem o recebe."
+            "value" : "Este relatório ajuda a encontrar problemas. Ele não contém nomes de arquivos nem números de série. O Freight Commander nunca o envia: você decide quem o recebe."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此报告有助于查找问题，其中不含文件名和序列号。Ferry 绝不会发送它：由你决定交给谁。"
+            "value" : "此报告有助于查找问题，其中不含文件名和序列号。Freight Commander 绝不会发送它：由你决定交给谁。"
           }
         }
       }
@@ -20320,31 +20320,31 @@
         }
       }
     },
-    "To save here, Ferry needs access to “%@”." : {
-      "comment" : "Explanation in the macOS dialog for choosing a folder. “Ferry” is the app’s name. The variable is the name of a folder.",
+    "To save here, Freight Commander needs access to “%@”." : {
+      "comment" : "Explanation in the macOS dialog for choosing a folder. “Freight Commander” is the app’s name. The variable is the name of a folder.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "للحفظ هنا، يحتاج Ferry إلى الوصول إلى «%@»."
+            "value" : "للحفظ هنا، يحتاج Freight Commander إلى الوصول إلى «%@»."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zum Sichern benötigt Ferry Zugriff auf „%@“."
+            "value" : "Zum Sichern benötigt Freight Commander Zugriff auf „%@“."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para guardar aquí, Ferry necesita acceso a «%@»."
+            "value" : "Para guardar aquí, Freight Commander necesita acceso a «%@»."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour enregistrer ici, Ferry a besoin d’accéder à « %@ »."
+            "value" : "Pour enregistrer ici, Freight Commander a besoin d’accéder à « %@ »."
           }
         },
         "ja" : {
@@ -20356,13 +20356,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para salvar aqui, o Ferry precisa de acesso a “%@”."
+            "value" : "Para salvar aqui, o Freight Commander precisa de acesso a “%@”."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "若要存储到此处，Ferry 需要访问“%@”。"
+            "value" : "若要存储到此处，Freight Commander 需要访问“%@”。"
           }
         }
       }
@@ -20790,49 +20790,49 @@
         }
       }
     },
-    "Unfinished transfers will stop (%lld). Ferry saves the list and continues next time you open it." : {
-      "comment" : "Text of a message before the app quits. “Ferry” is the app’s name. The variable is the number of transfers.",
+    "Unfinished transfers will stop (%lld). Freight Commander saves the list and continues next time you open it." : {
+      "comment" : "Text of a message before the app quits. “Freight Commander” is the app’s name. The variable is the number of transfers.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ستتوقف عمليات النقل غير المكتملة (%lld). يحفظ Ferry القائمة ويتابع عند فتحه في المرة القادمة."
+            "value" : "ستتوقف عمليات النقل غير المكتملة (%lld). يحفظ Freight Commander القائمة ويتابع عند فتحه في المرة القادمة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nicht abgeschlossene Übertragungen werden angehalten (%lld). Ferry sichert die Liste und macht beim nächsten Öffnen weiter."
+            "value" : "Nicht abgeschlossene Übertragungen werden angehalten (%lld). Freight Commander sichert die Liste und macht beim nächsten Öffnen weiter."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las transferencias sin terminar se detendrán (%lld). Ferry guarda la lista y continúa la próxima vez que lo abras."
+            "value" : "Las transferencias sin terminar se detendrán (%lld). Freight Commander guarda la lista y continúa la próxima vez que lo abras."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les transferts inachevés s’arrêteront (%lld). Ferry enregistre la liste et reprendra à la prochaine ouverture."
+            "value" : "Les transferts inachevés s’arrêteront (%lld). Freight Commander enregistre la liste et reprendra à la prochaine ouverture."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "完了していない転送は停止します（%lld）。リストは保存され、次に Ferry を開いたときに再開します。"
+            "value" : "完了していない転送は停止します（%lld）。リストは保存され、次に Freight Commander を開いたときに再開します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As transferências não concluídas serão paradas (%lld). O Ferry salva a lista e continua na próxima vez que você o abrir."
+            "value" : "As transferências não concluídas serão paradas (%lld). O Freight Commander salva a lista e continua na próxima vez que você o abrir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未完成的传输将停止（%lld）。Ferry 会存储列表，并在你下次打开时继续。"
+            "value" : "未完成的传输将停止（%lld）。Freight Commander 会存储列表，并在你下次打开时继续。"
           }
         }
       }
@@ -21026,7 +21026,7 @@
       }
     },
     "Unplug the device, then plug it back in. If that doesn’t help, restart it." : {
-      "comment" : "Below “Ferry can’t open …”. The device is a phone.",
+      "comment" : "Below “Freight Commander can’t open …”. The device is a phone.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -21454,49 +21454,49 @@
         }
       }
     },
-    "Welcome to Ferry" : {
-      "comment" : "Title of the window that is shown at the first start. “Ferry” is the app’s name.",
+    "Welcome to Freight Commander" : {
+      "comment" : "Title of the window that is shown at the first start. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "مرحبًا بك في Ferry"
+            "value" : "مرحبًا بك في Freight Commander"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Willkommen bei Ferry"
+            "value" : "Willkommen bei Freight Commander"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Te damos la bienvenida a Ferry"
+            "value" : "Te damos la bienvenida a Freight Commander"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bienvenue dans Ferry"
+            "value" : "Bienvenue dans Freight Commander"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ようこそ Ferry へ"
+            "value" : "ようこそ Freight Commander へ"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Boas-vindas ao Ferry"
+            "value" : "Boas-vindas ao Freight Commander"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "欢迎使用 Ferry"
+            "value" : "欢迎使用 Freight Commander"
           }
         }
       }
@@ -22113,7 +22113,7 @@
       }
     },
     "macOS didn’t accept this change. Try again." : {
-      "comment" : "Below the setting “Open Ferry when an Android device is connected”.",
+      "comment" : "Below the setting “Open Freight Commander when an Android device is connected”.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -22206,143 +22206,143 @@
         }
       }
     },
-    "macOS doesn’t let Ferry open this folder. Choose it again, or choose another one." : {
-      "comment" : "Why a folder can’t be used. “Ferry” is the app’s name.",
+    "macOS doesn’t let Freight Commander open this folder. Choose it again, or choose another one." : {
+      "comment" : "Why a folder can’t be used. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يسمح macOS لـ Ferry بفتح هذا المجلد. اختره مرة أخرى أو اختر مجلدًا آخر."
+            "value" : "لا يسمح macOS لـ Freight Commander بفتح هذا المجلد. اختره مرة أخرى أو اختر مجلدًا آخر."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS lässt Ferry diesen Ordner nicht öffnen. Wähle ihn erneut aus oder nimm einen anderen."
+            "value" : "macOS lässt Freight Commander diesen Ordner nicht öffnen. Wähle ihn erneut aus oder nimm einen anderen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS no deja que Ferry abra esta carpeta. Vuelve a elegirla o elige otra."
+            "value" : "macOS no deja que Freight Commander abra esta carpeta. Vuelve a elegirla o elige otra."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS n’autorise pas Ferry à ouvrir ce dossier. Choisissez-le à nouveau, ou choisissez-en un autre."
+            "value" : "macOS n’autorise pas Freight Commander à ouvrir ce dossier. Choisissez-le à nouveau, ou choisissez-en un autre."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS が Ferry にこのフォルダを開くことを許可していません。もう一度選択するか、別のフォルダを選択してください。"
+            "value" : "macOS が Freight Commander にこのフォルダを開くことを許可していません。もう一度選択するか、別のフォルダを選択してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O macOS não deixa o Ferry abrir esta pasta. Escolha-a novamente ou escolha outra."
+            "value" : "O macOS não deixa o Freight Commander abrir esta pasta. Escolha-a novamente ou escolha outra."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS 不允许 Ferry 打开此文件夹。请重新选取，或选取其他文件夹。"
+            "value" : "macOS 不允许 Freight Commander 打开此文件夹。请重新选取，或选取其他文件夹。"
           }
         }
       }
     },
-    "macOS only lets Ferry open folders you choose. Pick the ones you want to copy to and from, or skip this and decide later." : {
-      "comment" : "In the welcome window. “Ferry” is the app’s name.",
+    "macOS only lets Freight Commander open folders you choose. Pick the ones you want to copy to and from, or skip this and decide later." : {
+      "comment" : "In the welcome window. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يسمح macOS لـ Ferry إلا بفتح المجلدات التي تختارها. اختر المجلدات التي تريد النسخ منها وإليها، أو تخطَّ ذلك وقرر لاحقًا."
+            "value" : "لا يسمح macOS لـ Freight Commander إلا بفتح المجلدات التي تختارها. اختر المجلدات التي تريد النسخ منها وإليها، أو تخطَّ ذلك وقرر لاحقًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS lässt Ferry nur Ordner öffnen, die du auswählst. Wähle die Ordner zum Kopieren aus oder entscheide später."
+            "value" : "macOS lässt Freight Commander nur Ordner öffnen, die du auswählst. Wähle die Ordner zum Kopieren aus oder entscheide später."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS solo permite que Ferry abra las carpetas que elijas. Elige las que quieras usar para copiar o decídelo más tarde."
+            "value" : "macOS solo permite que Freight Commander abra las carpetas que elijas. Elige las que quieras usar para copiar o decídelo más tarde."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS n’autorise Ferry à ouvrir que les dossiers que vous choisissez. Choisissez ceux que vous voulez utiliser pour copier, ou passez cette étape et décidez plus tard."
+            "value" : "macOS n’autorise Freight Commander à ouvrir que les dossiers que vous choisissez. Choisissez ceux que vous voulez utiliser pour copier, ou passez cette étape et décidez plus tard."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS では、選択したフォルダだけを Ferry で開けます。コピーに使うフォルダを選ぶか、あとで決めることもできます。"
+            "value" : "macOS では、選択したフォルダだけを Freight Commander で開けます。コピーに使うフォルダを選ぶか、あとで決めることもできます。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O macOS só permite que o Ferry abra as pastas que você escolher. Escolha as que quer usar para copiar ou pule esta etapa e decida depois."
+            "value" : "O macOS só permite que o Freight Commander abra as pastas que você escolher. Escolha as que quer usar para copiar ou pule esta etapa e decida depois."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS 仅允许 Ferry 打开你选取的文件夹。请选取要用于拷贝的文件夹，或跳过此步骤稍后再决定。"
+            "value" : "macOS 仅允许 Freight Commander 打开你选取的文件夹。请选取要用于拷贝的文件夹，或跳过此步骤稍后再决定。"
           }
         }
       }
     },
-    "macOS only lets Ferry open the folders you choose." : {
-      "comment" : "Why a folder can’t be opened. “Ferry” is the app’s name.",
+    "macOS only lets Freight Commander open the folders you choose." : {
+      "comment" : "Why a folder can’t be opened. “Freight Commander” is the app’s name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يسمح macOS لـ Ferry إلا بفتح المجلدات التي تختارها."
+            "value" : "لا يسمح macOS لـ Freight Commander إلا بفتح المجلدات التي تختارها."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS lässt Ferry nur die Ordner öffnen, die du auswählst."
+            "value" : "macOS lässt Freight Commander nur die Ordner öffnen, die du auswählst."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS solo permite que Ferry abra las carpetas que elijas."
+            "value" : "macOS solo permite que Freight Commander abra las carpetas que elijas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS n’autorise Ferry à ouvrir que les dossiers que vous choisissez."
+            "value" : "macOS n’autorise Freight Commander à ouvrir que les dossiers que vous choisissez."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS では、選択したフォルダだけを Ferry で開けます。"
+            "value" : "macOS では、選択したフォルダだけを Freight Commander で開けます。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O macOS só permite que o Ferry abra as pastas que você escolher."
+            "value" : "O macOS só permite que o Freight Commander abra as pastas que você escolher."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS 仅允许 Ferry 打开你选取的文件夹。"
+            "value" : "macOS 仅允许 Freight Commander 打开你选取的文件夹。"
           }
         }
       }

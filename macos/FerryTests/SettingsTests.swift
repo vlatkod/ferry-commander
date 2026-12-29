@@ -72,7 +72,7 @@ struct SettingsTests {
         #expect(!OpenOnConnect(defaults: files.defaults, item: item).isOn)
     }
 
-    @Test("macOS can refuse to open Ferry at login")
+    @Test("macOS can refuse to open Freight Commander at login")
     func refused() async {
         item.needsApproval = true
         var spoken: [String] = []

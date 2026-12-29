@@ -49,7 +49,7 @@ use mac::Mac;
 use phone::Which;
 use world::World;
 
-/// Tests how Ferry works with your phone, and writes a report.
+/// Tests how Freight Commander works with your phone, and writes a report.
 #[derive(Parser)]
 #[command(name = "ferry-hardware-kit", version)]
 struct Cli {
@@ -130,7 +130,7 @@ fn sandbox_check(which: &Which, program: &Path) {
 }
 
 const WELCOME: &str = "\
-This tool tests how Ferry works with your phone, and writes a report.
+This tool tests how Freight Commander works with your phone, and writes a report.
 
 - It creates one new folder on the phone, works only there, and removes it at the end.
   It never changes or deletes anything that it didn't create, and asks before it writes.
@@ -144,7 +144,7 @@ fn run_for_real(only: &[u8], small_files: bool) -> ExitCode {
         eprintln!("error: could not find your home folder");
         return ExitCode::FAILURE;
     };
-    let home: PathBuf = home.join("Ferry Hardware Test");
+    let home: PathBuf = home.join("Freight Commander Hardware Test");
     println!("{WELCOME}\n");
     let plan = if small_files {
         println!(

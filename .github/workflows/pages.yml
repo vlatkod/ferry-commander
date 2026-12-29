@@ -53,7 +53,7 @@ jobs:
       # The base URL lets the check map the site's own absolute addresses (og:image)
       # onto its files. Other absolute URLs are not fetched.
       - name: Check local links, images, CSS urls and anchors
-        run: python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/ferry-commander/
+        run: python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/freight-commander/
 
   build:
     name: Build the site

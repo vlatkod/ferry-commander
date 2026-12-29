@@ -76,7 +76,7 @@ struct FixConnectionTests {
         #expect(list.isReady(id) && fix.problems.isEmpty)
     }
 
-    @Test("A service that is slower than Ferry the second time doesn't matter")
+    @Test("A service that is slower than Freight Commander the second time doesn't matter")
     func startsAgainOnce() async throws {
         mac.restarts = 1
         try await connect(service(1))
@@ -94,7 +94,7 @@ struct FixConnectionTests {
         #expect(message?.steps.count == 3 && spoken.texts == [FixConnectionWording.text(.takenAgain)])
     }
 
-    @Test("Ferry connects only after the service has let go")
+    @Test("Freight Commander connects only after the service has let go")
     func waitsForRelease() async throws {
         mac.releaseTakes = 5
         mac.onRelease = { [core] in #expect(core.checks == 0) }

@@ -16,10 +16,10 @@ use crate::phone::Identity;
 pub struct UsbView {
     /// Whether it is plugged in. `None` if macOS doesn't say.
     pub listed: Option<bool>,
-    /// The program that holds the part of the phone that Ferry needs.
+    /// The program that holds the part of the phone that Freight Commander needs.
     pub holder: Option<Holder>,
     /// The program that holds the phone as a whole, such as `adb`. That doesn't have to
-    /// be in the way of Ferry.
+    /// be in the way of Freight Commander.
     pub holds_device: Option<Holder>,
 }
 
@@ -46,8 +46,8 @@ const KNOWN: [&str; 14] = [
     "Preview",
     "ptpcamerad",
     "mscamerad-xpc",
-    "ferry",
-    "Ferry",
+    "freight",
+    "Freight Commander",
     "ferry-hardware-kit",
 ];
 

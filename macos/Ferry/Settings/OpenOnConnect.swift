@@ -6,7 +6,7 @@ import Foundation
 import Observation
 import ServiceManagement
 
-/// Whether macOS starts Ferry when the user logs in.
+/// Whether macOS starts Freight Commander when the user logs in.
 @MainActor
 protocol LoginItem {
     var status: SMAppService.Status { get }
@@ -23,7 +23,7 @@ struct MacLoginItem: LoginItem {
 }
 
 /// Opens the window when a phone is connected (ACC-4). Something has to run for that, so
-/// macOS starts Ferry at login, and then it is only in the menu bar.
+/// macOS starts Freight Commander at login, and then it is only in the menu bar.
 @MainActor
 @Observable
 final class OpenOnConnect {
@@ -43,11 +43,11 @@ final class OpenOnConnect {
     @ObservationIgnored private let announce: @MainActor (String) -> Void
 
     static var allowText: String {
-        String(localized: "Allow Ferry under Login Items in System Settings.", bundle: #bundle, comment: "Below a setting that macOS has to allow. “Login Items” is a page there: use Apple’s wording.")
+        String(localized: "Allow Freight Commander under Login Items in System Settings.", bundle: #bundle, comment: "Below a setting that macOS has to allow. “Login Items” is a page there: use Apple’s wording.")
     }
 
     static var failedText: String {
-        String(localized: "macOS didn’t accept this change. Try again.", bundle: #bundle, comment: "Below the setting “Open Ferry when an Android device is connected”.")
+        String(localized: "macOS didn’t accept this change. Try again.", bundle: #bundle, comment: "Below the setting “Open Freight Commander when an Android device is connected”.")
     }
 
     init(defaults: UserDefaults, item: any LoginItem, announce: @escaping @MainActor (String) -> Void = { _ in }) {
@@ -61,7 +61,7 @@ final class OpenOnConnect {
     /// The user can also change it in the System Settings.
     func refresh() {
         needsApproval = isOn && item.status == .requiresApproval
-        // The user has removed it there. Nothing would start Ferry.
+        // The user has removed it there. Nothing would start Freight Commander.
         if isOn, !needsApproval, item.status != .enabled { save(false) }
     }
 

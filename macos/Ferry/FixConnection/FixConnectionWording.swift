@@ -38,9 +38,9 @@ enum FixConnectionWording {
             let apps = use.importers.map(SafeText.shown).formatted(.list(type: .and))
             message.title = usedByMacOS(name)
             message.text = String(
-                localized: "An import may be running. When it’s finished, quit \(apps). Ferry then connects by itself, or offers to fix the connection.",
+                localized: "An import may be running. When it’s finished, quit \(apps). Freight Commander then connects by itself, or offers to fix the connection.",
                 table: "FixConnection", bundle: #bundle,
-                comment: "Below “macOS is using …”. The variable is “Photos”, “Image Capture”, or both, as in “Photos and Image Capture”. “Ferry” is the app’s name."
+                comment: "Below “macOS is using …”. The variable is “Photos”, “Image Capture”, or both, as in “Photos and Image Capture”. “Freight Commander” is the app’s name."
             )
         case .app(let app):
             let app = SafeText.quoted(app)
@@ -49,9 +49,9 @@ enum FixConnectionWording {
                 comment: "Title in place of the file list. The first variable is the name of a phone, the second the name of an app."
             )
             message.text = String(
-                localized: "Only one app can use the device at a time. Quit \(app), and Ferry connects by itself.",
+                localized: "Only one app can use the device at a time. Quit \(app), and Freight Commander connects by itself.",
                 table: "FixConnection", bundle: #bundle,
-                comment: "Below “… is in use by …”. The variable is the name of the other app. “Ferry” is the app’s name."
+                comment: "Below “… is in use by …”. The variable is the name of the other app. “Freight Commander” is the app’s name."
             )
         case .adb:
             message.title = String(
@@ -59,19 +59,19 @@ enum FixConnectionWording {
                 comment: "Title in place of the file list. The variable is the name of a phone. “adb” is the name of a tool for developers."
             )
             message.text = String(
-                localized: "Quit Android Studio and similar tools. If that doesn’t help, run “killall adb” in Terminal. Ferry then connects by itself.",
+                localized: "Quit Android Studio and similar tools. If that doesn’t help, run “killall adb” in Terminal. Freight Commander then connects by itself.",
                 table: "FixConnection", bundle: #bundle,
-                comment: "Below “… is in use by the Android tool adb”. “killall adb” is a command and stays as it is. “Ferry” is the app’s name."
+                comment: "Below “… is in use by the Android tool adb”. “killall adb” is a command and stays as it is. “Freight Commander” is the app’s name."
             )
         case .terminalApp:
             message.title = String(
                 localized: "\(name) is in use by the terminal app", table: "FixConnection", bundle: #bundle,
-                comment: "Title in place of the file list. The variable is the name of a phone. The terminal app is Ferry’s own."
+                comment: "Title in place of the file list. The variable is the name of a phone. The terminal app is Freight Commander’s own."
             )
             message.text = String(
-                localized: "Only one app can use the device at a time. Quit Ferry in your terminal, and this app connects by itself.",
+                localized: "Only one app can use the device at a time. Quit Freight Commander in your terminal, and this app connects by itself.",
                 table: "FixConnection", bundle: #bundle,
-                comment: "Below “… is in use by the terminal app”. “Ferry” is the name of both apps."
+                comment: "Below “… is in use by the terminal app”. “Freight Commander” is the name of both apps."
             )
         case .unknown(let adbHasDevice):
             message = usual
@@ -123,7 +123,7 @@ struct FixConnectionLabel: View {
     var body: some View {
         Text(
             "Fix Connection", tableName: "FixConnection", bundle: #bundle,
-            comment: "Button that stops the macOS service that uses a phone, so that Ferry can connect to it."
+            comment: "Button that stops the macOS service that uses a phone, so that Freight Commander can connect to it."
         )
     }
 }

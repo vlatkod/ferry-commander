@@ -5,9 +5,9 @@
 
 # Signs what build.sh has built, has it notarised, and packs it for people.
 #
-#   scripts/release/package.sh homebrew    build/release/downloads/Ferry-1.2.3.dmg
-#   scripts/release/package.sh cli         build/release/downloads/ferry-cli-1.2.3.zip
-#   scripts/release/package.sh app-store   build/release/app-store/Ferry-1.2.3.pkg
+#   scripts/release/package.sh homebrew    build/release/downloads/Freight-Commander-1.2.3.dmg
+#   scripts/release/package.sh cli         build/release/downloads/freight-cli-1.2.3.zip
+#   scripts/release/package.sh app-store   build/release/app-store/Freight-Commander-1.2.3.pkg
 #
 # UNSIGNED is the absolute path of the folder that "release.py unpack" has made. What is in it
 # comes from code of other projects, so with keys nearby nothing in there is ever started.
@@ -147,9 +147,9 @@ check_hardened() {
 # copy_app <version> <folder>
 copy_app() {
   local key expected
-  ditto "$unsigned/$1/Ferry.app" "$2/Ferry.app"
+  ditto "$unsigned/$1/Freight Commander.app" "$2/Freight Commander.app"
   while read -r key expected; do
-    [[ $(plutil -extract "$key" raw "$2/Ferry.app/Contents/Info.plist") == "$expected" ]] ||
+    [[ $(plutil -extract "$key" raw "$2/Freight Commander.app/Contents/Info.plist") == "$expected" ]] ||
       fail "$key in Info.plist is not $expected."
   done <<END
 CFBundleIdentifier $bundle
@@ -159,7 +159,7 @@ END
 }
 
 homebrew() {
-  local certificate='' dmg="$downloads/Ferry-$version.dmg" disk="$temporary/disk" try
+  local certificate='' dmg="$downloads/Freight-Commander-$version.dmg" disk="$temporary/disk" try
   if [[ $sign == release ]]; then
     import_certificates DEVELOPER_ID_CERTIFICATE DEVELOPER_ID_CERTIFICATE_PASSWORD
     certificate=$(identity "Developer ID Application")
@@ -167,17 +167,17 @@ homebrew() {
   fi
   mkdir -p "$disk" "$downloads"
   copy_app homebrew "$disk"
-  sign_code "$certificate" "$disk/Ferry.app" --options runtime
-  check_hardened "$disk/Ferry.app"
+  sign_code "$certificate" "$disk/Freight Commander.app" --options runtime
+  check_hardened "$disk/Freight Commander.app"
   # First the app, so that it carries its own proof after it is copied out of the disk image.
-  ditto -c -k --keepParent "$disk/Ferry.app" "$temporary/Ferry.zip"
-  notarise "$temporary/Ferry.zip"
-  staple "$disk/Ferry.app"
+  ditto -c -k --keepParent "$disk/Freight Commander.app" "$temporary/Freight Commander.zip"
+  notarise "$temporary/Freight Commander.zip"
+  staple "$disk/Freight Commander.app"
 
   ln -s /Applications "$disk/Applications"
   # hdiutil sometimes says that the disk is busy, which passes.
   for try in 1 2 3; do
-    if hdiutil create -quiet -ov -volname Ferry -srcfolder "$disk" -fs HFS+ -format UDZO "$dmg"; then break; fi
+    if hdiutil create -quiet -ov -volname "Freight Commander" -srcfolder "$disk" -fs HFS+ -format UDZO "$dmg"; then break; fi
     ((try < 3)) || fail "the disk image could not be made."
     sleep 5
   done
@@ -189,15 +189,15 @@ homebrew() {
   mkdir "$temporary/mounted"
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$temporary/mounted" "$dmg"
   mounted="$temporary/mounted"
-  codesign --verify --strict "$mounted/Ferry.app"
-  [[ $sign == dry-run ]] || xcrun stapler validate "$mounted/Ferry.app"
+  codesign --verify --strict "$mounted/Freight Commander.app"
+  [[ $sign == dry-run ]] || xcrun stapler validate "$mounted/Freight Commander.app"
   hdiutil detach -quiet "$mounted"
   mounted=
   echo "$dmg"
 }
 
 cli() {
-  local certificate='' name="ferry-cli-$version" folder
+  local certificate='' name="freight-cli-$version" folder
   local zip="$downloads/$name.zip"
   if [[ $sign == release ]]; then
     import_certificates DEVELOPER_ID_CERTIFICATE DEVELOPER_ID_CERTIFICATE_PASSWORD
@@ -206,13 +206,13 @@ cli() {
   fi
   folder="$temporary/$name"
   mkdir -p "$folder" "$downloads"
-  cp "$unsigned/ferry" LICENSE macos/Ferry/About/Licenses.txt "$folder/"
+  cp "$unsigned/freight" LICENSE macos/Ferry/About/Licenses.txt "$folder/"
   # From the repository, not from the build. A test compares them with the commands.
   mkdir "$folder/completions" "$folder/man"
-  cp tui/generated/{_ferry,ferry.bash,ferry.fish} "$folder/completions/"
+  cp tui/generated/{_freight,freight.bash,freight.fish} "$folder/completions/"
   cp tui/generated/*.1 "$folder/man/"
-  sign_code "$certificate" "$folder/ferry" --options runtime --identifier "$bundle-cli"
-  check_hardened "$folder/ferry"
+  sign_code "$certificate" "$folder/freight" --options runtime --identifier "$bundle-cli"
+  check_hardened "$folder/freight"
   rm -f "$zip"
   ditto -c -k --norsrc --noextattr --keepParent "$folder" "$zip"
   # The proof can't be attached to a plain program. macOS asks Apple for it.
@@ -220,10 +220,10 @@ cli() {
 
   mkdir "$temporary/unpacked"
   ditto -x -k "$zip" "$temporary/unpacked"
-  codesign --verify --strict "$temporary/unpacked/$name/ferry"
+  codesign --verify --strict "$temporary/unpacked/$name/freight"
   # build.sh has started it, for both processors. Here that would be next to the keys.
   if [[ $sign == dry-run ]]; then
-    [[ $("$temporary/unpacked/$name/ferry" --version) == "ferry $version" ]] ||
+    [[ $("$temporary/unpacked/$name/freight" --version) == "freight $version" ]] ||
       fail "the packed program doesn't start, or has another version."
   fi
   echo "$zip"
@@ -231,7 +231,7 @@ cli() {
 
 app_store() {
   local certificate='' installer='' folder=build/release/app-store
-  local package="$folder/Ferry-$version.pkg" app="$temporary/Ferry.app"
+  local package="$folder/Freight-Commander-$version.pkg" app="$temporary/Freight Commander.app"
   local entitlements="$temporary/app.entitlements" with=()
   cp macos/Config/AppStore.entitlements "$entitlements"
   copy_app app-store "$temporary"
@@ -261,9 +261,9 @@ app_store() {
   # What Apple gets, compared with the Homebrew version again.
   pkgutil --expand-full "$package" "$temporary/expanded"
   local packed
-  packed=$(find "$temporary/expanded" -type d -name Ferry.app -prune)
+  packed=$(find "$temporary/expanded" -type d -name "Freight Commander.app" -prune)
   codesign --verify --strict "$packed"
-  macos/check-app-store.sh "$packed" "$unsigned/homebrew/Ferry.app"
+  macos/check-app-store.sh "$packed" "$unsigned/homebrew/Freight Commander.app"
   echo "$package (build $number)"
   if [[ $sign == release ]]; then
     # The upload needs only the API key.

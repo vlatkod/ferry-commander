@@ -35,6 +35,6 @@ done
 echo
 echo "== Cask and formula"
 python3 -I scripts/release/release.py render build/release/downloads
-ruby -c build/release/downloads/ferry.rb build/release/downloads/ferry-cli.rb
+ruby -c build/release/downloads/freight-commander.rb build/release/downloads/freight-cli.rb
 echo
 echo "Everything was built, but nothing is signed for other Macs, notarised or uploaded."

@@ -610,7 +610,9 @@ fn kept_on_mac(kit: &Kit) -> Result<u64, End> {
 pub fn interrupted_push(kit: &mut Kit) -> Result<(), End> {
     kit.report.conclude(
         Q::UploadContinues,
-        Verdict::not_tested("Ferry starts such a file again, so there is nothing to test"),
+        Verdict::not_tested(
+            "Freight Commander starts such a file again, so there is nothing to test",
+        ),
     );
     kit.check_space()?;
     let rounds = kit.plan.hand_rounds;
@@ -1388,7 +1390,7 @@ fn change_files(
     let session = kit.connect()?;
     let [first, renamed, second, third] = CHANGES;
     for name in [first, second, third] {
-        std::fs::write(kit.work()?.join(name), "A test file of Ferry\n")?;
+        std::fs::write(kit.work()?.join(name), "A test file of Freight Commander\n")?;
         kit.push_to(&session, storage.id, folder, name, &mut alone)?
             .result?;
         std::fs::remove_file(kit.work()?.join(name))?;

@@ -1,6 +1,6 @@
 ## Name
 
-Ferry Commander
+Freight Commander
 
 ## Subtitle
 
@@ -16,7 +16,7 @@ transferir,usb,mtp,teléfono,móvil,fotos,vídeo,importar,copiar,archivos,cable,
 
 ## Description
 
-Ferry Commander pasa archivos entre tu teléfono Android y tu Mac con un cable USB. Conecta el teléfono, desbloquéalo y elige Transferencia de archivos: sus carpetas se abren en una ventana que funciona como el resto de tu Mac.
+Freight Commander pasa archivos entre tu teléfono Android y tu Mac con un cable USB. Conecta el teléfono, desbloquéalo y elige Transferencia de archivos: sus carpetas se abren en una ventana que funciona como el resto de tu Mac.
 
 EXPLORA Y COPIA
 • Mira las carpetas del teléfono en lista o en iconos, y abre una vista previa antes de copiar un archivo
@@ -43,4 +43,4 @@ PRIVADO Y GRATIS
 QUÉ NECESITAS
 Un teléfono o una tableta Android que ofrezca Transferencia de archivos (MTP) y un cable USB que transmita datos. Algunos cables solo cargan. Solo una app a la vez puede usar el teléfono, así que sal antes de Fotos y de Captura de Imagen.
 
-Android es una marca comercial de Google LLC. Ferry Commander es un proyecto independiente y no está afiliado a Google.
+Android es una marca comercial de Google LLC. Freight Commander es un proyecto independiente y no está afiliado a Google.

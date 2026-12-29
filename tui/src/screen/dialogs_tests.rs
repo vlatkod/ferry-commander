@@ -664,7 +664,7 @@ fn an_import_begins_only_once_its_size_is_known() {
     press(&mut app, KeyCode::Enter);
     let expected = Importing {
         request,
-        into: "/home/Pictures/Ferry Imports".into(),
+        into: "/home/Pictures/Freight Commander".into(),
         creates_folder: true,
         by_day: true,
         deletes: true,

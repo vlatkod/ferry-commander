@@ -44,7 +44,7 @@ struct FolderAccessTests {
         #expect(restarted.folders.map(\.status) == [.available])
     }
 
-    @Test("Finds out what happened to a folder while Ferry was not running (ACC-3)")
+    @Test("Finds out what happened to a folder while Freight Commander was not running (ACC-3)")
     func changedBetweenLaunches() async throws {
         let access = makeAccess(FakeChooser(photos))
         try await access.chooseFolder()

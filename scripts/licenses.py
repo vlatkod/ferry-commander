@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Collects the licences of everything that is compiled into Ferry (REL-3).
+"""Collects the licences of everything that is compiled into Freight Commander (REL-3).
 
 Usage: python3 -I scripts/licenses.py          writes macos/Ferry/About/Licenses.txt
        python3 -I scripts/licenses.py --check  fails if it is out of date
@@ -99,7 +99,7 @@ def chosen(expression):
 def text(package, licence):
     folder = Path(package["manifest_path"]).parent
     if licence == "MPL-2.0":
-        # The same text as that of Ferry, at the end.
+        # The same text as that of Freight Commander, at the end.
         return "Mozilla Public License 2.0, see the end. The source code is at the address above."
     for pattern in FILES[licence]:
         for path in sorted(folder.glob(pattern)):
@@ -150,8 +150,8 @@ def document():
     wanted = used()
     packages = json.loads(cargo("metadata", "--locked", "--format-version", "1"))["packages"]
     parts = [
-        "Ferry is free software under the Mozilla Public License 2.0. Its source code is at\n"
-        "https://github.com/vlatkod/ferry-commander\n\n"
+        "Freight Commander is free software under the Mozilla Public License 2.0. Its source code is at\n"
+        "https://github.com/vlatkod/freight-commander\n\n"
         "It contains the following software of others."
     ]
     for package in sorted(packages, key=lambda one: (one["name"], one["version"])):

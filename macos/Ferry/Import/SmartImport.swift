@@ -216,7 +216,7 @@ final class SmartImport: Identifiable {
         }
     }
 
-    /// Opens the destination, and asks for it if Ferry can't use it (ACC-5). `nil` if the
+    /// Opens the destination, and asks for it if Freight Commander can't use it (ACC-5). `nil` if the
     /// user cancels, or chooses another folder, which is shown first.
     private func open(
         _ id: ChosenFolder.ID, isCurrent: () -> Bool, isUnchanged: () -> Bool

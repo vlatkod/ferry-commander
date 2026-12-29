@@ -29,7 +29,7 @@ enum Diagnostics {
         app: App = App(), devices: [Device], listError: DeviceError?, folderErrors: [any Error], transfers: TransferList
     ) -> String {
         var lines = [
-            "Ferry \(app.version) (\(app.build)), \(app.source), language: \(app.language)",
+            "Freight Commander \(app.version) (\(app.build)), \(app.source), language: \(app.language)",
             "macOS \(app.system), \(app.processor)",
             "",
             "Devices: \(devices.count)",

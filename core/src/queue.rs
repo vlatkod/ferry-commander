@@ -55,10 +55,10 @@ pub type FolderAccess = Box<dyn Fn(&Path) -> Option<Box<dyn Send>> + Send + Sync
 /// The app that a queue belongs to. Each one continues only what it started itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueueApp {
-    /// Ferry for Mac. Unfinished transfers continue by themselves after a restart,
+    /// Freight Commander for Mac. Unfinished transfers continue by themselves after a restart,
     /// except paused ones.
     Mac,
-    /// The `ferry` command. Unfinished transfers are paused after a restart, so that
+    /// The `freight` command. Unfinished transfers are paused after a restart, so that
     /// the user can be asked first.
     Terminal,
 }

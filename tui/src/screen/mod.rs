@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The full-screen interface, which `ferry` opens without a command.
+//! The full-screen interface, which `freight` opens without a command.
 //!
 //! [`App`] decides, [`draw`] shows, and this file does the work: each thread waits for one
 //! thing and sends an [`Event`] when it happens, and the main thread does the rest. So keys
@@ -59,7 +59,7 @@ use change::{MacError, Trash};
 use draw::Look;
 use pane::{Item, Place};
 
-/// The folder for the transfers in "Application Support". Ferry for Mac has its own.
+/// The folder for the transfers in "Application Support". Freight Commander for Mac has its own.
 const FOLDER: &str = "cc.alwayscompile.ferrycommander-terminal";
 
 /// How often to look who uses a phone.

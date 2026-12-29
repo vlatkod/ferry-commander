@@ -180,7 +180,7 @@ pub enum PreviewError {
         /// Technical detail for logs. It has no names in it.
         detail: String,
     },
-    /// A mistake in Ferry itself.
+    /// A mistake in Freight Commander itself.
     #[error("internal error")]
     Internal,
 }

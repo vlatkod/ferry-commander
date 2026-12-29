@@ -1,14 +1,14 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
-.TH ferry-import 1 "" Ferry Ferry
+.TH freight-import 1 "" "Freight Commander" "Freight Commander"
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH NAME
-ferry\-import \- Copy photos and videos that haven\*(Aqt been imported yet
+freight\-import \- Copy photos and videos that haven\*(Aqt been imported yet
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBferry import\fR [OPTIONS] \-\-to <MAC FOLDER>
+\fBfreight import\fR [OPTIONS] \-\-to <MAC FOLDER>
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -41,11 +41,11 @@ Print help
 .el .ds Aq '
 .SH NOTES
 Examples:
-  ferry import \-\-to ~/Pictures/Ferry \-\-by\-day
+  freight import \-\-to ~/Pictures/Phone \-\-by\-day
       Copies the new photos and videos, into a folder for each day
-  ferry import \-\-to ~/Pictures/Ferry \-\-dry\-run
+  freight import \-\-to ~/Pictures/Phone \-\-dry\-run
       Only says what would be copied
-  ferry import \-\-to ~/Pictures/Ferry \-\-phone "Pixel 9 Pro"
+  freight import \-\-to ~/Pictures/Phone \-\-phone "Pixel 9 Pro"
       Takes them from this phone, if several are connected
 
 Copies what is in the camera folder (DCIM) of the connected phone and wasn\*(Aqt imported
@@ -53,7 +53,7 @@ before. With more than one phone connected, name one with \-\-phone. Nothing is 
 deleted or changed on the phone, and no file on the Mac is replaced: if a name is taken,
 the copy gets a number.
 
-The terminal app and the Homebrew version of Ferry for Mac share one import history, so
+The terminal app and the Homebrew version of Freight Commander for Mac share one import history, so
 a photo isn\*(Aqt offered twice. The App Store version keeps its own.
 
 Exit codes:

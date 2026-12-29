@@ -1,6 +1,6 @@
-# Requirements for Ferry 1.0
+# Requirements for Freight Commander 1.0
 
-What Ferry must do and how it must behave. Each requirement has an ID, such as
+What Freight Commander must do and how it must behave. Each requirement has an ID, such as
 `TRF-4`, for use in issues, pull requests and tests. [architecture.md](architecture.md)
 describes how the code is laid out.
 
@@ -74,7 +74,7 @@ A phone moves through these states:
 | ACC-1 | A sandboxed app can't browse the home folder freely. The welcome flow asks the user to choose a folder with the standard macOS dialog and explains why. The app remembers that access after a restart. |
 | ACC-2 | Refusing is fine. The Mac pane then shows "Choose Folder", and the phone side still works. |
 | ACC-3 | If a folder was moved, deleted or is on an unplugged drive, ask again. Never save somewhere else without saying so. |
-| ACC-4 | "Open Ferry when an Android device is connected" needs a background item. It is off until the user turns it on, and it also appears in Settings. |
+| ACC-4 | "Open Freight Commander when an Android device is connected" needs a background item. It is off until the user turns it on, and it also appears in Settings. |
 | ACC-5 | Copying or importing to a folder without access asks for that folder, then continues. Settings lists the chosen folders, and each can be removed. |
 | ACC-6 | The App Store and Homebrew versions ask for access in the same way, so there is only one flow to build and test. |
 
@@ -92,7 +92,7 @@ A phone moves through these states:
 | SCR-8 | Transfers popover | Shows each file's progress, speed and time left, with pause, resume, cancel and retry. Finished items can be cleared. |
 | SCR-9 | Conflict dialog | Replace, Skip or Keep Both, with "apply to all". "Cancel All" and Escape stop the whole operation before anything is copied. "Keep Both" is the default button. |
 | SCR-10 | Info inspector | Large preview, general details, and media details when known. Several selected items show a combined count, size and kinds. |
-| SCR-11 | Quick Look | Space or F3 opens the real macOS Quick Look panel. Arrow keys move through the folder. Videos on the phone open in Ferry's own player instead (STR-1). |
+| SCR-11 | Quick Look | Space or F3 opens the real macOS Quick Look panel. Arrow keys move through the folder. Videos on the phone open in Freight Commander's own player instead (STR-1). |
 | SCR-12 | Menu bar item | Shows devices, up to three transfers and overall progress. Offers eject, pause all, import, settings and opening the window. Works with the window closed. |
 | SCR-13 | Notifications | One per operation for finished, failed and interrupted, not one per file. Uses in-app banners when permission is refused. |
 | SCR-14 | Settings | Language, appearance, import destination, hidden files, conflict default, open on connect and folder access. There is no Wi-Fi row until Wi-Fi exists. |
@@ -211,7 +211,7 @@ and a cache for the parts already read.
 
 | ID | Requirement |
 |---|---|
-| STR-1 | A supported video plays in the inspector, and with Space in Ferry's own player window, without copying the whole file first. The macOS Quick Look panel needs a local file, so it can't be used here. |
+| STR-1 | A supported video plays in the inspector, and with Space in Freight Commander's own player window, without copying the whole file first. The macOS Quick Look panel needs a local file, so it can't be used here. |
 | STR-2 | Jumping ahead works, and jumping back uses the cached parts. |
 | STR-3 | During a copy, playback goes first at the next pause. The copy slows down but never fails because of it. If playback has to wait, show "Buffering". |
 | STR-4 | Unplugging or locking the phone stops playback with a message and keeps the position. |
@@ -268,8 +268,8 @@ every translation before release.
 
 ## Terminal app
 
-One program with two uses. Typing `ferry` opens a full-screen, two-pane
-interface. Typing `ferry` with a command does one job and exits, which suits
+One program with two uses. Typing `freight` opens a full-screen, two-pane
+interface. Typing `freight` with a command does one job and exits, which suits
 scripts. Both use the shared core, so the ARC, CON, TRF and IMP rules apply here
 too. The prototype is `design/tui.html`. The terminal app has no previews or
 video.
@@ -282,7 +282,7 @@ video.
 | TUI-2 | Every function key also has a letter, because Mac keyboards usually need Fn and some terminals use F-keys themselves. |
 | TUI-3 | A phone that is missing, locked or held by another app shows the reason and the next step inside its pane. The other pane keeps working, and the pane returns to the same folder afterwards. |
 | TUI-4 | When macOS holds the phone, `x` tries to release it. The terminal app isn't sandboxed, so this should match "Fix Connection" in the Homebrew Mac app. (Assumption, to be measured on hardware.) |
-| TUI-5 | Only one app can use a phone at a time. If Ferry for Mac has it, say so and offer to try again. Never take the phone from a running transfer. The Mac app shows the matching message when the terminal app has the phone, and interrupted transfers wait until it is free. (Assumption, to be measured on hardware.) |
+| TUI-5 | Only one app can use a phone at a time. If Freight Commander for Mac has it, say so and offer to try again. Never take the phone from a running transfer. The Mac app shows the matching message when the terminal app has the phone, and interrupted transfers wait until it is free. (Assumption, to be measured on hardware.) |
 | TUI-6 | The transfers view lists every item with its state and the reason for any failure. It can retry or cancel one item, pause everything and clear finished items. |
 | TUI-7 | Quitting during a transfer asks first. Unfinished transfers are saved and offered next time, but don't start by themselves. |
 | TUI-8 | Follow the terminal's own colours and background where possible, and respect `NO_COLOR`. Every state also has a symbol or word. |
@@ -322,11 +322,11 @@ video.
 
 | Command | Does |
 |---|---|
-| `ferry devices` | Lists phones with a short ID, status, storages and free space |
-| `ferry ls "Pixel 9 Pro:/Download"` | Lists a folder |
-| `ferry pull <phone path> <Mac folder>` | Copies to the Mac |
-| `ferry push <Mac files> <phone path>` | Copies to the phone |
-| `ferry import --to <Mac folder>` | Copies photos and videos that haven't been imported yet. `--by-day` makes one folder per day |
+| `freight devices` | Lists phones with a short ID, status, storages and free space |
+| `freight ls "Pixel 9 Pro:/Download"` | Lists a folder |
+| `freight pull <phone path> <Mac folder>` | Copies to the Mac |
+| `freight push <Mac files> <phone path>` | Copies to the phone |
+| `freight import --to <Mac folder>` | Copies photos and videos that haven't been imported yet. `--by-day` makes one folder per day |
 
 | ID | Requirement |
 |---|---|
@@ -409,17 +409,17 @@ A release runs the checks, waits for approval, and then:
 | WEB-2 | It hosts the privacy policy and support page that the App Store listing needs, so it must be live before the first submission. |
 | WEB-3 | No trackers, matching the promise in the app. The version number comes from the latest release. |
 | WEB-4 | On GitHub's free plan, Pages works only for public repositories, so the repository is public before the website goes live, unless the site has its own public repository. |
-| WEB-5 | The default address is `https://vlatkod.github.io/ferry-commander/`, so links and images must work from a subfolder. A custom domain, if any, is set up before the App Store submission, because the listing links to it. |
+| WEB-5 | The default address is `https://vlatkod.github.io/freight-commander/`, so links and images must work from a subfolder. A custom domain, if any, is set up before the App Store submission, because the listing links to it. |
 
 ## Releases (REL)
 
 | Channel | Needs | Install |
 |---|---|---|
 | Mac App Store | App Sandbox, USB access (`com.apple.security.device.usb`), access to folders the user chooses, a privacy policy, a localised listing and screenshots. No other permission without a reason, since Apple rejects unneeded ones | App Store |
-| Homebrew cask | A signed and notarised download, from the project's own tap | `brew install --cask vlatkod/tap/ferry` |
-| Homebrew formula | The terminal app, `ferry-cli`, a signed and notarised build from the GitHub Release | `brew install vlatkod/tap/ferry-cli` |
+| Homebrew cask | A signed and notarised download, from the project's own tap | `brew install --cask vlatkod/tap/freight-commander` |
+| Homebrew formula | The terminal app, `freight-cli`, a signed and notarised build from the GitHub Release | `brew install vlatkod/tap/freight-cli` |
 
-`brew install vlatkod/tap/ferry vlatkod/tap/ferry-cli` installs both. The cask doesn't depend
+`brew install vlatkod/tap/freight-commander vlatkod/tap/freight-cli` installs both. The cask doesn't depend
 on the formula: Homebrew only trusts what is named in the command, so with a dependency,
 installing the cask alone would fail.
 

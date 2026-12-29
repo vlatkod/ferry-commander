@@ -261,7 +261,7 @@ final class BrowserModel {
         Task { await copies.copy(items, from: source, to: target, moves: moves) }
     }
 
-    /// Other apps may have changed the folders on the Mac. Nothing tells Ferry.
+    /// Other apps may have changed the folders on the Mac. Nothing tells Freight Commander.
     func becameActive() {
         for side in sides where pane(side).isOnMac { pane(side).refresh() }
     }

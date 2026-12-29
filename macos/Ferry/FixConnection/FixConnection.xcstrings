@@ -104,7 +104,7 @@
       }
     },
     "%@ is in use by the terminal app" : {
-      "comment" : "Title in place of the file list. The variable is the name of a phone. The terminal app is Ferry’s own.",
+      "comment" : "Title in place of the file list. The variable is the name of a phone. The terminal app is Freight Commander’s own.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -151,56 +151,56 @@
         }
       }
     },
-    "An import may be running. When it’s finished, quit %@. Ferry then connects by itself, or offers to fix the connection." : {
-      "comment" : "Below “macOS is using …”. The variable is “Photos”, “Image Capture”, or both, as in “Photos and Image Capture”. “Ferry” is the app’s name.",
+    "An import may be running. When it’s finished, quit %@. Freight Commander then connects by itself, or offers to fix the connection." : {
+      "comment" : "Below “macOS is using …”. The variable is “Photos”, “Image Capture”, or both, as in “Photos and Image Capture”. “Freight Commander” is the app’s name.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ربما يوجد استيراد جارٍ. عند انتهائه، أنهِ %@. سيتصل Ferry بعد ذلك تلقائيًا أو يعرض إصلاح الاتصال."
+            "value" : "ربما يوجد استيراد جارٍ. عند انتهائه، أنهِ %@. سيتصل Freight Commander بعد ذلك تلقائيًا أو يعرض إصلاح الاتصال."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vielleicht läuft gerade ein Import. Beende %@, wenn er fertig ist. Ferry verbindet sich dann von selbst oder bietet an, die Verbindung zu reparieren."
+            "value" : "Vielleicht läuft gerade ein Import. Beende %@, wenn er fertig ist. Freight Commander verbindet sich dann von selbst oder bietet an, die Verbindung zu reparieren."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puede que haya una importación en curso. Cuando termine, sal de %@. Después, Ferry se conecta solo u ofrece reparar la conexión."
+            "value" : "Puede que haya una importación en curso. Cuando termine, sal de %@. Después, Freight Commander se conecta solo u ofrece reparar la conexión."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une importation est peut-être en cours. Quand elle est terminée, quittez %@. Ferry se connecte alors automatiquement ou propose de réparer la connexion."
+            "value" : "Une importation est peut-être en cours. Quand elle est terminée, quittez %@. Freight Commander se connecte alors automatiquement ou propose de réparer la connexion."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "読み込みが実行中の可能性があります。終わったら %@ を終了してください。その後、Ferry が自動的に接続するか、接続の修復を提案します。"
+            "value" : "読み込みが実行中の可能性があります。終わったら %@ を終了してください。その後、Freight Commander が自動的に接続するか、接続の修復を提案します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uma importação pode estar em andamento. Quando ela terminar, encerre %@. O Ferry então se conecta sozinho ou oferece a correção da conexão."
+            "value" : "Uma importação pode estar em andamento. Quando ela terminar, encerre %@. O Freight Commander então se conecta sozinho ou oferece a correção da conexão."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可能正在导入。导入完成后，请退出%@。随后 Ferry 会自动连接，或提供修复连接的选项。"
+            "value" : "可能正在导入。导入完成后，请退出%@。随后 Freight Commander 会自动连接，或提供修复连接的选项。"
           }
         }
       }
     },
     "Fix Connection" : {
-      "comment" : "Button that stops the macOS service that uses a phone, so that Ferry can connect to it.",
+      "comment" : "Button that stops the macOS service that uses a phone, so that Freight Commander can connect to it.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -295,146 +295,146 @@
         }
       }
     },
-    "Only one app can use the device at a time. Quit %@, and Ferry connects by itself." : {
-      "comment" : "Below “… is in use by …”. The variable is the name of the other app. “Ferry” is the app’s name.",
+    "Only one app can use the device at a time. Quit %@, and Freight Commander connects by itself." : {
+      "comment" : "Below “… is in use by …”. The variable is the name of the other app. “Freight Commander” is the app’s name.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. أنهِ %@، وسيتصل Ferry تلقائيًا."
+            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. أنهِ %@، وسيتصل Freight Commander تلقائيًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nur eine App kann das Gerät gleichzeitig verwenden. Beende %@, dann verbindet sich Ferry von selbst."
+            "value" : "Nur eine App kann das Gerät gleichzeitig verwenden. Beende %@, dann verbindet sich Freight Commander von selbst."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo una app puede usar el dispositivo a la vez. Sal de %@ y Ferry se conectará solo."
+            "value" : "Solo una app puede usar el dispositivo a la vez. Sal de %@ y Freight Commander se conectará solo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une seule app peut utiliser l’appareil à la fois. Quittez %@, et Ferry se connecte automatiquement."
+            "value" : "Une seule app peut utiliser l’appareil à la fois. Quittez %@, et Freight Commander se connecte automatiquement."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デバイスを同時に使えるアプリは 1 つだけです。%@ を終了すると、Ferry が自動的に接続します。"
+            "value" : "デバイスを同時に使えるアプリは 1 つだけです。%@ を終了すると、Freight Commander が自動的に接続します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apenas um app pode usar o dispositivo por vez. Encerre %@, e o Ferry se conecta sozinho."
+            "value" : "Apenas um app pode usar o dispositivo por vez. Encerre %@, e o Freight Commander se conecta sozinho."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一次只能有一个 App 使用设备。退出%@后，Ferry 会自动连接。"
+            "value" : "一次只能有一个 App 使用设备。退出%@后，Freight Commander 会自动连接。"
           }
         }
       }
     },
-    "Only one app can use the device at a time. Quit Ferry in your terminal, and this app connects by itself." : {
-      "comment" : "Below “… is in use by the terminal app”. “Ferry” is the name of both apps.",
+    "Only one app can use the device at a time. Quit Freight Commander in your terminal, and this app connects by itself." : {
+      "comment" : "Below “… is in use by the terminal app”. “Freight Commander” is the name of both apps.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. أنهِ Ferry في الوحدة الطرفية، وسيتصل هذا التطبيق تلقائيًا."
+            "value" : "لا يمكن استخدام الجهاز إلا من تطبيق واحد في كل مرة. أنهِ Freight Commander في الوحدة الطرفية، وسيتصل هذا التطبيق تلقائيًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nur eine App kann das Gerät gleichzeitig verwenden. Beende Ferry im Terminal, dann verbindet sich diese App von selbst."
+            "value" : "Nur eine App kann das Gerät gleichzeitig verwenden. Beende Freight Commander im Terminal, dann verbindet sich diese App von selbst."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo una app puede usar el dispositivo a la vez. Sal de Ferry en el terminal y esta app se conectará sola."
+            "value" : "Solo una app puede usar el dispositivo a la vez. Sal de Freight Commander en el terminal y esta app se conectará sola."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une seule app peut utiliser l’appareil à la fois. Quittez Ferry dans votre terminal, et cette app se connecte automatiquement."
+            "value" : "Une seule app peut utiliser l’appareil à la fois. Quittez Freight Commander dans votre terminal, et cette app se connecte automatiquement."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デバイスを同時に使えるアプリは 1 つだけです。ターミナルで Ferry を終了すると、このアプリが自動的に接続します。"
+            "value" : "デバイスを同時に使えるアプリは 1 つだけです。ターミナルで Freight Commander を終了すると、このアプリが自動的に接続します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apenas um app pode usar o dispositivo por vez. Encerre o Ferry no terminal, e este app se conecta sozinho."
+            "value" : "Apenas um app pode usar o dispositivo por vez. Encerre o Freight Commander no terminal, e este app se conecta sozinho."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一次只能有一个 App 使用设备。退出终端中的 Ferry 后，此 App 会自动连接。"
+            "value" : "一次只能有一个 App 使用设备。退出终端中的 Freight Commander 后，此 App 会自动连接。"
           }
         }
       }
     },
-    "Quit Android Studio and similar tools. If that doesn’t help, run “killall adb” in Terminal. Ferry then connects by itself." : {
-      "comment" : "Below “… is in use by the Android tool adb”. “killall adb” is a command and stays as it is. “Ferry” is the app’s name.",
+    "Quit Android Studio and similar tools. If that doesn’t help, run “killall adb” in Terminal. Freight Commander then connects by itself." : {
+      "comment" : "Below “… is in use by the Android tool adb”. “killall adb” is a command and stays as it is. “Freight Commander” is the app’s name.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "أنهِ Android Studio والأدوات المشابهة. إذا لم يفد ذلك، فشغّل «killall adb» في الوحدة الطرفية. سيتصل Ferry بعد ذلك تلقائيًا."
+            "value" : "أنهِ Android Studio والأدوات المشابهة. إذا لم يفد ذلك، فشغّل «killall adb» في الوحدة الطرفية. سيتصل Freight Commander بعد ذلك تلقائيًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beende Android Studio und ähnliche Programme. Wenn das nicht hilft, führe „killall adb“ im Terminal aus. Ferry verbindet sich dann von selbst."
+            "value" : "Beende Android Studio und ähnliche Programme. Wenn das nicht hilft, führe „killall adb“ im Terminal aus. Freight Commander verbindet sich dann von selbst."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sal de Android Studio y herramientas similares. Si no sirve, ejecuta «killall adb» en el Terminal. Después, Ferry se conecta solo."
+            "value" : "Sal de Android Studio y herramientas similares. Si no sirve, ejecuta «killall adb» en el Terminal. Después, Freight Commander se conecta solo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quittez Android Studio et les outils similaires. Si cela ne suffit pas, exécutez « killall adb » dans le Terminal. Ferry se connecte alors automatiquement."
+            "value" : "Quittez Android Studio et les outils similaires. Si cela ne suffit pas, exécutez « killall adb » dans le Terminal. Freight Commander se connecte alors automatiquement."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Android Studio などのツールを終了してください。それでも解決しない場合は、ターミナルで「killall adb」を実行します。その後、Ferry が自動的に接続します。"
+            "value" : "Android Studio などのツールを終了してください。それでも解決しない場合は、ターミナルで「killall adb」を実行します。その後、Freight Commander が自動的に接続します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encerre o Android Studio e ferramentas parecidas. Se não adiantar, execute “killall adb” no Terminal. O Ferry então se conecta sozinho."
+            "value" : "Encerre o Android Studio e ferramentas parecidas. Se não adiantar, execute “killall adb” no Terminal. O Freight Commander então se conecta sozinho."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "退出 Android Studio 和类似工具。如果仍无法解决，请在“终端”中运行“killall adb”。随后 Ferry 会自动连接。"
+            "value" : "退出 Android Studio 和类似工具。如果仍无法解决，请在“终端”中运行“killall adb”。随后 Freight Commander 会自动连接。"
           }
         }
       }

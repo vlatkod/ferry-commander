@@ -104,8 +104,8 @@ enum DeviceWording {
 
     static func cannotOpen(_ name: String) -> String {
         String(
-            localized: "Ferry can’t open \(SafeText.quoted(name))", bundle: #bundle,
-            comment: "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone. “Ferry” is the app’s name."
+            localized: "Freight Commander can’t open \(SafeText.quoted(name))", bundle: #bundle,
+            comment: "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone. “Freight Commander” is the app’s name."
         )
     }
 

@@ -102,7 +102,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, look: Look) {
 
 fn draw_top(frame: &mut Frame, app: &App, look: Look, area: Rect) {
     let mut line = Line::from(Span::styled(
-        format!("ferry {}", env!("CARGO_PKG_VERSION")),
+        format!("freight {}", env!("CARGO_PKG_VERSION")),
         BOLD,
     ));
     for phone in &app.phones {

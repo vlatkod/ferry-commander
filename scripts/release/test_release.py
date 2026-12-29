@@ -14,6 +14,7 @@ import base64
 import contextlib
 import hashlib
 import io
+import json
 import os
 import plistlib
 import re
@@ -34,7 +35,7 @@ import release  # noqa: E402
 from release import Problem, parse_tag  # noqa: E402
 
 DMG, CLI = b"disk image", b"terminal app"
-NAMES = ["Ferry-1.2.3.dmg", "ferry-cli-1.2.3.zip", "SHA256SUMS"]
+NAMES = ["Freight-Commander-1.2.3.dmg", "freight-cli-1.2.3.zip", "SHA256SUMS"]
 
 
 def public(tag, draft=False, prerelease=False, names=NAMES, number=1):
@@ -61,6 +62,8 @@ class FakeGitHub:
         self.changes.append((method, path, body))
         if method == self.broken:
             raise Problem("the connection broke")
+        if method == "DELETE":
+            del self.files[path]
         if method == "POST":
             self.all.append({**public(body["tag_name"], draft=True, names=[], number=9), **body})
             return self.all[-1]
@@ -86,7 +89,7 @@ class FakeGitHub:
         found["assets"] = [{"name": name} for name in self.attached]
 
     def fetch(self, url):
-        assert url.startswith("https://github.com/vlatkod/ferry-commander/releases/download/")
+        assert url.startswith("https://github.com/vlatkod/freight-commander/releases/download/")
         return self.attached[url.rsplit("/", 1)[1]]
 
 
@@ -361,7 +364,8 @@ class Tap(Quiet):
 
     def update(self):
         release.tap("v1.2.3", self.github, self.tap, "c1", self.github.fetch)
-        return [path.rsplit("/", 1)[1] for _, path, _ in self.tap.changes]
+        return [Path(path).name for method, path, _ in self.tap.changes
+                if method == "PUT" and path.endswith(".rb")]  # fmt: skip
 
     def put(self, version):
         for path, text in ((release.CASK, release.render_cask), (release.FORMULA, release.render_formula)):
@@ -369,8 +373,8 @@ class Tap(Quiet):
             self.tap.files[f"contents/{path}"] = base64.b64encode(content.encode()).decode()
 
     def test_an_empty_tap_and_again(self):
-        self.assertEqual(self.update(), ["ferry.rb", "ferry-cli.rb"])
-        cask = base64.b64decode(self.tap.files["contents/Casks/ferry.rb"]).decode()
+        self.assertEqual(self.update(), ["freight-commander.rb", "freight-cli.rb"])
+        cask = base64.b64decode(self.tap.files["contents/Casks/freight-commander.rb"]).decode()
         self.assertIn(f'sha256 "{hashlib.sha256(DMG).hexdigest()}"', cask)
         self.assertEqual(len(self.update()), 2)
 
@@ -379,8 +383,29 @@ class Tap(Quiet):
         self.assertEqual(len(self.update()), 2)
         self.assertEqual(self.tap.changes[0][2]["sha"], "s1")
         self.tap.changes.clear()
-        del self.tap.files["contents/Formula/ferry-cli.rb"]
-        self.assertEqual(self.update(), ["ferry-cli.rb"])
+        del self.tap.files["contents/Formula/freight-cli.rb"]
+        self.assertEqual(self.update(), ["freight-cli.rb"])
+
+    def test_leads_from_the_old_names_to_the_new_ones(self):
+        for path in release.OLD_FILES:
+            self.tap.files[f"contents/{path}"] = base64.b64encode(b"old").decode()
+        self.update()
+        done = [(method, path.removeprefix("contents/")) for method, path, _ in self.tap.changes]
+        self.assertEqual(done, [
+            ("PUT", release.CASK), ("PUT", release.FORMULA),
+            ("PUT", "cask_renames.json"), ("PUT", "formula_renames.json"),
+            ("DELETE", "Casks/ferry.rb"), ("DELETE", "Formula/ferry-cli.rb"),
+        ])  # fmt: skip
+        self.assertEqual({body.get("sha") for method, _, body in self.tap.changes
+                          if method == "DELETE"}, {"s1"})  # fmt: skip
+        new = {Path(release.CASK).stem, Path(release.FORMULA).stem}
+        self.assertEqual({name for names in release.RENAMES.values() for name in names.values()}, new)
+        for path, names in release.RENAMES.items():
+            self.assertEqual(json.loads(base64.b64decode(self.tap.files[f"contents/{path}"])), names)
+        # Again, nothing is left to do for the names.
+        self.tap.changes.clear()
+        self.update()
+        self.assertFalse([path for _, path, _ in self.tap.changes if "renames" in path])
 
     def test_never_goes_back(self):
         self.put("v1.10.0")
@@ -471,10 +496,10 @@ class AppStore(Quiet):
         self.assertNotIn("Uploaded", self.output.getvalue())
 
 
-GOOD = ["unsigned/ferry"] + [
-    f"unsigned/{kind}/Ferry.app/Contents/{name}"
+GOOD = ["unsigned/freight"] + [
+    f"unsigned/{kind}/Freight Commander.app/Contents/{name}"
     for kind in ("homebrew", "app-store")
-    for name in ("MacOS/Ferry", "Info.plist", "PkgInfo", "_CodeSignature/CodeResources",
+    for name in ("MacOS/Freight Commander", "Info.plist", "PkgInfo", "_CodeSignature/CodeResources",
                  "Resources/Assets.car", "Resources/zh-Hans.lproj/Localizable.strings")
 ]  # fmt: skip
 
@@ -509,17 +534,17 @@ class Unpacking(Quiet):
         files = self.folder / "files"
         found = [str(path.relative_to(files)) for path in files.rglob("*") if path.is_file()]
         self.assertEqual(sorted(found), sorted(GOOD))
-        for name, mode in (("ferry", 0o755), ("homebrew/Ferry.app/Contents/Info.plist", 0o644)):
+        for name, mode in (("freight", 0o755), ("homebrew/Freight Commander.app/Contents/Info.plist", 0o644)):
             self.assertEqual((files / "unsigned" / name).stat().st_mode & 0o7777, mode)
 
     def test_refuses_other_names(self):
-        app = "unsigned/homebrew/Ferry.app/Contents/"
+        app = "unsigned/homebrew/Freight Commander.app/Contents/"
         for number, name in enumerate([
             "scripts/release/package.sh", "unsigned/../scripts/release/release.py", "/tmp/x",
-            "../x", "./unsigned/ferry", "json.py", ".git/config", ".git/hooks/post-checkout",
-            "unsigned/json.py", "unsigned/ferry\n", app + "Resources/../../../x",
+            "../x", "./unsigned/freight", "json.py", ".git/config", ".git/hooks/post-checkout",
+            "unsigned/json.py", "unsigned/freight\n", app + "Resources/../../../x",
             app + "Resources/.x", app + "Frameworks/x.dylib", app + "MacOS/other",
-            app + "embedded.provisionprofile", "unsigned/other/Ferry.app/Contents/Info.plist",
+            app + "embedded.provisionprofile", "unsigned/other/Freight Commander.app/Contents/Info.plist",
         ]):  # fmt: skip
             with self.subTest(name), self.assertRaisesRegex(Problem, "unexpected"):
                 self.unpack([*GOOD, name], str(number))
@@ -529,8 +554,8 @@ class Unpacking(Quiet):
         for number, kind in enumerate(
             [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE, tarfile.CHRTYPE]
         ):
-            for place, link in enumerate(("/etc/hosts", "../../x", "unsigned/ferry")):
-                name = "unsigned/homebrew/Ferry.app/Contents/Resources/x"
+            for place, link in enumerate(("/etc/hosts", "../../x", "unsigned/freight")):
+                name = "unsigned/homebrew/Freight Commander.app/Contents/Resources/x"
                 with self.subTest(kind=kind, link=link), self.assertRaisesRegex(Problem, "unexpected"):
                     self.unpack(GOOD[:2], f"{number}{place}", name=name, type=kind,
                                 linkname=link)  # fmt: skip
@@ -538,7 +563,7 @@ class Unpacking(Quiet):
     def test_refuses_a_second_or_missing_file(self):
         with self.assertRaisesRegex(Problem, "twice"):
             self.unpack([*GOOD, GOOD[1]], "1")
-        with self.assertRaisesRegex(Problem, "didn't pass on unsigned/ferry"):
+        with self.assertRaisesRegex(Problem, "didn't pass on unsigned/freight"):
             self.unpack(GOOD[1:], "2")
 
     def test_never_into_the_scripts(self):
@@ -603,7 +628,7 @@ case $1 in
   attach) cp -R "$last/" "${@: -2:1}" ;;
 esac""",
     "productbuild": 'for last; do :; done; cp -R "${@: -3:1}" "$last"',
-    "pkgutil": 'mkdir "$3"; cp -R "$2" "$3/Ferry.app"',
+    "pkgutil": 'mkdir "$3"; cp -R "$2" "$3/Freight Commander.app"',
     # The upload would reach the network.
     "python3": '[[ $3 == upload ]] || exec /usr/bin/python3 "$@"',
 }
@@ -644,12 +669,12 @@ class Signing(Quiet):
         self.script(project / "macos/check-app-store.sh", "")
         # Everything from the build leaves a mark if it is ever started.
         self.mark = self.folder / "started"
-        self.script(unsigned / "ferry", f"touch '{self.mark}'; echo ferry 1.2.3")
+        self.script(unsigned / "freight", f"touch '{self.mark}'; echo freight 1.2.3")
         for kind in ("homebrew", "app-store"):
-            contents = unsigned / kind / "Ferry.app/Contents"
+            contents = unsigned / kind / "Freight Commander.app/Contents"
             (contents / "MacOS").mkdir(parents=True)
             (contents / "Resources").mkdir()
-            self.script(contents / "MacOS/Ferry", f"touch '{self.mark}'")
+            self.script(contents / "MacOS/Freight Commander", f"touch '{self.mark}'")
             self.script(contents / "Resources/tool", f"touch '{self.mark}'")
             (contents / "Info.plist").write_bytes(plistlib.dumps(INFO))
         (self.folder / "profile.plist").write_bytes(plistlib.dumps({
@@ -691,9 +716,9 @@ class Signing(Quiet):
 
     def test_success_without_starting_what_was_built(self):
         for what, identity, output in [
-            ("homebrew", "A1", "downloads/Ferry-1.2.3.dmg"),
-            ("cli", "A1", "downloads/ferry-cli-1.2.3.zip"),
-            ("app-store", "A2", "app-store/Ferry-1.2.3.pkg"),
+            ("homebrew", "A1", "downloads/Freight-Commander-1.2.3.dmg"),
+            ("cli", "A1", "downloads/freight-cli-1.2.3.zip"),
+            ("app-store", "A2", "app-store/Freight-Commander-1.2.3.pkg"),
         ]:
             with self.subTest(what):
                 result = self.package(what)
@@ -706,14 +731,14 @@ class Signing(Quiet):
 
     def test_the_terminal_app_comes_with_completions_and_manual(self):
         self.assertEqual(self.package().returncode, 0)
-        with zipfile.ZipFile(self.project / "build/release/downloads/ferry-cli-1.2.3.zip") as file:
+        with zipfile.ZipFile(self.project / "build/release/downloads/freight-cli-1.2.3.zip") as file:
             names = {name.partition("/")[2] for name in file.namelist() if not name.endswith("/")}
         pages = {path.name for path in (release.ROOT / "tui/generated").glob("*.1")}
-        self.assertIn("ferry.1", pages)
+        self.assertIn("freight.1", pages)
         # Whatever the formula installs has to be there.
         self.assertEqual(names, {
-            "ferry", "LICENSE", "Licenses.txt", "completions/_ferry", "completions/ferry.bash",
-            "completions/ferry.fish", *(f"man/{page}" for page in pages),
+            "freight", "LICENSE", "Licenses.txt", "completions/_freight", "completions/freight.bash",
+            "completions/freight.fish", *(f"man/{page}" for page in pages),
         })  # fmt: skip
         formula = release.render_formula("1.2.3", "0" * 64)
         for name in re.findall(r'"(completions/[^"]+)"', formula):
@@ -755,7 +780,7 @@ class Signing(Quiet):
                 self.assertNotIn("security", self.calls)
 
     def test_refuses_an_app_with_another_name_or_version(self):
-        info = Path(self.env["UNSIGNED"], "app-store/Ferry.app/Contents/Info.plist")
+        info = Path(self.env["UNSIGNED"], "app-store/Freight Commander.app/Contents/Info.plist")
         for key in INFO:
             info.write_bytes(plistlib.dumps({**INFO, key: "other"}))
             with self.subTest(key):

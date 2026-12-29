@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The whole `ferry` program with virtual phones, for `tests/program.rs`. Never released.
+//! The whole `freight` program with virtual phones, for `tests/program.rs`. Never released.
 //!
 //! `FERRY_TEST_PHONES` describes the phones, see [`Phone`]. With `FERRY_TEST_HOLD`, the
 //! first copy stops in the middle of a file and follows the commands on the standard

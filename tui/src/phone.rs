@@ -108,7 +108,7 @@ impl Connector {
             _ => {
                 return Err(Failure::new(
                     WRONG_USE,
-                    "more than one phone is connected. Add --phone with the name or ID from `ferry devices`.",
+                    "more than one phone is connected. Add --phone with the name or ID from `freight devices`.",
                 ));
             }
         };
@@ -145,14 +145,14 @@ fn explain(problem: &Problem) -> Failure {
         Problem::NoSuchPhone(name) => Failure::new(
             NO_PHONE,
             format!(
-                "“{}” is not connected. Run `ferry devices` to see the names and IDs.",
+                "“{}” is not connected. Run `freight devices` to see the names and IDs.",
                 printable(name)
             ),
         ),
         Problem::SharedName(name) => Failure::new(
             WRONG_USE,
             format!(
-                "more than one connected phone is called “{}”. Use the ID from `ferry devices` instead.",
+                "more than one connected phone is called “{}”. Use the ID from `freight devices` instead.",
                 printable(name)
             ),
         ),

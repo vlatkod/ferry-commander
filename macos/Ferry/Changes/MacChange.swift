@@ -11,7 +11,7 @@ enum MacChangeError: Error, Equatable, Sendable {
     case gone
     case noPermission
     case full
-    /// The drive has no Trash. Ferry never deletes for good instead.
+    /// The drive has no Trash. Freight Commander never deletes for good instead.
     case noTrash
     /// What macOS said.
     case other(String)

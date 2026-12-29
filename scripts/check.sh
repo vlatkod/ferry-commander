@@ -45,7 +45,7 @@ deny=$(sed -n 's/^ *VERSION: \([0-9.]*\)$/\1/p' .github/workflows/ci.yml)
 # GitHub checks a pull request together with the newest main. Two changes that are fine alone
 # can be broken together, even if Git merges them without a conflict.
 # In a clone of a fork, "origin" is the fork, so this looks for the remote by its address.
-repository=vlatkod/ferry-commander
+repository=vlatkod/freight-commander
 remote=$(git remote -v | awk -v end="[:/]$repository([.]git)?$" '$2 ~ end { name = $1 } END { print name }')
 git fetch --quiet "${remote:-https://github.com/$repository.git}" main ||
   fail "the newest main of $repository can't be fetched."
@@ -76,7 +76,7 @@ check_rust() {
   python3 -I scripts/check-listing.py
 
   step "Links in the website"
-  python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/ferry-commander/
+  python3 -I .github/scripts/check_site_links.py site --base-url https://vlatkod.github.io/freight-commander/
 
   step "Lint for the Mac"
   cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
@@ -143,15 +143,15 @@ check_mac() {
   grep -q VirtualPhone "$products/Debug-Homebrew/FerryTests.xctest/Contents/MacOS/FerryTests" ||
     fail "the virtual phone has another name by now. Correct this script."
   for version in AppStore Homebrew; do
-    program="$products/Release-$version/Ferry.app/Contents/MacOS/Ferry"
+    program="$products/Release-$version/Freight Commander.app/Contents/MacOS/Freight Commander"
     [[ -f $program ]] || fail "there is no app at $program."
     if grep -q -e VirtualPhone -e virtual_device "$program"; then
       fail "the virtual phone is in the released app ($version)."
     fi
   done
-  local homebrew="$products/Release-Homebrew/Ferry.app"
-  macos/check-app-store.sh "$products/Release-AppStore/Ferry.app" "$homebrew"
-  for wrong in "$products/missing/Ferry.app" "$homebrew"; do
+  local homebrew="$products/Release-Homebrew/Freight Commander.app"
+  macos/check-app-store.sh "$products/Release-AppStore/Freight Commander.app" "$homebrew"
+  for wrong in "$products/missing/Freight Commander.app" "$homebrew"; do
     if macos/check-app-store.sh "$wrong" "$homebrew" 2>/dev/null; then
       fail "check-app-store.sh accepts $wrong."
     fi
