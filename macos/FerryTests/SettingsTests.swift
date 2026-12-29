@@ -76,7 +76,7 @@ struct SettingsTests {
     func openOnConnectAfterRename() {
         files.defaults.set(true, forKey: "opensOnConnect")
         for lost in [SMAppService.Status.notFound, .notRegistered] {
-            files.defaults.removeObject(forKey: "opensOnConnectUnderNewName")
+            files.defaults.removeObject(forKey: "opensOnConnectAppName")
             files.defaults.set(true, forKey: "opensOnConnect")
             item.status = lost
             #expect(OpenOnConnect(defaults: files.defaults, item: item).isOn && item.status == .enabled)

@@ -38,7 +38,9 @@ final class OpenOnConnect {
     /// `nil` until macOS has listed the devices for the first time.
     @ObservationIgnored private var known: Set<DeviceId>?
     private static let key = "opensOnConnect"
-    private static let renamedKey = "opensOnConnectUnderNewName"
+    /// The name of the app when macOS was last asked. Nothing is stored for 1.0.0.
+    private static let nameKey = "opensOnConnectAppName"
+    private static let name = "Freight Commander"
 
     /// Speaks a text to people who use VoiceOver.
     @ObservationIgnored private let announce: @MainActor (String) -> Void
@@ -64,8 +66,8 @@ final class OpenOnConnect {
     /// new name, and that looks as if the user had removed it. So this asks once more, but only
     /// once: after that, what the user does in the System Settings counts.
     private func followNewName() {
-        guard !defaults.bool(forKey: Self.renamedKey) else { return }
-        defaults.set(true, forKey: Self.renamedKey)
+        guard defaults.string(forKey: Self.nameKey) != Self.name else { return }
+        defaults.set(Self.name, forKey: Self.nameKey)
         if isOn, item.status == .notRegistered || item.status == .notFound { try? item.register() }
     }
 
