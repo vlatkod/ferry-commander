@@ -104,6 +104,9 @@ versions keep working.
    - `version` in `Cargo.toml`, such as `1.2.3`, or `1.2.3-rc.1` for a candidate
    - `MARKETING_VERSION` in `macos/Config/Shared.xcconfig`, always without `-rc.1`
    - Run `cargo check --workspace`, which updates `Cargo.lock`, and commit that too
+   - For a version without a suffix, write what is new for people in
+     `docs/release-notes/1.2.3.md`. It becomes the text of the GitHub Release. The workflow
+     stops without it. A candidate can do without
 2. Run the [dry run](#dry-run) and merge the pull request.
 3. Do the [hardware checklist](#hardware-checklist) with a build of that commit.
 4. **Tag** the commit on `main`:
@@ -216,8 +219,8 @@ scripts/release/dry-run.sh
 The results are in `build/release/`. They are signed for no other Mac. It needs about 3 GB
 and takes several minutes the first time.
 
-On GitHub, "Run workflow" in the workflow Release does the checks and the build on `main`,
-without secrets. Do that before the first tag.
+On GitHub, "Run workflow" in the workflow Release checks, tests, builds and packs `main`,
+without secrets and on the same kinds of machines. Do that before the first tag.
 
 ## How the keys are protected
 
