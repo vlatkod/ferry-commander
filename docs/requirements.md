@@ -535,11 +535,13 @@ no names. It has to stay small enough for a terminal with 80 × 24 characters.
 | ID | Requirement |
 |---|---|
 | SEC-1 | Every connection uses TLS 1.3, and both sides check the fingerprint they stored. |
-| SEC-2 | Private keys stay on their device: in the Keychain on the Mac and in the Keystore on Android. Where the terminal app keeps its key is still to be decided. |
+| SEC-2 | Private keys stay on their device: in the Keychain on the Mac, in the Keystore on Android, and for the terminal app in a file that only this user can read. |
 | SEC-3 | A device that isn't paired learns only a random ID from what is announced in the network, and no name or model. |
 | SEC-4 | Either side can remove the other, which ends the connection at once. |
 | SEC-5 | Failed attempts, message sizes and open connections have limits. The code that reads messages is tested with random input. |
 | SEC-6 | Somebody independent reviews pairing and the connection before the release. |
+
+[connection-security.md](connection-security.md) has the threats, and how each is met.
 
 ### When the phone shares only photos (SHR)
 

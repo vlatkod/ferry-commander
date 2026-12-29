@@ -25,13 +25,18 @@ For example:
   chosen folder or crashes the app
 - any way to make Freight Commander lose, overwrite or expose a user's files
 - a weakness in how the project is built or released
+- in what is being built for version 1.1: any way to connect, to read files or to learn something
+  about a person without being paired and allowed.
+  [What a connection over Wi-Fi must withstand](docs/connection-security.md) lists what is
+  protected, and what isn't
 
 A bug that loses files but that nobody can trigger on purpose can be reported as
 an ordinary [issue](https://github.com/vlatkod/freight-commander/issues).
 
 ## Supported versions
 
-Nothing has been released yet. Fixes go into the `main` branch.
+Only the [latest release](https://github.com/vlatkod/freight-commander/releases/latest) gets
+fixes, as a new release.
 
 ## What happens next
 
