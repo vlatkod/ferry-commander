@@ -6,7 +6,7 @@ import Darwin
 import Foundation
 import Security
 
-/// A program of macOS that Ferry may stop, and how to recognise it. Its name alone proves
+/// A program of macOS that Freight Commander may stop, and how to recognise it. Its name alone proves
 /// nothing: any program can have it.
 struct StoppableService: Sendable {
     /// In a folder that only macOS updates can change.

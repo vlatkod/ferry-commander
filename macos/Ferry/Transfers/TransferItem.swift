@@ -19,7 +19,7 @@ final class TransferItem: Identifiable {
 
     /// What becomes of a dragged file once the queue is done with it.
     enum Delivery: Equatable {
-        /// It is on its way from Ferry's folder to its place.
+        /// It is on its way from Freight Commander's folder to its place.
         case arriving
         /// The queue has the last word again.
         case over

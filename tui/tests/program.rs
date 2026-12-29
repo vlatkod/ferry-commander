@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Runs `ferry pull`, `push` and `import` as a script does: as a program of its own, with
+//! Runs `freight pull`, `push` and `import` as a script does: as a program of its own, with
 //! virtual phones, real signals and real pipes.
 
 #![expect(
@@ -41,7 +41,7 @@ fn program() -> PathBuf {
 #[test]
 fn a_program_built_for_tests_refuses_to_look_at_usb() {
     // The real program, but asked for something that needs no phone, in case it doesn't refuse.
-    let mut ferry = Command::new(env!("CARGO_BIN_EXE_ferry"));
+    let mut ferry = Command::new(env!("CARGO_BIN_EXE_freight"));
     let output = ferry.arg("--version").output().unwrap();
     assert_eq!(output.status.code(), Some(101));
     let err = String::from_utf8(output.stderr).unwrap();
@@ -1754,6 +1754,6 @@ fn without_a_terminal_or_a_command_there_is_only_help() {
     let setup = setup();
     let ran = setup.run::<&str>([]).expect(2);
     assert_eq!(ran.out, "");
-    assert!(ran.err.contains("Usage: ferry"), "{ran:?}");
+    assert!(ran.err.contains("Usage: freight"), "{ran:?}");
     assert!(ran.err.contains("needs a terminal"), "{ran:?}");
 }

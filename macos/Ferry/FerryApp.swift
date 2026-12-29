@@ -9,7 +9,7 @@ struct FerryApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        Window(Text(verbatim: "Ferry"), id: BrowserCommands.mainWindow) {
+        Window(Text(verbatim: "Freight Commander"), id: BrowserCommands.mainWindow) {
             BrowserView(browser: delegate.browser)
                 .disabled(delegate.quitting.stage != .notAsked)
                 .frame(minWidth: delegate.browser.leastWidth, minHeight: 480)

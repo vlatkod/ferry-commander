@@ -14,7 +14,7 @@ use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 
 fn phone(serial: &str, storages: &[(&str, &std::path::Path)]) -> VirtualDeviceConfig {
     VirtualDeviceConfig {
-        model: "Ferry Test Phone".into(),
+        model: "Freight Commander Test Phone".into(),
         serial: serial.into(),
         storages: storages
             .iter()
@@ -33,7 +33,7 @@ fn phone(serial: &str, storages: &[(&str, &std::path::Path)]) -> VirtualDeviceCo
 fn test_phones() -> Vec<Device> {
     let mut found =
         futures_executor::block_on(DeviceManager::for_virtual_phones().devices()).unwrap();
-    found.retain(|device| device.name.as_deref() == Some("Ferry Test Phone"));
+    found.retain(|device| device.name.as_deref() == Some("Freight Commander Test Phone"));
     found
 }
 
@@ -44,14 +44,16 @@ fn lists_phones_of_the_same_model_separately_with_their_storages() {
     std::fs::write(internal.path().join("photo.jpg"), [0; 1000]).unwrap();
 
     let first = register_virtual_device(&phone(
-        "ferry-test-1",
+        "freight-test-1",
         &[
             ("Internal storage", internal.path()),
             ("SD card", card.path()),
         ],
     ));
-    let second =
-        register_virtual_device(&phone("ferry-test-2", &[("Internal storage", card.path())]));
+    let second = register_virtual_device(&phone(
+        "freight-test-2",
+        &[("Internal storage", card.path())],
+    ));
 
     let found = test_phones();
     assert_eq!(found.len(), 2);

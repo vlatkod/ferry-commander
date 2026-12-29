@@ -104,7 +104,7 @@ PLIST
 # If it could never use the phone, the sandbox can be the reason. `outside`, the build
 # without it, finds that out, and its report goes on top of the other one.
 run_sandboxed() {
-  local folder="$HOME/Ferry Hardware Test" number=1 status=0 checked=
+  local folder="$HOME/Freight Commander Hardware Test" number=1 status=0 checked=
   mkdir -p "$folder"
   while [[ -e "$folder/report-sandboxed-$number.md" ]]; do number=$((number + 1)); done
   local name="report-sandboxed-$number.md"
@@ -112,7 +112,7 @@ run_sandboxed() {
   local new="$folder/.$name.new"
   # The tilde is only shown to people, so it isn't expanded.
   # shellcheck disable=SC2088
-  FERRY_KIT_COPY="~/Ferry Hardware Test/$name" "$program" "$@" 3>"$new" || status=$?
+  FERRY_KIT_COPY="~/Freight Commander Hardware Test/$name" "$program" "$@" 3>"$new" || status=$?
   # 3 means that it never used the phone. From 101 on, it crashed or macOS ended it, except
   # for 130, which is Ctrl+C.
   if [[ $status == 3 ]] || ((status >= 101 && status != 130)); then
@@ -130,7 +130,7 @@ run_sandboxed() {
         fi
       } >"$new.2" && mv -f "$new.2" "$new"
       rm -f "$new.2"
-      echo "The result is on top of the report ~/Ferry Hardware Test/$name"
+      echo "The result is on top of the report ~/Freight Commander Hardware Test/$name"
     fi
   fi
   if [[ -s $new ]]; then
@@ -155,9 +155,9 @@ if [[ \$1 == can-connect ]]; then echo "$answer"; exit; fi
 exit $first
 SCRIPT
   chmod +x "$program"
-  rm -rf "$HOME/Ferry Hardware Test"
+  rm -rf "$HOME/Freight Commander Hardware Test"
   run_sandboxed --only 1 && [[ $first != 0 ]] && fail "the exit status was lost."
-  report=$(cat "$HOME/Ferry Hardware Test/report-sandboxed-1.md") || fail "there is no report."
+  report=$(cat "$HOME/Freight Commander Hardware Test/report-sandboxed-1.md") || fail "there is no report."
   grep -qF "$expected" <<<"$report" || fail "\"$expected\" is not in this report: $report"
   [[ $first == 137 ]] || grep -q "^report of the run$" <<<"$report" || fail "the first report is gone."
   if [[ $first != 0 ]]; then
@@ -165,7 +165,7 @@ SCRIPT
   elif [[ $report != "report of the run" ]]; then
     fail "a report was changed without need."
   fi
-  [[ $(ls -A "$HOME/Ferry Hardware Test") == report-sandboxed-1.md ]] || fail "something is left."
+  [[ $(ls -A "$HOME/Freight Commander Hardware Test") == report-sandboxed-1.md ]] || fail "something is left."
 }
 
 identifier=$(sed -n 's/^PRODUCT_BUNDLE_IDENTIFIER = //p' macos/Config/Shared.xcconfig).hardware-test
@@ -175,7 +175,7 @@ case $mode in
     shift
     announce
     build --release
-    package target/release/ferry-hardware-kit "Ferry Hardware Test" "$identifier"
+    package target/release/ferry-hardware-kit "Freight Commander Hardware Test" "$identifier"
     [[ " $*" == *" --only"* ]] || set -- --only 0,1,2,11 "$@"
     stay_awake
     outside=(target/release/ferry-hardware-kit)
@@ -195,7 +195,7 @@ case $mode in
     report=$(scripts/without-usb.sh target/debug/ferry-hardware-kit --virtual) || fail "the run failed: $report"
     echo "$report"
     grep -q '^Passed: .* Failed: 0,' <<<"$report" || fail "a test failed."
-    package target/debug/ferry-hardware-kit "Ferry Hardware Test Check" "$identifier-check"
+    package target/debug/ferry-hardware-kit "Freight Commander Hardware Test Check" "$identifier-check"
     copy=$(mktemp)
     report=$(FERRY_KIT_COPY="the copy" "$program" --virtual --only 0,1 3>"$copy") ||
       fail "the sandboxed build failed: $report"

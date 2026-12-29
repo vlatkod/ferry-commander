@@ -14,7 +14,7 @@ enum PhoneHolder: Equatable, Sendable {
     case app(name: String)
     /// Android's developer tool.
     case adb
-    /// Ferry in a terminal.
+    /// Freight Commander in a terminal.
     case terminalApp
     /// Something else, or macOS doesn't say. `adb` may be in the way if it has the phone
     /// open as a whole.
@@ -58,7 +58,7 @@ struct MacSystem: FixConnectionSystem {
 
     /// `nil` if it isn't certain what this process is.
     static func program(_ id: pid_t) -> PhoneHolder? {
-        // Ferry itself isn't “another app”. Tests can't show this: they run in a tool without
+        // Freight Commander itself isn't “another app”. Tests can't show this: they run in a tool without
         // windows, which isn't named anyway.
         guard id != getpid() else { return nil }
         if StoppableService.canStop, let process = StoppableService.camera.process(id) { return .service(process) }
@@ -67,7 +67,8 @@ struct MacSystem: FixConnectionSystem {
         let path = String(bytes: buffer.prefix(Int(max(0, length))), encoding: .utf8)
         switch path?.split(separator: "/").last {
         case "adb": return .adb
-        case "ferry": return .terminalApp
+        // Until 1.0.0 it was called ferry.
+        case "freight", "ferry": return .terminalApp
         default: break
         }
         // Helpers without windows can't be quit by the user, so naming them doesn't help.

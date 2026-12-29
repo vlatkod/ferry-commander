@@ -674,6 +674,6 @@ fn a_copy_that_ends_right_after_locking_shows_nothing() {
 fn the_command_that_opens_the_report_works_with_spaces() {
     let mut setup = Setup::new();
     let finished = setup.run(&[0]);
-    let text = crate::end_text(&finished, "~/Ferry Hardware Test/report-1.md");
-    assert!(text.contains("open -e ~/\"Ferry Hardware Test/report-1.md\""));
+    let text = crate::end_text(&finished, "~/Freight Commander Hardware Test/report-1.md");
+    assert!(text.contains("open -e ~/\"Freight Commander Hardware Test/report-1.md\""));
 }

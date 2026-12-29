@@ -137,13 +137,13 @@ enum ImportWording {
             )
         case .HistoryNewer:
             String(
-                localized: "A newer version of Ferry has saved the list of imported files. Update Ferry to import.",
-                bundle: #bundle, comment: "In the import dialog. “Ferry” is the app’s name."
+                localized: "A newer version of Freight Commander has saved the list of imported files. Update Freight Commander to import.",
+                bundle: #bundle, comment: "In the import dialog. “Freight Commander” is the app’s name."
             )
         case .HistoryDisk(let detail):
             String(
-                localized: "Ferry can’t read or save the list of imported files: \(SafeText.quoted(detail.text()))",
-                bundle: #bundle, comment: "In the import dialog. “Ferry” is the app’s name. The variable is a technical text."
+                localized: "Freight Commander can’t read or save the list of imported files: \(SafeText.quoted(detail.text()))",
+                bundle: #bundle, comment: "In the import dialog. “Freight Commander” is the app’s name. The variable is a technical text."
             )
         case .Folder:
             FolderProblem.notReadable.explanation

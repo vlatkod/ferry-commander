@@ -63,7 +63,7 @@ struct BrowserView: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 232, max: 360)
         } detail: {
             detail
-                .navigationTitle(Text(verbatim: browser.pane.pathNames.last ?? "Ferry"))
+                .navigationTitle(Text(verbatim: browser.pane.pathNames.last ?? "Freight Commander"))
                 .navigationSubtitle(Text(verbatim: subtitle))
                 .toolbar { BrowserToolbar(browser: browser) }
                 .inspector(isPresented: Bindable(browser.preferences).showsInspector) {

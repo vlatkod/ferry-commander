@@ -131,7 +131,7 @@ pub enum ImportFindError {
     },
     /// Another app holds the history for much too long.
     HistoryInUse,
-    /// A newer version of Ferry has saved the history.
+    /// A newer version of Freight Commander has saved the history.
     HistoryNewer,
     /// The history can't be read or written.
     HistoryDisk {
@@ -143,7 +143,7 @@ pub enum ImportFindError {
         /// What the system said.
         detail: Arc<Detail>,
     },
-    /// A mistake in Ferry itself, or the system is out of threads.
+    /// A mistake in Freight Commander itself, or the system is out of threads.
     Internal,
 }
 

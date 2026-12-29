@@ -380,7 +380,7 @@ impl Reader {
                     copying.time = start.elapsed();
                     let _ = begun.try_send(());
                     if is_over(copying.time) {
-                        // Reads the current part to its end, as Ferry does.
+                        // Reads the current part to its end, as Freight Commander does.
                         download.cancel(DEFAULT_CANCEL_TIMEOUT).await?;
                         return Ok(());
                     }

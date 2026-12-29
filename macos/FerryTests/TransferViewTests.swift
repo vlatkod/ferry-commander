@@ -32,7 +32,7 @@ struct TransferViewTests {
     }
 
     private func open(_ transfers: [Transfer]) async throws {
-        queue.damaged = "/Users/me/Library/Application Support/Ferry/mac-queue.damaged"
+        queue.damaged = "/Users/me/Library/Application Support/Freight Commander/mac-queue.damaged"
         list.start()
         queue.send(transfers)
         try await waitUntil { list.stage == .open }

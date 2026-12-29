@@ -63,7 +63,7 @@ struct FixConnectionProcessTests {
     }
 
     @Test("adb and the terminal app are recognised by the name of their file", arguments: [
-        ("adb", PhoneHolder.adb), ("ferry", .terminalApp), ("adb-helper", nil), ("Ferry", nil),
+        ("adb", PhoneHolder.adb), ("freight", .terminalApp), ("adb-helper", nil), ("Freight Commander", nil),
     ] as [(String, PhoneHolder?)])
     func programs(name: String, holder: PhoneHolder?) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

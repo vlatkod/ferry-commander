@@ -325,7 +325,7 @@ pub enum PreviewError {
         /// What the system said.
         detail: Arc<Detail>,
     },
-    /// A mistake in Ferry itself.
+    /// A mistake in Freight Commander itself.
     Internal,
 }
 

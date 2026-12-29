@@ -67,7 +67,7 @@ fn busy() -> App {
 #[test]
 fn a_window_of_80_by_24_has_everything_but_dates() {
     let rows = rows(&mut busy(), 80, 24);
-    let left = concat!("ferry ", env!("CARGO_PKG_VERSION"), "   ● Pixel a ready");
+    let left = concat!("freight ", env!("CARGO_PKG_VERSION"), "   ● Pixel a ready");
     assert_eq!(rows[0], format!("{left:<74}? Help"));
     let expected = "\
 ┏ ~/here ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Pixel a:/ ───────────────────────────┐
@@ -130,7 +130,7 @@ fn a_window_that_is_too_small_says_so_and_never_panics() {
         assert!(!app.is_visible);
         if width > 60 {
             assert_eq!(rows[0], "This window is too small.");
-            let size = format!("ferry needs 80 x 24, and it has {width} x {height}.");
+            let size = format!("freight needs 80 x 24, and it has {width} x {height}.");
             assert_eq!(rows[1], size);
         }
     }
@@ -341,8 +341,13 @@ fn a_pane_says_what_is_wrong_with_its_phone_and_what_to_do() {
         &["Photos is open", "quit it"],
     );
     assert!(!right_pane(&mut app).contains("[x]"));
-    let mac = Holder::App("Ferry for Mac".into());
-    holder(&mut app, mac, &[], &["Ferry for Mac is using Pixel a"]);
+    let mac = Holder::App("Freight Commander for Mac".into());
+    holder(
+        &mut app,
+        mac,
+        &[],
+        &["Freight Commander for Mac is using Pixel a"],
+    );
     holder(&mut app, Holder::Ferry, &[], &["in another window"]);
     holder(&mut app, Holder::Unknown, &[], &["adb kill-server"]);
 }

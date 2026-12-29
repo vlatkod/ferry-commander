@@ -19,7 +19,7 @@ struct WelcomeView: View {
     }
 
     static var title: String {
-        String(localized: "Welcome to Ferry", bundle: #bundle, comment: "Title of the window that is shown at the first start. “Ferry” is the app’s name.")
+        String(localized: "Welcome to Freight Commander", bundle: #bundle, comment: "Title of the window that is shown at the first start. “Freight Commander” is the app’s name.")
     }
 
     var body: some View {
@@ -89,8 +89,8 @@ struct WelcomeView: View {
         case .folders:
             heading(Text("Choose your Mac folders", bundle: #bundle, comment: "Heading in the welcome window."))
             Text(
-                "macOS only lets Ferry open folders you choose. Pick the ones you want to copy to and from, or skip this and decide later.",
-                bundle: #bundle, comment: "In the welcome window. “Ferry” is the app’s name."
+                "macOS only lets Freight Commander open folders you choose. Pick the ones you want to copy to and from, or skip this and decide later.",
+                bundle: #bundle, comment: "In the welcome window. “Freight Commander” is the app’s name."
             )
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)

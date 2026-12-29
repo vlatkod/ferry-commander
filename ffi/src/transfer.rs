@@ -262,7 +262,7 @@ pub enum TransferState {
     Queued,
     /// Names are taken, and the user has to say what to do.
     Asking,
-    /// The user has said "Replace", but the file in the way could be one that Ferry has
+    /// The user has said "Replace", but the file in the way could be one that Freight Commander has
     /// copied before, and the drive or folder with that copy isn't there. "Replace" does
     /// nothing here. `retry` helps once it is back.
     EarlierCopyMissing,
@@ -354,7 +354,7 @@ pub struct KeptOriginal {
     pub reason: KeptReason,
 }
 
-/// A file that a copy has left. Ferry doesn't delete it, because it could be needed.
+/// A file that a copy has left. Freight Commander doesn't delete it, because it could be needed.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct LeftoverFile {
     /// Its complete path.
@@ -507,7 +507,7 @@ pub enum TransferError {
         /// What the system said.
         detail: Arc<Detail>,
     },
-    /// A mistake in Ferry itself.
+    /// A mistake in Freight Commander itself.
     Internal,
 }
 
@@ -550,16 +550,16 @@ impl From<ferry_core::TransferError> for TransferError {
 #[uniffi::export(Eq, Hash)]
 #[error("{self:?}")]
 pub enum QueueOpenError {
-    /// Another copy of Ferry is running and uses it.
+    /// Another copy of Freight Commander is running and uses it.
     InUse,
-    /// A newer version of Ferry has saved it. Nothing was changed.
+    /// A newer version of Freight Commander has saved it. Nothing was changed.
     Newer,
     /// Its files can't be read or created.
     Disk {
         /// What the system said.
         detail: Arc<Detail>,
     },
-    /// A mistake in Ferry itself, the system is out of threads, or the app quits.
+    /// A mistake in Freight Commander itself, the system is out of threads, or the app quits.
     Internal,
 }
 
@@ -595,7 +595,7 @@ pub enum QueueAddError {
     NotSaved,
     /// The app is quitting.
     Stopped,
-    /// A mistake in Ferry itself.
+    /// A mistake in Freight Commander itself.
     Internal,
 }
 

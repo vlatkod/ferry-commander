@@ -51,7 +51,7 @@ final class VideoPlayer {
 
     isolated deinit { close() }
 
-    /// Whether macOS probably has a decoder for it. Only then does Ferry offer to play it.
+    /// Whether macOS probably has a decoder for it. Only then does Freight Commander offer to play it.
     static func canPlay(_ item: FileItem) -> Bool {
         let type = item.kind.type
         return type.conforms(to: .movie) && FilePreview.wanted(for: type) == .best

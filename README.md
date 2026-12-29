@@ -1,6 +1,6 @@
-# Ferry Commander
+# Freight Commander
 
-Ferry moves files between a Mac and Android devices over USB, using MTP (Media
+Freight Commander moves files between a Mac and Android devices over USB, using MTP (Media
 Transfer Protocol). There is a native Mac app and a terminal app, both built
 on one Rust core.
 
@@ -13,26 +13,26 @@ brew install vlatkod/tap/ferry vlatkod/tap/ferry-cli
 ```
 
 For only one of them, leave out the other name. Without Homebrew, download them from the
-[latest release](https://github.com/vlatkod/ferry-commander/releases/latest). The disk image
+[latest release](https://github.com/vlatkod/freight-commander/releases/latest). The disk image
 contains only the Mac app, and the terminal app is a separate file.
 
-**Ferry has not been tested with many phones yet.** Until you know how yours behaves, copy files
+**Freight Commander has not been tested with many phones yet.** Until you know how yours behaves, copy files
 that you can't replace instead of moving them.
 
 ## What works today
 
-`ferry` alone opens a full-screen interface in the terminal, with a folder on the Mac on one
+`freight` alone opens a full-screen interface in the terminal, with a folder on the Mac on one
 side and the phone on the other. You can browse, copy, move, rename and delete files there, and
 import new photos. Press `?` to see the keys.
 
-These are the commands of `ferry`, described in [docs/cli.md](docs/cli.md).
+These are the commands of `freight`, described in [docs/cli.md](docs/cli.md).
 
 ```sh
-ferry devices                                       # connected phones and free space
-ferry ls "Pixel 9 Pro:/Download"                    # a folder on a phone
-ferry pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures    # copy to the Mac
-ferry push ~/Music/Album "Pixel 9 Pro:/Music"       # copy to the phone
-ferry import --to ~/Pictures/Ferry                  # copy new photos and videos
+freight devices                                       # connected phones and free space
+freight ls "Pixel 9 Pro:/Download"                    # a folder on a phone
+freight pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures    # copy to the Mac
+freight push ~/Music/Album "Pixel 9 Pro:/Music"       # copy to the phone
+freight import --to ~/Pictures/Phone                  # copy new photos and videos
 ```
 
 `pull`, `push` and `import` only copy. They never delete, move or change the originals. A file
@@ -40,10 +40,10 @@ gets its name once it is complete, so after unplugging the phone or Control-C, j
 the same command again.
 
 ```sh
-ferry pull --dry-run "4f2a:/DCIM" ~/Pictures        # only say what would happen
-ferry pull --on-conflict keep-both "4f2a:/DCIM" .   # number files whose name is taken
-ferry push --wait *.jpg "4f2a:/Pictures"            # wait until the phone is unlocked
-ferry pull --json "4f2a:/DCIM" . | jq .result       # one JSON object for each file
+freight pull --dry-run "4f2a:/DCIM" ~/Pictures        # only say what would happen
+freight pull --on-conflict keep-both "4f2a:/DCIM" .   # number files whose name is taken
+freight push --wait *.jpg "4f2a:/Pictures"            # wait until the phone is unlocked
+freight pull --json "4f2a:/DCIM" . | jq .result       # one JSON object for each file
 ```
 
 Files whose name is taken are skipped, unless you say otherwise. The exit code tells a
@@ -56,7 +56,7 @@ eight languages, which native speakers haven't reviewed yet.
 The tests use a virtual phone. How real phones behave is still to be measured
 with the [hardware tests](docs/requirements.md#hardware-tests). If you try it
 with your phone, please
-[send a device report](https://github.com/vlatkod/ferry-commander/issues/new?template=device-report.yml),
+[send a device report](https://github.com/vlatkod/freight-commander/issues/new?template=device-report.yml),
 whether it worked or not.
 
 Everything else described in [docs/requirements.md](docs/requirements.md) is a
@@ -80,8 +80,8 @@ Then fetch the code, install the Rust version named in `rust-toolchain.toml` and
 run the command:
 
 ```sh
-git clone https://github.com/vlatkod/ferry-commander.git
-cd ferry-commander
+git clone https://github.com/vlatkod/freight-commander.git
+cd freight-commander
 rustup toolchain install
 cargo run --locked -p ferry-cli -- devices
 ```
@@ -100,7 +100,7 @@ time.
 |---|---|
 | `core/` | Rust library for devices and MTP, with no user interface |
 | `ffi/` | The interface between the core and the Mac app |
-| `tui/` | The `ferry` command |
+| `tui/` | The `freight` command |
 | `macos/` | The Mac app |
 | `design/` | Prototypes of both apps, interface text and icon |
 | `site/` | Website |
@@ -117,5 +117,5 @@ issue.
 
 The code is licensed under the [Mozilla Public License 2.0](LICENSE).
 
-The licence does not cover the name "Ferry Commander" (or "Ferry") or the icon.
+The licence does not cover the name "Freight Commander" (or "Freight") or the icon.
 If you distribute a fork, give it your own name and icon.

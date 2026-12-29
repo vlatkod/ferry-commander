@@ -787,7 +787,12 @@ impl App {
 
 /// Where photos go unless the user chooses another folder.
 pub fn import_folder(home: &Path) -> PathBuf {
-    home.join("Pictures/Ferry Imports")
+    // The suggestion until 1.0.0. Whoever has used it goes on with it.
+    let old = home.join("Pictures/Ferry Imports");
+    if old.is_dir() {
+        return old;
+    }
+    home.join("Pictures/Freight Commander")
 }
 
 #[cfg(test)]

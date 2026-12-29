@@ -379,7 +379,7 @@ impl CoreQueueUpdates {
     ///
     /// # Errors
     ///
-    /// Returns `Internal` if the queue stopped because of a mistake in Ferry. Open it
+    /// Returns `Internal` if the queue stopped because of a mistake in Freight Commander. Open it
     /// again then.
     pub async fn next(&self) -> Result<Option<QueueChange>, DeviceError> {
         let change = self.changes.lock().await.next().await;

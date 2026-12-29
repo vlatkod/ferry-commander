@@ -1,5 +1,5 @@
-Ferry is free software under the Mozilla Public License 2.0. Its source code is at
-https://github.com/vlatkod/ferry-commander
+Freight Commander is free software under the Mozilla Public License 2.0. Its source code is at
+https://github.com/vlatkod/freight-commander
 
 It contains the following software of others.
 

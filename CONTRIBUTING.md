@@ -1,6 +1,6 @@
-# Contributing to Ferry
+# Contributing to Freight Commander
 
-Thank you for helping. Ferry is at an early stage: see the
+Thank you for helping. Freight Commander is at an early stage: see the
 [README](README.md#what-works-today) for what works and
 [architecture.md](docs/architecture.md) for what is planned.
 
@@ -15,10 +15,10 @@ replacing or deleting needs a test that fails when the protection is broken.
 ## Ways to help
 
 - **Try your phone.** Run the [hardware tests](docs/hardware-kit.md), or send a
-  [device report](https://github.com/vlatkod/ferry-commander/issues/new?template=device-report.yml).
+  [device report](https://github.com/vlatkod/freight-commander/issues/new?template=device-report.yml).
   No programming needed.
 - **Fix or build something.** Look through the
-  [open issues](https://github.com/vlatkod/ferry-commander/issues). Comment on
+  [open issues](https://github.com/vlatkod/freight-commander/issues). Comment on
   one before you start, so two people don't do the same work. Open an issue
   before a large change.
 - **Report a security problem** privately, as described in
@@ -87,7 +87,7 @@ the code that looks at USB. Your test gets its phones from `register_virtual_dev
 Clippy refuses them, and `scripts/check.sh` runs the Rust tests with
 [scripts/without-usb.sh](scripts/without-usb.sh), which ends a program that uses them.
 
-`cargo test` therefore leaves a `target/debug/ferry` that only says that it is for tests. To try
+`cargo test` therefore leaves a `target/debug/freight` that only says that it is for tests. To try
 the real one, use `cargo run -p ferry-cli`.
 
 The virtual device cannot show how real phones connect, lock or how fast they
@@ -124,7 +124,7 @@ Open `macos/Ferry.xcodeproj`, choose the scheme `Ferry-AppStore` or
   request.
 - **Tests** use Swift Testing. They compile the app's files themselves instead of
   starting the app, so no window opens. They therefore need no `import Ferry`, and
-  can't use `FerryApp.swift`. `Bundle.main` is then Apple's test tool, not Ferry:
+  can't use `FerryApp.swift`. `Bundle.main` is then Apple's test tool, not Freight Commander:
   text and other resources looked up there are not found, and text silently falls
   back to its key. Pass `bundle: #bundle`, which is right in the app and in tests.
   Pass in a settings store too: `UserDefaults.standard` would keep values between

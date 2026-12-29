@@ -40,7 +40,7 @@ final class UserNotifications: NSObject, NotificationSystem {
 }
 
 extension UserNotifications: UNUserNotificationCenterDelegate {
-    /// Also while Ferry is in front. Without this, macOS would keep it to itself.
+    /// Also while Freight Commander is in front. Without this, macOS would keep it to itself.
     nonisolated func userNotificationCenter(
         _: UNUserNotificationCenter, willPresent _: UNNotification,
         withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void

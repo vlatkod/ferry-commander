@@ -73,7 +73,7 @@ impl Failure {
             Error::InUse => Self::new(
                 IN_USE,
                 format!(
-                    "{phone} is in use by another app. Quit Ferry for Mac, Photos or Image Capture, or wait for another ferry command to finish. Then try again."
+                    "{phone} is in use by another app. Quit Freight Commander for Mac, Photos or Image Capture, or wait for another freight command to finish. Then try again."
                 ),
             ),
             Error::NotFound => Self::new(FAILED, format!("{folder} doesn't exist on {phone}.")),

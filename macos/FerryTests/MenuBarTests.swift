@@ -221,11 +221,11 @@ final class MenuBarTests {
     func spoken() async throws {
         try await open()
         let idle = MenuBarLabel.symbol(transfers.totals, needsLook: false)
-        #expect(idle.accessibilityDescription == "Ferry" && idle.isTemplate && idle.size == CGSize(width: 21, height: 18))
+        #expect(idle.accessibilityDescription == "Freight Commander" && idle.isTemplate && idle.size == CGSize(width: 21, height: 18))
         try await send([transfer(1, .running)])
-        #expect(MenuBarLabel.symbol(transfers.totals, needsLook: false).accessibilityDescription == "Ferry, 1 transfer in progress")
+        #expect(MenuBarLabel.symbol(transfers.totals, needsLook: false).accessibilityDescription == "Freight Commander, 1 transfer in progress")
         let look = MenuBarLabel.symbol(transfers.totals, needsLook: true).accessibilityDescription
-        #expect(look == "Ferry, Needs attention, 1 transfer in progress")
+        #expect(look == "Freight Commander, Needs attention, 1 transfer in progress")
     }
 
     @Test("Commands about files do nothing while the window can't be seen, and a problem opens it")

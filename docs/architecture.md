@@ -1,6 +1,6 @@
 # Architecture
 
-Ferry moves files between a Mac and Android devices over USB, using MTP (Media
+Freight Commander moves files between a Mac and Android devices over USB, using MTP (Media
 Transfer Protocol). One Rust core does the device and transfer work. A native Mac
 app and a terminal app sit on top of it.
 
@@ -14,7 +14,7 @@ tables below say which parts exist. The behaviour each part must have is in
 |---|---|---|
 | `Cargo.toml` | Rust workspace root | Exists |
 | `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Loads previews and keeps them in a cache. Finds new photos, imports them and remembers them |
-| `tui/` | Rust: command line and full-screen terminal app, builds the `ferry` command | Started. The commands `devices`, `ls`, `pull`, `push` and `import`, and a full-screen interface to browse and copy |
+| `tui/` | Rust: command line and full-screen terminal app, builds the `freight` command | Started. The commands `devices`, `ls`, `pull`, `push` and `import`, and a full-screen interface to browse and copy |
 | `design/` | Prototypes of both apps, interface text and icon | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
@@ -218,7 +218,7 @@ way.
 
 ## Copying with the commands
 
-`ferry pull` and `ferry push` call the session directly, not the [queue](#the-transfer-queue).
+`freight pull` and `freight push` call the session directly, not the [queue](#the-transfer-queue).
 A script expects that nothing goes on after a command has ended, and that nothing from an
 earlier run is continued. The queue is made for the opposite. Its file also belongs to one
 process at a time, so a second command for another phone could not run.
@@ -232,7 +232,7 @@ process at a time, so a second command for another phone could not run.
 A dry run uses the same previews. They decide with the functions that the copy itself
 uses, and tests compare the two.
 
-`ferry import` calls `ImportHistory::find_new` and `Session::import`, see
+`freight import` calls `ImportHistory::find_new` and `Session::import`, see
 [Importing photos](#importing-photos). Without `--phone` it takes the only phone that is
 connected and refuses to guess between two. `main` alone knows where the history is, and
 passes the folder in: the example below takes it from a variable and has no default, so no
@@ -394,7 +394,7 @@ the files. A narrow list leaves out columns, first the kind, then the date and t
 to the other. `MacListing` reads the second kind through `FolderAccess`. The access stays open
 while the folder is shown. Links count as files, because they could lead out of the chosen
 folder. macOS doesn't tell about changes by other apps, so the pane reads the folder again when
-Ferry becomes the active app and after transfers. A drive that doesn't answer blocks a thread,
+Freight Commander becomes the active app and after transfers. A drive that doesn't answer blocks a thread,
 so a folder is never read twice at once, but once more afterwards.
 
 **Connection states** come only from snapshots. The app reads a phone only while it is
@@ -436,11 +436,11 @@ go on. Commands about files then do nothing, and a problem opens the window agai
 
 ### The first start and the settings
 
-The welcome window comes with the main window until the user has closed it once, and "Welcome to Ferry" in the app menu opens
+The welcome window comes with the main window until the user has closed it once, and "Welcome to Freight Commander" in the app menu opens
 it again. `BrowsePreferences` holds the settings. The language is macOS's own setting for the app
 (`AppleLanguages`), so a change needs a restart, which the window says.
 
-**Open when a phone is connected** starts Ferry at login with `SMAppService`, only as a menu bar
+**Open when a phone is connected** starts Freight Commander at login with `SMAppService`, only as a menu bar
 item. The main window opens when a phone appears that wasn't there before. The user can switch
 this off in System Settings too, so the settings always show what macOS says. `LoginItem` stands
 in for it in tests, which must never change the login items of whoever runs them.
@@ -500,7 +500,7 @@ The terminal app comes with the same file.
   connection does. All of it uses one connection, so a phone that was ejected is never opened
   again for the rest, and ejecting waits for the item that is being deleted. If the phone didn't
   answer, the message says that nobody knows.
-- **On the Mac**, items only ever go to the Trash. Where a drive has none, Ferry refuses.
+- **On the Mac**, items only ever go to the Trash. Where a drive has none, Freight Commander refuses.
   Renaming uses `RENAME_EXCL`, which never replaces anything. Drives that don't have it get an
   empty placeholder first, and only that is replaced.
 - **Keys:** F7 and F8 are in the menu. The files handle Return, ⌘⌫ and ⇧⌘N themselves
@@ -665,7 +665,7 @@ read during a copy, and the watch uses the last known free space instead of wait
 
 ### The file
 
-Each app has its own file, so the Mac app and `ferry` never continue each other's
+Each app has its own file, so the Mac app and `freight` never continue each other's
 transfers. A lock keeps a second copy of the same app out (`InUse`). The app says which
 folder it is in.
 
@@ -848,7 +848,7 @@ With a folder per day, its name is the date that the phone shows, such as `2026-
 that belong together get into the same one, also around midnight. A date that doesn't exist
 makes no folder.
 
-| | `Session::import`, for `ferry import` | `Queue::import`, for apps that stay open |
+| | `Session::import`, for `freight import` | `Queue::import`, for apps that stay open |
 |---|---|---|
 | Finds what is new with | `ImportHistory::find_new` | `Queue::find_new_photos`, which leaves out what is waiting in the queue |
 | Remembers a photo | Right after its copy was checked | The same. If that doesn't work, about every minute and after a restart. Until then, the queue keeps the photo in its own file, also if the user clears the list |
@@ -883,7 +883,7 @@ has shown:
 
 `~/Library/Application Support/cc.alwayscompile.ferrycommander-import-history/imported.jsonl` has a
 line for each photo. The terminal app and the Homebrew version of the Mac app share it. It has
-a folder of its own because `brew uninstall --zap ferry` removes that of the Mac app, and the
+a folder of its own because `brew uninstall --zap freight-commander` removes that of the Mac app, and the
 terminal app would then offer every photo again. A test compares the two. To forget all
 imports, delete the folder.
 
@@ -911,7 +911,7 @@ contain neither.
 
 ## The full-screen terminal interface
 
-`ferry` without a command opens it, if there is a terminal. It is in `tui/src/screen/`:
+`freight` without a command opens it, if there is a terminal. It is in `tui/src/screen/`:
 
 | File | Does |
 |---|---|
@@ -954,7 +954,7 @@ Rules:
   before that. More often would slow the copies down.
 
 `release.rs` follows the rules of [Fix Connection](#fix-connection). The Mac app asks macOS
-directly, which takes unsafe code in Rust. So `ferry` reads what `ioreg` and `ps` print. A phone
+directly, which takes unsafe code in Rust. So `freight` reads what `ioreg` and `ps` print. A phone
 can put any text into its name there, so nothing in it is believed except a process number, and
 only a process of the user at the path `/usr/libexec/ptpcamerad` is ever stopped. Whether this works
 with a real phone isn't verified yet.
@@ -983,7 +983,7 @@ does not enforce that outside the sandbox, so the app has to:
 Both use the bundle identifier set in `macos/Config/Shared.xcconfig`, so a Mac
 treats them as the same app. Install one or the other:
 
-- Both are called `Ferry.app` in the Applications folder.
+- Both are called `Freight Commander.app` in the Applications folder.
 - They share the notification permission and the login item.
 - Their data is separate: the App Store version keeps it in its sandbox container,
   the Homebrew version in `~/Library`. After switching, settings start afresh and
@@ -1017,7 +1017,7 @@ to its number, so it can't reach another process that got the same number. That 
 14.4. Older versions show the steps only.
 
 **Photos and Image Capture** import through that service. While one of them is open, there
-is no button, only the advice to quit it when the import is finished. Ferry can't tell
+is no button, only the advice to quit it when the import is finished. Freight Commander can't tell
 whether other apps are importing, so the text above the button mentions it. When Photos is
 quit, the button replaces "Try Again", so it can't be used in its first second.
 
@@ -1047,7 +1047,7 @@ both versions of the app.
   user removes the folder from the list meanwhile.
 - **Remembering:** a security-scoped bookmark per folder. When macOS can't find the
   original folder, a bookmark can lead to another one at the same path, or on
-  another drive with the same name. Ferry therefore also compares the drive, the
+  another drive with the same name. Freight Commander therefore also compares the drive, the
   position on it and the folder's file number, and asks again if they differ (ACC-3).
   If one chosen folder is inside another, the outer one gives no access to a folder
   that took the place of the inner one.

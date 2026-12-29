@@ -14,23 +14,26 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// The start of the name of the kit's folder on a phone.
-pub const FOLDER: &str = "Ferry-Hardware-Test-";
+pub const FOLDER: &str = "Freight-Hardware-Test-";
+
+/// What it was until 1.0.0. Such a folder can still be there.
+pub const OLD_FOLDER: &str = "Ferry-Hardware-Test-";
 
 /// The names of everything that the kit creates in its folders.
-pub const SMALL: &str = "ferry-test-small.bin";
-pub const BIG: &str = "ferry-test-big.bin";
-pub const MOVED: &str = "ferry-test-moved";
+pub const SMALL: &str = "freight-test-small.bin";
+pub const BIG: &str = "freight-test-big.bin";
+pub const MOVED: &str = "freight-test-moved";
 pub const CHANGES: [&str; 4] = [
-    "ferry-test-1.txt",
-    "ferry-test-1-renamed.txt",
-    "ferry-test-2.txt",
-    "ferry-test-3.txt",
+    "freight-test-1.txt",
+    "freight-test-1-renamed.txt",
+    "freight-test-2.txt",
+    "freight-test-3.txt",
 ];
 pub const SAMPLES: [&str; 4] = [
-    "ferry-test.jpg",
-    "ferry-test.heic",
-    "ferry-test.png",
-    "ferry-test.mp4",
+    "freight-test.jpg",
+    "freight-test.heic",
+    "freight-test.png",
+    "freight-test.mp4",
 ];
 
 /// Whether the kit has made a file with this name. Only meant for files in folders that

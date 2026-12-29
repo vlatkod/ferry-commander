@@ -4,8 +4,8 @@ One version tag releases all three downloads from the same commit:
 
 | Download | Goes to |
 |---|---|
-| Mac app, Homebrew version | `Ferry-1.2.3.dmg` in the GitHub Release, and the cask `ferry` in the tap |
-| Terminal app, with shell completions and manual pages | `ferry-cli-1.2.3.zip` in the GitHub Release, and the formula `ferry-cli` in the tap |
+| Mac app, Homebrew version | `Freight-Commander-1.2.3.dmg` in the GitHub Release, and the cask `freight-commander` in the tap |
+| Terminal app, with shell completions and manual pages | `freight-cli-1.2.3.zip` in the GitHub Release, and the formula `freight-cli` in the tap |
 | Mac app, App Store version | App Store Connect. Submitting it for review is done by hand |
 
 Everything runs in [release.yml](../.github/workflows/release.yml), with the scripts in
@@ -45,9 +45,9 @@ The workflow checks the first two and stops if they are missing.
 
 ### 3. Homebrew tap
 
-1. Check that Homebrew's main list still has no cask `ferry` and no formula `ferry-cli`.
+1. Check that Homebrew's main list still has no cask `freight-commander` and no formula `freight-cli`.
 2. Create the public repository `vlatkod/homebrew-tap` with a README, so that it has a
-   branch. The workflow creates `Casks/ferry.rb` and `Formula/ferry-cli.rb`.
+   branch. The workflow creates `Casks/freight-commander.rb` and `Formula/freight-cli.rb`.
 
 ### 4. Apple
 
@@ -113,7 +113,7 @@ versions keep working.
 
    ```sh
    git fetch origin
-   git tag -a v1.2.3 -m "Ferry 1.2.3" origin/main
+   git tag -a v1.2.3 -m "Freight Commander 1.2.3" origin/main
    git push origin v1.2.3
    ```
 
@@ -125,7 +125,7 @@ versions keep working.
 7. The workflow signs, notarises, publishes, updates the tap and starts the website. Apple
    usually needs a few minutes for each of the three files, but it can take longer.
 8. **Look at the result:** install both with one Homebrew command,
-   `brew install vlatkod/tap/ferry vlatkod/tap/ferry-cli`. In App Store Connect, wait until the
+   `brew install vlatkod/tap/freight-commander vlatkod/tap/freight-cli`. In App Store Connect, wait until the
    build is processed and submit it for review.
 9. **Keep the crash symbols.** Without them, crash reports of this version can't be read, and
    they can't be made again. App Store Connect doesn't get them, and GitHub deletes them after
@@ -134,7 +134,7 @@ versions keep working.
    is in its address:
 
    ```sh
-   gh run download 1234567890 --repo vlatkod/ferry-commander --name symbols --dir symbols-1.2.3
+   gh run download 1234567890 --repo vlatkod/freight-commander --name symbols --dir symbols-1.2.3
    ```
 
 For the first release in the App Store, also add its address to `site/config.js`.
@@ -166,8 +166,8 @@ that sets the version, and note phones, Android versions and Macs.
 - [ ] **Folder access** in both versions: allowed, removed, folder moved or deleted, drive
       away, and after a restart of the app.
 - [ ] **Terminal app:** in Terminal and in another terminal app, in tmux and over SSH.
-- [ ] **A clean Mac**, on which Ferry never ran: download both files from a candidate with a
-      browser. The app opens after the usual question. `./ferry --version` runs too. Do the
+- [ ] **A clean Mac**, on which Freight Commander never ran: download both files from a candidate with a
+      browser. The app opens after the usual question. `./freight --version` runs too. Do the
       second while online: the proof of notarisation can't be attached to a plain program, so
       macOS asks Apple.
 - [ ] **The App Store version** connects a phone inside its sandbox.

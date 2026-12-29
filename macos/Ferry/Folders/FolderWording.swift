@@ -9,23 +9,23 @@ extension FolderChoiceRequest {
     var message: String {
         guard let wanted else {
             return String(
-                localized: "Ferry can open and save files in the folder you choose, and in the folders inside it.",
+                localized: "Freight Commander can open and save files in the folder you choose, and in the folders inside it.",
                 bundle: #bundle,
-                comment: "Explanation in the macOS dialog for choosing a folder. “Ferry” is the app’s name."
+                comment: "Explanation in the macOS dialog for choosing a folder. “Freight Commander” is the app’s name."
             )
         }
         let name = (wanted.path as NSString).lastPathComponent
         let need = if wanted.forWriting {
             String(
-                localized: "To save here, Ferry needs access to “\(SafeText.quoted(name))”.",
+                localized: "To save here, Freight Commander needs access to “\(SafeText.quoted(name))”.",
                 bundle: #bundle,
-                comment: "Explanation in the macOS dialog for choosing a folder. “Ferry” is the app’s name. The variable is the name of a folder."
+                comment: "Explanation in the macOS dialog for choosing a folder. “Freight Commander” is the app’s name. The variable is the name of a folder."
             )
         } else {
             String(
-                localized: "Ferry can’t open “\(SafeText.quoted(name))” yet.",
+                localized: "Freight Commander can’t open “\(SafeText.quoted(name))” yet.",
                 bundle: #bundle,
-                comment: "Explanation in the macOS dialog for choosing a folder. “Ferry” is the app’s name. The variable is the name of a folder."
+                comment: "Explanation in the macOS dialog for choosing a folder. “Freight Commander” is the app’s name. The variable is the name of a folder."
             )
         }
         // A folder that was never chosen needs no further reason.
@@ -39,9 +39,9 @@ extension FolderProblem {
         switch self {
         case .notChosen:
             String(
-                localized: "macOS only lets Ferry open the folders you choose.",
+                localized: "macOS only lets Freight Commander open the folders you choose.",
                 bundle: #bundle,
-                comment: "Why a folder can’t be opened. “Ferry” is the app’s name."
+                comment: "Why a folder can’t be opened. “Freight Commander” is the app’s name."
             )
         case .moved:
             String(
@@ -75,15 +75,15 @@ extension FolderProblem {
             )
         case .unreadableBookmark:
             String(
-                localized: "Ferry lost its access to this folder. Choose it again.",
+                localized: "Freight Commander lost its access to this folder. Choose it again.",
                 bundle: #bundle,
-                comment: "Why a folder can’t be used: the saved permission is damaged. “Ferry” is the app’s name."
+                comment: "Why a folder can’t be used: the saved permission is damaged. “Freight Commander” is the app’s name."
             )
         case .noAccess:
             String(
-                localized: "macOS doesn’t let Ferry open this folder. Choose it again, or choose another one.",
+                localized: "macOS doesn’t let Freight Commander open this folder. Choose it again, or choose another one.",
                 bundle: #bundle,
-                comment: "Why a folder can’t be used. “Ferry” is the app’s name."
+                comment: "Why a folder can’t be used. “Freight Commander” is the app’s name."
             )
         case .notReadable:
             String(

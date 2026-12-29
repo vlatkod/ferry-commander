@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `ferry` command. `main.rs` only calls [`main`].
+//! The `freight` command. `main.rs` only calls [`main`].
 
 mod copy;
 mod failure;
@@ -23,6 +23,7 @@ mod screen;
 mod text;
 mod wait;
 
+use std::ffi::OsStr;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -37,10 +38,10 @@ use wait::Meant;
 
 /// Move files between Android and Mac over USB.
 ///
-/// Without a command, ferry opens a full-screen interface. The commands do the same for
+/// Without a command, freight opens a full-screen interface. The commands do the same for
 /// scripts and for screen readers.
 #[derive(Parser)]
-#[command(name = "ferry", version)]
+#[command(name = "freight", version)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -51,15 +52,15 @@ const NO_SCREEN: &str = "The full-screen interface needs a terminal. Here, name 
 const PHONE_PATHS: &str = "\
 A phone path is the phone's name or ID, a colon and the full path: \"Pixel 9 Pro:/Download\".
 For another storage than the internal one, add its name: \"b81c/SD card:/Movies\".
-`ferry devices` shows the names and IDs.";
+`freight devices` shows the names and IDs.";
 
 const PULL_HELP: &str = "\
 Examples:
-  ferry pull \"Pixel 9 Pro:/DCIM/Camera\" ~/Pictures
+  freight pull \"Pixel 9 Pro:/DCIM/Camera\" ~/Pictures
       Copies the folder Camera with everything in it to ~/Pictures/Camera
-  ferry pull \"4f2a:/Download/a.pdf\" \"4f2a:/Download/b.pdf\" .
+  freight pull \"4f2a:/Download/a.pdf\" \"4f2a:/Download/b.pdf\" .
       Copies two files to the current folder
-  ferry pull --dry-run \"4f2a:/DCIM\" ~/Pictures
+  freight pull --dry-run \"4f2a:/DCIM\" ~/Pictures
       Only says what would happen
 
 Only copies: nothing is ever deleted or changed on the phone. Files get their names once
@@ -76,11 +77,11 @@ Exit codes:
 
 const PUSH_HELP: &str = "\
 Examples:
-  ferry push ~/Music/Album \"Pixel 9 Pro:/Music\"
+  freight push ~/Music/Album \"Pixel 9 Pro:/Music\"
       Copies the folder Album with everything in it to /Music/Album on the phone
-  ferry push *.jpg \"4f2a:/Pictures\"
+  freight push *.jpg \"4f2a:/Pictures\"
       Copies all these photos
-  ferry push -- -draft.txt \"4f2a:/Download\"
+  freight push -- -draft.txt \"4f2a:/Download\"
       After --, a name can begin with -
 
 Only copies: nothing is ever deleted or changed on the Mac. Files get their names once
@@ -98,11 +99,11 @@ Exit codes:
 
 const IMPORT_HELP: &str = "\
 Examples:
-  ferry import --to ~/Pictures/Ferry --by-day
+  freight import --to ~/Pictures/Phone --by-day
       Copies the new photos and videos, into a folder for each day
-  ferry import --to ~/Pictures/Ferry --dry-run
+  freight import --to ~/Pictures/Phone --dry-run
       Only says what would be copied
-  ferry import --to ~/Pictures/Ferry --phone \"Pixel 9 Pro\"
+  freight import --to ~/Pictures/Phone --phone \"Pixel 9 Pro\"
       Takes them from this phone, if several are connected
 
 Copies what is in the camera folder (DCIM) of the connected phone and wasn't imported
@@ -110,8 +111,8 @@ before. With more than one phone connected, name one with --phone. Nothing is ev
 deleted or changed on the phone, and no file on the Mac is replaced: if a name is taken,
 the copy gets a number.
 
-The terminal app and the Homebrew version of Ferry for Mac share one import history, so
-a photo isn't offered twice. The App Store version keeps its own.
+The terminal app and the Homebrew version of Freight Commander for Mac share one import
+history, so a photo isn't offered twice. The App Store version keeps its own.
 
 Exit codes:
     0  Everything new was imported, or there was nothing new
@@ -239,7 +240,7 @@ impl Terminal<'_> {
             .write_all(text.as_bytes())
             .and_then(|()| self.out.flush())
         {
-            // The reader has what it wanted, as in `ferry devices | head -1`.
+            // The reader has what it wanted, as in `freight devices | head -1`.
             Err(error) if error.kind() != io::ErrorKind::BrokenPipe => Err(Failure::new(
                 failure::FAILED,
                 format!("could not write the results: {error}"),
@@ -255,8 +256,19 @@ impl Terminal<'_> {
     }
 }
 
+/// What to say to somebody who uses the name of the command until 1.0.0. Homebrew still
+/// installs it as a link. It goes to the error output, so it doesn't disturb scripts.
+fn old_name(program: Option<&OsStr>) -> Option<&'static str> {
+    (Path::new(program?).file_name()? == "ferry").then_some(
+        "`ferry` is now called `freight`. The old name will stop working in a later version.",
+    )
+}
+
 /// Runs the command that the program was started with.
 pub fn main() -> ExitCode {
+    if let Some(notice) = old_name(std::env::args_os().next().as_deref()) {
+        eprintln!("{notice}");
+    }
     let support = application_support();
     let mut hooks = Hooks {
         on_progress: &mut |_| {},
@@ -266,7 +278,7 @@ pub fn main() -> ExitCode {
     main_with(DeviceManager::new(), support.as_deref(), &mut hooks)
 }
 
-/// The folder "Application Support" of the user, which Ferry for Mac uses too.
+/// The folder "Application Support" of the user, which Freight Commander for Mac uses too.
 fn application_support() -> Option<PathBuf> {
     let home = std::env::home_dir().filter(|home| home.is_absolute());
     home.map(|home| home.join("Library/Application Support"))
@@ -445,7 +457,7 @@ fn hint(device: &Device) -> Option<String> {
         DeviceStatus::Ready { .. } => None,
         DeviceStatus::NotReady => Some(format!("{name}: unlock it and choose File transfer.")),
         DeviceStatus::InUse => Some(format!(
-            "{name}: another app is using it. Quit Ferry for Mac, Photos or Image Capture, then try again."
+            "{name}: another app is using it. Quit Freight Commander for Mac, Photos or Image Capture, then try again."
         )),
         DeviceStatus::Unavailable { detail } => Some(format!(
             "{name}: could not open it ({}). Unplug it and plug it back in.",
@@ -534,7 +546,7 @@ mod tests {
         args: &[&str],
         on_waiting: &mut (dyn FnMut(&Interrupt) + Send),
     ) -> (u8, String, String) {
-        let cli = Cli::try_parse_from([&["ferry"], args].concat()).unwrap();
+        let cli = Cli::try_parse_from([&["freight"], args].concat()).unwrap();
         let interrupt = Interrupt::default();
         let mut out = Vec::new();
         let mut err = Watched {
@@ -558,6 +570,21 @@ mod tests {
         );
         let text = |bytes| String::from_utf8(bytes).unwrap();
         (code, text(out), text(err.text))
+    }
+
+    #[test]
+    fn tells_who_uses_the_old_name() {
+        for old in ["ferry", "/opt/homebrew/bin/ferry"] {
+            assert!(
+                old_name(Some(OsStr::new(old)))
+                    .unwrap()
+                    .contains("`freight`")
+            );
+        }
+        for new in ["freight", "/tmp/ferry/freight", ""] {
+            assert_eq!(old_name(Some(OsStr::new(new))), None);
+        }
+        assert_eq!(old_name(None), None);
     }
 
     fn ferry(args: &[&str]) -> (u8, String, String) {
@@ -683,7 +710,7 @@ mod tests {
     fn a_phone_that_cannot_be_used_has_its_own_exit_codes() {
         for (error, code, help) in [
             (Error::NotReady, 4, "Unlock it"),
-            (Error::InUse, 5, "Quit Ferry for Mac"),
+            (Error::InUse, 5, "Quit Freight Commander for Mac"),
         ] {
             for args in [
                 vec!["ls", "Pixel:/"],

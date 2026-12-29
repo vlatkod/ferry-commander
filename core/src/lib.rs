@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The engine shared by Ferry for Mac and the `ferry` terminal app.
+//! The engine shared by Freight Commander for Mac and the `freight` terminal app.
 //!
 //! This crate knows nothing about user interfaces. It returns typed states and
 //! errors; each app supplies its own wording and translations. The `Display`

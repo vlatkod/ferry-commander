@@ -20,9 +20,9 @@ final class QuitAlert: NSObject {
             comment: "Title of a message while the app waits for a phone before it quits."
         )
         alert.informativeText = String(
-            localized: "Ferry will quit by itself when this is done. If you quit now, a change on the device may be left unfinished.",
+            localized: "Freight Commander will quit by itself when this is done. If you quit now, a change on the device may be left unfinished.",
             bundle: #bundle,
-            comment: "Text of a message while the app waits for a phone before it quits. “Ferry” is the app’s name."
+            comment: "Text of a message while the app waits for a phone before it quits. “Freight Commander” is the app’s name."
         )
         let button = alert.addButton(withTitle: String(
             localized: "Quit Anyway", bundle: #bundle,

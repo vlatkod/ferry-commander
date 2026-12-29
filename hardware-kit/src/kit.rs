@@ -21,7 +21,7 @@ use crate::interrupt::Interrupt;
 use crate::pattern;
 use crate::phone::{Identity, NotOne, Reader, Which, find, manager, try_to_use};
 use crate::report::Report;
-use crate::store::{BIG, FOLDER, MOVED, OpenError, Run, Store, is_ours};
+use crate::store::{BIG, FOLDER, MOVED, OLD_FOLDER, OpenError, Run, Store, is_ours};
 use crate::tests;
 use crate::verdict::{Outcome, Sign, Verdict};
 use crate::world::{Action, Ask, Reply, Typed, World};
@@ -1011,7 +1011,7 @@ fn in_use_hint(holder: Option<&str>) -> String {
         ),
         Some(name) => format!("{} uses the phone. Quit it. {again}", printable(name)),
         None => format!(
-            "Something else uses the phone. Quit Ferry, Photos, Image Capture and Android tools. {again}"
+            "Something else uses the phone. Quit Freight Commander, Photos, Image Capture and Android tools. {again}"
         ),
     }
 }
@@ -1205,7 +1205,8 @@ async fn remove_from_phone(
 async fn unknown_folders(session: &Arc<Session>, store: &Store) -> Result<Vec<String>, Code> {
     let known: Vec<_> = store.unfinished()?.iter().map(Run::folder).collect();
     let mut names: Vec<_> = folders_like(session, |name| {
-        name.starts_with(FOLDER) && !known.iter().any(|known| known == name)
+        (name.starts_with(FOLDER) || name.starts_with(OLD_FOLDER))
+            && !known.iter().any(|known| known == name)
     })
     .await?
     .into_iter()
@@ -1246,8 +1247,8 @@ mod unit {
     fn paths_on_the_screen_do_not_name_the_person() {
         let home = std::env::home_dir().unwrap();
         assert_eq!(
-            short(&home.join("Ferry Hardware Test")),
-            "~/Ferry Hardware Test"
+            short(&home.join("Freight Commander Hardware Test")),
+            "~/Freight Commander Hardware Test"
         );
         assert_eq!(short(Path::new("/tmp/x")), "/tmp/x");
     }

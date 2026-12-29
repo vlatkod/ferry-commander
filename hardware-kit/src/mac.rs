@@ -265,7 +265,8 @@ pub fn private() -> Vec<String> {
 /// The sandboxed build, if `start.sh` has made it.
 fn sandboxed_build() -> Option<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?;
-    let app = "build/hardware-kit/Ferry Hardware Test.app/Contents/MacOS/ferry-hardware-kit";
+    let app =
+        "build/hardware-kit/Freight Commander Hardware Test.app/Contents/MacOS/ferry-hardware-kit";
     Some(root.join(app)).filter(|path| path.is_file())
 }
 
@@ -275,7 +276,7 @@ fn sandboxed_build() -> Option<PathBuf> {
 /// a sandboxed app isn't allowed to.
 pub fn is_sandboxed() -> Option<bool> {
     let says_so = std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some();
-    let probe = PathBuf::from(format!("/private/tmp/ferry-kit-{}", std::process::id()));
+    let probe = PathBuf::from(format!("/private/tmp/freight-kit-{}", std::process::id()));
     let is_free = match File::create_new(&probe) {
         Ok(_) => {
             let _ = std::fs::remove_file(&probe);

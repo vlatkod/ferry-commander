@@ -1034,7 +1034,7 @@ pub(crate) fn set_quarantine(file: &File) {
     let now = now.map_or(0, |now| now.as_secs());
     // Downloaded, and not opened yet. Then the time, and the name that macOS shows. The
     // last part would be the number of an entry in the user's list of downloads.
-    let mark = format!("0081;{now:x};Ferry Commander;");
+    let mark = format!("0081;{now:x};Freight Commander;");
     let _ = rustix::fs::fsetxattr(file, QUARANTINE, mark.as_bytes(), XattrFlags::empty());
 }
 
@@ -1493,7 +1493,7 @@ mod tests {
         assert_eq!(parts.len(), 4);
         assert_eq!(
             (parts[0], parts[2], parts[3]),
-            ("0081", "Ferry Commander", "")
+            ("0081", "Freight Commander", "")
         );
         let time = u64::from_str_radix(parts[1], 16).unwrap();
         assert!((start..=seconds()).contains(&time), "{mark}");

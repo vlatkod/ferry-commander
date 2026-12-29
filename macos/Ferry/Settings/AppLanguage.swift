@@ -10,7 +10,7 @@ import Observation
 @MainActor
 @Observable
 final class AppLanguage {
-    /// The languages that Ferry has, such as “de”.
+    /// The languages that Freight Commander has, such as “de”.
     let available: [String]
     /// `nil` for the language of macOS.
     var chosen: String? { didSet { if chosen != oldValue { save() } } }

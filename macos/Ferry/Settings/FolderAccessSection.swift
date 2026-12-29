@@ -15,7 +15,7 @@ struct FolderAccessSection: View {
                 Text(
                     "No folders chosen yet",
                     bundle: #bundle,
-                    comment: "Shown in Settings instead of the list of folders that Ferry may use."
+                    comment: "Shown in Settings instead of the list of folders that Freight Commander may use."
                 )
                 .foregroundStyle(.secondary)
             }
@@ -32,20 +32,20 @@ struct FolderAccessSection: View {
                 ChooseFolderLabel()
             }
         } header: {
-            Text("Folder access", bundle: #bundle, comment: "Heading in Settings above the folders that Ferry may use.")
+            Text("Folder access", bundle: #bundle, comment: "Heading in Settings above the folders that Freight Commander may use.")
         } footer: {
             Text(
-                "Ferry only opens the folders you choose, and the folders inside them.",
+                "Freight Commander only opens the folders you choose, and the folders inside them.",
                 bundle: #bundle,
-                comment: "Note in Settings below the folders that Ferry may use. “Ferry” is the app’s name."
+                comment: "Note in Settings below the folders that Freight Commander may use. “Freight Commander” is the app’s name."
             )
             .foregroundStyle(.secondary)
         }
         .alert(
             Text(
-                "Ferry can’t use this folder",
+                "Freight Commander can’t use this folder",
                 bundle: #bundle,
-                comment: "Title of the message after choosing a folder that can’t be used. “Ferry” is the app’s name."
+                comment: "Title of the message after choosing a folder that can’t be used. “Freight Commander” is the app’s name."
             ),
             isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } }),
             presenting: problem

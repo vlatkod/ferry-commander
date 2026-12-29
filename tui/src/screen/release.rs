@@ -165,7 +165,8 @@ fn holder(process: &Process, user: u32) -> Holder {
     {
         return Holder::Service(Service(id));
     }
-    if process.path.rsplit('/').next() == Some("ferry") {
+    // Until 1.0.0 it was called ferry, and that can still be running.
+    if matches!(process.path.rsplit('/').next(), Some("freight" | "ferry")) {
         let is_this = Pid::from_raw(process.id) == Some(getpid());
         return if is_this {
             Holder::Unknown
@@ -178,6 +179,8 @@ fn holder(process: &Process, user: u32) -> Holder {
         Some((app, program)) if !program.contains('/') && !app.contains(".app/") => {
             let name = app.rsplit('/').next().unwrap_or(app);
             Holder::App(match name {
+                "Freight Commander" => "Freight Commander for Mac".into(),
+                // Its name until 1.0.0.
                 "Ferry" => "Ferry for Mac".into(),
                 name => printable(name),
             })
@@ -313,9 +316,18 @@ mod tests {
         ] {
             assert_eq!(holder_of(other), Holder::Unknown, "{other}");
         }
+        assert_eq!(
+            holder_of("501 501 /opt/homebrew/bin/freight"),
+            Holder::Ferry
+        );
         assert_eq!(holder_of("501 501 /opt/homebrew/bin/ferry"), Holder::Ferry);
-        let app = "501 501 /Applications/Ferry.app/Contents/MacOS/Ferry";
-        assert_eq!(holder_of(app), Holder::App("Ferry for Mac".into()));
+        let old = "501 501 /Applications/Ferry.app/Contents/MacOS/Ferry";
+        assert_eq!(holder_of(old), Holder::App("Ferry for Mac".into()));
+        let app = "501 501 /Applications/Freight Commander.app/Contents/MacOS/Freight Commander";
+        assert_eq!(
+            holder_of(app),
+            Holder::App("Freight Commander for Mac".into())
+        );
         let helper = "501 501 /A/Chrome.app/Contents/Frameworks/H.app/Contents/MacOS/H";
         assert_eq!(holder_of(helper), Holder::Unknown);
         // The hub has no part for files.

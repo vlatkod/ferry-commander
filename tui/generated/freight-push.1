@@ -1,14 +1,14 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
-.TH ferry-push 1 "" Ferry Ferry
+.TH freight-push 1 "" "Freight Commander" "Freight Commander"
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH NAME
-ferry\-push \- Copy files and folders from the Mac to a phone
+freight\-push \- Copy files and folders from the Mac to a phone
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBferry push\fR [OPTIONS] <MAC FILE>... <PHONE PATH>
+\fBfreight push\fR [OPTIONS] <MAC FILE>... <PHONE PATH>
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -54,14 +54,14 @@ The folder on the phone to copy them into. It must exist
 .SH NOTES
 A phone path is the phone\*(Aqs name or ID, a colon and the full path: "Pixel 9 Pro:/Download".
 For another storage than the internal one, add its name: "b81c/SD card:/Movies".
-`ferry devices` shows the names and IDs.
+`freight devices` shows the names and IDs.
 
 Examples:
-  ferry push ~/Music/Album "Pixel 9 Pro:/Music"
+  freight push ~/Music/Album "Pixel 9 Pro:/Music"
       Copies the folder Album with everything in it to /Music/Album on the phone
-  ferry push *.jpg "4f2a:/Pictures"
+  freight push *.jpg "4f2a:/Pictures"
       Copies all these photos
-  ferry push \-\- \-draft.txt "4f2a:/Download"
+  freight push \-\- \-draft.txt "4f2a:/Download"
       After \-\-, a name can begin with \-
 
 Only copies: nothing is ever deleted or changed on the Mac. Files get their names once

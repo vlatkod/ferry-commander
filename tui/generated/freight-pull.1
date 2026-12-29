@@ -1,14 +1,14 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
-.TH ferry-pull 1 "" Ferry Ferry
+.TH freight-pull 1 "" "Freight Commander" "Freight Commander"
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH NAME
-ferry\-pull \- Copy files and folders from a phone to the Mac
+freight\-pull \- Copy files and folders from a phone to the Mac
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBferry pull\fR [OPTIONS] <PHONE PATH>... <MAC FOLDER>
+\fBfreight pull\fR [OPTIONS] <PHONE PATH>... <MAC FOLDER>
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -54,14 +54,14 @@ The folder on the Mac to copy them into. It must exist
 .SH NOTES
 A phone path is the phone\*(Aqs name or ID, a colon and the full path: "Pixel 9 Pro:/Download".
 For another storage than the internal one, add its name: "b81c/SD card:/Movies".
-`ferry devices` shows the names and IDs.
+`freight devices` shows the names and IDs.
 
 Examples:
-  ferry pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures
+  freight pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures
       Copies the folder Camera with everything in it to ~/Pictures/Camera
-  ferry pull "4f2a:/Download/a.pdf" "4f2a:/Download/b.pdf" .
+  freight pull "4f2a:/Download/a.pdf" "4f2a:/Download/b.pdf" .
       Copies two files to the current folder
-  ferry pull \-\-dry\-run "4f2a:/DCIM" ~/Pictures
+  freight pull \-\-dry\-run "4f2a:/DCIM" ~/Pictures
       Only says what would happen
 
 Only copies: nothing is ever deleted or changed on the phone. Files get their names once

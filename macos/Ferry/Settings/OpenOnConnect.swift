@@ -6,7 +6,7 @@ import Foundation
 import Observation
 import ServiceManagement
 
-/// Whether macOS starts Ferry when the user logs in.
+/// Whether macOS starts Freight Commander when the user logs in.
 @MainActor
 protocol LoginItem {
     var status: SMAppService.Status { get }
@@ -23,7 +23,7 @@ struct MacLoginItem: LoginItem {
 }
 
 /// Opens the window when a phone is connected (ACC-4). Something has to run for that, so
-/// macOS starts Ferry at login, and then it is only in the menu bar.
+/// macOS starts Freight Commander at login, and then it is only in the menu bar.
 @MainActor
 @Observable
 final class OpenOnConnect {
@@ -38,16 +38,19 @@ final class OpenOnConnect {
     /// `nil` until macOS has listed the devices for the first time.
     @ObservationIgnored private var known: Set<DeviceId>?
     private static let key = "opensOnConnect"
+    /// The name of the app when macOS was last asked. Nothing is stored for 1.0.0.
+    private static let nameKey = "opensOnConnectAppName"
+    private static let name = "Freight Commander"
 
     /// Speaks a text to people who use VoiceOver.
     @ObservationIgnored private let announce: @MainActor (String) -> Void
 
     static var allowText: String {
-        String(localized: "Allow Ferry under Login Items in System Settings.", bundle: #bundle, comment: "Below a setting that macOS has to allow. “Login Items” is a page there: use Apple’s wording.")
+        String(localized: "Allow Freight Commander under Login Items in System Settings.", bundle: #bundle, comment: "Below a setting that macOS has to allow. “Login Items” is a page there: use Apple’s wording.")
     }
 
     static var failedText: String {
-        String(localized: "macOS didn’t accept this change. Try again.", bundle: #bundle, comment: "Below the setting “Open Ferry when an Android device is connected”.")
+        String(localized: "macOS didn’t accept this change. Try again.", bundle: #bundle, comment: "Below the setting “Open Freight Commander when an Android device is connected”.")
     }
 
     init(defaults: UserDefaults, item: any LoginItem, announce: @escaping @MainActor (String) -> Void = { _ in }) {
@@ -55,13 +58,23 @@ final class OpenOnConnect {
         self.defaults = defaults
         self.item = item
         isOn = defaults.bool(forKey: Self.key)
+        followNewName()
         refresh()
+    }
+
+    /// Until 1.0.0 the app was called Ferry.app. macOS may not know it as a login item under its
+    /// new name, and that looks as if the user had removed it. So this asks once more, but only
+    /// once: after that, what the user does in the System Settings counts.
+    private func followNewName() {
+        guard defaults.string(forKey: Self.nameKey) != Self.name else { return }
+        defaults.set(Self.name, forKey: Self.nameKey)
+        if isOn, item.status == .notRegistered || item.status == .notFound { try? item.register() }
     }
 
     /// The user can also change it in the System Settings.
     func refresh() {
         needsApproval = isOn && item.status == .requiresApproval
-        // The user has removed it there. Nothing would start Ferry.
+        // The user has removed it there. Nothing would start Freight Commander.
         if isOn, !needsApproval, item.status != .enabled { save(false) }
     }
 

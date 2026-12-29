@@ -44,8 +44,8 @@ enum ChangeWording {
 
     static var listChanged: String {
         String(
-            localized: "The list of files changed while Ferry was asking. Look at it again, then repeat this.", bundle: #bundle,
-            comment: "Text of a message such as “Nothing was deleted”. “Ferry” is the app’s name."
+            localized: "The list of files changed while Freight Commander was asking. Look at it again, then repeat this.", bundle: #bundle,
+            comment: "Text of a message such as “Nothing was deleted”. “Freight Commander” is the app’s name."
         )
     }
 
@@ -139,7 +139,7 @@ enum ChangeWording {
         case let error as DeviceError: text(error)
         case let problem as FolderProblem: problem.explanation
         case is SourceGone:
-            String(localized: "The phone or its card isn’t there like before, so Ferry stopped.", bundle: #bundle, comment: "Why some files on a phone weren’t deleted. “Ferry” is the app’s name.")
+            String(localized: "The phone or its card isn’t there like before, so Freight Commander stopped.", bundle: #bundle, comment: "Why some files on a phone weren’t deleted. “Freight Commander” is the app’s name.")
         case FolderPathError.invalidName: text(NameError.Reserved, name: name)
         case is FolderPathError: FolderProblem.notReadable.explanation
         case is CancellationError: text(DeviceError.Disconnected)
@@ -183,7 +183,7 @@ enum ChangeWording {
         case .PartlyDeleted:
             String(localized: "The phone stopped with an error. Some of what was in the folder may be gone.", bundle: #bundle, comment: "Why a folder on a phone wasn’t deleted completely.")
         case .Unknown:
-            String(localized: "The phone didn’t answer, so Ferry doesn’t know whether this worked. Look at the folder before you try again.", bundle: #bundle, comment: "Why something on a phone may not have been changed. “Ferry” is the app’s name.")
+            String(localized: "The phone didn’t answer, so Freight Commander doesn’t know whether this worked. Look at the folder before you try again.", bundle: #bundle, comment: "Why something on a phone may not have been changed. “Freight Commander” is the app’s name.")
         }
     }
 
@@ -200,9 +200,9 @@ enum ChangeWording {
         case .NotAFolder:
             String(localized: "There is a file in place of the folder now.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed.")
         case .DuplicateName:
-            String(localized: "Several items here have the same name, so Ferry can’t tell which one you mean. Rename one of them on the phone first.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed. “Ferry” is the app’s name.")
+            String(localized: "Several items here have the same name, so Freight Commander can’t tell which one you mean. Rename one of them on the phone first.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed. “Freight Commander” is the app’s name.")
         case .InvalidPath:
-            String(localized: "The phone uses a name here that Ferry can’t work with.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed. “Ferry” is the app’s name.")
+            String(localized: "The phone uses a name here that Freight Commander can’t work with.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed. “Freight Commander” is the app’s name.")
         case .AccessDenied:
             TransferWording().text(.accessDenied)
         case .Changed:
@@ -225,7 +225,7 @@ enum ChangeWording {
         case .full:
             TransferWording().text(.full)
         case .noTrash:
-            String(localized: "This drive has no Trash, and Ferry never deletes files on your Mac for good. Use the Finder instead.", bundle: #bundle, comment: "Why a file on an external or network drive wasn’t deleted. “Ferry” is the app’s name.")
+            String(localized: "This drive has no Trash, and Freight Commander never deletes files on your Mac for good. Use the Finder instead.", bundle: #bundle, comment: "Why a file on an external or network drive wasn’t deleted. “Freight Commander” is the app’s name.")
         case .other(let text):
             String(localized: "The Mac reported a problem: \(SafeText.quoted(text))", bundle: #bundle, comment: "Why something wasn’t copied. The variable is a technical text.")
         }

@@ -4,7 +4,7 @@
 
 import Foundation
 
-/// A folder the user chose in the standard macOS dialog (ACC-1). Ferry uses
+/// A folder the user chose in the standard macOS dialog (ACC-1). Freight Commander uses
 /// these folders, what is inside them, and nothing else on the Mac.
 struct ChosenFolder: Identifiable, Equatable, Sendable {
     var record: FolderRecord
@@ -25,7 +25,7 @@ enum FolderStatus: Equatable, Sendable {
     case unavailable(FolderProblem)
 }
 
-/// Why a folder can't be used. Ferry then asks for a folder again and never
+/// Why a folder can't be used. Freight Commander then asks for a folder again and never
 /// saves somewhere else by itself (ACC-3).
 enum FolderProblem: Error, Equatable, Sendable {
     /// The user never chose this folder, or removed it from the list.
@@ -58,7 +58,7 @@ enum FolderProblem: Error, Equatable, Sendable {
     }
 }
 
-/// What Ferry remembers about a chosen folder between launches.
+/// What Freight Commander remembers about a chosen folder between launches.
 ///
 /// The bookmark alone is not enough. macOS falls back to the path when it can't
 /// find the original folder, so a bookmark can quietly lead to a different folder,

@@ -16,7 +16,7 @@ enum NoticeWording {
             let what = count == 1
                 ? String(localized: "“\(SafeText.quoted(item.name))” isn’t copied completely.", bundle: #bundle, comment: "Text of a notification “Transfer interrupted”. The variable is the name of a file or folder.")
                 : String(localized: "\(count) items aren’t copied yet.", bundle: #bundle, comment: "Text of a notification “Transfer interrupted”.")
-            let next = String(localized: "This continues as soon as Ferry can use \(SafeText.quoted(device)) again.", bundle: #bundle, comment: "Text of a notification “Transfer interrupted”. The variable is the name of a phone that was unplugged, or is used by another app. “Ferry” is the app’s name.")
+            let next = String(localized: "This continues as soon as Freight Commander can use \(SafeText.quoted(device)) again.", bundle: #bundle, comment: "Text of a notification “Transfer interrupted”. The variable is the name of a phone that was unplugged, or is used by another app. “Freight Commander” is the app’s name.")
             return Notice(
                 id: item.group, kind: .interrupted,
                 title: String(localized: "Transfer interrupted", bundle: #bundle, comment: "Title of a notification: a phone was unplugged."),

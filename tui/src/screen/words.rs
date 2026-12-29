@@ -42,13 +42,13 @@ pub const ENDING: &str =
     "Ending, as soon as the phone has finished its request. Press q to leave at once.";
 pub const LEFT_AT_ONCE: &str =
     "Left at once. An unfinished copy may stay behind, with a name that starts with “.ferry-”.";
-pub const BROKEN: &str = "ferry has ended because of a mistake in the program. Finished copies are complete. Transfers are saved.";
+pub const BROKEN: &str = "freight has ended because of a mistake in the program. Finished copies are complete. Transfers are saved.";
 pub const NOT_SAVED: &str =
     "The transfers can't be saved right now. Free up some space on this Mac.";
 pub const QUEUE_IN_USE: &str =
-    "Another ferry window is open and does the copying. Use that one, or quit it.";
+    "Another freight window is open and does the copying. Use that one, or quit it.";
 pub const QUEUE_NEWER: &str =
-    "A newer version of ferry has saved the transfers. Update ferry to copy files.";
+    "A newer version of freight has saved the transfers. Update it to copy files.";
 pub const NO_HOME: &str = "Your home folder can't be found, so transfers can't be saved.";
 pub const NOT_ADDED: &str = "The transfer couldn't be saved, so nothing is copied.";
 pub const NO_ACCESS: &str = "macOS doesn't let this terminal read the folder. Allow it in System Settings, under Privacy & Security > Files & Folders, then press Ctrl-L.";
@@ -69,7 +69,7 @@ pub const PLACES_END: &str = "[Enter] open   [Esc] close";
 pub const CLOSE: &str = "Press any key to close.";
 pub const FILTER_END: &str = "Enter keeps it, Esc shows all names";
 pub const IDLE: &str = "Nothing is being copied.";
-pub const NEEDS_WATCH: &str = "ferry can't look for phones, because macOS doesn't start a thread for it. Close some apps and try again.";
+pub const NEEDS_WATCH: &str = "freight can't look for phones, because macOS doesn't start a thread for it. Close some apps and try again.";
 
 pub const HELP_TITLE: &str = "Keys";
 pub const HELP: [(&str, &str); 18] = [
@@ -93,7 +93,7 @@ pub const HELP: [(&str, &str); 18] = [
     ("q or F10", "quit"),
 ];
 pub const HELP_END: [&str; 2] = [
-    "For scripts and VoiceOver, use the commands: ferry --help",
+    "For scripts and VoiceOver, use the commands: freight --help",
     CLOSE,
 ];
 
@@ -125,7 +125,7 @@ fn items(count: usize) -> String {
 
 pub fn no_screen(detail: &str) -> String {
     format!(
-        "ferry can't use this terminal as a screen ({detail}). The commands still work: ferry --help"
+        "freight can't use this terminal as a screen ({detail}). The commands still work: freight --help"
     )
 }
 
@@ -151,7 +151,7 @@ pub fn damaged(kept: &Path) -> String {
 pub fn too_small(width: u16, height: u16) -> [String; 3] {
     [
         "This window is too small.".into(),
-        format!("ferry needs 80 x 24, and it has {width} x {height}."),
+        format!("freight needs 80 x 24, and it has {width} x {height}."),
         "Make it larger, or press q to quit. Transfers go on.".into(),
     ]
 }
@@ -243,7 +243,7 @@ pub fn no_phone(has_usb_problem: bool) -> Vec<String> {
     if has_usb_problem {
         return vec![
             "macOS can't list USB devices right now".into(),
-            "ferry keeps trying.".into(),
+            "freight keeps trying.".into(),
             "[d] choose another place".into(),
         ];
     }
@@ -284,13 +284,13 @@ fn in_use(name: &str, usage: Option<&Use>) -> Vec<String> {
             again,
         ],
         Holder::Ferry => vec![
-            format!("ferry is using {name} in another window"),
+            format!("freight is using {name} in another window"),
             "Only one of them can use a phone at a time. Wait, or quit the other one.".into(),
             again,
         ],
         Holder::Unknown => vec![
             format!("{name} is in use by another app"),
-            "Quit Ferry for Mac, Photos and Image Capture. If you use adb, run: adb kill-server"
+            "Quit Freight Commander for Mac, Photos and Image Capture. If you use adb, run: adb kill-server"
                 .into(),
             again,
         ],
@@ -411,7 +411,7 @@ pub fn reason(error: &TransferError) -> String {
         TransferError::Disk { detail } => {
             format!("there was a problem on the Mac ({}).", printable(detail))
         }
-        TransferError::Internal => "there is a mistake in ferry.".into(),
+        TransferError::Internal => "there is a mistake in freight.".into(),
     }
 }
 
@@ -497,11 +497,11 @@ pub fn unreadable(count: usize) -> String {
 pub fn quit(count: usize, is_changing: bool) -> [String; 3] {
     let mut text = Vec::new();
     if is_changing {
-        text.push("Files are still being changed. ferry stops after the next one.".into());
+        text.push("Files are still being changed. freight stops after the next one.".into());
     }
     if count > 0 {
         text.push(format!(
-            "{} unfinished. ferry saves the list and offers it next time.",
+            "{} unfinished. freight saves the list and offers it next time.",
             plural(count, "transfer is", "transfers are")
         ));
     } else if !is_changing {
@@ -578,7 +578,7 @@ pub fn mac_problem(error: &MacError) -> String {
         MacError::NoPermission => "macOS doesn't allow it.".into(),
         MacError::Full => "There is no space left.".into(),
         MacError::NoTrash => {
-            "Its drive has no Trash, and ferry never deletes files on the Mac for good.".into()
+            "Its drive has no Trash, and freight never deletes files on the Mac for good.".into()
         }
         MacError::Other(detail) => format!("macOS reported a problem ({}).", printable(detail)),
     }
@@ -694,7 +694,7 @@ pub fn question(job: &Job, others: Option<(usize, bool)>, to: &str) -> Vec<Strin
     }
     if is_uncertain {
         lines.push(
-            "It may be a copy that ferry has made before, and its drive isn't connected. So it isn't replaced."
+            "It may be a copy that freight has made before, and its drive isn't connected. So it isn't replaced."
                 .into(),
         );
     }
@@ -794,7 +794,7 @@ fn kept_reason(reason: KeptReason) -> &'static str {
         KeptReason::CopyMissing => "its copy isn't where it was put any more.",
         KeptReason::NotAllowed => "it can't be deleted there.",
         KeptReason::NotEmpty => "something is left in the folder.",
-        KeptReason::Interrupted => "the transfer was interrupted, so ferry left it alone.",
+        KeptReason::Interrupted => "the transfer was interrupted, so freight left it alone.",
         KeptReason::NotSaved => "the list of transfers couldn't be saved.",
         KeptReason::Problem => "there was a problem before it was deleted.",
         KeptReason::Unknown => "the phone didn't answer, so it may be gone.",

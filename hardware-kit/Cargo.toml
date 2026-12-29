@@ -5,7 +5,7 @@
 # For development only. It is never released and no app contains it.
 [package]
 name = "ferry-hardware-kit"
-description = "Runs the hardware tests of Ferry on a real phone and writes a report"
+description = "Runs the hardware tests of Freight Commander on a real phone and writes a report"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

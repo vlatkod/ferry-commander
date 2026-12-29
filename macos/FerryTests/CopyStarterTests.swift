@@ -151,7 +151,7 @@ final class CopyStarterTests {
 
     // MARK: To the phone
 
-    @Test("Dropped files are copied and never moved, once Ferry may use their folder")
+    @Test("Dropped files are copied and never moved, once Freight Commander may use their folder")
     func toPhone() async throws {
         try await open()
         let urls = ["\(photos)/x.jpg", "\(photos)/Album"].map { URL(filePath: $0) }

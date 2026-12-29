@@ -27,27 +27,27 @@ fn files() -> BTreeMap<String, Vec<u8>> {
     let mut files = BTreeMap::new();
     let written = |shell| {
         let mut text = Vec::new();
-        generate(shell, &mut Cli::command(), "ferry", &mut text);
+        generate(shell, &mut Cli::command(), "freight", &mut text);
         String::from_utf8(text).unwrap()
     };
     let zsh = one_rule_for_paths(&written(Shell::Zsh));
     let fish = written(Shell::Fish) + FISH_PATHS;
-    files.insert("_ferry".to_owned(), zsh.into_bytes());
-    files.insert("ferry.fish".to_owned(), fish.into_bytes());
-    files.insert("ferry.bash".to_owned(), bash().into_bytes());
+    files.insert("_freight".to_owned(), zsh.into_bytes());
+    files.insert("freight.fish".to_owned(), fish.into_bytes());
+    files.insert("freight.bash".to_owned(), bash().into_bytes());
     let mut command = Cli::command().disable_help_subcommand(true);
     command.build();
-    files.insert("ferry.1".to_owned(), page(&command).unwrap());
+    files.insert("freight.1".to_owned(), page(&command).unwrap());
     for command in command.get_subcommands() {
-        let name = format!("ferry-{}.1", command.get_name());
+        let name = format!("freight-{}.1", command.get_name());
         files.insert(name, page(command).unwrap());
     }
     files
 }
 
 /// fish offers files wherever a command doesn't say otherwise.
-const FISH_PATHS: &str = r#"complete -c ferry -n "__fish_ferry_using_subcommand devices ls import" -f
-complete -c ferry -n "__fish_ferry_using_subcommand pull" -f -a "(__fish_complete_directories)"
+const FISH_PATHS: &str = r#"complete -c freight -n "__fish_freight_using_subcommand devices ls import" -f
+complete -c freight -n "__fish_freight_using_subcommand pull" -f -a "(__fish_complete_directories)"
 "#;
 
 /// clap's own completions don't suit the old bash of macOS: they type a "-" where a path is
@@ -92,8 +92,8 @@ fn bash() -> String {
 }
 
 /// Without an answer, bash completes files.
-const BASH: &str = r#"# Completions of ferry for bash 3.2 and later.
-_ferry() {
+const BASH: &str = r#"# Completions of freight for bash 3.2 and later.
+_freight() {
   local cur="${COMP_WORDS[COMP_CWORD]}" before="" words="" kind=words place line
   COMPREPLY=()
   if ((COMP_CWORD == 1)); then
@@ -131,7 +131,7 @@ _ferry() {
     COMPREPLY=($(compgen -W "$words" -- "$cur"))
   fi
 }
-complete -o default -o filenames -F _ferry ferry
+complete -o default -o filenames -F _freight freight
 "#;
 
 /// After "any number of sources", clap writes a rule for the target. zsh uses that one for the
@@ -160,8 +160,8 @@ fn page(command: &Command) -> io::Result<Vec<u8>> {
     let usage = command.clone().render_usage().to_string();
     let usage = usage.trim_start_matches("Usage: ").to_owned();
     let man = Man::new(command.clone().override_usage(usage))
-        .source("Ferry")
-        .manual("Ferry");
+        .source("Freight Commander")
+        .manual("Freight Commander");
     let mut page = Vec::new();
     man.render_title(&mut page)?;
     man.render_name_section(&mut page)?;
@@ -178,13 +178,17 @@ fn page(command: &Command) -> io::Result<Vec<u8>> {
     let page = String::from_utf8(page).unwrap();
     let page = page.replace(".SH EXTRA\n", ".SH NOTES\n");
     // Without quotes, what follows the empty date would be taken for it.
-    let title = " 1  Ferry Ferry\n";
+    let title = " 1  \"Freight Commander\" \"Freight Commander\"\n";
     assert!(
         page.contains(title),
         "clap_mangen writes titles differently now"
     );
     Ok(page
-        .replacen(title, " 1 \"\" Ferry Ferry\n", 1)
+        .replacen(
+            title,
+            " 1 \"\" \"Freight Commander\" \"Freight Commander\"\n",
+            1,
+        )
         .into_bytes())
 }
 

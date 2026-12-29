@@ -6,10 +6,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum AboutText {
-    static let source = URL(string: "https://github.com/vlatkod/ferry-commander")!
+    static let source = URL(string: "https://github.com/vlatkod/freight-commander")!
 
     static var title: String {
-        String(localized: "About Ferry", bundle: #bundle, comment: "Menu command and title of the window with the version and the licences. “Ferry” is the app’s name.")
+        String(localized: "About Freight Commander", bundle: #bundle, comment: "Menu command and title of the window with the version and the licences. “Freight Commander” is the app’s name.")
     }
 
     static var diagnostics: String {
@@ -32,7 +32,7 @@ struct AboutView: View {
                 .resizable()
                 .frame(width: 72, height: 72)
                 .accessibilityHidden(true)
-            Text(verbatim: "Ferry")
+            Text(verbatim: "Freight Commander")
                 .font(.title.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             Text("Version \(app.version) (\(app.build))", bundle: #bundle, comment: "In the About window. The variables are the version and the build number.")
@@ -48,10 +48,10 @@ struct AboutView: View {
                 Text("Source Code on GitHub", bundle: #bundle, comment: "Link in the About window. “GitHub” is a name.")
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Licenses", bundle: #bundle, comment: "Heading in the About window above the licences of the software that Ferry contains.")
+                Text("Licenses", bundle: #bundle, comment: "Heading in the About window above the licences of the software that Freight Commander contains.")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                PlainText(text: AboutText.licenses ?? "https://github.com/vlatkod/ferry-commander")
+                PlainText(text: AboutText.licenses ?? "https://github.com/vlatkod/freight-commander")
             }
         }
         .padding(20)
@@ -69,8 +69,8 @@ struct DiagnosticsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(
-                "This report helps to find problems. It has no names of files and no serial numbers. Ferry never sends it: you decide who gets it.",
-                bundle: #bundle, comment: "Above a report about the app and the connected phones. “Ferry” is the app’s name."
+                "This report helps to find problems. It has no names of files and no serial numbers. Freight Commander never sends it: you decide who gets it.",
+                bundle: #bundle, comment: "Above a report about the app and the connected phones. “Freight Commander” is the app’s name."
             )
             .fixedSize(horizontal: false, vertical: true)
             TextField(text: $androidVersion) {
@@ -99,7 +99,7 @@ struct DiagnosticsView: View {
     private func save() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
-        panel.nameFieldStringValue = "Ferry Diagnostics.txt"
+        panel.nameFieldStringValue = "Freight Commander Diagnostics.txt"
         panel.begin { [text] response in
             guard response == .OK, let url = panel.url else { return }
             do { try Data(text.utf8).write(to: url, options: .atomic) } catch { NSAlert(error: error).runModal() }

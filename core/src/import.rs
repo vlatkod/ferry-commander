@@ -6,7 +6,7 @@
 //!
 //! - `history` holds the file that remembers them, which several apps can use at once.
 //! - `find` looks for what isn't in it.
-//! - `copy` copies that for the `ferry` command. The [`Queue`](crate::Queue) does it for
+//! - `copy` copies that for the `freight` command. The [`Queue`](crate::Queue) does it for
 //!   the apps that stay open.
 //!
 //! The rule: a photo is remembered only once its copy is complete and checked. Whatever

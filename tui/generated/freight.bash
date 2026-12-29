@@ -1,5 +1,5 @@
-# Completions of ferry for bash 3.2 and later.
-_ferry() {
+# Completions of freight for bash 3.2 and later.
+_freight() {
   local cur="${COMP_WORDS[COMP_CWORD]}" before="" words="" kind=words place line
   COMPREPLY=()
   if ((COMP_CWORD == 1)); then
@@ -44,4 +44,4 @@ _ferry() {
     COMPREPLY=($(compgen -W "$words" -- "$cur"))
   fi
 }
-complete -o default -o filenames -F _ferry ferry
+complete -o default -o filenames -F _freight freight

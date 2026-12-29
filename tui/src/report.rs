@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What `ferry pull` and `ferry push` say about each file.
+//! What `freight pull` and `freight push` say about each file.
 
 use ferry_core::SpaceNeeded;
 use serde::Serialize;

@@ -5,7 +5,7 @@
    terminal: set to true once the Homebrew command for the terminal app works
    download: set to true once GitHub has a release that isn’t a pre-release */
 window.FERRY_SITE = {
-  repo: "https://github.com/vlatkod/ferry-commander",
+  repo: "https://github.com/vlatkod/freight-commander",
   appStore: "",
   homebrew: true,
   terminal: true,
