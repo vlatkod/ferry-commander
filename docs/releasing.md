@@ -121,7 +121,8 @@ versions keep working.
    phone.
 7. The workflow signs, notarises, publishes, updates the tap and starts the website. Apple
    usually needs a few minutes for each of the three files, but it can take longer.
-8. **Look at the result:** install both with Homebrew. In App Store Connect, wait until the
+8. **Look at the result:** install both with one Homebrew command,
+   `brew install vlatkod/tap/ferry vlatkod/tap/ferry-cli`. In App Store Connect, wait until the
    build is processed and submit it for review.
 9. **Keep the crash symbols.** Without them, crash reports of this version can't be read, and
    they can't be made again. App Store Connect doesn't get them, and GitHub deletes them after
