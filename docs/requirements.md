@@ -419,6 +419,10 @@ A release runs the checks, waits for approval, and then:
 | Homebrew cask | A signed and notarised download, from the project's own tap | `brew install --cask vlatkod/tap/ferry` |
 | Homebrew formula | The terminal app, `ferry-cli`, a signed and notarised build from the GitHub Release | `brew install vlatkod/tap/ferry-cli` |
 
+`brew install vlatkod/tap/ferry vlatkod/tap/ferry-cli` installs both. The cask doesn't depend
+on the formula: Homebrew only trusts what is named in the command, so installing the cask alone
+would fail.
+
 The release workflow keeps the tap, `vlatkod/homebrew-tap`, up to date. None
 of these is available yet.
 
