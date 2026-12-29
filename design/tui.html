@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ferry — terminal UI prototype</title>
+<title>Freight Commander — terminal UI prototype</title>
 <style>
 /* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
    Put this @layer first; product CSS outside the layer wins ordinary layout rules.
@@ -228,8 +228,8 @@ body{ margin: 0; background: var(--desk); font-family: var(--ui); color: var(--f
     </div>
   </div>
   <div class="term-win" id="win">
-    <div class="term-bar" aria-hidden="true"><span class="l"></span><span class="l"></span><span class="l"></span><span class="term-title" id="tTitle">ferry — zsh — 132×38</span></div>
-    <div class="term" id="term" tabindex="0" role="application" aria-roledescription="terminal" aria-label="Ferry terminal interface. Press question mark for keyboard help.">
+    <div class="term-bar" aria-hidden="true"><span class="l"></span><span class="l"></span><span class="l"></span><span class="term-title" id="tTitle">freight — zsh — 132×38</span></div>
+    <div class="term" id="term" tabindex="0" role="application" aria-roledescription="terminal" aria-label="Freight Commander terminal interface. Press question mark for keyboard help.">
       <div class="t-top" id="tTop"></div>
       <div class="t-panes">
         <section class="t-pane" id="pane-0" data-pane="0" aria-label="Left pane"></section>
@@ -243,37 +243,37 @@ body{ margin: 0; background: var(--desk); font-family: var(--ui); color: var(--f
     </div>
     <div class="cli" id="cli" tabindex="0" role="region" aria-label="Script commands, example output" hidden>
 <h2># Which phones are ready? The ID tells two phones of the same model apart.</h2>
-<pre>$ <b>ferry devices</b>
+<pre>$ <b>freight devices</b>
 ID     DEVICE             STATUS   STORAGE            FREE
 4f2a   Pixel 9 Pro        ready    Internal storage   143G
 b81c   Galaxy Tab S10 FE  ready    Internal storage   89G
 b81c   Galaxy Tab S10 FE  ready    SD card            242G</pre>
 <h2># List a folder. Use the device name or its ID.</h2>
-<pre>$ <b>ferry ls "Pixel 9 Pro:/Download"</b>
+<pre>$ <b>freight ls "Pixel 9 Pro:/Download"</b>
 Dec 19 08:20   156K  Train tickets Vienna–Munich.pdf
 Dec 16 22:11   812M  photos-export.zip
 Dec 01 10:02   228K  Invoice_2026-11.pdf
 
-$ <b>ferry ls "b81c/SD card:/Movies"</b>
+$ <b>freight ls "b81c/SD card:/Movies"</b>
 Aug 12 12:00   2.4G  Holiday 2026.mp4</pre>
 <h2># Copy to the Mac. A file that already exists is skipped unless you say otherwise.</h2>
-<pre>$ <b>ferry pull "Pixel 9 Pro:/Download" ~/Downloads</b>
+<pre>$ <b>freight pull "Pixel 9 Pro:/Download" ~/Downloads</b>
 <span class="o">✓</span> Download/Train tickets Vienna–Munich.pdf  156K
 <span class="o">✓</span> Download/photos-export.zip                812M
 <span class="d">-</span> Download/Invoice_2026-11.pdf              skipped, already exists
 2 copied, 1 skipped, 0 failed
 
-$ <b>ferry pull "Pixel 9 Pro:/Download" ~/Downloads --on-conflict keep-both</b></pre>
+$ <b>freight pull "Pixel 9 Pro:/Download" ~/Downloads --on-conflict keep-both</b></pre>
 <h2># Copy to the phone.</h2>
-<pre>$ <b>ferry push ~/Music/*.mp3 "Pixel 9 Pro:/Music"</b>
+<pre>$ <b>freight push ~/Music/*.mp3 "Pixel 9 Pro:/Music"</b>
 <span class="o">✓</span> Kerala.mp3  9.4M
 <span class="o">✓</span> Says.mp3    19M
 2 copied, 0 skipped, 0 failed</pre>
 <h2># Import new photos and videos. Try it first with --dry-run.</h2>
-<pre>$ <b>ferry import --to ~/Pictures/Ferry --by-day --dry-run</b>
+<pre>$ <b>freight import --to ~/Pictures/Imports --by-day --dry-run</b>
 18 new items (1.1G) on Pixel 9 Pro. Nothing was copied.
 
-$ <b>ferry import --to ~/Pictures/Ferry --by-day --json</b>
+$ <b>freight import --to ~/Pictures/Imports --by-day --json</b>
 {"event":"start","device":"4f2a","files":18,"bytes":1104000000}
 {"event":"file","name":"PXL_20261220_101500.jpg","status":"copied","bytes":3120000}
 {"event":"file","name":"PXL_20261219_174210.mp4","status":"failed","error":"device_io"}
@@ -281,18 +281,18 @@ $ <b>ferry import --to ~/Pictures/Ferry --by-day --json</b>
 $ <b>echo $?</b>
 1</pre>
 <h2># When something is wrong, the reason and the next step go to the error output.</h2>
-<pre>$ <b>ferry ls "Pixel 9 Pro:/"</b>
+<pre>$ <b>freight ls "Pixel 9 Pro:/"</b>
 <span class="e">error:</span> Pixel 9 Pro is locked. Unlock it and try again, or add --wait.
 $ <b>echo $?</b>
 4
 
-$ <b>ferry devices</b>
+$ <b>freight devices</b>
 <span class="e">error:</span> no phone found. Connect the cable, unlock the phone and choose File transfer.
 $ <b>echo $?</b>
 3
 
-$ <b>ferry pull "Pixel 9 Pro:/DCIM" ~/Pictures</b>
-<span class="e">error:</span> Pixel 9 Pro is in use by Ferry for Mac. Quit the app or eject the phone there.
+$ <b>freight pull "Pixel 9 Pro:/DCIM" ~/Pictures</b>
+<span class="e">error:</span> Pixel 9 Pro is in use by Freight Commander for Mac. Quit the app or eject the phone there.
 $ <b>echo $?</b>
 5</pre>
 <h2># Exit codes</h2>
@@ -332,9 +332,9 @@ const ROOTS = {
   mac: { label: "~", dev: null, node: D("~", [
     D("Desktop", [F("Q1 roadmap.pdf", 1.2e6, day(2))], day(2)),
     D("Documents", [D("Projects", [], day(10)), F("Notes.txt", 4e3, day(1))], day(1)),
-    D("Downloads", [F("Invoice_2026-11.pdf", 228e3, day(19, 10, 4)), F("ferry-0.1-prototype.dmg", 9.8e6, day(0, 9))], day(0)),
+    D("Downloads", [F("Invoice_2026-11.pdf", 228e3, day(19, 10, 4)), F("freight-0.1-prototype.dmg", 9.8e6, day(0, 9))], day(0)),
     D("Music", [], day(100)),
-    D("Pictures", [D("Ferry Imports", [], day(6)), D("Wallpapers", [F("Coast at dusk.png", 8.2e6, day(70))], day(70))], day(6))
+    D("Pictures", [D("Freight Commander", [], day(6)), D("Wallpapers", [F("Coast at dusk.png", 8.2e6, day(70))], day(70))], day(6))
   ], day(0)) },
   pixel: { label: "Pixel 9 Pro:", dev: "Pixel 9 Pro", cap: 256e9, base: 112e9, node: D("Internal storage", [
     D("Android", [D("media", [], day(1))], day(1)),
@@ -391,7 +391,7 @@ function guard(...roots) {
   for (const r of roots) {
     const c = condOf(r), n = NAMES[devOf(r)];
     if (c === "ok") continue;
-    msg({ locked: `${n} is locked: unlock it to continue`, gone: `${n} is not connected`, held: `macOS is using ${n}: press x in its pane to release it`, busy: `${n} is in use by Ferry for Mac` }[c], "err");
+    msg({ locked: `${n} is locked: unlock it to continue`, gone: `${n} is not connected`, held: `macOS is using ${n}: press x in its pane to release it`, busy: `${n} is in use by Freight Commander for Mac` }[c], "err");
     return false;
   }
   return true;
@@ -410,7 +410,7 @@ function entries(p) {
 function renderTop() {
   const none = Object.values(st.cond).every(c => c === "gone");
   const devs = none ? `<span class="t-dev off"><i>○</i> no phone connected</span>` : Object.keys(NAMES).map(d => { const c = st.cond[d]; return `<span class="t-dev${c === "ok" ? "" : " off"}"><i>${c === "ok" ? "●" : "○"}</i> ${NAMES[d]} ${c === "ok" ? "<small>USB</small>" : WORD[c]}</span>`; }).join("");
-  $("#tTop").innerHTML = `<span class="t-brand">ferry 1.0</span>${devs}<span class="t-help"><b>?</b> help</span>`;
+  $("#tTop").innerHTML = `<span class="t-brand">freight 1.0</span>${devs}<span class="t-help"><b>?</b> help</span>`;
 }
 function stateHtml(root) {
   const n = NAMES[devOf(root)], c = condOf(root);
@@ -420,7 +420,7 @@ function stateHtml(root) {
     locked: `<p class="hd">Unlock ${n} to continue</p><p>The phone is connected but locked.</p>${keep}`,
     gone: `<p class="hd">${n} is not connected</p><ol><li>Connect the phone with a USB cable.</li><li>Unlock it.</li><li>Choose “File transfer” in its USB notification.</li></ol>${keep}<p>This pane opens by itself when the phone is ready.</p>`,
     held: `<p class="hd">macOS is using ${n}</p><p>Held by ptpcamerad, the service behind Photos and Image Capture.</p><p><kbd>x</kbd> release the phone and connect</p><p>If that doesn’t help, quit Photos and Image Capture, then reconnect the cable.</p>${keep}`,
-    busy: `<p class="hd">Ferry for Mac is using ${n}</p><p>Only one app can use a phone at a time. Quit the Mac app, or eject the phone there.</p><p><kbd>Enter</kbd> try again</p>${keep}`
+    busy: `<p class="hd">Freight Commander for Mac is using ${n}</p><p>Only one app can use a phone at a time. Quit the Mac app, or eject the phone there.</p><p><kbd>Enter</kbd> try again</p>${keep}`
   }[c] + `<p><kbd>d</kbd> choose another location</p></div>`;
 }
 function renderPane(i) {
@@ -635,7 +635,7 @@ function retryPhone() {
 }
 
 /* ---------------- import ---------------- */
-const imp = { root: "pixel", dest: ["Pictures", "Ferry Imports"], byDay: false, del: false };
+const imp = { root: "pixel", dest: ["Pictures", "Freight Commander"], byDay: false, del: false };
 function newMedia(root) {
   const cam = getNode(root, ["DCIM", "Camera"]);
   return cam.children.filter(n => n.type === "file" && n.mtime > LAST_IMPORT && !st.imported.has(root + "/" + n.name) && !st.jobs.some(j => live(j) && j.node === n));
@@ -703,7 +703,7 @@ function openOverlay(kind, html, onKey) {
 }
 function closeOverlay() { st.overlay = null; $("#tOverlay").hidden = true; $("#term").focus(); }
 function showHelp() {
-  openOverlay("help", `<h2 id="tDlgTitle">ferry: keyboard help</h2>
+  openOverlay("help", `<h2 id="tDlgTitle">freight: keyboard help</h2>
   <dl class="t-help-grid">
     <dt>Navigate</dt><dd><kbd>↑ ↓</kbd> move · <kbd>PgUp PgDn</kbd> page · <kbd>Enter</kbd> open · <kbd>⌫</kbd> parent · <kbd>Tab</kbd> switch pane · <kbd>d</kbd> devices</dd>
     <dt>Select</dt><dd><kbd>Space</kbd> mark · <kbd>*</kbd> mark all · <kbd>/</kbd> filter · <kbd>h</kbd> hidden files</dd>
@@ -711,7 +711,7 @@ function showHelp() {
     <dt>Transfers</dt><dd><kbd>t</kbd> show all, retry or cancel · <kbd>p</kbd> pause or resume · <kbd>i</kbd> import photos</dd>
     <dt>Other</dt><dd><kbd>?</kbd> help · <kbd>q</kbd> or <kbd>F10</kbd> quit</dd>
   </dl>
-  <p class="dim">For scripts, run <kbd>ferry --help</kbd> outside this screen.</p>
+  <p class="dim">For scripts, run <kbd>freight --help</kbd> outside this screen.</p>
   <p class="dim">Press any key to close.</p>`, () => { closeOverlay(); return true; });
 }
 function showQueue() {
@@ -882,15 +882,15 @@ function drives() {
 }
 function quit() {
   const n = st.jobs.filter(live).length;
-  openOverlay("confirm", `<h2 id="tDlgTitle">Quit ferry?</h2><p>${n ? `${plural(n, "transfer")} will stop. The list is saved, so you can continue next time.` : "No transfers are running."}</p><p><kbd>y</kbd> quit · <kbd>n</kbd> / <kbd>Esc</kbd> stay</p>`, e => {
+  openOverlay("confirm", `<h2 id="tDlgTitle">Quit freight?</h2><p>${n ? `${plural(n, "transfer")} will stop. The list is saved, so you can continue next time.` : "No transfers are running."}</p><p><kbd>y</kbd> quit · <kbd>n</kbd> / <kbd>Esc</kbd> stay</p>`, e => {
     if (e.key === "y" || e.key === "Y") {
       closeOverlay();
       st.exited = true;
       if (n) st.paused = true;
       const x = $("#tExit");
       x.hidden = false;
-      x.innerHTML = `<span style="color:var(--dim)">ferry closed${n ? `: ${plural(n, "unfinished transfer")} saved` : ""}</span>\n\n~ % <span class="caret">&nbsp;</span>\n\n<span style="color:var(--dim)">Press any key to start ferry again.</span>`;
-      st.overlay = { kind: "exit", onKey: () => { x.hidden = true; st.overlay = null; st.exited = false; msg(n ? `${plural(n, "unfinished transfer")} from last time: press p to continue` : "ferry 1.0: press ? for help"); render(); return true; } };
+      x.innerHTML = `<span style="color:var(--dim)">freight closed${n ? `: ${plural(n, "unfinished transfer")} saved` : ""}</span>\n\n~ % <span class="caret">&nbsp;</span>\n\n<span style="color:var(--dim)">Press any key to start freight again.</span>`;
+      st.overlay = { kind: "exit", onKey: () => { x.hidden = true; st.overlay = null; st.exited = false; msg(n ? `${plural(n, "unfinished transfer")} from last time: press p to continue` : "freight 1.0: press ? for help"); render(); return true; } };
     } else if (e.key === "n" || e.key === "N" || e.key === "Escape") closeOverlay();
     return true;
   });
@@ -946,7 +946,7 @@ $("#tOverlay").addEventListener("click", e => {
 
 /* ---------------- prototype controls ---------------- */
 function refocus() { if (!$("#cli").hidden) { $("#cli").focus(); return; } ($("#tDialog input") && st.overlay ? $("#tDialog input") : $("#term")).focus(); }
-function title() { $("#tTitle").textContent = `${$("#cli").hidden ? "ferry" : "zsh"} — ${st.small ? "80×24" : "132×38"}`; }
+function title() { $("#tTitle").textContent = `${$("#cli").hidden ? "freight" : "zsh"} — ${st.small ? "80×24" : "132×38"}`; }
 $("#sView").addEventListener("change", e => { const c = e.target.value === "cli"; $("#cli").hidden = !c; $("#term").hidden = c; title(); refocus(); });
 $("#sCond").addEventListener("change", e => {
   const v = e.target.value;
@@ -966,7 +966,7 @@ renderTop();
 renderKeys();
 render();
 title();
-msg("ferry 1.0: 2 devices connected over USB · press ? for help");
+msg("freight 1.0: 2 devices connected over USB · press ? for help");
 $("#term").focus();
 setInterval(tick, 200);
 })();

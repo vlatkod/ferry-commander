@@ -102,7 +102,7 @@ time.
 | `ffi/` | The interface between the core and the Mac app |
 | `tui/` | The `freight` command |
 | `macos/` | The Mac app |
-| `design/` | Prototypes of both apps, interface text and icon |
+| `design/` | Prototypes of the apps, also of what is planned, with interface text and icon |
 | `site/` | Website |
 | `docs/` | [Architecture](docs/architecture.md) and [requirements](docs/requirements.md) |
 

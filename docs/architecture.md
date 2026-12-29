@@ -15,7 +15,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `Cargo.toml` | Rust workspace root | Exists |
 | `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Loads previews and keeps them in a cache. Finds new photos, imports them and remembers them |
 | `tui/` | Rust: command line and full-screen terminal app, builds the `freight` command | Started. The commands `devices`, `ls`, `pull`, `push` and `import`, and a full-screen interface to browse and copy |
-| `design/` | Prototypes of both apps, interface text and icon | Exists |
+| `design/` | Prototypes of both apps, interface text and icon. `android.html`, `mac-wifi.html` and `tui-wifi.html` show [version 1.1](requirements.md#version-11-planned) | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
 | `ffi/` | UniFFI interface between the core and Swift, kept apart so the core stays free of UniFFI | Started. Devices, storages, folders, changes, the transfer queue, previews and imports. |
@@ -23,7 +23,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones and chosen folders on the Mac in one or two panes, copies and moves between them, renames, deletes, imports new photos, shows previews and plays videos. Has a welcome and settings |
 | `.github/` | Workflows, website link check, issue and pull request templates | In use. The release workflow has only built, and never released |
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
-| `android/` | Reserved for a companion app | Reserved, do not start yet |
+| `android/` | The Android app: Kotlin and Jetpack Compose, on top of the core | Planned for 1.1, not started |
 
 Releases to Homebrew go through a separate tap repository,
 `vlatkod/homebrew-tap` (planned).
@@ -41,6 +41,25 @@ Releases to Homebrew go through a separate tap repository,
                                 │
                      MTP over USB (mtp-rs)
 ```
+
+### Planned for version 1.1
+
+Wi-Fi becomes a second transport below the same queue. The Android app shares the Rust
+code for files, copying, checks, messages and encryption. Kotlin does its interface and what
+only Android can do. The USB part isn't in it.
+
+```
+  Mac app and terminal app                 Android app (Kotlin, Compose)
+             │                                          │
+         Rust core                               UniFFI interface
+             │                                          │
+    transport interface                      Rust: answers the requests,
+       │            │                        and works with the phone's files
+      MTP         Wi-Fi  ◄── TLS 1.3, both ──►          │
+   over USB                sides known         shared parts of the core
+```
+
+The rules are in [requirements.md](requirements.md#version-11-planned).
 
 ## Who owns what
 
