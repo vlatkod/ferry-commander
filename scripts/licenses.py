@@ -5,14 +5,15 @@
 
 """Collects the licences of everything that is compiled into Freight Commander (REL-3).
 
-Usage: python3 -I scripts/licenses.py          writes macos/Ferry/About/Licenses.txt
+Usage: python3 -I scripts/licenses.py          writes the files in PRODUCTS below
        python3 -I scripts/licenses.py --check  fails if it is out of date
        python3 -I scripts/licenses.py --rust   first writes scripts/rust-licenses.txt again, from
                                                the documentation that comes with Rust. Do this
                                                after an update of Rust.
 
-The Mac app shows the file, and the terminal app comes with it. Both use nearly the same
-code, so there is one file for both. deny.toml says which licences are allowed.
+The Mac app shows its file, and the terminal app comes with it. Both use nearly the same
+code, so there is one file for both. The Android app has a file of its own, which also has the
+libraries that Gradle adds. deny.toml says which licences are allowed.
 """
 
 import html
@@ -23,13 +24,29 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "macos/Ferry/About/Licenses.txt"
 RUST = ROOT / "scripts/rust-licenses.txt"
 # The libraries of others inside the standard library, as lib/rustlib/*/lib/*.rlib shows them.
 IN_RUST = [
     "addr2line", "adler2", "cfg-if", "gimli", "hashbrown", "libc", "memchr", "miniz_oxide", "object", "rustc-demangle",
 ]  # fmt: skip
-TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+# File, packages, targets, and the list of the libraries that Gradle adds.
+PRODUCTS = [
+    (ROOT / "macos/Ferry/About/Licenses.txt", ["ferry-ffi", "ferry-cli"], ["aarch64-apple-darwin", "x86_64-apple-darwin"], None),
+    (
+        ROOT / "android/app/src/main/assets/licenses.txt", ["ferry-android"],
+        ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"], ROOT / "android/app/libraries.txt",
+    ),
+]  # fmt: skip
+# Whose libraries Gradle may add, with where their source code is. All are under the Apache License 2.0.
+# JNA lets people choose between that and the LGPL.
+GRADLE = {
+    "androidx.": ("Android Jetpack", "Copyright The Android Open Source Project", "https://github.com/androidx/androidx"),
+    "org.jetbrains": ("Kotlin and its libraries", "Copyright JetBrains s.r.o. and Kotlin contributors", "https://github.com/JetBrains/kotlin"),
+    "org.jspecify": ("JSpecify", "Copyright The JSpecify Authors", "https://github.com/jspecify/jspecify"),
+    "com.google.guava": ("Guava", "Copyright The Guava Authors", "https://github.com/google/guava"),
+    "net.java.dev.jna": ("Java Native Access (JNA)", "Copyright Timothy Wall and others", "https://github.com/java-native-access/jna"),
+}  # fmt: skip
+LIBFFI = "libffi, in JNA\nhttps://github.com/libffi/libffi\n\nMIT License\n\nCopyright (c) 1996-2025 Anthony Green, Red Hat, Inc and others."
 # With a choice, the first one of these is used.
 PREFERRED = ["MIT", "Apache-2.0", "MPL-2.0", "Unicode-3.0", "Zlib"]
 FILES = {
@@ -72,12 +89,13 @@ def cargo(*arguments):
     return result.stdout
 
 
-def used():
+def used(names, targets):
     """Name and version of every package in the released programs."""
     found = set()
-    for target in TARGETS:
+    chosen = [part for name in names for part in ("-p", name)]
+    for target in targets:
         tree = cargo(
-            "tree", "--locked", "-p", "ferry-ffi", "-p", "ferry-cli", "--target", target,
+            "tree", "--locked", *chosen, "--target", target,
             "-e", "normal,no-proc-macro", "--prefix", "none", "-f", "{p}",
         )  # fmt: skip
         found |= {tuple(re.match(r"(\S+) v(\S+)", line).groups()) for line in tree.splitlines() if line}
@@ -146,9 +164,26 @@ def rust_document():
     return LINE.join(parts) + "\n"
 
 
-def document():
-    wanted = used()
-    packages = json.loads(cargo("metadata", "--locked", "--format-version", "1"))["packages"]
+def gradle(file, packages):
+    """One part for each project, because their files hold only the licence itself."""
+    found = {}
+    for library in file.read_text(encoding="utf-8").split():
+        start = next((start for start in GRADLE if library.startswith(start)), None)
+        if start is None:
+            sys.exit(f"error: {library} is new. Look at its licence and add it to scripts/licenses.py.")
+        found.setdefault(start, []).append(library)
+    apache = text(next(one for one in packages if one["name"] == "serde"), "Apache-2.0")
+    parts = []
+    for start, libraries in found.items():
+        title, copyright, address = GRADLE[start]
+        parts.append("\n".join([title, address, *libraries]) + f"\n\n{copyright}\n\nApache License 2.0, see below.")
+        if start == "net.java.dev.jna":
+            parts.append(f"{LIBFFI}\n\n{MIT}")
+    return [*parts, apache]
+
+
+def document(names, targets, libraries, packages):
+    wanted = used(names, targets)
     parts = [
         "Freight Commander is free software under the Mozilla Public License 2.0. Its source code is at\n"
         "https://github.com/vlatkod/freight-commander\n\n"
@@ -160,6 +195,8 @@ def document():
         licences = chosen(package["license"] or "")
         lines = [f"{package['name']} {package['version']}", package["repository"] or package["homepage"] or ""]
         parts.append("\n".join(filter(None, lines)) + "\n\n" + "\n\n".join(text(package, one) for one in licences))
+    if libraries:
+        parts += gradle(libraries, packages)
     rust = RUST.read_text(encoding="utf-8").strip()
     if not rust.startswith(f"The standard library of Rust {rust_version()}\n"):
         sys.exit("error: scripts/rust-licenses.txt is about another version of Rust. Run: python3 -I scripts/licenses.py --rust")
@@ -174,11 +211,13 @@ def main(arguments):
     if arguments == ["--rust"]:
         RUST.write_text(rust_document(), encoding="utf-8")
         arguments = []
-    new = document()
-    if not arguments:
-        OUTPUT.write_text(new, encoding="utf-8")
-    elif not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != new:
-        sys.exit("error: the licences are out of date. Run: python3 -I scripts/licenses.py")
+    packages = json.loads(cargo("metadata", "--locked", "--format-version", "1"))["packages"]
+    for output, *product in PRODUCTS:
+        new = document(*product, packages)
+        if not arguments:
+            output.write_text(new, encoding="utf-8")
+        elif not output.exists() or output.read_text(encoding="utf-8") != new:
+            sys.exit("error: the licences are out of date. Run: python3 -I scripts/licenses.py")
 
 
 if __name__ == "__main__":

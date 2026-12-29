@@ -102,6 +102,7 @@ time.
 | `ffi/` | The interface between the core and the Mac app |
 | `tui/` | The `freight` command |
 | `macos/` | The Mac app |
+| `android/` | The beginning of an app for Android, planned for version 1.1 |
 | `design/` | Prototypes of the apps, also of what is planned, with interface text and icon |
 | `site/` | Website |
 | `docs/` | [Architecture](docs/architecture.md) and [requirements](docs/requirements.md) |

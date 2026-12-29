@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["core", "ffi", "hardware-kit", "tui"]
+members = ["android/ffi", "core", "ffi", "hardware-kit", "tui"]
 
 [workspace.package]
 version = "1.0.1"
@@ -54,6 +54,14 @@ expect_used = "warn"
 # in the middle of a transfer.
 [profile.release]
 panic = "unwind"
+
+# The library in the Android app. Gradle takes out the debug symbols and keeps them.
+[profile.android]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+debug = "line-tables-only"
+strip = "none"
 
 # The virtual test phone compares every name in a folder with every other. With
 # 10,000 files that takes minutes in an unoptimised build.

@@ -23,7 +23,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones and chosen folders on the Mac in one or two panes, copies and moves between them, renames, deletes, imports new photos, shows previews and plays videos. Has a welcome and settings |
 | `.github/` | Workflows, website link check, issue and pull request templates | In use. The release workflow has only built, and never released |
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
-| `android/` | The Android app: Kotlin and Jetpack Compose, on top of the core | Planned for 1.1, not started |
+| `android/` | The Android app: Kotlin and Jetpack Compose, on top of the core | Started. One screen that shows a text from Rust. `android/ffi/` is the Rust crate behind it |
 
 Releases to Homebrew go through a separate tap repository,
 `vlatkod/homebrew-tap` (planned).

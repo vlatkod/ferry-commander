@@ -1,0 +1,12 @@
+# Everything that the released app may do or lets other apps reach. The build compares it with
+# the finished manifest, so a library can't add anything unnoticed. Explain a new line in the
+# pull request.
+allowBackup false
+debuggable false
+usesCleartextTraffic false
+exported activity freight.MainActivity
+
+# From androidx.core: keeps other apps from sending to receivers that are registered while the
+# app runs. Only the app itself can have it.
+permission ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+uses-permission ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
