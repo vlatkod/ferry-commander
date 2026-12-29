@@ -1043,6 +1043,57 @@ fn a_file_is_not_taken_for_two_copies() {
     }
 }
 
+/// The user is asked about an older duplicate of a moved copy, and moves the copy over it before
+/// answering. The file there keeps its number.
+#[test]
+fn an_answer_does_not_cover_a_copy_that_was_moved_there_since() {
+    for is_gone_before in [false, true] {
+        let world = World::new();
+        world.put(10, "a.jpg", &contents(1));
+        world.put(11, "b.jpg", &contents(2));
+        let [a, b] = ["a.jpg", "b.jpg"].map(|name| world.mac(name));
+        world.source.remove(&id(0));
+        let queue = world.open();
+        let [first, second] = ["a.jpg", "b.jpg"].map(|name| {
+            let item = world.file_to_mac(name);
+            queue.add(move_all(vec![item], None)).unwrap();
+            queue.last()
+        });
+        queue.pause(&[second]);
+        world.report(0, true);
+        assert_eq!(queue.wait_for_answer(first).state, TransferState::Done);
+
+        let time = modified(&a);
+        // Like "cp -p".
+        let copy_over = || {
+            fs::write(&b, fs::read(&a).unwrap()).unwrap();
+            let file = fs::File::options().write(true).open(&b).unwrap();
+            file.set_modified(time).unwrap();
+            fs::metadata(&b).unwrap().ino()
+        };
+        let number = copy_over();
+        if is_gone_before {
+            fs::remove_file(&a).unwrap();
+        }
+        queue.resume(&[second]);
+        assert_eq!(queue.wait_for_answer(second).state, TransferState::Asking);
+        if !is_gone_before {
+            assert_eq!(copy_over(), number);
+            fs::remove_file(&a).unwrap();
+        }
+        queue.answer(second, OnConflict::Replace);
+        if !is_gone_before {
+            assert_eq!(queue.wait_for_answer(second).state, TransferState::Asking);
+            assert_kept(&world, &contents(1));
+            queue.answer(second, OnConflict::Replace);
+        }
+        // Once the user has seen it, the answer counts.
+        assert_eq!(queue.wait_for_answer(second).state, TransferState::Done);
+        queue.end();
+        assert_eq!(world.mac_files(), map([("b.jpg", contents(2))]));
+    }
+}
+
 /// The user has moved the only copy to another drive, and the drive where it was made is
 /// away when the next file with this name comes.
 #[test]

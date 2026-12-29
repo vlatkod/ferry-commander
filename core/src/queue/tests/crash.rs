@@ -116,7 +116,11 @@ fn renumber(world: &World, remains: &Remains) {
         Record::Question { id, files } => {
             let mut files = Arc::unwrap_or_clone(files);
             for found in files.values_mut() {
-                found.renumber(change);
+                found.file.renumber(change);
+                for stray in &mut found.strays {
+                    stray.folder.1 = change(stray.folder.1);
+                    stray.file.1 = change(stray.file.1);
+                }
             }
             let files = Arc::new(files);
             Record::Question { id, files }

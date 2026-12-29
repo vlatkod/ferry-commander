@@ -92,9 +92,21 @@ impl Found {
     }
 }
 
+/// A file that a question was about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Asked {
+    #[serde(flatten)]
+    pub(crate) file: Found,
+    /// The earlier copies on the Mac that looked like this file, and were no longer in their
+    /// place. Any of them could be this file, and the user has seen it. If another one is
+    /// gone later, it could have been moved here since. Since version 4.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) strays: Vec<Numbers>,
+}
+
 /// The files that a question was about, by the path of the original, see
 /// [`Version::path`](crate::follow::Version::path).
-pub(crate) type Answer = HashMap<String, Found>;
+pub(crate) type Answer = HashMap<String, Asked>;
 
 /// The number of a file system, and that of a file or folder on it.
 type Identity = (u64, u64);
@@ -172,7 +184,8 @@ pub(crate) struct DeviceCopy {
 /// An earlier copy that looks like a file in the way.
 #[derive(Debug)]
 pub(crate) enum Twin {
-    Mac(Arc<MacCopy>),
+    /// On the Mac, see [`Asked::strays`].
+    Mac,
     /// On the same device, but maybe on another storage.
     Device(StorageKey, DeviceCopy),
 }
@@ -185,7 +198,8 @@ pub(crate) struct Findings {
     pub(crate) files: Answer,
     /// Those that could be an earlier copy that can't be looked up.
     pub(crate) missing: HashSet<String>,
-    /// Those that look like an earlier copy, also if they are in `missing`.
+    /// Those that look like an earlier copy, also if they are in `missing`. On the Mac only
+    /// if a copy isn't in its place.
     pub(crate) twins: HashMap<String, Vec<Twin>>,
 }
 
@@ -196,6 +210,30 @@ pub(crate) struct Located {
     pub(crate) file: Option<Identity>,
     /// Whether that file has the size and date of the copy.
     pub(crate) looks_the_same: bool,
+}
+
+/// Whether a copy is still where it was made, so that a file somewhere else isn't it.
+///
+/// Its number alone doesn't prove that. Linux, and so many network drives, give the number of
+/// a deleted file to the next new one.
+fn is_in_place(copy: &MacCopy, now: Option<Located>) -> bool {
+    let Some(now) = now else {
+        return false;
+    };
+    let is_same_number = now.file.is_some_and(|file| file.1 == copy.numbers.file.1);
+    is_same_number && now.looks_the_same
+}
+
+/// Those of these copies that are no longer in their place.
+fn strays<'c>(copies: impl Iterator<Item = (&'c MacCopy, Option<Located>)>) -> Vec<Numbers> {
+    // One file can't be two copies.
+    let mut files = HashSet::new();
+    copies
+        .filter(|(copy, now)| {
+            !(is_in_place(copy, *now) && files.insert(now.and_then(|now| now.file)))
+        })
+        .map(|(copy, _)| copy.numbers)
+        .collect()
 }
 
 /// Looks for a copy. `None` if its folder can't be opened.
@@ -302,12 +340,10 @@ impl Copies {
     }
 
     /// The copies that look like this file, for a copy that goes to `into`.
-    fn twins_on_mac(&self, into: &Path, file: &Replaceable) -> Vec<Twin> {
+    fn twins_on_mac(&self, into: &Path, file: &Replaceable) -> impl Iterator<Item = &Arc<MacCopy>> {
         let same = self.sizes.get(&file.version().0).into_iter().flatten();
-        let same = same
-            .filter(|copy| copy.numbers.look_like(file))
-            .filter(|copy| self.matters(copy, into));
-        same.map(|copy| Twin::Mac(Arc::clone(copy))).collect()
+        same.filter(|copy| copy.numbers.look_like(file))
+            .filter(|copy| self.matters(copy, into))
     }
 
     /// On all storages, because a copy can be moved from a card to the phone.
@@ -366,13 +402,28 @@ impl<'a> Guard<'a> {
         }
     }
 
-    /// Notes a file that is in the way.
-    pub(crate) fn see(&self, original: &str, found: Found) {
-        self.note(original, found, false, Vec::new());
+    /// Notes a file on the Mac that is in the way.
+    pub(crate) fn see_on_mac(
+        &self,
+        folder: &MacFolder,
+        name: &str,
+        original: &str,
+        old: &Replaceable,
+    ) {
+        let (_, strays, _) = self.lock(folder, name).twins(old);
+        let file = Found::on_mac(old);
+        self.note(original, Asked { file, strays }, false, Vec::new());
+    }
+
+    /// Notes a file on the device that is in the way.
+    pub(crate) fn see_on_device(&self, original: &str, old: &Seen) {
+        let file = Found::on_device(old);
+        let strays = Vec::new();
+        self.note(original, Asked { file, strays }, false, Vec::new());
     }
 
     /// What was noticed last about an original counts.
-    fn note(&self, original: &str, found: Found, is_missing: bool, twins: Vec<Twin>) {
+    fn note(&self, original: &str, found: Asked, is_missing: bool, twins: Vec<Twin>) {
         let findings = self.findings.lock();
         let mut findings = findings.unwrap_or_else(PoisonError::into_inner);
         findings.files.insert(original.into(), found);
@@ -394,38 +445,40 @@ impl<'a> Guard<'a> {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether the answer covers this file. `twins` are the copies that look like it.
-    fn is_covered(
-        &self,
-        original: &str,
-        found: Found,
-        twins: impl FnOnce() -> Vec<Twin>,
-    ) -> Verdict {
+    /// Whether the answer covers this file. `has_twins` says whether copies look like it.
+    fn is_covered(&self, original: &str, found: &Asked, has_twins: bool) -> bool {
         let Some(answer) = self.answer else {
-            return Verdict::Replace;
+            return true;
         };
-        let asked = answer.get(original).filter(|asked| asked.is(&found));
-        if asked.is_some_and(|asked| asked.number == found.number) {
-            return Verdict::Replace;
+        let asked = answer.get(original);
+        let Some(asked) = asked.filter(|asked| asked.file.is(&found.file)) else {
+            return false;
+        };
+        if asked.file.number != found.file.number {
+            // Nothing else could have taken its place.
+            return !has_twins;
         }
-        let twins = twins();
-        // It has another number, but nothing else could have taken its place.
-        if asked.is_some() && twins.is_empty() {
-            return Verdict::Replace;
-        }
-        self.note(original, found, false, twins);
-        Verdict::Ask
+        // A copy can also be written into a file that keeps its number.
+        let mut known = asked.strays.clone();
+        found.strays.iter().all(|stray| {
+            let place = known.iter().position(|known| known == stray);
+            place.map(|place| known.swap_remove(place)).is_some()
+        })
     }
 
     /// Keeps every other copy from getting its final name on the Mac, until the result is
-    /// dropped. All copies that `name` could stand for are looked up by then.
+    /// dropped. All copies that `name` could stand for are looked up by then, and those that
+    /// look like the file there.
     pub(crate) fn lock(&self, folder: &MacFolder, name: &str) -> Locked<'_> {
         let old = folder.replaceable(name).ok().flatten();
         let number = old.map(|old| old.identity().1);
         let mut located = HashMap::new();
         loop {
             let copies = self.ledger.copies();
-            let unknown = copies.candidates(&self.into, name, number);
+            let twins = old
+                .iter()
+                .flat_map(|old| copies.twins_on_mac(&self.into, old));
+            let unknown = copies.candidates(&self.into, name, number).chain(twins);
             let unknown: Vec<_> = unknown
                 .filter(|copy| !located.contains_key(*copy))
                 .cloned()
@@ -468,9 +521,16 @@ impl<'a> Guard<'a> {
         if self.ledger.has_on_device(&self.storage, path) {
             return Verdict::Keep;
         }
-        self.is_covered(original, Found::on_device(old), || {
-            self.ledger.copies().twins_on_device(&self.storage, old)
-        })
+        let twins = self.ledger.copies().twins_on_device(&self.storage, old);
+        let found = Asked {
+            file: Found::on_device(old),
+            strays: Vec::new(),
+        };
+        if self.is_covered(original, &found, !twins.is_empty()) {
+            return Verdict::Replace;
+        }
+        self.note(original, found, false, twins);
+        Verdict::Ask
     }
 
     pub(crate) fn add_on_device(&self, copy: DeviceCopy) {
@@ -498,20 +558,42 @@ impl Locked<'_> {
         original: &str,
         old: &Replaceable,
     ) -> Verdict {
-        let found = Found::on_mac(old);
-        match self.find(folder, name, old) {
-            Some(true) => Verdict::Keep,
-            Some(false) => {
-                let twins = || self.copies.twins_on_mac(&self.guard.into, old);
-                self.guard.is_covered(original, found, twins)
-            }
-            None => {
-                // Once the copy can be looked up, nobody looks for these any more.
-                let twins = self.copies.twins_on_mac(&self.guard.into, old);
-                self.guard.note(original, found, true, twins);
-                Verdict::Missing
-            }
+        let is_copy = self.find(folder, name, old);
+        if is_copy == Some(true) {
+            return Verdict::Keep;
         }
+        let (mut twins, strays, is_certain) = self.twins(old);
+        let file = Found::on_mac(old);
+        let found = Asked { file, strays };
+        let is_covered = || self.guard.is_covered(original, &found, !twins.is_empty());
+        if is_copy == Some(false) && is_certain && is_covered() {
+            return Verdict::Replace;
+        }
+        if is_certain && found.strays.is_empty() {
+            // They are all in their place, so this is another file.
+            twins.clear();
+        }
+        // If a copy is missing, nobody looks for these any more once it can be looked up.
+        self.guard.note(original, found, is_copy.is_none(), twins);
+        if is_copy.is_none() {
+            Verdict::Missing
+        } else {
+            Verdict::Ask
+        }
+    }
+
+    /// The copies that look like `old`, and those of them that are no longer in their place.
+    /// `false` if not all of them were looked up, because `old` was changed since.
+    fn twins(&self, old: &Replaceable) -> (Vec<Twin>, Vec<Numbers>, bool) {
+        let twins: Vec<_> = self.copies.twins_on_mac(&self.guard.into, old).collect();
+        let located = twins.iter().filter_map(|copy| {
+            let now = self.located.get(*copy)?;
+            Some((&***copy, *now))
+        });
+        let strays = strays(located);
+        let is_certain = twins.iter().all(|copy| self.located.contains_key(*copy));
+        let twins = twins.iter().map(|_| Twin::Mac).collect();
+        (twins, strays, is_certain)
     }
 
     /// Whether `old`, which has this name in this folder, is any copy of the queue. `None`
@@ -588,7 +670,11 @@ mod tests {
         ledger.add_on_mac(copy);
         let here = MacFolder::open(folder).unwrap();
         let old = here.replaceable(name).unwrap().unwrap();
-        let answer = Answer::from([("original".into(), Found::on_mac(&old))]);
+        let asked = Asked {
+            file: Found::on_mac(&old),
+            strays: Vec::new(),
+        };
+        let answer = Answer::from([("original".into(), asked)]);
         let locate = |copy: &MacCopy| {
             let folder = MacFolder::open(&copy.into).ok()?;
             let file = folder.replaceable(&copy.name).ok()?;
@@ -646,5 +732,30 @@ mod tests {
         fs::hard_link(&a, &b).unwrap();
         let (verdict, _) = verdict(second.path(), copy, "a.jpg");
         assert_eq!(verdict, Verdict::Keep);
+    }
+
+    #[test]
+    fn one_file_does_not_stand_for_two_copies() {
+        let folder = tempfile::tempdir().unwrap();
+        let here = MacFolder::open(folder.path()).unwrap();
+        let make = |name: &str| {
+            fs::write(folder.path().join(name), "copy").unwrap();
+            copy(folder.path(), name)
+        };
+        let count = |copies: [MacCopy; 2]| {
+            let located = copies.iter().map(|copy| {
+                let file = here.replaceable(&copy.name).unwrap().unwrap();
+                let now = Located {
+                    folder: copy.numbers.folder,
+                    file: Some(file.identity()),
+                    looks_the_same: copy.numbers.look_like(&file),
+                };
+                (copy, Some(now))
+            });
+            strays(located).len()
+        };
+        assert_eq!(count(["a.jpg", "b.jpg"].map(make)), 0);
+        // The first copy was moved away, and the second got its name and number.
+        assert_eq!(count(["a.jpg", "a.jpg"].map(make)), 1);
     }
 }

@@ -1179,7 +1179,7 @@ fn file_to_replace<'a>(same: &[(&'a str, Seen)], name: &str) -> Result<(&'a str,
 fn see(guard: &Guard<'_>, same: &[(&str, Seen)], name: &str, original: &str) {
     // Anything else is never replaced.
     if let Ok((_, seen)) = file_to_replace(same, name) {
-        guard.see(original, Found::on_device(&seen));
+        guard.see_on_device(original, &seen);
     }
 }
 
