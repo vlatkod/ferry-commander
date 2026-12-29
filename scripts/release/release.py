@@ -236,7 +236,7 @@ def render_formula(version, sha256):
     bin.install "freight"
     # The old name, for one release. It says what it is called now.
     bin.install_symlink "freight" => "ferry"
-    zsh_completion.install "completions/_ferry"
+    zsh_completion.install "completions/_freight"
     bash_completion.install "completions/freight.bash" => "freight"
     fish_completion.install "completions/freight.fish"
     man1.install Dir["man/*.1"]
