@@ -13,7 +13,7 @@ Drafts for App Store Connect. Nothing here has been submitted.
 
 ## Before submitting
 
-- [ ] The trademark registers have been searched for "Freight Commander" and "Freight Commander". The app on the
+- [ ] The trademark registers have been searched for "Freight Commander". The app on the
       Mac is called "Freight Commander", and guideline 2.3.8 asks for similar names.
 - [ ] Every sentence is true for the submitted version. The hardware checklist in
       [releasing.md](../releasing.md#hardware-checklist) is done.
