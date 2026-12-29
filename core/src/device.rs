@@ -28,6 +28,10 @@ pub struct DeviceId(String);
 const PORT: &str = "port:";
 
 impl DeviceId {
+    #[cfg_attr(
+        target_os = "android",
+        expect(dead_code, reason = "only USB uses it so far")
+    )]
     pub(crate) fn at_port(location: u64) -> Self {
         Self(format!("{PORT}{location:x}"))
     }

@@ -147,6 +147,7 @@ impl MacFolder {
 /// The date in seconds and nanoseconds.
 #[allow(
     clippy::unnecessary_cast,
+    clippy::cast_lossless,
     clippy::cast_possible_wrap,
     reason = "the types depend on the system, and there are less than 10^9 nanoseconds"
 )]
@@ -157,6 +158,7 @@ pub(super) fn modified(stat: &Stat) -> (i64, i64) {
 /// When anything about it was changed last, in seconds and nanoseconds.
 #[allow(
     clippy::unnecessary_cast,
+    clippy::cast_lossless,
     clippy::cast_possible_wrap,
     reason = "the types depend on the system, and there are less than 10^9 nanoseconds"
 )]

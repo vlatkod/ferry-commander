@@ -85,6 +85,10 @@ jobs:
             exit 1
           fi
           grep "error.*: a build with stand-ins is only for tests" <<<"$refusal"
+      # The Android app uses the core without the USB part. This only compiles, so it needs no
+      # Android tools.
+      - name: Check the core for Android
+        run: scripts/check-android-core.sh
 
   dependencies:
     name: Dependency policy

@@ -493,6 +493,7 @@ impl Replaceable {
 
     /// The bytes that become free when it is deleted. After "Duplicate" on APFS it
     /// can be less, which only shows at the next check of the free space.
+    #[allow(clippy::useless_conversion, reason = "the types depend on the system")]
     pub(crate) fn space(&self) -> u64 {
         if self.has_links() {
             return 0;

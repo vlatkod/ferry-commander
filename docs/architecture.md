@@ -65,7 +65,8 @@ The full wording is in [requirements.md](requirements.md#core-architecture-arc).
 - USB sits behind a transport interface, so that Wi-Fi can be added later
   without touching the queue (ARC-4).
 - Dependencies are pure Rust where possible, which keeps a later Android build
-  simple (ARC-5).
+  simple (ARC-5). `scripts/check-android-core.sh` checks that the core compiles for Android.
+  The USB part isn't in it there, so `DeviceManager::new` doesn't exist.
 - `mtp-rs` is pinned to an exact version and stays behind the core's own
   interface (ARC-6).
 - One session and one operation per device. Two devices may work in parallel
