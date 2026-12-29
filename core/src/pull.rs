@@ -685,7 +685,7 @@ impl Session {
 fn see(guard: &Guard<'_>, into: &MacFolder, name: &str, original: &str) {
     // Anything but a file is never replaced.
     if let Ok(Some(file)) = into.replaceable(name) {
-        guard.see_on_mac(into, name, original, &file);
+        guard.see_on_mac(original, &file);
     }
 }
 

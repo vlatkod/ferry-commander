@@ -221,11 +221,13 @@ fn copies_that_were_begun_by_an_older_version_have_no_mark() {
 #[test]
 fn a_question_says_which_copies_were_gone() {
     let old = r#"{"Question":{"id":1,"files":{"/a":{"number":1,"size":2,"stamp":{"Mac":[3,4]}}}}}"#;
-    let new = old.replace(
-        "[3,4]}",
-        r#"[3,4]},"strays":[{"folder":[1,2],"file":[1,3],"size":2,"modified":3}]"#,
-    );
-    for (json, count) in [(old, 0), (&new, 1)] {
+    let new = |added| old.replace("[3,4]}", &format!("[3,4]}}{added}"));
+    let none = new(r#","changed":null"#);
+    let one = new(concat!(
+        r#","strays":[{"folder":[1,2],"file":[1,3],"size":2,"modified":3}],"#,
+        r#""changed":[5,6]"#
+    ));
+    for (json, count, saved) in [(old, 0, &none), (&none, 0, &none), (&one, 1, &one)] {
         let Some(record) = read_line(&format!("{:016x} {json}", stable_hash(json))) else {
             panic!("it can't be read: {json}");
         };
@@ -233,7 +235,7 @@ fn a_question_says_which_copies_were_gone() {
             panic!("it is something else");
         };
         assert_eq!(files["/a"].strays.len(), count);
-        assert_eq!(serde_json::to_string(&record).unwrap(), json);
+        assert_eq!(&serde_json::to_string(&record).unwrap(), saved);
     }
 }
 

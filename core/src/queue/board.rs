@@ -1395,11 +1395,23 @@ impl Board {
 
     /// Asks the user about these files. An older answer doesn't count any more. Returns
     /// whether something has to be saved.
-    fn ask(&mut self, id: u64, files: Answer) -> bool {
+    fn ask(&mut self, id: u64, mut files: Answer) -> bool {
         if !self.apply(id, Event::Conflict) {
             return false;
         }
         if let Some(entry) = self.entries.get_mut(&id) {
+            // These are only the files that an older "Replace" didn't cover. The next one is
+            // also about the others. Otherwise the user could be asked about them in turn,
+            // without an end.
+            if entry.saved.decision == Some(OnConflict::Replace)
+                && let Some(older) = &entry.question
+            {
+                for (original, asked) in older.iter() {
+                    files
+                        .entry(original.clone())
+                        .or_insert_with(|| asked.clone());
+                }
+            }
             entry.saved.decision = None;
         }
         self.number_question(id);

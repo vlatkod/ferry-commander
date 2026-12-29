@@ -154,6 +154,16 @@ pub(super) fn modified(stat: &Stat) -> (i64, i64) {
     (stat.st_mtime as i64, stat.st_mtime_nsec as i64)
 }
 
+/// When anything about it was changed last, in seconds and nanoseconds.
+#[allow(
+    clippy::unnecessary_cast,
+    clippy::cast_possible_wrap,
+    reason = "the types depend on the system, and there are less than 10^9 nanoseconds"
+)]
+pub(super) fn changed(stat: &Stat) -> (i64, i64) {
+    (stat.st_ctime as i64, stat.st_ctime_nsec as i64)
+}
+
 /// An open file that is being copied.
 pub(crate) struct Original {
     file: File,

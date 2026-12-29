@@ -1094,6 +1094,72 @@ fn an_answer_does_not_cover_a_copy_that_was_moved_there_since() {
     }
 }
 
+/// One of two files that a question was about has to be asked about again. The other one is
+/// still covered.
+#[test]
+fn a_question_about_one_file_keeps_the_answer_about_another() {
+    let world = World::new();
+    let first = add_second_folder(&world);
+    world.put(10, "x.jpg", &contents(1));
+    world.put(11, "y.jpg", &contents(2));
+    let (queue, second) = after_first(&world, first, world.camera_to_mac());
+    fs::create_dir_all(world.mac("Camera")).unwrap();
+    let date = modified(&world.mac("a.jpg"));
+    write_dated(&world.mac("Camera/x.jpg"), &contents(9), date);
+    world.write("Camera/y.jpg", b"old");
+    queue.resume(&[second]);
+    assert_eq!(queue.wait_for_answer(second).state, TransferState::Asking);
+    fs::rename(world.mac("a.jpg"), world.mac("moved.jpg")).unwrap();
+    queue.answer(second, OnConflict::Replace);
+    let transfer = queue.wait_for_answer(second);
+    assert_eq!(transfer.state, TransferState::Asking);
+    assert_eq!(transfer.outcome.conflicts, 1);
+    queue.answer(second, OnConflict::Replace);
+    assert_eq!(queue.wait_for_answer(second).state, TransferState::Done);
+    queue.end();
+    let files = world.mac_files();
+    assert_eq!(files["Camera/x.jpg"], contents(1));
+    assert_eq!(files["Camera/y.jpg"], contents(2));
+    assert_eq!(files["moved.jpg"], contents(9));
+}
+
+/// The copy was renamed before the question, and was moved over the file after it.
+#[test]
+fn an_answer_does_not_cover_a_copy_that_was_gone_already_and_moved_there_since() {
+    let world = World::new();
+    let first = add_second_folder(&world);
+    world.put(10, "x.jpg", &contents(1));
+    let (queue, second) = after_first(&world, first, world.file_to_mac("x.jpg"));
+    let date = modified(&world.mac("a.jpg"));
+    let x = world.mac("x.jpg");
+    write_dated(&x, &contents(9), date);
+    fs::rename(world.mac("a.jpg"), world.mac("moved.jpg")).unwrap();
+    queue.resume(&[second]);
+    assert_eq!(queue.wait_for_answer(second).state, TransferState::Asking);
+    write_dated(&x, &contents(9), date);
+    fs::remove_file(world.mac("moved.jpg")).unwrap();
+    queue.answer(second, OnConflict::Replace);
+    assert_eq!(queue.wait_for_answer(second).state, TransferState::Asking);
+    assert_kept(&world, &contents(9));
+    queue.answer(second, OnConflict::Replace);
+    assert_eq!(queue.wait_for_answer(second).state, TransferState::Done);
+    queue.end();
+}
+
+/// Moves the first item. The second one is to be copied, and is paused.
+fn after_first(world: &World, first: Route, second: Route) -> (Queue, TransferId) {
+    world.source.remove(&id(0));
+    let queue = world.open();
+    queue.add(move_all(vec![first], None)).unwrap();
+    let first = queue.last();
+    queue.add(copy_all(vec![second])).unwrap();
+    let second = queue.last();
+    queue.pause(&[second]);
+    world.report(0, true);
+    assert_eq!(queue.wait_for_answer(first).state, TransferState::Done);
+    (queue, second)
+}
+
 /// The user has moved the only copy to another drive, and the drive where it was made is
 /// away when the next file with this name comes.
 #[test]
