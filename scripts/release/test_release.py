@@ -559,7 +559,7 @@ class Workflow(unittest.TestCase):
     def test_nothing_is_unpacked_into_the_checkout(self):
         steps = re.split(r"(?m)^      - ", self.text)
         downloads = [step for step in steps if "download-artifact@" in step]
-        self.assertEqual(len(downloads), 3)
+        self.assertEqual(len(downloads), 4)
         for step in downloads:
             self.assertRegex(step, r"\n          path: \$\{\{ runner\.temp \}\}/\w+\n")
         self.assertNotRegex(self.text, r"\b(tar|unzip|ditto|bsdtar|cpio)\s")
