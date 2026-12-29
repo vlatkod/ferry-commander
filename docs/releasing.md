@@ -137,8 +137,7 @@ versions keep working.
    gh run download 1234567890 --repo vlatkod/ferry-commander --name symbols --dir symbols-1.2.3
    ```
 
-For the first release, also turn on `homebrew`, `terminal` and `download` in `site/config.js`.
-Add the address in the App Store once people can get Ferry there.
+For the first release in the App Store, also add its address to `site/config.js`.
 
 The build number of the Mac app is the number of commits, so it grows by itself.
 

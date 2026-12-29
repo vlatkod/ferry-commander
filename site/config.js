@@ -7,7 +7,7 @@
 window.FERRY_SITE = {
   repo: "https://github.com/vlatkod/ferry-commander",
   appStore: "",
-  homebrew: false,
-  terminal: false,
-  download: false
+  homebrew: true,
+  terminal: true,
+  download: true
 };
