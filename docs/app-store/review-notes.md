@@ -1,15 +1,13 @@
 # Notes for App Review
 
-Copy the text below the line into Notes, and replace the address of the video. The field takes
-4,000 bytes.
+Copy the text below the line into Notes. The field takes 4,000 bytes.
 
 ---
 
 Ferry Commander copies files between this Mac and an Android phone over a USB cable, with MTP (Media Transfer Protocol). No account or sign-in is needed. On the Mac, the app is called Ferry.
 
-VIDEO WITH A REAL PHONE
-[VIDEO ADDRESS]
-It shows connecting, copying in both directions, importing photos and unplugging during a copy.
+HARDWARE
+Copying needs an Android phone and a USB cable. Without a phone, the rest of the app can still be reviewed, see below. If you would like to see it working with a phone, please tell us and we will send a video.
 
 WITH AN ANDROID PHONE
 1. Quit Photos and Image Capture. Only one app at a time can use the phone.
