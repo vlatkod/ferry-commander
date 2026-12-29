@@ -25,7 +25,7 @@ in the same pull request.
 | **Somebody in the same network** | Read, change, delay and send packets, answer in place of the Mac or the phone, connect to open ports | See the screens |
 | **Somebody who can see the screen** | Scan or photograph the code | Press buttons on the Mac |
 | **A paired device that turned bad**, or was stolen while unlocked | Send any message that the format allows, and any nonsense | Reach what the person doesn't share |
-| **A device that was removed** | Keep its key and everything it knew before | |
+| **A device that was removed** | Keep its key and everything it knew before | Get any answer about files |
 | **Another app on the phone, or program on the Mac** | Call what the app makes reachable, connect over the device's own network | Read the app's private storage |
 | **A file with a hostile name or content** | Reach every place that shows, stores or decodes it | |
 
@@ -50,7 +50,8 @@ off: early data can be replayed, and connections last long enough not to need th
 Nothing here is our own cryptography.
 
 **Identity.** Each installation makes one key pair, ECDSA with P-256. Android's Keystore can
-keep such a key from Android 11 on, so that the key itself never reaches the app. The two
+make and use such a key on every version that the app supports, so that the private key itself
+never reaches the app. The two
 sides show each other the public key alone, as in [RFC 7250](https://www.rfc-editor.org/rfc/rfc7250).
 There is no certificate authority and no certificate to read, so names, dates and chains
 can't be faked or misread. The fingerprint is the SHA-256 of the public key, in the form in

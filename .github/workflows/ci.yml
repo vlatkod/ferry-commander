@@ -12,7 +12,8 @@ on:
     # must check. Edited titles run it too: a skipped job would count as passed.
     types: [opened, synchronize, reopened, edited]
   push:
-    branches: [main]
+    # Work on the next version is collected in develop.
+    branches: [main, develop]
   schedule:
     # New security advisories appear without any change here.
     - cron: "23 5 * * *"
