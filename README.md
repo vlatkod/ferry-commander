@@ -1,11 +1,23 @@
 # Ferry Commander
 
 Ferry moves files between a Mac and Android devices over USB, using MTP (Media
-Transfer Protocol). The plan is a native Mac app and a terminal app, both built
+Transfer Protocol). There is a native Mac app and a terminal app, both built
 on one Rust core.
 
-**Ferry is in development. There is nothing to download yet.** It has not been
-tested with enough real phones to trust it with your only copy of a file.
+## Install
+
+You need macOS 14 or later. This installs both apps:
+
+```sh
+brew install vlatkod/tap/ferry vlatkod/tap/ferry-cli
+```
+
+For only one of them, leave out the other name. Without Homebrew, download them from the
+[latest release](https://github.com/vlatkod/ferry-commander/releases/latest). The disk image
+contains only the Mac app, and the terminal app is a separate file.
+
+**Ferry has not been tested with many phones yet.** Until you know how yours behaves, copy files
+that you can't replace instead of moving them.
 
 ## What works today
 
@@ -13,8 +25,7 @@ tested with enough real phones to trust it with your only copy of a file.
 side and the phone on the other. You can browse, copy, move, rename and delete files there, and
 import new photos. Press `?` to see the keys.
 
-The commands of `ferry`, described in [docs/cli.md](docs/cli.md). You have to
-[build it](#build-and-run) yourself.
+These are the commands of `ferry`, described in [docs/cli.md](docs/cli.md).
 
 ```sh
 ferry devices                                       # connected phones and free space
@@ -40,8 +51,7 @@ script [what went wrong](docs/cli.md#exit-codes).
 
 The Mac app browses the phone and the Mac, copies, imports photos, renames, deletes, shows
 previews and plays videos from the phone. It speaks
-eight languages, which native speakers haven't reviewed yet. The
-prototype `design/index.html` shows the plan; open it in a browser.
+eight languages, which native speakers haven't reviewed yet.
 
 The tests use a virtual phone. How real phones behave is still to be measured
 with the [hardware tests](docs/requirements.md#hardware-tests). If you try it
@@ -50,7 +60,7 @@ with your phone, please
 whether it worked or not.
 
 Everything else described in [docs/requirements.md](docs/requirements.md) is a
-goal for version 1.0.
+goal.
 
 ## Build and run
 
