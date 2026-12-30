@@ -506,10 +506,13 @@ fn answers_that_break_the_rules_end_the_connection() {
             phone.answers(&answers);
             assert_eq!(phone.next(), None);
         };
+        let start = Instant::now();
         play(QUICK, script, |phones, connection| {
             let _ = items(connection);
             wait_for(phones, &Error::Reconnecting);
         });
+        // At once, and not because nothing better came for too long.
+        assert!(start.elapsed() < QUICK.longest_answer / 2);
     }
     // More bytes than the Mac has asked for.
     let reading = Answer::Reading {
