@@ -123,8 +123,17 @@ fn an_open_page_reads_again_after_the_last_copy() {
     two[1].state = TransferState::Done;
     jobs(&mut app, two);
     app.tick();
+    // Marks and the cursor stay too.
+    press(&mut app, KeyCode::Char(' '));
+    app.tick();
     assert!(is_measure(&app.effects()));
+    tell(&mut app, UsageState::Reading, vec![]);
+    tell(&mut app, UsageState::Reading, vec![file("/c.jpg", 1_000)]);
     assert_eq!(usage(&app).files.len(), 3, "the list stays until then");
+    assert_eq!((usage(&app).marked().count(), usage(&app).cursor), (1, 1));
+    tell(&mut app, UsageState::Complete, three()[..2].to_vec());
+    assert_eq!(usage(&app).files.len(), 2);
+    assert_eq!((usage(&app).marked().count(), usage(&app).cursor), (1, 1));
 }
 
 #[test]
@@ -398,7 +407,10 @@ fn a_phone_with_only_photos_explains_how_to_share_more() {
     internal.shares = Shares::Photos;
     phones(&mut app, vec![phone("a", Status::Ready(vec![internal]))]);
     press(&mut app, KeyCode::Char('a'));
-    assert_eq!(app.overlay, Some(Overlay::Sharing("Pixel a".into())));
+    assert_eq!(
+        app.overlay,
+        Some(Overlay::Sharing("Pixel a".into(), Shares::Photos))
+    );
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('s'));
     tell(&mut app, UsageState::Complete, three());
@@ -408,7 +420,7 @@ fn a_phone_with_only_photos_explains_how_to_share_more() {
     assert!(app.effects().is_empty(), "the others aren't known");
     assert_eq!(app.overlay, None);
     press(&mut app, KeyCode::Char('a'));
-    assert!(matches!(app.overlay, Some(Overlay::Sharing(_))));
+    assert!(matches!(app.overlay, Some(Overlay::Sharing(..))));
 }
 
 #[test]
@@ -449,4 +461,196 @@ fn the_page_goes_on_with_a_phone_that_has_another_id_now() {
     let reads =
         |effect: &Effect| matches!(effect, Effect::Measure { device, .. } if *device == cable);
     assert!(effects.iter().any(reads), "{effects:?}");
+}
+
+#[test]
+fn another_filter_shows_what_the_new_reading_has_found_so_far() {
+    let mut app = page();
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Char('1'));
+    tell(&mut app, UsageState::Reading, vec![file("/c.jpg", 1_000)]);
+    assert_eq!(paths(&usage(&app).files), ["/c.jpg"]);
+    assert!(!usage(&app).is_whole());
+}
+
+#[test]
+fn what_was_deleted_is_only_forgotten_where_it_was() {
+    let mut app = page();
+    press(&mut app, KeyCode::Char('D'));
+    press(&mut app, KeyCode::Char('y'));
+    let Some(Effect::DeleteFiles(deletion)) = app.effects().pop() else {
+        panic!();
+    };
+    press(&mut app, KeyCode::Char('d'));
+    tell(&mut app, UsageState::Complete, three());
+    app.effects();
+    app.handle(Event::FilesDeleted {
+        done: vec![deletion.files[0].path.clone()],
+        deletion,
+        problem: None,
+    });
+    assert_eq!(usage(&app).files.len(), 3);
+    let is_forget = |effect: &Effect| matches!(effect, Effect::Forget(_));
+    assert!(!app.effects().iter().any(is_forget));
+}
+
+fn measures(app: &mut App) -> bool {
+    let effects = app.effects();
+    let mut effects = effects.iter();
+    effects.any(|effect| matches!(effect, Effect::Measure { .. } | Effect::GoOnMeasuring))
+}
+
+#[test]
+fn a_reading_that_always_breaks_ends_whatever_the_phone_says_afterwards() {
+    for case in ["another number", "missing for a moment"] {
+        let mut app = app();
+        press(&mut app, KeyCode::Char('s'));
+        app.effects();
+        let mut readings = 0;
+        for connection in 2..20 {
+            tell(&mut app, UsageState::Failed(Error::Disconnected), three());
+            phones(&mut app, vec![]);
+            let mut back = phone("a", ready());
+            back.connections = connection;
+            if case == "another number" {
+                let internal = storage(connection + 5, "Internal", false);
+                back.status = Status::Ready(vec![internal]);
+            } else {
+                let mut missing = back.clone();
+                missing.status = Status::Ready(vec![storage(2, "SD card", true)]);
+                phones(&mut app, vec![missing]);
+            }
+            phones(&mut app, vec![back]);
+            readings += usize::from(measures(&mut app));
+        }
+        assert!(readings <= 4, "{case}: {readings}");
+        assert!(words::usage_note(usage(&app)).contains("Press x"));
+        press(&mut app, KeyCode::Char('x'));
+        assert!(measures(&mut app), "{case}");
+    }
+}
+
+#[test]
+fn a_stop_by_the_user_lasts_until_x() {
+    let mut app = app();
+    press(&mut app, KeyCode::Char('s'));
+    tell(&mut app, UsageState::Reading, three());
+    press(&mut app, KeyCode::Char('x'));
+    jobs(&mut app, vec![job(1, TransferState::Running)]);
+    jobs(&mut app, vec![job(1, TransferState::Done)]);
+    app.effects();
+    app.tick();
+    assert!(!measures(&mut app));
+    assert_eq!(usage(&app).files.len(), 3);
+    press(&mut app, KeyCode::Char('x'));
+    assert!(matches!(app.effects()[..], [Effect::Measure { .. }]));
+}
+
+#[test]
+fn a_failed_reading_says_why() {
+    let mut app = page();
+    let detail = "xyz".to_owned();
+    tell(
+        &mut app,
+        UsageState::Failed(Error::Device { detail }),
+        three(),
+    );
+    let note = words::usage_note(usage(&app));
+    assert!(note.contains("xyz") && note.contains("Press x"), "{note}");
+}
+
+#[test]
+fn a_file_that_could_not_be_deleted_is_read_again() {
+    let mut app = page();
+    press(&mut app, KeyCode::Char('D'));
+    press(&mut app, KeyCode::Char('y'));
+    let Some(Effect::DeleteFiles(deletion)) = app.effects().pop() else {
+        panic!();
+    };
+    app.handle(Event::FilesDeleted {
+        deletion,
+        done: vec![],
+        problem: Some(Problem {
+            name: "a.mp4".into(),
+            reason: "it was changed.".into(),
+            is_uncertain: false,
+        }),
+    });
+    app.tick();
+    assert!(measures(&mut app));
+}
+
+#[test]
+fn copies_go_to_the_folder_that_the_user_was_in() {
+    for (active, folder) in [(0, "/home/left"), (1, "/home/right")] {
+        let mut app = page();
+        app.panes[0].place = Place::Mac("/home/left".into());
+        app.panes[1].place = Place::Mac("/home/right".into());
+        app.active = active;
+        app.effects();
+        press(&mut app, KeyCode::Char('c'));
+        let Some(Effect::Add(operation)) = app.effects().pop() else {
+            panic!();
+        };
+        assert!(
+            matches!(&operation.items[0], Route::ToMac { into, .. } if into == std::path::Path::new(folder))
+        );
+    }
+}
+
+#[test]
+fn very_many_transfers_do_not_freeze_the_question() {
+    let mut app = page();
+    let many = (0..500).map(|number| file(&format!("/DCIM/new/{number}.jpg"), 1));
+    tell(&mut app, UsageState::Complete, many.collect());
+    let paused = (0..100_000).map(|number| {
+        let mut copy = job(number, TransferState::Paused);
+        copy.route = Route::ToMac {
+            original: DevicePath::new(&format!("/DCIM/other/{number}.jpg")).unwrap(),
+            kind: EntryKind::File { size: 1 },
+            modified: None,
+            into: "/home".into(),
+        };
+        copy
+    });
+    app.jobs = paused.collect();
+    press(&mut app, KeyCode::Char('*'));
+    let start = std::time::Instant::now();
+    press(&mut app, KeyCode::Char('D'));
+    assert_eq!(doomed(&app).len(), 500);
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(3),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn a_new_connection_drops_the_marks() {
+    let mut app = page();
+    press(&mut app, KeyCode::Char('*'));
+    let mut back = phone("a", ready());
+    back.connections = 2;
+    phones(&mut app, vec![back]);
+    assert_eq!(usage(&app).marked().count(), 0);
+}
+
+#[test]
+fn a_whole_reading_is_done_again_after_the_phone_was_away() {
+    let mut app = page();
+    phones(&mut app, vec![]);
+    app.effects();
+    phones(&mut app, vec![phone("a", ready())]);
+    assert!(measures(&mut app));
+}
+
+#[test]
+fn help_and_quitting_also_work_on_the_page() {
+    let mut app = page();
+    press(&mut app, KeyCode::Char('?'));
+    assert_eq!(app.overlay, Some(Overlay::Help));
+    press(&mut app, KeyCode::Esc);
+    app.effects();
+    press(&mut app, KeyCode::F(10));
+    assert_ne!(app.ending, crate::screen::app::Ending::No);
 }

@@ -57,6 +57,7 @@ pub(super) fn start(shared: &Arc<Shared>, session: &Arc<Session>) {
         state.session = Some(Arc::clone(session));
         state.progress = UsageState::Reading;
         state.run += 1;
+        state.workers += 1;
         Some(state.run)
     });
     let Some(run) = run else {
@@ -68,7 +69,9 @@ pub(super) fn start(shared: &Arc<Shared>, session: &Arc<Session>) {
         run,
     };
     let fail = Arc::clone(shared);
+    let busy = Busy(Arc::clone(shared));
     let work = move || {
+        let _busy = busy;
         let read = catch_unwind(AssertUnwindSafe(|| block_on(worker.read())));
         let error = match read {
             Ok(Ok(()) | Err(End::Replaced)) => return,
@@ -82,6 +85,15 @@ pub(super) fn start(shared: &Arc<Shared>, session: &Arc<Session>) {
         .spawn(work);
     if spawned.is_err() {
         fail.change(|state| (state.run == run).then(|| state.fail(internal())));
+    }
+}
+
+/// Counts a thread until it has ended, or couldn't begin.
+struct Busy(Arc<Shared>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.state().workers -= 1;
     }
 }
 

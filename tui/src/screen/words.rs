@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use ferry_core::{
     ChangeError, DevicePath, EntryKind, Error, FileType, HistoryError, ImportError, ImportHistory,
     KeptReason, KnownPhone, NameError, PairingFailure, QueueError, QueueLeftover, SamePhone,
-    Storage, TransferError, TransferState, UsageFile,
+    Shares, Storage, TransferError, TransferState, UsageFile, UsageState,
 };
 
 use super::app::{
@@ -21,6 +21,7 @@ use super::app::{
 use super::change::MacError;
 use super::pane::Item;
 use super::release::{Holder, Use};
+use crate::failure::Failure;
 use crate::same_phone::describe;
 use crate::text::{self, printable};
 
@@ -362,8 +363,10 @@ pub fn usage_state(usage: &Usage) -> (String, String) {
     );
     let count = plural(count_of(usage.count()), "file", "files");
     let state = match usage.progress() {
+        Progress::Reading if usage.is_rereading => "reading again".into(),
         Progress::Reading => format!("reading: {count}"),
         Progress::Waiting => "waits for the transfers".into(),
+        Progress::Stopped if usage.is_whole() => "stopped, sizes are old".into(),
         Progress::Stopped => "stopped, sizes are incomplete".into(),
         Progress::Complete => count,
     };
@@ -387,7 +390,7 @@ pub fn file_type(file_type: FileType) -> &'static str {
 
 /// The name of what is used and in none of the files.
 pub fn usage_rest(usage: &Usage) -> &'static str {
-    if usage.progress() != Progress::Complete {
+    if !usage.is_whole() {
         "Not read yet"
     } else if usage.has_only_photos() {
         "Everything else"
@@ -399,13 +402,21 @@ pub fn usage_rest(usage: &Usage) -> &'static str {
 }
 
 pub fn usage_note(usage: &Usage) -> String {
+    if let Some(UsageState::Failed(error)) = &usage.state {
+        let reason = Failure::from_core(error, "the phone", None).message;
+        return format!("! {} Press x to continue.", sentence(&reason));
+    }
+    if usage.is_given_up() {
+        return "! The connection was lost several times. Press x to continue.".into();
+    }
     let unreadable = usage.found.as_ref().map_or(0, |found| found.unreadable);
     if unreadable > 0 {
         let items = plural(unreadable, "item", "items");
         format!("! {items} couldn't be read and aren't counted.")
     } else if usage.has_only_photos() {
-        "The phone shares only photos and videos. Press a to see how to share all files.".into()
-    } else if usage.progress() == Progress::Complete && !usage.storage.removable {
+        let what = shared_photos(usage.storage.shares);
+        format!("The phone shares only {what}. Press a to see how to share all files.")
+    } else if usage.is_whole() && !usage.storage.removable {
         "freight can't look into apps and system. Use the phone's settings for them.".into()
     } else {
         String::new()
@@ -549,11 +560,19 @@ pub fn shares_all(phone: &str) -> String {
     format!("{phone} shares all files.")
 }
 
-pub fn sharing(phone: &str) -> Vec<String> {
+fn shared_photos(shares: Shares) -> &'static str {
+    match shares {
+        Shares::ChosenPhotos => "some chosen photos and videos",
+        _ => "photos and videos",
+    }
+}
+
+pub fn sharing(phone: &str, shares: Shares) -> Vec<String> {
     vec![
         format!(
-            "{} shares only photos and videos. They can be copied to this Mac, but nothing on the phone can be changed.",
-            short(phone)
+            "{} shares only {}. They can be copied to this Mac, but nothing on the phone can be changed.",
+            short(phone),
+            shared_photos(shares)
         ),
         String::new(),
         "To see all files:".into(),

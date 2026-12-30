@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crossterm::event::KeyCode;
-use ferry_core::{DateTime, TransferId, UsageState};
+use ferry_core::{DateTime, Shares, TransferId, UsageState};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -616,7 +616,10 @@ fn the_storage_page_fits_and_each_part_has_a_character_of_its_own() {
         assert!(shown.iter().all(|row| row.width() <= width.into()));
         assert!(shown.iter().any(|row| row.contains("?? Not read yet")));
     }
-    app.overlay = Some(Overlay::Sharing("A long name of a phone ".repeat(4)));
+    app.overlay = Some(Overlay::Sharing(
+        "A long name of a phone ".repeat(4),
+        Shares::ChosenPhotos,
+    ));
     assert!(dialog(&mut app, 24).contains("Press any key"));
 }
 
@@ -627,4 +630,24 @@ fn a_storage_page_without_its_phone_says_why() {
     let text = rows(&mut app, 80, 24).join("\n");
     assert!(text.contains("Unlock Pixel a"), "{text}");
     assert!(!text.contains("[d] choose"), "{text}");
+}
+
+#[test]
+fn the_bar_shows_how_much_there_is_of_everything() {
+    let mut app = page();
+    let usage = app.usage.as_mut().unwrap();
+    (usage.storage.capacity, usage.storage.free) = (800, 200);
+    app.phones[0].status = Status::Ready(vec![usage.storage.clone()]);
+    let found = usage.found.as_mut().unwrap();
+    for (row, size) in [100, 50, 0, 0, 0, 1].into_iter().enumerate() {
+        found.types[row].1 = ferry_core::Amount { count: 1, size };
+    }
+    assert_eq!(usage.rest(), 449);
+    let shown = rows(&mut app, 80, 24);
+    let bar = shown[3].clone();
+    let count = |sign: char| bar.chars().filter(|c| *c == sign).count();
+    // The smallest part can still be seen, and the largest one pays for it.
+    let counts = ['█', '▓', '▒', '▚', '▞', '░', '=', '·'].map(count);
+    assert_eq!(counts, [10, 5, 0, 0, 0, 1, 44, 20], "{bar}");
+    assert!(shown.join("\n").contains("449B"));
 }

@@ -551,8 +551,13 @@ fn draw_wireless(frame: &mut Frame, app: &App, look: Look, overlay: &Overlay) {
             let lines = words::delete_files(&doomed.files);
             draw_dialog(frame, look, words::DELETE_FILES_TITLE, lines);
         }
-        Overlay::Sharing(name) => {
-            draw_dialog(frame, look, words::SHARING_TITLE, words::sharing(name));
+        Overlay::Sharing(name, shares) => {
+            draw_dialog(
+                frame,
+                look,
+                words::SHARING_TITLE,
+                words::sharing(name, *shares),
+            );
         }
         Overlay::Same(same) => {
             draw_dialog(frame, look, words::SAME_TITLE, words::same(same));

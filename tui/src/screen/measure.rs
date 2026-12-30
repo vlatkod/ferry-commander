@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::thread;
 use std::time::Duration;
 
 use ferry_core::{
@@ -14,8 +15,8 @@ use ferry_core::{
 };
 use futures_executor::block_on;
 
-use super::Shared;
 use super::app::{Event, MOST};
+use super::{Reading, Shared};
 
 /// How often to look while something is read, so that the page doesn't change all the time.
 const LOOK: Duration = Duration::from_millis(300);
@@ -39,6 +40,8 @@ pub fn run(
     storage: StorageId,
     asked: &Receiver<Ask>,
 ) {
+    // The phones are closed only after the last request.
+    let _reading = Reading::new(shared);
     let usage = StorageUsage::new(storage);
     let (mut search, mut filter) = (0, UsageFilter::default());
     let mut told = 0;
@@ -54,7 +57,13 @@ pub fn run(
         let mut is_new = false;
         let mut has_no_session = false;
         match ask {
-            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Disconnected) => {
+                usage.pause();
+                while !usage.is_idle() {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                return;
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Ask::Read) => match block_on(shared.manager.open_session(device)) {
                 Some(session) => usage.read(&session),

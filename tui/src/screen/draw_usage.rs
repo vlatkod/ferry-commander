@@ -173,7 +173,7 @@ fn parts(usage: &Usage, look: Look) -> Vec<Part> {
             is_chosen: usage.file_type == Some(file_type),
         })
         .collect();
-    let is_complete = usage.progress() == Progress::Complete;
+    let is_complete = usage.is_whole();
     let other = |sign, size, label| Part {
         sign,
         style: Style::new(),

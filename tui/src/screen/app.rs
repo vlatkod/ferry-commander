@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ferry_core::{
     DeviceId, DevicePath, KnownPhone, NewOperation, OnConflict, OperationId, PairingNews,
-    QuestionId, Route, SamePhone, Storage, StorageId, TransferId, TransferOutcome, TransferState,
-    UsageFiles, UsageFilter, UsageSnapshot,
+    QuestionId, Route, SamePhone, Shares, Storage, StorageId, TransferId, TransferOutcome,
+    TransferState, UsageFiles, UsageFilter, UsageSnapshot,
 };
 
 use super::pane::{Item, Pane, Place, Reading};
@@ -314,7 +314,7 @@ pub enum Overlay {
     /// Files on the page that shows what fills a phone.
     DeleteFiles(Doomed),
     /// How to see all files of a phone with this name.
-    Sharing(String),
+    Sharing(String, Shares),
     /// The number of unfinished transfers.
     Quit(usize),
 }
@@ -550,7 +550,7 @@ impl App {
                 deletion,
                 done,
                 problem,
-            } => self.files_deleted(&deletion, done, problem.as_ref()),
+            } => self.files_deleted(&deletion, &done, problem.as_ref()),
             Event::Signal => {
                 // Closing the window sends one, also if this is ending already. Only another
                 // one means "at once".
@@ -905,7 +905,7 @@ impl App {
             Overlay::Unpair(_) => self.unpair_key(key.code),
             Overlay::Same(_) => self.same_key(key.code),
             Overlay::DeleteFiles(_) => self.delete_files_key(key.code),
-            Overlay::Help | Overlay::Notice(_) | Overlay::Info { .. } | Overlay::Sharing(_) => {
+            Overlay::Help | Overlay::Notice(_) | Overlay::Info { .. } | Overlay::Sharing(..) => {
                 self.overlay = None;
             }
             Overlay::Quit(_) => match key.code {

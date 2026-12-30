@@ -5,12 +5,14 @@
 //! What the [`App`] does on the page that shows what fills a phone (STO-1 to STO-8).
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use crossterm::event::KeyCode;
 use ferry_core::{
     Amount, DateTime, DeviceId, DevicePath, EntryKind, FileType, NewOperation, Route, Shares,
     Storage, StorageId, UsageFile, UsageFiles, UsageFilter, UsagePlace, UsageSnapshot, UsageState,
 };
+use ferry_link::clock;
 use jiff::ToSpan;
 
 use super::{App, Effect, Overlay, Phone, Status, Tone, same_storage};
@@ -22,6 +24,9 @@ pub const MOST: usize = 500;
 
 /// From which size on a file is large.
 const SIZES: [u64; 3] = [100_000_000, 500_000_000, 1_000_000_000];
+
+/// After this, other apps may have changed much on the phone.
+const LONG: Duration = Duration::from_mins(5);
 
 /// A folder could break the connection each time. Then this would never end.
 const MOST_LOSSES: u32 = 3;
@@ -59,7 +64,13 @@ pub struct Usage {
     pub request: u64,
     /// Goes up when the phone or the card can be another one.
     age: u64,
+    /// What the page shows. While everything is read again, that is still the last result.
     pub found: Option<UsageSnapshot>,
+    /// How the reading goes, and how many files it has found.
+    pub state: Option<UsageState>,
+    read: u64,
+    /// `found` and `files` are from the last reading.
+    pub is_rereading: bool,
     /// The largest ones that fit, and the largest one first.
     pub files: Vec<UsageFile>,
     /// All that fit, also those that aren't in the list.
@@ -77,6 +88,8 @@ pub struct Usage {
     is_outdated: bool,
     /// The phone couldn't be used meanwhile.
     was_away: bool,
+    /// When that began, on a clock that goes on during sleep.
+    away_since: Option<Duration>,
     /// How often the connection was lost since more was found, and what was found until then.
     losses: (u32, u64),
     pub cursor: usize,
@@ -118,6 +131,9 @@ impl Usage {
             request,
             age: request,
             found: None,
+            state: None,
+            read: 0,
+            is_rereading: false,
             files: Vec::new(),
             all: Amount::default(),
             file_type: None,
@@ -128,6 +144,7 @@ impl Usage {
             is_stopped: false,
             is_outdated: false,
             was_away: false,
+            away_since: None,
             losses: (0, 0),
             cursor: 0,
             top: 0,
@@ -160,13 +177,23 @@ impl Usage {
     }
 
     pub fn progress(&self) -> Progress {
-        match self.found.as_ref().map(|found| &found.state) {
+        match &self.state {
             Some(UsageState::Complete) => Progress::Complete,
             Some(UsageState::Failed(_)) => Progress::Stopped,
             _ if self.is_stopped => Progress::Stopped,
             Some(UsageState::GivesWay) => Progress::Waiting,
             Some(UsageState::Reading | UsageState::Paused) | None => Progress::Reading,
         }
+    }
+
+    /// What the page shows is everything.
+    pub fn is_whole(&self) -> bool {
+        (self.found.as_ref()).is_some_and(|found| found.state == UsageState::Complete)
+    }
+
+    /// Reading goes on only if the user wants it.
+    pub fn is_given_up(&self) -> bool {
+        self.losses.0 > MOST_LOSSES
     }
 
     pub fn is_marked(&self, file: &UsageFile) -> bool {
@@ -232,6 +259,9 @@ impl Usage {
     }
 
     fn forget_files(&mut self) {
+        self.found = None;
+        self.state = None;
+        self.is_rereading = false;
         self.files.clear();
         self.marks.clear();
         self.all = Amount::default();
@@ -321,7 +351,8 @@ impl App {
             self.usages += 1;
             self.usage = Some(usage);
             self.measure();
-        } else if self.usage.as_ref().is_some_and(|usage| usage.is_outdated) {
+        } else if (self.usage.as_ref()).is_some_and(|usage| usage.is_outdated && !usage.is_stopped)
+        {
             self.measure_again();
         } else {
             self.go_on();
@@ -361,7 +392,7 @@ impl App {
         }
     }
 
-    /// Reads everything again. The list stays until there is something new.
+    /// Reads everything again. What was found before stays until this is complete.
     fn measure_again(&mut self) {
         if !self.can_measure() {
             return;
@@ -369,10 +400,11 @@ impl App {
         self.usages += 1;
         if let Some(usage) = &mut self.usage {
             usage.request = self.usages;
-            usage.found = None;
+            usage.is_rereading = usage.found.is_some();
+            usage.state = None;
+            usage.read = 0;
             usage.is_stopped = false;
             usage.is_outdated = false;
-            usage.losses = (0, 0);
             self.measure();
         }
     }
@@ -395,16 +427,32 @@ impl App {
         let Some(usage) = self.usage.as_mut().filter(|usage| usage.request == request) else {
             return;
         };
-        let has_failed = |found: &UsageSnapshot| matches!(found.state, UsageState::Failed(_));
-        if has_failed(&found) && !usage.found.as_ref().is_some_and(has_failed) {
+        let has_failed = |state: &UsageState| matches!(state, UsageState::Failed(_));
+        if has_failed(&found.state) && !usage.state.as_ref().is_some_and(has_failed) {
             // The watch finds out what is wrong with the phone, and the page shows that.
             self.effects.push(Effect::Check);
         }
-        usage.found = Some(found);
-        if usage.search == search {
-            usage.is_filtering = false;
-            usage.show(files);
+        usage.read = found.types.iter().map(|(_, amount)| amount.count).sum();
+        usage.state = Some(found.state.clone());
+        let is_complete = found.state == UsageState::Complete;
+        if is_complete {
+            usage.losses = (0, 0);
         }
+        if usage.search != search {
+            // Only the numbers are right, but they belong to the list.
+            if !usage.is_rereading {
+                usage.found = Some(found);
+            }
+            return;
+        }
+        // Only the new reading can answer to another filter.
+        if usage.is_rereading && !is_complete && !usage.is_filtering {
+            return;
+        }
+        usage.is_rereading = false;
+        usage.is_filtering = false;
+        usage.found = Some(found);
+        usage.show(files);
     }
 
     /// Something was changed on this phone, but not by the page itself.
@@ -416,7 +464,9 @@ impl App {
 
     /// Reads again once nothing else is going to change.
     pub(super) fn update_usage(&mut self) {
-        let is_outdated = self.usage.as_ref().is_some_and(|usage| usage.is_outdated);
+        // Whoever has stopped it wants to go on by themselves.
+        let is_outdated =
+            (self.usage.as_ref()).is_some_and(|usage| usage.is_outdated && !usage.is_stopped);
         if is_outdated && self.overlay.is_none() && !self.is_busy() && !self.changing {
             self.measure_again();
         }
@@ -436,7 +486,9 @@ impl App {
         let Some((connections, storages)) = ready else {
             if phone.is_none_or(|phone| phone.status == Status::Away) {
                 // It can be used with something else until it comes back.
-                usage.is_outdated |= usage.progress() == Progress::Complete;
+                let since = *usage.away_since.get_or_insert_with(clock::now);
+                let is_long = clock::now().saturating_sub(since) > LONG;
+                usage.is_outdated |= is_long || usage.progress() == Progress::Complete;
             }
             usage.was_away = true;
             return;
@@ -446,7 +498,6 @@ impl App {
             usage.was_away = true;
             usage.age += 1;
             usage.is_outdated = true;
-            usage.found = None;
             usage.forget_files();
             self.effects.push(Effect::StopMeasuring);
             return;
@@ -454,6 +505,9 @@ impl App {
         let is_other = (now.id, now.shares) != (usage.storage.id, usage.storage.shares);
         let is_new = connections != usage.connections;
         let was_away = std::mem::take(&mut usage.was_away);
+        let was_complete = usage.progress() == Progress::Complete;
+        let since = usage.away_since.take();
+        usage.is_outdated |= since.is_some_and(|since| clock::now().saturating_sub(since) > LONG);
         usage.storage = now;
         usage.connections = connections;
         if is_new {
@@ -474,20 +528,25 @@ impl App {
         if !is_open || !(is_new || is_other || was_away) {
             return;
         }
-        if usage.is_outdated {
-            self.measure_again();
-            return;
-        }
-        if usage.progress() != Progress::Complete && !usage.is_stopped {
-            let count = usage.count();
+        // Also before everything is read again, or a folder that breaks the connection would do that
+        // for ever.
+        if !was_complete && !usage.is_stopped {
+            let count = usage.read;
             usage.losses = if count > usage.losses.1 {
                 (1, count)
             } else {
                 (usage.losses.0 + 1, usage.losses.1)
             };
-            usage.is_stopped = usage.losses.0 > MOST_LOSSES;
+            usage.is_stopped = usage.is_given_up();
         }
-        self.go_on();
+        if usage.is_stopped {
+            return;
+        }
+        if usage.is_outdated {
+            self.measure_again();
+        } else {
+            self.go_on();
+        }
     }
 
     // Keys
@@ -498,6 +557,8 @@ impl App {
             KeyCode::Char('t') => self.show_transfers(),
             KeyCode::Char('p') => self.pause_or_resume(),
             KeyCode::Char('d') => self.next_storage(),
+            KeyCode::Char('?') | KeyCode::F(1) => self.overlay = Some(Overlay::Help),
+            KeyCode::F(10) => self.ask_to_quit(),
             _ if !self.can_measure() => {}
             // It is over in a moment. The list doesn't have what the user has just chosen.
             KeyCode::Char('c' | 'D' | '*' | ' ') | KeyCode::F(5 | 8) | KeyCode::Enter
@@ -547,8 +608,12 @@ impl App {
             }
             Progress::Stopped => {
                 usage.is_stopped = false;
-                usage.losses.0 = 0;
-                self.go_on();
+                usage.losses = (0, 0);
+                if usage.is_outdated {
+                    self.measure_again();
+                } else {
+                    self.go_on();
+                }
             }
         }
     }
@@ -609,7 +674,9 @@ impl App {
             return Err(words::STILL_CHANGING.into());
         }
         let usage = self.usage.as_ref().ok_or(words::NOTHING_CHOSEN)?;
-        let mac = self.panes.iter().find_map(|pane| match &pane.place {
+        let sides = [self.active, 1 - self.active];
+        let mut panes = sides.iter().map(|&side| &self.panes[side]);
+        let mac = panes.find_map(|pane| match &pane.place {
             Place::Mac(folder) => Some((folder.clone(), &pane.reading)),
             _ => None,
         });
@@ -661,12 +728,26 @@ impl App {
         if self.is_adding() {
             return Some(words::STILL_ADDING.into());
         }
+        // There can be very many transfers, and very many files.
+        let unfinished =
+            (self.jobs.iter()).filter(|job| !job.state.is_finished() && job.device == usage.device);
+        let copied: HashSet<String> = unfinished
+            .map(|job| match &job.route {
+                Route::ToMac { original, .. } => original.to_string(),
+                Route::ToDevice { into, .. } => into.to_string(),
+            })
+            .collect();
         files.iter().find_map(|file| {
-            let Some((place, item)) = self.place_of(file) else {
-                return Some(words::UNUSABLE_NAME.into());
-            };
-            let is_copied = self.is_in_transfer(&place, &item);
-            is_copied.then(|| words::in_transfer(&item.name))
+            // The file, or a folder that it is in.
+            let mut path = String::new();
+            let mut last = "";
+            let is_copied = file.path.components().fold(false, |is_copied, name| {
+                path.push('/');
+                path.push_str(name);
+                last = name;
+                is_copied || copied.contains(&path)
+            });
+            is_copied.then(|| words::in_transfer(last))
         })
     }
 
@@ -724,7 +805,7 @@ impl App {
     pub(super) fn files_deleted(
         &mut self,
         deletion: &Deletion,
-        done: Vec<DevicePath>,
+        done: &[DevicePath],
         problem: Option<&super::Problem>,
     ) {
         self.changing = false;
@@ -740,11 +821,13 @@ impl App {
                 usage.all.size = usage.all.size.saturating_sub(file.size);
             }
             usage.go_to(usage.cursor);
-            // Some of it may be gone.
-            usage.is_outdated |= problem.is_some_and(|problem| problem.is_uncertain);
+            // What wasn't deleted may be gone, or another file now.
+            usage.is_outdated |= problem.is_some();
+            if !done.is_empty() {
+                self.effects.push(Effect::Forget(done.to_vec()));
+            }
         }
         if !done.is_empty() {
-            self.effects.push(Effect::Forget(done));
             // For the free space.
             self.effects.push(Effect::Check);
         }
@@ -771,8 +854,9 @@ impl App {
             return;
         };
         let name = phone.name.clone();
-        if storages.iter().any(|s| s.shares != Shares::AllFiles) {
-            self.overlay = Some(Overlay::Sharing(name));
+        let shares = storages.iter().map(|storage| storage.shares).max();
+        if let Some(shares @ (Shares::Photos | Shares::ChosenPhotos)) = shares {
+            self.overlay = Some(Overlay::Sharing(name, shares));
         } else {
             self.say(Tone::Plain, words::shares_all(&name));
         }
