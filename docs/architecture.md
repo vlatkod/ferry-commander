@@ -24,6 +24,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `.github/` | Workflows, website link check, issue and pull request templates | In use. The release workflow has only built, and never released |
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
 | `messages/` | What Mac and phone say to each other over Wi-Fi, see [wifi-messages.md](wifi-messages.md) | In progress for 1.1, not used yet |
+| `link/` | The encrypted connection over Wi-Fi, see [connection-security.md](connection-security.md) | In progress for 1.1, not used yet |
 | `android/` | The Android app: Kotlin and Jetpack Compose, on top of the core | Started. One screen that shows a text from Rust. `android/ffi/` is the Rust crate behind it |
 
 Releases to Homebrew go through a separate tap repository,

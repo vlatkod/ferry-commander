@@ -14,7 +14,7 @@
 # them are committed, because only commits are merged.
 #
 # Two things are different on GitHub. The Rust tests also run on Linux, where this only looks
-# for errors and warnings. And ci.yml chooses the version of Xcode, while this uses the one
+# for errors and warnings, and not in link/, which needs a C compiler for Linux. And ci.yml chooses the version of Xcode, while this uses the one
 # that is selected on this Mac.
 
 set -euo pipefail
@@ -85,7 +85,7 @@ check_rust() {
 
   step "Lint for Linux"
   rustup target add x86_64-unknown-linux-gnu
-  cargo clippy --locked --workspace --all-targets --all-features --target x86_64-unknown-linux-gnu -- -D warnings
+  cargo clippy --locked --workspace --exclude ferry-link --all-targets --all-features --target x86_64-unknown-linux-gnu -- -D warnings
 
   step "The core for Android"
   scripts/check-android-core.sh

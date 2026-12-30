@@ -41,12 +41,17 @@ in the same pull request.
 5. The Mac sends requests, and the phone answers.
 
 Until step 4 is through, neither side sends a name, a model, a version of the system or
-anything about files. Only pairing with an address shows the key of the phone to a Mac that it
-doesn't know yet.
+anything about files. The first message has only the versions of the
+[message format](wifi-messages.md#hello), so that both can say if one needs an update. Only
+pairing with an address shows the key of the phone to a Mac that it doesn't know yet.
 
 ## Decisions
 
-**Encryption.** TLS 1.3 only, from [`rustls`](https://github.com/rustls/rustls) with `ring`.
+**Encryption.** TLS 1.3 only, from [`rustls`](https://github.com/rustls/rustls) with
+[AWS-LC](https://github.com/aws/aws-lc-rs). The first plan was `ring`, but `rustls` advises against
+it since version 0.23.48, because it has nothing against quantum computers. With AWS-LC, both
+sides agree on a key with X25519 and ML-KEM together, so a recording made today can't be read
+later either, even if one of the two is broken by then.
 Older versions of TLS are not compiled in. Session tickets, resumption and early data are
 off: early data can be replayed, and connections last long enough not to need the rest.
 Nothing here is our own cryptography.
@@ -116,6 +121,12 @@ button.
 lock, which removing takes too. So no connection slips through that was checked a moment before.
 Removing also cancels an open pairing, and the phone looks at the entry before each answer.
 
+**Limits.** On the Mac, 16 connections can be in the handshake at the same time, 3 of them from one
+address, and each has 10 seconds. After 20 failures within a minute, an address waits until the
+minute is over. A device has only one connection, and a new one replaces the old one. While
+pairing is open, up to 4 unknown devices can be connected (2 from one address), for three minutes at most, and only with
+messages of up to 64 bytes.
+
 **Keys at rest.**
 
 | Where | How |
@@ -123,7 +134,7 @@ Removing also cancels an open pairing, and the phone looks at the entry before e
 | Mac app, App Store | The data protection keychain, for this device only, not synchronised |
 | Mac app, Homebrew | The same, if its signature allows that keychain. Otherwise the login keychain, not synchronised, which backups of the Mac include. #126 decides |
 | Android app | Keystore, not exportable. Left out of backups together with the list of Macs |
-| Terminal app | A file with the mode 0600, left out of Time Machine. The app refuses to use it if others can read it. A command that is started by hand or by a script can't count on a Keychain without questions. Every other program of the same user could read it, as with the keys of `ssh` |
+| Terminal app | A file with the mode 0600, left out of Time Machine. The app refuses to use it if it belongs to somebody else, or if its mode lets others read it. A command that is started by hand or by a script can't count on a Keychain without questions. Every other program of the same user could read it, as with the keys of `ssh` |
 
 On the Mac the key is in the memory of the app while it is in use.
 

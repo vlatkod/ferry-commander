@@ -35,6 +35,12 @@ exceptions = [
     { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
     # In the terminal app, through ratatui. As permissive as MIT.
     { crate = "foldhash", allow = ["Zlib"] },
+    # The encryption over Wi-Fi: rustls with AWS-LC. As permissive as MIT.
+    { crate = "aws-lc-rs", allow = ["ISC"] },
+    { crate = "aws-lc-sys", allow = ["ISC", "BSD-3-Clause"] },
+    { crate = "rustls-webpki", allow = ["ISC"] },
+    { crate = "subtle", allow = ["BSD-3-Clause"] },
+    { crate = "untrusted", allow = ["ISC"] },
 ]
 
 [licenses.private]
