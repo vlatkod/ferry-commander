@@ -76,6 +76,13 @@ jobs:
           else
             echo "android=true" >> "$GITHUB_OUTPUT"
           fi
+          if git diff --quiet "$BASE" HEAD -- messages scripts/fuzz.sh rust-toolchain.toml \
+            .github/workflows/ci.yml
+          then
+            echo "messages=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "messages=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install the Rust version from rust-toolchain.toml
         run: rustup toolchain install --no-self-update
@@ -97,6 +104,9 @@ jobs:
       # Android tools.
       - name: Check the core for Android
         run: scripts/check-android-core.sh
+      - name: Look for input that breaks the reading of messages
+        if: steps.changes.outputs.messages == 'true'
+        run: scripts/fuzz.sh 60
 
   dependencies:
     name: Dependency policy

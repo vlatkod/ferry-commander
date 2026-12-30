@@ -4,7 +4,9 @@
 
 [workspace]
 resolver = "3"
-members = ["android/ffi", "core", "ffi", "hardware-kit", "tui"]
+members = ["android/ffi", "core", "ffi", "hardware-kit", "messages", "tui"]
+# Has its own lock file, because nothing in it is ever part of an app.
+exclude = ["messages/fuzz"]
 
 [workspace.package]
 version = "1.0.1"

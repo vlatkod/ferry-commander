@@ -462,6 +462,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferry-messages"
+version = "1.0.1"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
