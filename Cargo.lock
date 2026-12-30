@@ -493,6 +493,7 @@ name = "ferry-ffi"
 version = "1.0.1"
 dependencies = [
  "ferry-core",
+ "ferry-link",
  "futures-channel",
  "futures-executor",
  "futures-util",
@@ -500,6 +501,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "uniffi",
+ "zeroize",
 ]
 
 [[package]]

@@ -14,9 +14,11 @@ LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/../Frameworks
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.utilities
 INFOPLIST_KEY_NSHumanReadableCopyright = © 2026 Vlatko Dimov and contributors
-// Freight Commander has no encryption of its own, so Apple needs no papers about it. Change this
-// if that changes.
-INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO
+// What macOS says when it asks about the local network, and the Bonjour service. Its texts are
+// translated in InfoPlist.xcstrings.
+INFOPLIST_FILE = Config/App-Info.plist
+// ITSAppUsesNonExemptEncryption is left out on purpose: connections over Wi-Fi are encrypted by
+// the app itself. So App Store Connect asks about each build, and the owner answers.
 
 CORE_LIBRARY = $(SRCROOT)/../build/core/app/FerryCore.xcframework/macos-arm64_x86_64
 CORE_LINKER_FLAGS = -lferry_ffi -liconv -framework CoreFoundation -framework IOKit

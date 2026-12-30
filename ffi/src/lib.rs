@@ -31,6 +31,7 @@ mod convert;
 mod devices;
 mod error;
 mod import;
+mod key;
 mod preview;
 mod queue;
 mod requests;
@@ -45,6 +46,7 @@ mod virtual_phone;
 pub use devices::{CoreDevices, CoreUpdates};
 pub use error::{ChangeError, Detail, DeviceError, NameError, check_name};
 pub use import::{CoreImportPlan, CoreImportStop, ImportFindError, ImportSpace, ImportSummary};
+pub use key::{CoreKey, KeyProblem, MacKey};
 pub use preview::{
     CoreMediaStream, CorePreviewRequest, CorePreviews, PreviewContent, PreviewError, PreviewFile,
     PreviewLack, PreviewSnapshot, PreviewSource, PreviewState, PreviewWanted, StreamError,

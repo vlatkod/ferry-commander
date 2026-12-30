@@ -30,12 +30,14 @@ futures-executor.workspace = true
 futures-util.workspace = true
 mtp-rs = { workspace = true, optional = true }
 ferry-core.workspace = true
+ferry-link.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true
 
 [dev-dependencies]
 mtp-rs.workspace = true
 tempfile.workspace = true
+zeroize.workspace = true
 ferry-core = { workspace = true, features = ["stand-ins"] }
 
 [lints]

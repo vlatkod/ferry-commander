@@ -10,7 +10,10 @@ use std::sync::Arc;
 
 use aws_lc_rs::digest::{SHA256, digest};
 use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
+use aws_lc_rs::signature::{
+    ECDSA_P256_SHA256_ASN1, ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair,
+    UnparsedPublicKey,
+};
 use zeroize::Zeroizing;
 
 /// What comes before the 64 bytes of every public key of this kind: ECDSA with P-256, not
@@ -98,6 +101,25 @@ pub trait PrivateKey: Send + Sync {
     ///
     /// Returns an error if the key can't be used now.
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, KeyError>;
+}
+
+/// Signs something once and checks the signature. The Secure Enclave of a Mac opens a damaged key
+/// without a word and refuses only to use it. So call this before the key is relied on, for
+/// example when the app starts to look for phones.
+///
+/// # Errors
+///
+/// Returns [`KeyError::Damaged`] if the signature doesn't belong to the public key, or the error
+/// of the key itself.
+pub fn check_key(key: &dyn PrivateKey) -> Result<(), KeyError> {
+    let message = b"Freight Commander, check of the own key";
+    let signature = key.sign(message)?;
+    let public = key.public_key();
+    // The point is what follows the kind of the key. It begins with the last byte of `START`.
+    let point = &public.as_info()[START.len() - 1..];
+    UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, point)
+        .verify(message, &signature)
+        .map_err(|_| KeyError::Damaged)
 }
 
 /// Why the own key can't be used.
