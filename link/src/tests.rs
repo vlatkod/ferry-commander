@@ -725,6 +725,20 @@ fn ending_never_takes_long() {
     stuck.join().unwrap();
 }
 
+/// Closing is what wakes the thread that is stuck, so it can't wait for it.
+#[test]
+fn closing_never_waits_for_a_stuck_sender() {
+    let (mac, _phone) = Pair::known().links();
+    let sender = mac.sender.clone();
+    let stuck = thread::spawn(move || while sender.send(&vec![0; 1 << 20]).is_ok() {});
+    thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    drop(mac.receiver);
+    assert!(start.elapsed() < Duration::from_secs(1));
+    stuck.join().unwrap();
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
 /// Somebody presses "Disconnect" during a copy. The other side has to hear that, and not take it
 /// for a lost connection.
 #[test]

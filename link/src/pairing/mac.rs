@@ -57,6 +57,10 @@ struct Active {
     device: Fingerprint,
     connection: Sender,
     until: Duration,
+    /// Both persons have confirmed, and the phone is being stored.
+    is_decided: bool,
+    /// The person has removed the phone meanwhile.
+    is_removed: bool,
     /// Why this Mac has ended the attempt. The attempt knows it too.
     why: Arc<OnceLock<PairingError>>,
 }
@@ -166,10 +170,11 @@ impl MacPairing {
     pub fn remove(&self, phone: &Fingerprint) {
         let ended = {
             let mut state = lock(&self.0.state);
-            let is_this = state
-                .active
-                .as_ref()
-                .is_some_and(|one| one.device == *phone);
+            let active = state.active.as_mut().filter(|one| one.device == *phone);
+            let is_this = active.is_some();
+            if let Some(active) = active {
+                active.is_removed = true;
+            }
             let why = PairingError::Declined(Refusal::Declined);
             let ended = is_this.then(|| state.end(why)).flatten();
             self.0.devices.remove(phone);
@@ -246,7 +251,7 @@ impl State {
     /// Call [`tell`] with the result, after the lock is free.
     #[must_use]
     fn end(&mut self, why: PairingError) -> Option<Sender> {
-        let active = self.active.take()?;
+        let active = self.active.take_if(|active| !active.is_decided)?;
         let _ = active.why.set(why);
         self.failures = self.failures.saturating_add(1);
         Some(active.connection)
@@ -319,6 +324,8 @@ impl Desk {
             device: stranger.device,
             connection: stranger.sender(),
             until: (self.clock)() + LONGEST,
+            is_decided: false,
+            is_removed: false,
             why: Arc::clone(&why),
         });
         Ok(Running {
@@ -337,10 +344,9 @@ struct Running {
 }
 
 impl Running {
-    /// Whether this attempt still counts. If so, it doesn't any more after this.
-    fn take(&self, state: &mut State) -> bool {
-        let is_this = |active: &mut Active| active.number == self.number;
-        state.active.take_if(is_this).is_some()
+    /// This attempt, if it still counts. It doesn't any more after this.
+    fn take(&self, state: &mut State) -> Option<Active> {
+        state.active.take_if(|active| active.number == self.number)
     }
 }
 
@@ -353,13 +359,26 @@ impl Referee for Running {
             // The Mac has slept meanwhile. Dropping this counts the attempt.
             return Err(PairingError::Declined(Refusal::NotOpen));
         }
-        if !self.take(&mut state) {
+        let is_this = |active: &&mut Active| active.number == self.number;
+        let Some(active) = state.active.as_mut().filter(is_this) else {
             let ended = PairingError::Declined(Refusal::Declined);
             return Err(self.why(ended));
-        }
+        };
+        active.is_decided = true;
         state.failures = 0;
         self.desk.shut(&mut state);
         Ok(())
+    }
+
+    fn add(&mut self, phone: Fingerprint) -> bool {
+        let mut state = lock(&self.desk.state);
+        let active = self.take(&mut state);
+        let is_known = active.is_some_and(|active| !active.is_removed);
+        if is_known {
+            // Under the same lock as removing it.
+            self.desk.devices.add(phone);
+        }
+        is_known
     }
 
     fn why(&self, error: PairingError) -> PairingError {
@@ -370,7 +389,10 @@ impl Referee for Running {
 impl Drop for Running {
     fn drop(&mut self) {
         let mut state = lock(&self.desk.state);
-        if self.take(&mut state) {
+        if self
+            .take(&mut state)
+            .is_some_and(|active| !active.is_decided)
+        {
             state.failures = state.failures.saturating_add(1);
             // The key was used, and an address needs a new start by the screen too.
             self.desk.shut(&mut state);

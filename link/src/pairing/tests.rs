@@ -476,6 +476,61 @@ fn removing_a_device_ends_its_attempt() {
     }
 }
 
+/// The storage can be slow, and the person removes the device just then.
+#[test]
+fn removing_a_device_while_it_is_stored_wins() {
+    for on_the_mac in [true, false] {
+        let (mac, phone) = (Mac::new(), Phone::new());
+        mac.pairing.open(None).unwrap();
+        let (on_mac, on_phone) = phone.asks(&mac, Way::Address);
+        let (on_mac, on_phone) = (on_mac.unwrap(), on_phone.unwrap());
+        on_mac.answerer().equal();
+        on_phone.answerer().equal();
+        let mut undone = false;
+        let (result, other) = thread::scope(|scope| {
+            let (one, other) = if on_the_mac {
+                (on_mac, on_phone)
+            } else {
+                (on_phone, on_mac)
+            };
+            let other = scope.spawn(|| other.wait(|_| true, |_| {}));
+            let save = |_: &Paired| {
+                // Closing the screen is too late now.
+                if on_the_mac {
+                    mac.pairing.close();
+                    mac.pairing.remove(&phone.id());
+                } else {
+                    phone.pairing.close();
+                    phone.pairing.remove(&mac.id());
+                }
+                true
+            };
+            (one.wait(save, |_| undone = true), other.join().unwrap())
+        });
+        assert_eq!(result, declined(Refusal::Declined));
+        assert_eq!(other, refused(Refusal::Declined));
+        assert!(undone);
+        assert!(!mac.phones.is_known(&phone.id()));
+        assert!(!phone.macs.is_known(&mac.id()));
+        assert!(mac.pairing.open(None).is_ok());
+    }
+}
+
+/// Otherwise a Mac could try more often.
+#[test]
+fn an_attempt_that_the_person_cancels_counts_too() {
+    let (mac, phone) = (Mac::new(), Phone::new());
+    for count in 1..=3 {
+        mac.pairing.open(None).unwrap();
+        let (on_mac, on_phone) = phone.asks(&mac, Way::Address);
+        phone.pairing.close();
+        drop((on_mac, on_phone));
+        assert_eq!(phone.pairing.failures(), count);
+    }
+    let (_, on_phone) = phone.asks(&mac, Way::Address);
+    assert_eq!(on_phone.unwrap_err(), PairingError::TooMany);
+}
+
 /// It got the digits, and then neither answers nor hangs up.
 #[test]
 fn declining_never_takes_long() {

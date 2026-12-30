@@ -323,7 +323,11 @@ impl Drop for Receiver {
         if let Some((devices, device)) = &self.registered {
             devices.unregister(device, &self.wire);
         }
-        if lock(&self.wire.sending).ended == Some(LinkError::Closed) && self.wire.check().is_ok() {
+        // Never waits here for a thread that is sending: it may be stuck until this closes the
+        // connection. As long as somebody is sending, nobody has ended it.
+        let sending = self.wire.sending.try_lock();
+        let has_ended = sending.is_ok_and(|sending| sending.ended == Some(LinkError::Closed));
+        if has_ended && self.wire.check().is_ok() {
             // Closing a socket with bytes that weren't read would throw away what was sent last.
             read_the_rest(&self.wire.socket, Instant::now() + LINGERS);
         }

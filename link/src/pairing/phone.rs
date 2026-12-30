@@ -5,6 +5,7 @@
 //! The phone's side: it connects, after its person agreed.
 
 use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -40,6 +41,31 @@ struct Active {
     /// The Mac and the connection, once there is one.
     mac: Option<(Fingerprint, Sender)>,
     until: Duration,
+    /// Whether it has failed if it ends now.
+    counts: Arc<AtomicBool>,
+    /// Both persons have confirmed, and the Mac is being stored.
+    is_decided: bool,
+    /// The person has removed the Mac meanwhile.
+    is_removed: bool,
+}
+
+impl State {
+    /// Ends the attempt. Returns the connection, to tell the Mac once the lock is free.
+    #[must_use]
+    fn end(&mut self) -> Option<Sender> {
+        let active = self.active.take_if(|active| !active.is_decided)?;
+        if active.counts.load(Ordering::SeqCst) {
+            self.failures = self.failures.saturating_add(1);
+        }
+        active.mac.map(|(_, connection)| connection)
+    }
+}
+
+/// Says to the Mac that the person has ended the attempt.
+fn tell(ended: Option<Sender>) {
+    if let Some(connection) = ended {
+        no(&connection, Side::Phone, Refusal::Declined);
+    }
 }
 
 /// How the person has found the Mac.
@@ -75,22 +101,26 @@ impl PhonePairing {
 
     /// The person has closed the screen. Ends an attempt that is running, and tells the Mac.
     pub fn close(&self) {
-        // Not while the state is locked.
-        let active = lock(&self.0.state).active.take();
-        if let Some((_, connection)) = active.and_then(|active| active.mac) {
-            no(&connection, Side::Phone, Refusal::Declined);
-        }
+        let ended = lock(&self.0.state).end();
+        tell(ended);
     }
 
     /// Removes a Mac, also if this phone is pairing with it again right now. Delete it from the
     /// storage first.
     pub fn remove(&self, mac: &Fingerprint) {
-        let is_this = |active: &Active| active.mac.as_ref().is_some_and(|(one, _)| one == mac);
-        let is_pairing = lock(&self.0.state).active.as_ref().is_some_and(is_this);
-        if is_pairing {
-            self.close();
-        }
-        self.0.macs.remove(mac);
+        let ended = {
+            let mut state = lock(&self.0.state);
+            let is_this =
+                |active: &&mut Active| matches!(&active.mac, Some((one, _)) if one == mac);
+            let active = state.active.as_mut().filter(is_this);
+            let is_pairing = active.is_some();
+            if let Some(active) = active {
+                active.is_removed = true;
+            }
+            self.0.macs.remove(mac);
+            is_pairing.then(|| state.end()).flatten()
+        };
+        tell(ended);
     }
 
     /// Asks the Mac at the other end of `socket` to pair. **Call this only after the person has
@@ -113,7 +143,7 @@ impl PhonePairing {
         way: Way<'_>,
         time: Duration,
     ) -> Result<Question, PairingError> {
-        let mut running = self.begin()?;
+        let running = self.begin()?;
         let phone = key.public_key().fingerprint();
         let (kind, which, start) = match way {
             Way::Code(code) => (
@@ -138,7 +168,7 @@ impl PhonePairing {
             phone,
             binding: stranger.binding,
         };
-        let digits = match exchange_on_phone(&mut stranger, &attempt, &mut running.counts) {
+        let digits = match exchange_on_phone(&mut stranger, &attempt, &running.counts) {
             Ok(digits) => digits,
             Err(error) => {
                 if error == PairingError::NotPrivate {
@@ -176,15 +206,19 @@ impl PhonePairing {
             return Err(PairingError::Running);
         }
         state.count += 1;
+        let counts = Arc::<AtomicBool>::default();
         state.active = Some(Active {
             number: state.count,
             mac: None,
             until: (self.0.clock)() + LONGEST,
+            counts: Arc::clone(&counts),
+            is_decided: false,
+            is_removed: false,
         });
         Ok(Running {
             desk: Arc::clone(&self.0),
             number: state.count,
-            counts: false,
+            counts,
         })
     }
 }
@@ -193,8 +227,7 @@ impl PhonePairing {
 struct Running {
     desk: Arc<Desk>,
     number: u64,
-    /// Whether it counts as failed if it ends now.
-    counts: bool,
+    counts: Arc<AtomicBool>,
 }
 
 impl Running {
@@ -225,10 +258,23 @@ impl Referee for Running {
             // The phone has slept meanwhile. Dropping this counts the attempt.
             return Err(PairingError::Declined(Refusal::NotOpen));
         }
-        state.active = None;
+        if let Some(active) = &mut state.active {
+            active.is_decided = true;
+        }
         state.failures = 0;
-        self.counts = false;
         Ok(())
+    }
+
+    fn add(&mut self, mac: Fingerprint) -> bool {
+        let mut state = lock(&self.desk.state);
+        let is_this = |active: &mut Active| active.number == self.number;
+        let active = state.active.take_if(is_this);
+        let is_known = active.is_some_and(|active| !active.is_removed);
+        if is_known {
+            // Under the same lock as removing it.
+            self.desk.macs.add(mac);
+        }
+        is_known
     }
 
     fn why(&self, error: PairingError) -> PairingError {
@@ -243,12 +289,10 @@ impl Referee for Running {
 impl Drop for Running {
     fn drop(&mut self) {
         let mut state = lock(&self.desk.state);
-        // If the person has closed the screen, they start again themselves.
         if self.is_active(&state) {
+            let _ = state.end();
+            // One that was decided.
             state.active = None;
-            if self.counts {
-                state.failures = state.failures.saturating_add(1);
-            }
         }
     }
 }

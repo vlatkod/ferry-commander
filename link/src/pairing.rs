@@ -20,6 +20,7 @@ mod tests;
 mod words;
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -192,13 +193,13 @@ fn exchange_on_mac(stranger: &mut Stranger, attempt: &Attempt) -> Result<Digits,
 fn exchange_on_phone(
     stranger: &mut Stranger,
     attempt: &Attempt,
-    has_begun: &mut bool,
+    has_begun: &AtomicBool,
 ) -> Result<Digits, PairingError> {
     let Word::Commit(commitment) = hear(stranger, Side::Mac)? else {
         return Err(out_of_order());
     };
     let own = random()?;
-    *has_begun = true;
+    has_begun.store(true, Ordering::SeqCst);
     stranger.send(&Word::Number(own).encode(Side::Phone))?;
     let Word::Number(other) = hear(stranger, Side::Mac)? else {
         return Err(out_of_order());
@@ -210,10 +211,16 @@ fn exchange_on_phone(
 
 /// Counts an attempt as failed unless it succeeds.
 trait Referee: Send {
-    /// Whether this attempt is still the one that counts. After that, nobody else can cancel it.
+    /// Whether this attempt is still the one that counts. After that, only removing the device
+    /// can stop it.
     fn decide(&mut self) -> Result<(), PairingError>;
 
+    /// The device is stored, so it is known from now on. Returns `false` if the person has
+    /// removed it since [`decide`](Self::decide).
+    fn add(&mut self, device: Fingerprint) -> bool;
+
     /// If this side has ended the attempt itself, that is the reason, and not what came of it.
+    /// Only before it is decided.
     fn why(&self, error: PairingError) -> PairingError;
 }
 
@@ -301,19 +308,15 @@ impl Question {
         let has_declined = lock(&self.said.answers).own == Some(false);
         match result {
             Err(_) if has_declined => Err(PairingError::Declined(Refusal::Declined)),
-            Err(error @ PairingError::Link(_)) => Err(self.referee.why(error)),
             result => result,
         }
     }
 
-    fn decided(
-        &mut self,
-        save: impl FnOnce(&Paired) -> bool,
-        undo: impl FnOnce(&Paired),
-    ) -> Result<Paired, PairingError> {
+    /// Returns the name of the other side after both persons have confirmed.
+    fn confirmed(&mut self) -> Result<String, PairingError> {
         let other_side = self.said.side.other();
         self.stranger.limit(COMPARING);
-        let name = loop {
+        loop {
             match hear(&mut self.stranger, other_side)? {
                 Word::Equal => {
                     let mut answers = lock(&self.said.answers);
@@ -326,13 +329,21 @@ impl Question {
                 Word::Name(name) => {
                     let answers = lock(&self.said.answers);
                     if answers.own == Some(true) && answers.other {
-                        break name;
+                        return Ok(name);
                     }
                     return Err(out_of_order());
                 }
                 _ => return Err(out_of_order()),
             }
-        };
+        }
+    }
+
+    fn decided(
+        &mut self,
+        save: impl FnOnce(&Paired) -> bool,
+        undo: impl FnOnce(&Paired),
+    ) -> Result<Paired, PairingError> {
+        let name = self.confirmed().map_err(|error| self.referee.why(error))?;
         if let Err(error) = self.referee.decide() {
             if let PairingError::Declined(why) = &error {
                 no(&self.said.sender, self.said.side, *why);
@@ -349,12 +360,16 @@ impl Question {
             no(&self.said.sender, self.said.side, Refusal::NotSaved);
             return Err(PairingError::Declined(Refusal::NotSaved));
         }
-        self.devices.add(paired.device);
+        if !self.referee.add(paired.device) {
+            undo(&paired);
+            no(&self.said.sender, self.said.side, Refusal::Declined);
+            return Err(PairingError::Declined(Refusal::Declined));
+        }
         self.stranger.limit(SOON);
         let is_said = self.said.say(&Word::Saved);
         // Both persons have confirmed, so this side is done, even if the other one is gone now.
         // Only if it says that it hasn't saved this one, nothing should stay.
-        match is_said.map(|()| hear(&mut self.stranger, other_side)) {
+        match is_said.map(|()| hear(&mut self.stranger, self.said.side.other())) {
             Ok(Err(PairingError::Refused(why))) => {
                 if !was_known {
                     self.devices.remove(&paired.device);
