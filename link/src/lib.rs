@@ -17,6 +17,8 @@ mod key;
 #[cfg(not(target_os = "android"))]
 mod key_file;
 mod link;
+#[cfg(not(target_os = "android"))]
+mod names;
 mod pairing;
 #[cfg(test)]
 mod tests;
@@ -31,7 +33,9 @@ pub use door::{Door, Limits, Met, TooMany, Visitor};
 pub use key::{Fingerprint, KeyError, KeyStore, PrivateKey, PublicKey, SoftwareKey, check_key};
 #[cfg(not(target_os = "android"))]
 pub use key_file::KeyFile;
-pub use link::{Link, Receiver, Sender, Stranger, connect, connect_to_pair};
+pub use link::{Link, Receiver, Sender, Stranger, connect, connect_to_pair, look};
+#[cfg(not(target_os = "android"))]
+pub use names::random_name;
 pub use pairing::{
     Answerer, Code, Digits, MacPairing, Offer, Paired, PairingError, PhonePairing, Question,
     Refusal, Way,

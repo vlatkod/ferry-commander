@@ -108,6 +108,11 @@ pub use usb::virtual_bus::{
     register_virtual_device, unregister_virtual_device,
 };
 pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};
+#[cfg(target_os = "macos")]
+pub use wifi::DnsSd;
 pub use wifi::{Access, Direction, Farewell, MacProgress, PhoneApp, PhoneServer, ServeEnd};
+#[cfg(not(target_os = "android"))]
+pub use wifi::{Announcement, Listener, Reception, SERVICE};
+pub use wifi::{Ending, MacSearch, MacState, SearchApp, Trouble};
 #[cfg(not(target_os = "android"))]
 pub use wifi::{PairedPhone, WifiPhones};

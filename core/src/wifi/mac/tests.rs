@@ -5,11 +5,12 @@
 //! The Mac's side, with a phone that works, and with one that sends whatever a test wants.
 
 use std::fs::{self, File};
-use std::sync::mpsc;
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
-use ferry_link::{Link, PrivateKey};
+use ferry_link::{Devices, Door, Limits, Link, Met, PrivateKey, connect};
 use ferry_messages::{Answer, Date, Farewell, Item as Listed, ItemKind, Name, Picture, Piece};
 use ferry_messages::{Problem, Request};
 use futures_executor::block_on;
@@ -30,6 +31,7 @@ const QUICK: Patience = Patience {
     longest_answer: Duration::from_secs(10),
     hangs_up: Duration::from_secs(10),
 };
+const TIME: Duration = Duration::from_secs(15);
 const STORAGE: StorageId = StorageId(1);
 
 fn id() -> DeviceId {
@@ -291,6 +293,40 @@ fn a_new_connection_replaces_the_old_one() {
     // Closing a session doesn't end the connection.
     block_on(open(&phones).close());
     assert!(block_on(open(&phones).storages()).is_ok());
+}
+
+/// Both arrive at the same moment, and the older one is slower on its way to the list.
+#[test]
+fn an_older_connection_does_not_replace_a_newer_one() {
+    let phone = Phone::new();
+    let mac = key();
+    let devices = Devices::new([phone.key.public_key().fingerprint()]);
+    let macs = Devices::new([mac.public_key().fingerprint()]);
+    let door = Door::new(mac, devices, Limits::default()).unwrap();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let arrive = || {
+        let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let visitor = door.enter(listener.accept().unwrap().0).unwrap();
+        thread::scope(|scope| {
+            let connecting = scope.spawn(|| connect(socket, phone.key.clone(), &macs, TIME));
+            let Met::Known(link) = visitor.meet().unwrap() else {
+                panic!("the phone is known");
+            };
+            (link, connecting.join().unwrap().unwrap())
+        })
+    };
+    let (old, _old_phone) = arrive();
+    let (new, new_phone) = arrive();
+    let newer = new.sender.clone();
+    let phones = WifiPhones::new([paired(&phone)]);
+    let server = Arc::clone(&phone.server);
+    let serving = thread::spawn(move || server.serve(new_phone));
+    assert!(phones.connected(new));
+    assert!(!phones.connected(old));
+    assert!(!newer.is_closed());
+    ask(&phones);
+    phones.disconnect_all(Farewell::Stopped);
+    serving.join().unwrap();
 }
 
 #[test]

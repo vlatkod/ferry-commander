@@ -231,7 +231,8 @@ impl WifiPhones {
     }
 
     /// Takes over the connection of a phone that has just proved who it is. If it had another
-    /// one, that ends, so call this in the order in which they connect. Returns `false` if it isn't one of the phones. The connection is cut then.
+    /// one, that ends. Returns `false` if it isn't one of the phones, or if the phone already has a
+    /// newer connection. This one is cut then.
     #[expect(
         clippy::must_use_candidate,
         reason = "the connection is over then anyway"
@@ -241,6 +242,10 @@ impl WifiPhones {
         let sender = link.sender.clone();
         let old = {
             let mut state = self.state();
+            // The phone has connected once more, and that connection was faster here.
+            if sender.is_closed() {
+                return false;
+            }
             let is_it = |phone: &Phone| phone.paired.fingerprint == fingerprint;
             let Some(place) = state.phones.iter().position(is_it) else {
                 drop(state);

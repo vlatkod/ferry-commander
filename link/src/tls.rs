@@ -6,19 +6,21 @@
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::client::{AlwaysResolvesClientRawPublicKeys, Resumption};
+use rustls::client::{
+    AlwaysResolvesClientRawPublicKeys, ResolvesClientCert, Resumption, WantsClientCert,
+};
 use rustls::crypto::{CryptoProvider, aws_lc_rs, verify_tls13_signature_with_raw_key};
 use rustls::pki_types::{CertificateDer, ServerName, SubjectPublicKeyInfoDer, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::server::{AlwaysResolvesServerRawPublicKeys, NoServerSessionStorage};
 use rustls::sign::{CertifiedKey, Signer, SigningKey};
 use rustls::{
-    CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, DistinguishedName,
-    Error, OtherError, PeerIncompatible, ServerConfig, ServerConnection, SignatureAlgorithm,
-    SignatureScheme,
+    CertificateError, ClientConfig, ClientConnection, ConfigBuilder, DigitallySignedStruct,
+    DistinguishedName, Error, OtherError, PeerIncompatible, ServerConfig, ServerConnection,
+    SignatureAlgorithm, SignatureScheme,
 };
 
 use crate::{Devices, Fingerprint, PrivateKey, PublicKey};
@@ -44,13 +46,15 @@ pub(crate) enum Expected {
     /// On the phone: a Mac that is known, and nobody else.
     KnownMac(Devices),
     Mac(WhichMac),
+    /// On the phone: nobody, but a Mac that is known and proves it is noted here.
+    OnlyLook(Devices, Arc<OnceLock<Fingerprint>>),
 }
 
 impl Expected {
     fn admits(&self, key: &Fingerprint) -> bool {
         match self {
             Self::Phone(devices) => devices.admits(key),
-            Self::KnownMac(devices) => devices.is_known(key),
+            Self::KnownMac(devices) | Self::OnlyLook(devices, _) => devices.is_known(key),
             // Not a secret, so the time that this takes doesn't matter.
             Self::Mac(WhichMac::FromCode(start)) => key.as_bytes().starts_with(start),
             Self::Mac(WhichMac::AnyWithComparison) => true,
@@ -84,12 +88,20 @@ impl Verifier {
         if signature.scheme != SCHEME {
             return Err(CertificateError::BadSignature.into());
         }
-        verify_tls13_signature_with_raw_key(
+        let valid = verify_tls13_signature_with_raw_key(
             message,
             &SubjectPublicKeyInfoDer::from(&**key),
             signature,
             &self.provider.signature_verification_algorithms,
-        )
+        )?;
+        if let Expected::OnlyLook(_, seen) = &self.expected {
+            if let Some(key) = PublicKey::from_info(key) {
+                let _ = seen.set(key.fingerprint());
+            }
+            // The handshake ends here, so the phone doesn't show its own key.
+            return Err(CertificateError::ApplicationVerificationFailure.into());
+        }
+        Ok(valid)
     }
 }
 
@@ -272,7 +284,11 @@ pub(crate) fn client(
     key: Arc<dyn PrivateKey>,
     expected: Expected,
 ) -> Result<rustls::Connection, Error> {
-    let config = Arc::new(client_config(key, expected)?);
+    connection(client_config(key, expected)?)
+}
+
+fn connection(config: ClientConfig) -> Result<rustls::Connection, Error> {
+    let config = Arc::new(config);
     // Needed by rustls, but it is neither sent nor checked.
     let nobody = ServerName::from(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
     ClientConnection::new(config, nobody).map(Into::into)
@@ -282,16 +298,52 @@ pub(crate) fn client_config(
     key: Arc<dyn PrivateKey>,
     expected: Expected,
 ) -> Result<ClientConfig, Error> {
+    let own = AlwaysResolvesClientRawPublicKeys::new(certified(key));
+    Ok(prepared(
+        client_builder(expected)?.with_client_cert_resolver(Arc::new(own)),
+    ))
+}
+
+/// Speaks of keys like a phone that connects, or the Mac wouldn't answer, but has none.
+#[derive(Debug)]
+struct NoKey;
+
+impl ResolvesClientCert for NoKey {
+    fn resolve(&self, _: &[&[u8]], _: &[SignatureScheme]) -> Option<Arc<CertifiedKey>> {
+        None
+    }
+
+    fn only_raw_public_keys(&self) -> bool {
+        true
+    }
+
+    fn has_certs(&self) -> bool {
+        true
+    }
+}
+
+/// For the phone, which only wants to know who is there. It has no key that it could show.
+pub(crate) fn look(
+    macs: Devices,
+    seen: Arc<OnceLock<Fingerprint>>,
+) -> Result<rustls::Connection, Error> {
+    let builder = client_builder(Expected::OnlyLook(macs, seen))?;
+    connection(prepared(builder.with_client_cert_resolver(Arc::new(NoKey))))
+}
+
+fn client_builder(
+    expected: Expected,
+) -> Result<ConfigBuilder<ClientConfig, WantsClientCert>, Error> {
     let (provider, verifier) = verifier(expected);
-    let mut config = ClientConfig::builder_with_provider(provider)
+    Ok(ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .dangerous()
-        .with_custom_certificate_verifier(verifier)
-        .with_client_cert_resolver(Arc::new(AlwaysResolvesClientRawPublicKeys::new(certified(
-            key,
-        ))));
+        .with_custom_certificate_verifier(verifier))
+}
+
+fn prepared(mut config: ClientConfig) -> ClientConfig {
     config.resumption = Resumption::disabled();
     config.enable_early_data = false;
     config.enable_sni = false;
-    Ok(config)
+    config
 }

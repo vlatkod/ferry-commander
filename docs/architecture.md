@@ -145,6 +145,24 @@ the person has picked, and nothing. The app always opens, also with nothing.
   saying so, unless the app also has `ACCESS_MEDIA_LOCATION`. The size stays the same. With all
   files, the place stays anyway. `SystemAccessTest` copies a photo on the system itself.
 
+**Finding each other:** the Mac listens with `Listener` (`wifi/listen.rs`), which says what to
+announce. The terminal app announces it with `DnsSd`, which runs the tool `dns-sd` of macOS. On the
+phone, Android looks for announcements, and `MacSearch` (`wifi/search.rs`) does the rest.
+
+- `MacSearch` tells which known Macs are nearby, and connects only to those that the person has
+  tapped. Then it keeps the connection: if it is lost, or the Mac was asleep, it searches again
+  until the person stops it. The pauses grow to 15 seconds.
+- After eight seconds without success it says what is probably wrong. "The network keeps devices
+  apart" is certain only if the Mac is announced and doesn't answer. Many such networks also hide
+  the announcement. Then it looks as if the Mac was away, so that hint has to mention both.
+  A thread of its own keeps the time, so this hint never waits for an attempt.
+- Ending a connection and starting to answer happen under one lock. So a tap on Stop also ends a
+  connection that is just being made.
+- For each Mac it keeps only the last address, because the port is another one whenever the app
+  on the Mac is opened. Every 30 seconds it asks again whether the Macs that it has found are still
+  there, but not those that are connected. Macs that were removed are forgotten.
+- `Listener` looks at the addresses of the Mac every two seconds and leaves out VPNs.
+
 The rules are in [requirements.md](requirements.md#version-11-planned).
 
 ## Who owns what

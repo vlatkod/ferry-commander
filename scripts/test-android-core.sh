@@ -26,7 +26,7 @@ esac
 
 build() {
   CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked --package "$1" --lib --no-run \
-    --target "$target" --target-dir target/android --message-format json |
+    --target "$target" --target-dir target/android --message-format json-render-diagnostics |
     sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -1
 }
 core=$(build ferry-core)

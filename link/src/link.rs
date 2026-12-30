@@ -235,6 +235,12 @@ impl Sender {
         self.0.end(Some(message));
     }
 
+    /// Whether the connection is over on this side, for example because the device has a newer one.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.0.check().is_err()
+    }
+
     /// Cuts the connection at once, without waiting for anything.
     pub fn close(&self) {
         self.0.close(LinkError::Closed);
@@ -654,6 +660,23 @@ pub fn connect(
     let tls = tls::client(key, Expected::KnownMac(macs.clone()))?;
     let greeted = greet(socket, tls, Hello::OURS, Instant::now() + time)?;
     Link::register(greeted, macs).map_err(|_| LinkError::NotRecognised)
+}
+
+/// Finds out for the phone which of the Macs that it knows is at an address. The Mac has to prove
+/// its key, and the phone ends the connection before it shows its own.
+///
+/// # Errors
+///
+/// Returns [`LinkError::NotRecognised`] if it is none of them.
+pub fn look(socket: TcpStream, macs: &Devices, time: Duration) -> Result<Fingerprint, LinkError> {
+    let seen = Arc::new(OnceLock::new());
+    let tls = tls::look(macs.clone(), Arc::clone(&seen))?;
+    let end = Instant::now() + time;
+    match (greet(socket, tls, Hello::OURS, end), seen.get()) {
+        (_, Some(mac)) => Ok(*mac),
+        (Err(error), None) => Err(error),
+        (Ok(_), None) => Err(LinkError::NotRecognised),
+    }
 }
 
 /// Connects the phone to a Mac to pair with it. The result is a [`Stranger`] even if the Mac is

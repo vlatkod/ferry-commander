@@ -179,6 +179,11 @@ impl PhoneServer {
         self.end(why, |guest| guest.mac == *mac);
     }
 
+    /// Ends all connections that there are now, but new ones are possible.
+    pub(super) fn end_all(&self, why: Farewell) {
+        self.end(why, |_| true);
+    }
+
     fn end(&self, why: Farewell, is_meant: impl Fn(&Guest) -> bool) {
         let mut senders = HashMap::new();
         for (number, guest) in &self.state().open {
@@ -229,6 +234,13 @@ impl PhoneServer {
 
     /// Answers a Mac until the connection ends. Give it a thread of its own.
     pub fn serve(&self, link: Link) -> ServeEnd {
+        self.serve_if(link, || true)
+    }
+
+    /// Like [`serve`](Self::serve), if the connection is still wanted. That is asked under the
+    /// lock which ending connections needs too, so none slips through that was given up a moment
+    /// before.
+    pub(super) fn serve_if(&self, link: Link, is_wanted: impl FnOnce() -> bool) -> ServeEnd {
         let Link {
             device,
             sender,
@@ -251,7 +263,7 @@ impl PhoneServer {
                 pulse: Arc::clone(&pulse),
                 is_stopped: Arc::clone(&is_stopped),
             };
-            state.is_started.then(|| {
+            (state.is_started && is_wanted()).then(|| {
                 state.open.insert(number, guest);
                 number
             })

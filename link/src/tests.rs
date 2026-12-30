@@ -258,6 +258,29 @@ fn a_copied_public_key_is_of_no_use() {
     }
 }
 
+/// The phone only looks who is there.
+#[test]
+fn looking_needs_proof_and_shows_nothing() {
+    let look_at = |pair: &Pair| pair.meet_with(|socket| look(socket, &pair.macs, TIME));
+    let pair = Pair::known();
+    let id = pair.mac.public_key().fingerprint();
+    let (mac, seen) = look_at(&pair);
+    assert_eq!(seen, Ok(id));
+    // It got no key, so this could have been anybody.
+    assert_eq!(mac.unwrap_err(), LinkError::Lost);
+
+    let mut pair = Pair::known();
+    pair.mac = Arc::new(Copied {
+        public: pair.mac.public_key(),
+        signs: key(),
+    });
+    assert_eq!(look_at(&pair).1, Err(LinkError::NotRecognised));
+
+    let mut pair = Pair::known();
+    pair.macs = Devices::new([key().public_key().fingerprint()]);
+    assert_eq!(look_at(&pair).1, Err(LinkError::NotRecognised));
+}
+
 /// Somebody in the middle talks to both sides with a key of their own, and passes on what they
 /// say.
 #[test]
