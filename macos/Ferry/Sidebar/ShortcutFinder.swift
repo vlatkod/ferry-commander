@@ -18,6 +18,7 @@ final class ShortcutFinder {
     private struct Search {
         let connections: UInt64
         let storages: [StorageId]
+        let shares: Shares?
         let task: Task<Void, Never>
     }
 
@@ -32,9 +33,14 @@ final class ShortcutFinder {
             guard case .ready(let storages) = device.status else { continue }
             let ids = storages.map(\.id)
             if let search = searches[device.id] {
-                if search.connections == device.connections, search.storages == ids { continue }
-                // The folders may be on another phone, or on a card that was taken out.
-                drop(device.id)
+                if search.connections == device.connections, search.storages == ids {
+                    if search.shares == device.status.shares { continue }
+                    // The same folders are there, but others may be seen now.
+                    search.task.cancel()
+                } else {
+                    // The folders may be on another phone, or on a card that was taken out.
+                    drop(device.id)
+                }
             }
             search(device, ids)
         }
@@ -58,7 +64,9 @@ final class ShortcutFinder {
             guard !Task.isCancelled else { return }
             self?.shortcuts[device.id] = found
         }
-        searches[device.id] = Search(connections: device.connections, storages: storages, task: task)
+        searches[device.id] = Search(
+            connections: device.connections, storages: storages, shares: device.status.shares, task: task
+        )
     }
 
     private static func find(on device: DeviceId, _ storages: [StorageId], _ core: any PhoneCore) async -> [Shortcut] {

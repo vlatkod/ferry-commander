@@ -30,7 +30,7 @@ struct SeenItems {
     /// Whether these items are also still in it. A new reading that found them unchanged is
     /// fine.
     var areCurrent: Bool {
-        guard isSamePlace else { return false }
+        guard pane.whyReadOnly == nil && isSamePlace else { return false }
         return items.allSatisfy { item in
             guard let row = contents.rows[item.id] else { return false }
             return contents.shown[row].entry == item.entry
@@ -130,7 +130,9 @@ final class FileChanges {
     // MARK: Asking
 
     func askForFolder(in pane: PaneModel) {
-        guard dialog == nil, pane.placeForCopies != nil, let contents = pane.contents else { return }
+        guard dialog == nil, pane.placeForCopies != nil, let contents = pane.contents,
+              isChangeable(pane, or: ChangeWording.folderNotCreated)
+        else { return }
         dialog = .name(NameDialog(
             renaming: nil, seen: SeenItems(pane: pane, contents: contents, items: []),
             text: ChangeWording.newFolderName(besides: contents.arranged.items.map(\.entry.name))
@@ -138,12 +140,14 @@ final class FileChanges {
     }
 
     func askForName(of item: FileItem, in pane: PaneModel) {
-        guard let seen = seen([item], in: pane, or: ChangeWording.notRenamed) else { return }
+        guard isChangeable(pane, or: ChangeWording.notRenamed),
+              let seen = seen([item], in: pane, or: ChangeWording.notRenamed)
+        else { return }
         dialog = .name(NameDialog(renaming: item, seen: seen, text: item.entry.name))
     }
 
     func askToDelete(_ items: [FileItem], in pane: PaneModel) {
-        guard !items.isEmpty, let seen = seen(
+        guard !items.isEmpty, isChangeable(pane, or: ChangeWording.nothingDeleted), let seen = seen(
             items, in: pane, or: pane.isOnMac ? ChangeWording.nothingInTrash : ChangeWording.nothingDeleted
         ) else { return }
         var source: (String, String)?
@@ -152,6 +156,13 @@ final class FileChanges {
             source = (device, DeviceWording.name(storage))
         }
         dialog = .delete(DeleteDialog(seen: seen, source: source))
+    }
+
+    /// Says why if the phone shares only photos. A menu can be open for longer than that is true.
+    private func isChangeable(_ pane: PaneModel, or title: String) -> Bool {
+        guard let why = pane.whyReadOnly else { return true }
+        problem = CopyStarter.Problem(title: title, text: why)
+        return false
     }
 
     /// `nil` if another dialog is open. Says so if the list has changed since the user clicked.
@@ -185,9 +196,9 @@ final class FileChanges {
     func check() {
         switch dialog {
         case .name(let name) where !name.isWorking && !isUsable(name.seen):
-            close(name.item == nil ? ChangeWording.folderNotCreated : ChangeWording.notRenamed)
+            close(name.item == nil ? ChangeWording.folderNotCreated : ChangeWording.notRenamed, name.seen)
         case .delete(let delete) where !delete.isWorking && !isUsable(delete.seen):
-            close(delete.isForever ? ChangeWording.nothingDeleted : ChangeWording.nothingInTrash)
+            close(delete.isForever ? ChangeWording.nothingDeleted : ChangeWording.nothingInTrash, delete.seen)
         case .name, .delete, nil:
             break
         }
@@ -197,9 +208,9 @@ final class FileChanges {
         seen.areCurrent && !(seen.place.phone.map { isEjecting($0.device) } ?? false)
     }
 
-    private func close(_ title: String) {
+    private func close(_ title: String, _ seen: SeenItems? = nil) {
         dialog = nil
-        problem = CopyStarter.Problem(title: title, text: ChangeWording.listChanged)
+        problem = CopyStarter.Problem(title: title, text: seen?.pane.whyReadOnly ?? ChangeWording.listChanged)
     }
 
     private func isOpen(_ id: ObjectIdentifier) -> Bool { dialog?.id == id }

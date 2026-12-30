@@ -230,12 +230,21 @@ final class BrowserModel {
     /// Whether items from this pane can be copied to the other one.
     func canCopyToOther(from side: PaneSide) -> Bool {
         guard preferences.showsTwoPanes, let source = pane(side).contents?.place,
-              let target = pane(side.other).placeForCopies
+              let target = pane(side.other).placeForCopies, pane(side.other).whyReadOnly == nil
         else { return false }
         return CopyStarter.canCopy(from: source, to: target)
     }
 
     var canCopySelectionToOther: Bool { canCopyToOther(from: active) && !pane.itemsToCopy.isEmpty }
+
+    /// Why nothing can be copied from this pane to the other one, or moved, if the phone that is
+    /// shown shares only photos (SHR-2).
+    func whyNotToOther(from side: PaneSide, moves: Bool) -> String? {
+        guard preferences.showsTwoPanes, let source = pane(side).contents?.place,
+              let target = pane(side.other).placeForCopies, CopyStarter.canCopy(from: source, to: target)
+        else { return nil }
+        return pane(side.other).whyReadOnly ?? (moves ? pane(side).whyReadOnly : nil)
+    }
 
     /// For F5 and F6, and the commands in the menus. `moves` deletes the originals once the
     /// copies are checked.
@@ -259,7 +268,7 @@ final class BrowserModel {
     /// For the menu of the files, which can only be opened where they are seen. The window
     /// doesn't have to be in front for that.
     func copyToOther(_ items: [FileItem], from side: PaneSide, moves: Bool) {
-        guard canCopyToOther(from: side), let source = pane(side).contents?.place,
+        guard canCopyToOther(from: side), whyNotToOther(from: side, moves: moves) == nil, let source = pane(side).contents?.place,
               let target = pane(side.other).placeForCopies,
               // Nothing from a folder that the pane showed before.
               items.allSatisfy({ $0.id.place == source })
@@ -411,9 +420,9 @@ final class BrowserModel {
 
     // MARK: Changing files
 
-    var canMakeFolder: Bool { pane.placeForCopies != nil }
-    var canRenameSelection: Bool { pane.itemsToCopy.count == 1 }
-    var canDeleteSelection: Bool { !pane.itemsToCopy.isEmpty }
+    var canMakeFolder: Bool { pane.placeForCopies != nil && pane.whyReadOnly == nil }
+    var canRenameSelection: Bool { pane.itemsToCopy.count == 1 && pane.whyReadOnly == nil }
+    var canDeleteSelection: Bool { !pane.itemsToCopy.isEmpty && pane.whyReadOnly == nil }
 
     /// These three are for commands with a shortcut, which also work while the window is
     /// behind something.
@@ -619,21 +628,61 @@ final class BrowserModel {
     }
 
     func copySelection(moves: Bool) {
-        guard let folder = pane.placeForCopies?.phone else { return }
+        guard let folder = pane.placeForCopies?.phone, !moves || pane.whyReadOnly == nil else { return }
         let items = pane.itemsToCopy
         Task { await copies.copyToMac(items, from: folder, moves: moves) }
     }
 
     func copyFromMac() {
-        guard let folder = pane.placeForCopies?.phone else { return }
+        guard let folder = pane.placeForCopies?.phone, pane.whyReadOnly == nil else { return }
         Task { await copies.copyFromMac(into: folder) }
     }
 
+    // MARK: Phones that share only photos
+
+    /// The phone that the dialog “Show All Files…” is about.
+    private(set) var sharingHelp: SharingHelp?
+    /// What each phone has shared when it was ready last.
+    private var lastShares: [DeviceId: Shares] = [:]
+    /// The strip was closed. It comes back if the phone shares something else.
+    private var hiddenStrips: [DeviceId: Shares] = [:]
+
+    func showSharingHelp(_ device: DeviceId) {
+        guard let shares = devices.shares(of: device), shares != .allFiles else { return }
+        sharingHelp = SharingHelp(device: device, shares: shares)
+    }
+
+    func showSharingHelp(_ side: PaneSide) { if let device = pane(side).device { showSharingHelp(device) } }
+    func closeSharingHelp() { sharingHelp = nil }
+
+    func hidesStrip(_ pane: PaneModel) -> Bool {
+        pane.device.map { hiddenStrips[$0] == pane.shares } ?? true
+    }
+
+    func hideStrip(_ pane: PaneModel) {
+        if let device = pane.device { hiddenStrips[device] = pane.shares }
+    }
+
+    private func sharingChanged() {
+        for (device, shares) in hiddenStrips where devices.isReady(device) && devices.shares(of: device) != shares {
+            hiddenStrips[device] = nil
+        }
+        // Then there is nothing to explain any more.
+        // A phone that connects again meanwhile keeps the dialog as it is.
+        if let help = sharingHelp, let shares = devices.shares(of: help.device) {
+            if shares == .allFiles { closeSharingHelp() } else { sharingHelp?.shares = shares }
+        }
+    }
+
     private func tellNews() {
+        sharingChanged()
         let now = devices.devices
         // The name that a phone had, because it isn't in the list any more.
-        let news = DeviceWording.news(from: announced, to: now) { devices.name(of: $0) }
+        let news = DeviceWording.news(from: announced, to: now, shared: lastShares) { devices.name(of: $0) }
         announced = now
+        for device in now {
+            if let shares = device.status.shares { lastShares[device.id] = shares }
+        }
         news.forEach(announce)
         // “Try Again” changes nothing on the screen, or only a line of text.
         let failed = devices.failedChecks

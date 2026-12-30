@@ -28,11 +28,15 @@ final class SmartImport: Identifiable {
     private struct Phone: Equatable {
         let connections: UInt64
         let storages: [StorageId]
+        let shares: Shares?
     }
 
     let device: DeviceId
     private(set) var stage = Stage.finding
     var byDay = false
+    /// The phone deletes nothing while it shares only photos (SHR-4).
+    var canDelete: Bool { shares == .allFiles }
+    var shares: Shares { devices.shares(of: device) ?? .allFiles }
     /// Never stored, and off whenever something new was counted (IMP-4).
     var deletesOriginals = false {
         didSet { if deletesOriginals, !oldValue { announce(ImportWording.deleteWarning) } }
@@ -89,7 +93,7 @@ final class SmartImport: Identifiable {
 
     private var phone: Phone? {
         guard let current = devices[device], case .ready(let storages) = current.status else { return nil }
-        return Phone(connections: current.connections, storages: storages.map(\.id))
+        return Phone(connections: current.connections, storages: storages.map(\.id), shares: current.status.shares)
     }
 
     // MARK: Finding
@@ -205,7 +209,7 @@ final class SmartImport: Identifiable {
             }
             isAdding = true
             try await transfers.importPhotos(
-                photos, from: device, into: path, byDay: byDay, deleteOriginals: deletes
+                photos, from: device, into: path, byDay: byDay, deleteOriginals: deletes && canDelete
             )
             preferences.importFolder = folder
             close()

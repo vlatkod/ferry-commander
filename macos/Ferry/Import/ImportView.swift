@@ -61,6 +61,11 @@ struct ImportView: View {
                 Text(verbatim: found.files > 0 ? ImportWording.count(found) : ImportWording.nothing(found, name: model.name))
                     .fontWeight(.semibold)
                     .fixedSize(horizontal: false, vertical: true)
+                if model.shares == .chosenPhotos {
+                    Text(verbatim: SharingText.selection)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(ImportWording.notes(found), id: \.self, content: warning)
             }
         case .unusable(let status):
@@ -78,8 +83,10 @@ struct ImportView: View {
             Toggle(isOn: $model.byDay) {
                 Text("Sort into folders by date", bundle: #bundle, comment: "Checkbox in the import dialog. It makes a folder for each day.")
             }
-            Toggle(isOn: $model.deletesOriginals) {
-                Text("Delete from device after import", bundle: #bundle, comment: "Checkbox in the import dialog.")
+            if model.canDelete {
+                Toggle(isOn: $model.deletesOriginals) {
+                    Text("Delete from device after import", bundle: #bundle, comment: "Checkbox in the import dialog.")
+                }
             }
             if model.deletesOriginals {
                 warning(ImportWording.deleteWarning)
