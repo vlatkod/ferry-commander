@@ -194,7 +194,10 @@ impl Worker {
             });
         }
         let add = |page| self.change(|state| state.add(page));
-        let read = match self.check_number(folder).await {
+        let read = match self
+            .check_number(&folder.path, folder.object, folder.parent)
+            .await
+        {
             Ok(()) => self.read_items(folder.object, add).await?,
             Err(error) => Err(error),
         };
@@ -241,13 +244,18 @@ impl Worker {
     }
 
     /// A phone can give everything new numbers at any time, so that this one belongs to another
-    /// folder now.
-    async fn check_number(&self, folder: &Waiting) -> Result<(), Error> {
-        let (Some(object), Some((_, name))) = (folder.object, folder.path.split()) else {
+    /// folder now. Only its name and the number of the folder that it is in are compared.
+    async fn check_number(
+        &self,
+        path: &DevicePath,
+        object: Option<ObjectId>,
+        parent: Option<ObjectId>,
+    ) -> Result<(), Error> {
+        let (Some(object), Some((_, name))) = (object, path.split()) else {
             return Ok(());
         };
         let connection = self.session.connection();
-        let child = connection.child(self.shared.storage, folder.parent, object);
+        let child = connection.child(self.shared.storage, parent, object);
         let found = self.session.request_in_background(child).await?;
         let is_it = found.is_some_and(|now| now.kind == EntryKind::Folder && now.name == name);
         is_it.then_some(()).ok_or(Error::Changed)
@@ -257,7 +265,7 @@ impl Worker {
     /// found keep their old ones.
     async fn look_again(&self, wanted: &DevicePath) -> Result<(), End> {
         let mut names = wanted.components();
-        let (mut path, mut object) = (DevicePath::top(), None);
+        let (mut path, mut object, mut parent) = (DevicePath::top(), None, None);
         loop {
             let mut folders: HashMap<String, Vec<ObjectId>> = HashMap::new();
             let add = |page: Vec<(ObjectId, Entry)>| {
@@ -268,7 +276,12 @@ impl Worker {
                 }
                 Ok(())
             };
-            let is_complete = match self.read_items(object, add).await? {
+            // The numbers can have changed again since the last level.
+            let read = match self.check_number(&path, object, parent).await {
+                Ok(()) => self.read_items(object, add).await?,
+                Err(error) => Err(error),
+            };
+            let is_complete = match read {
                 Ok(unreadable) => unreadable == 0,
                 Err(error) if error.ends_everything() => return Err(End::Failed(error)),
                 Err(_) => return Ok(()),
@@ -288,6 +301,7 @@ impl Worker {
                 return Ok(());
             };
             path = next;
+            parent = object;
             object = match folders.get(name).map(Vec::as_slice) {
                 Some([one]) => Some(*one),
                 None | Some([]) if is_complete => {

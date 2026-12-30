@@ -500,6 +500,37 @@ fn new_numbers_change_nothing() {
     }
 }
 
+/// The parent is found, and then its number belongs to another folder that has nothing in it.
+#[test]
+fn a_folder_is_not_gone_because_the_numbers_change_twice() {
+    let phone = FakePhone::default();
+    let tree = |a: u64, x: u64, b: u64| {
+        HashMap::from([
+            (None, vec![folder(a, "A"), folder(b, "B")]),
+            (Some(a), vec![folder(x, "X")]),
+            (Some(x), vec![sized(11, "x", 100, None)]),
+            (Some(b), vec![]),
+        ])
+    };
+    phone.state().folders = tree(1, 2, 3);
+    let usage = StorageUsage::new(STORAGE);
+    let session = connect(&phone);
+    // The top, B and A. Only X waits.
+    worker::by_hand(&usage.0, &session).read_some(3);
+    usage.pause();
+    block_on(session.close());
+    {
+        let mut state = phone.state();
+        state.folders = tree(4, 5, 6);
+        // Right after the top was read again.
+        state.folders_later = Some(tree(6, 5, 4));
+        state.reads_before_later = 1;
+    }
+    usage.read(&connect(&phone));
+    let snapshot = wait_for(&usage, &UsageState::Complete);
+    assert_eq!((snapshot.size(), snapshot.unreadable), (100, 0));
+}
+
 /// Three folders at the top with 100, 200 and 400 bytes, where the last one is read first.
 fn three(numbers: [u64; 3]) -> HashMap<Option<u64>, Vec<Item>> {
     let all = [("A", 100), ("B", 200), ("C", 400)];
@@ -788,7 +819,6 @@ fn it_does_not_count_as_somebody_who_waits() {
     wait_for(&usage, &UsageState::Complete);
 }
 
-/// An app may do that after every change, and would never end otherwise.
 /// Whoever shows the devices doesn't wait for a phone that describes a huge folder.
 #[test]
 fn the_storages_are_known_meanwhile() {
@@ -802,6 +832,7 @@ fn the_storages_are_known_meanwhile() {
     assert_eq!(storages.unwrap().unwrap().len(), 1);
 }
 
+/// An app may do that after every change, and would never end otherwise.
 #[test]
 fn what_changes_nothing_is_not_reported() {
     let phone = phone();

@@ -161,6 +161,9 @@ impl UsageSnapshot {
     /// The used space that is in none of the files. Once everything was read, these are apps and
     /// the system, and until then also what comes next. If the phone shares only photos,
     /// it is everything else.
+    ///
+    /// Read the storages again after something was deleted. During the reading,
+    /// [`DeviceManager`](crate::DeviceManager) reports the free space from before.
     #[must_use]
     pub fn rest(&self, storage: &Storage) -> u64 {
         let used = storage.capacity.saturating_sub(storage.free);
