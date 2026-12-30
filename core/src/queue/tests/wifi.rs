@@ -328,6 +328,23 @@ fn the_phone_hears_how_far_the_whole_operation_is() {
     queue.end();
 }
 
+/// Not even after the person has cleared from the list what failed.
+#[test]
+fn an_operation_with_a_failed_file_is_never_complete() {
+    let air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let items = vec![air.to_phone("missing.txt"), air.to_phone("video.mp4")];
+    queue.add(air.operation(false, items)).unwrap();
+    let snapshot = queue.wait_for(|s| s.transfers[0].state == TransferState::Failed);
+    air.wait_for_part();
+    queue.clear(&[snapshot.transfers[0].id]);
+    queue.wait_for(|s| s.transfers.iter().all(|one| one.state.is_finished()));
+    let shown = wait_for_report(&air, |last| last.is_none());
+    assert!(shown.iter().flatten().all(|report| !report.is_complete));
+    queue.end();
+}
+
 #[test]
 fn a_paused_copy_is_not_shown_as_running() {
     let air = Air::new();

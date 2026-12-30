@@ -165,11 +165,11 @@ phone, Android looks for announcements, and `MacSearch` (`wifi/search.rs`) does 
   devices and its notification. Nobody is ever connected without seeing it: if the notification can't
   be shown, because the person has refused it or Android ends the service, the connection ends as
   soon as the app isn't on the screen. Nothing starts the service again by itself.
-- The notification names the Mac and counts files, but never names one. On a locked phone it says only
-  that a Mac is connected. Stop during a copy opens the app, which asks first. The activity has to be
+- The notification names the Mac and counts files, but never names one. On a locked phone it is replaced
+  by one that says only that a Mac is connected, whatever the person has chosen in Android's settings. Stop during a copy opens the app, which asks first. The activity has to be
   open to other apps, so the notification also carries a random value that only this process knows.
-- Only while something is copied does the phone stay awake, and never longer than a minute after the
-  last word of the Mac. During Doze, Android neither blocks the network of the service nor ignores
+- Only while something is copied does the phone stay awake, and never longer than ten minutes after
+  the last word of the Mac. During Doze, Android neither blocks the network of the service nor ignores
   its wake lock. That was checked in an emulator, not with a real phone.
 - **How far a copy is** comes from the Mac (`Progress`), because only it knows the whole list. "All
   copied" shows only if the Mac says that everything is complete. A Mac can say it as often as it

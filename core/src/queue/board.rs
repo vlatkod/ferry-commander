@@ -1698,21 +1698,18 @@ impl Board {
 
     /// A transfer that had its turn is over, for now or for good.
     /// `goes_on` is whether the next attempt certainly continues in the middle of a file.
+    /// Returns how far the whole operation is now.
     pub(super) fn finish(
         &mut self,
         id: u64,
         end: Result<(), End>,
         findings: Findings,
         goes_on: bool,
-    ) {
+    ) -> Option<MacProgress> {
         self.read_progress(id, None);
         self.running.remove(&id);
-        let Some(entry) = self.entry(id) else {
-            return;
-        };
-        let Some(run) = entry.run.take() else {
-            return;
-        };
+        let entry = self.entry(id)?;
+        let run = entry.run.take()?;
         entry.prepared = None;
         let has_advanced = entry.files.len() > run.files_before || goes_on && run.transferred > 0;
         entry.attempts = if has_advanced { 0 } else { entry.attempts + 1 };
@@ -1757,7 +1754,10 @@ impl Board {
         };
         self.follow_link(id);
         self.save_entries(&[id]);
+        // Afterwards, nobody knows any more about what failed and was cleared from the list.
+        let report = self.report(id);
         self.forget_if_over();
+        report
     }
 
     /// Something went wrong that never should. The transfers of this task fail, so that

@@ -151,6 +151,9 @@ class MacList(
     /** The Mac that the person wants to disconnect in the middle of a copy. It asks first. */
     var leaving by mutableStateOf<String?>(null)
 
+    // The question came from the notification, which is about all Macs.
+    private var leavesAll = false
+
     private val core by lazy { core(this) }
 
     // One call after the other. Saying goodbye to a Mac takes long, and must not hold up a new code.
@@ -305,7 +308,19 @@ class MacList(
 
     /** Disconnects, but asks first if something is being copied. */
     fun leave(mac: String) {
-        if (macs.orEmpty().any { it.id == mac && it.isCopying }) leaving = mac else disconnect(mac)
+        if (macs.orEmpty().any { it.id == mac && it.isCopying }) {
+            leavesAll = false
+            leaving = mac
+        } else {
+            disconnect(mac)
+        }
+    }
+
+    /** The person doesn't mind that the copy waits. */
+    fun leaveAnyway() {
+        val mac = leaving ?: return
+        leaving = null
+        if (leavesAll) disconnectAll() else disconnect(mac)
     }
 
     /** The same for all, from the notification. */
@@ -313,6 +328,7 @@ class MacList(
         val copying = macs.orEmpty().find { it.isCopying }
         if (copying == null) disconnectAll() else {
             opened = copying.id
+            leavesAll = true
             leaving = copying.id
         }
     }
@@ -339,6 +355,8 @@ class MacList(
     }
 
     override fun show(mac: String, state: ConnectionState) {
+        // What the Mac has said before belongs to the connection before.
+        synchronized(copies) { copies.remove(mac) }
         scope.launch {
             // What was interrupted goes on once the Mac is there again, and the Mac says so.
             change(mac) { row -> row.copy(state = state, copy = row.copy.takeIf { row.isCopying && state is ConnectionState.Looking }) }

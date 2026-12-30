@@ -4,6 +4,7 @@
 
 package freight
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,6 +20,9 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import freight.commander.R
 import freight.core.ConnectionState
@@ -51,6 +55,8 @@ enum class FromNotification {
 
         fun read(intent: Intent): FromNotification? {
             // Anything can be in an intent of another app.
+            // Android opens the app from the list of the last ones with what it was opened with before.
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
             val isOurs = runCatching { intent.getStringExtra(SECRET) == secret }.getOrDefault(false)
             return entries.find { isOurs && it.name == intent.action }
         }
@@ -94,12 +100,17 @@ class ConnectionService : Service() {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "freight:copy")
             .apply { setReferenceCounted(false) }
     }
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
+    private var isLocked by mutableStateOf(false)
     private var scope: CoroutineScope? = null
     private var last = 0
 
     // Only Android itself can send this.
     private val changes = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = macs.signChanged()
+        override fun onReceive(context: Context, intent: Intent) {
+            isLocked = keyguard.isKeyguardLocked
+            macs.signChanged()
+        }
     }
     private var hears = false
 
@@ -107,6 +118,7 @@ class ConnectionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         last = startId
+        isLocked = keyguard.isKeyguardLocked
         val mac = macs.macs?.toShow()
         try {
             // Android expects this after every start, even if the connection is over already.
@@ -122,13 +134,19 @@ class ConnectionService : Service() {
             hears = true
             val filter = IntentFilter(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
             filter.addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
+            // The phone can be locked only a moment after the screen is off, but before it is on again.
+            filter.addAction(Intent.ACTION_SCREEN_OFF)
+            filter.addAction(Intent.ACTION_SCREEN_ON)
+            filter.addAction(Intent.ACTION_USER_PRESENT)
             registerReceiver(changes, filter)
         }
+        // What follows below hears only of changes.
+        if (macs.macs?.toShow() == null) stopSelfResult(startId)
         return START_NOT_STICKY
     }
 
     private suspend fun follow() {
-        snapshotFlow { macs.macs.orEmpty().filter { it.isWanted } }.conflate().collect { wanted ->
+        snapshotFlow { macs.macs.orEmpty().filter { it.isWanted } to isLocked }.conflate().collect { (wanted, _) ->
             val mac = wanted.toShow()
             if (mac == null) {
                 // Not if the person has just connected again.
@@ -136,13 +154,13 @@ class ConnectionService : Service() {
                 return@collect
             }
             stayAwake(mac.isCopying && mac.state == ConnectionState.Connected)
-            manager.notify(ID, notification(mac, wanted.size))
+            manager.notify(ID, notification(mac, wanted.count { it.state == ConnectionState.Connected }))
             // Nobody reads faster, and Android drops what comes too often.
             delay(PACE)
         }
     }
 
-    /** The Mac says every moment how far it is. If it doesn't any more, the phone may sleep. */
+    /** Until the copy or the connection ends. The time is only for a Mac that hangs in the middle. */
     private fun stayAwake(isCopying: Boolean) {
         if (isCopying) awake.acquire(LONGEST_SILENCE) else if (awake.isHeld) awake.release()
     }
@@ -158,8 +176,11 @@ class ConnectionService : Service() {
     private fun notification(mac: MacRow?, count: Int = 1): Notification {
         val name = mac?.shownName(this).orEmpty()
         val copy = mac?.copy.takeIf { mac?.isCopying == true }
-        // What everybody sees who picks up the locked phone: neither names nor numbers.
-        val public = builder(getString(R.string.connection_to_mac)).build()
+        // What everybody sees who picks up the locked phone: neither names nor numbers. Many people
+        // let Android show everything there, so it isn't enough to call the rest private.
+        val isConnected = mac == null || mac.state == ConnectionState.Connected
+        val public = builder(getString(if (isConnected) R.string.connection_to_mac else status(mac))).build()
+        if (isLocked) return public
         val title = getString(mac?.headline() ?: R.string.connection_to_mac, name)
         return builder(title).run {
             if (copy != null) {
@@ -208,6 +229,6 @@ class ConnectionService : Service() {
         const val AGAIN = "again"
         const val PACE = 1_000L
         const val STEPS = 1_000
-        const val LONGEST_SILENCE = 60_000L
+        const val LONGEST_SILENCE = 10 * 60_000L
     }
 }

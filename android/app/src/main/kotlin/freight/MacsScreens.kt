@@ -149,9 +149,10 @@ internal fun MacRow.shownName() = name.ifEmpty { stringResource(R.string.mac_unn
 private fun MacCard(mac: MacRow, macs: MacList, onRemove: () -> Unit) {
     val name = mac.shownName()
     val isLarge = isLargeText()
+    val show = stringResource(R.string.connection_show)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(mac.isWanted, stringResource(R.string.connection_show)) { macs.open(mac.id) }
+            .then(if (mac.isWanted) Modifier.clickable(onClickLabel = show) { macs.open(mac.id) } else Modifier)
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

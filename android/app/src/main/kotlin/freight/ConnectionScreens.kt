@@ -94,18 +94,25 @@ fun rememberNotificationAccess(memory: Memory, macs: MacList): NotificationAcces
     val activity = checkNotNull(LocalActivity.current)
     val sign = remember(context) { ConnectionNotification(context.applicationContext) }
     var isAllowed by remember { mutableStateOf(sign.isVisible) }
-    // Android doesn't show its question any more. Only its settings help.
-    var isForGood by rememberSaveable { mutableStateOf(false) }
+    // The person has tapped on "Allow", and Android could explain why the app asks.
+    var couldExplain by rememberSaveable { mutableStateOf<Boolean?>(null) }
     fun look() {
         val before = isAllowed
         isAllowed = sign.isVisible
         // What was there already doesn't show by itself now.
         if (isAllowed && !before) macs.signAgain()
     }
+    fun openSettings() = context.startActivity(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+    )
+    fun canExplain() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        activity.shouldShowRequestPermissionRationale(permission.POST_NOTIFICATIONS)
     val question = rememberLauncherForActivityResult(RequestPermission()) { wasAllowed ->
-        isForGood = !wasAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !activity.shouldShowRequestPermissionRationale(permission.POST_NOTIFICATIONS)
         look()
+        // Then Android has shown no question: it was answered for good, or only our kind of
+        // notification is off. Only its settings help.
+        if (couldExplain != null && !isAllowed && (wasAllowed || couldExplain == false && !canExplain())) openSettings()
+        couldExplain = null
     }
     LifecycleResumeEffect(Unit) {
         look()
@@ -122,12 +129,11 @@ fun rememberNotificationAccess(memory: Memory, macs: MacList): NotificationAcces
             }
 
             override fun ask() {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !isForGood) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    couldExplain = canExplain()
                     question.launch(permission.POST_NOTIFICATIONS)
                 } else {
-                    context.startActivity(
-                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-                    )
+                    openSettings()
                 }
             }
         }
@@ -388,7 +394,7 @@ fun LeaveQuestion(mac: MacRow, macs: MacList) {
         title = { Text(stringResource(R.string.leave_title)) },
         text = { Text(stringResource(R.string.leave_body)) },
         confirmButton = {
-            TextButton({ macs.disconnect(mac.id) }) {
+            TextButton({ macs.leaveAnyway() }) {
                 Text(stringResource(R.string.mac_disconnect), color = MaterialTheme.colorScheme.error)
             }
         },

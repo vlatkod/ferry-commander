@@ -5,10 +5,12 @@
 package freight
 
 import android.Manifest.permission
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,12 +103,67 @@ class ConnectionServiceTest {
         until { shown() == null }
     }
 
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(tests.uiAutomation.executeShellCommand(command)).bufferedReader().readText()
+
+    private fun isAwake() = "freight:copy" in shell("dumpsys power").substringAfter("Wake Locks:").substringBefore("Suspend Blockers:")
+
+    @Test
+    fun aLockedPhoneNamesNoMac() {
+        val keyguard = app.getSystemService(KeyguardManager::class.java)
+        try {
+            // Emulators often have none.
+            shell("locksettings set-disabled false")
+            shell("input keyevent KEYCODE_SLEEP")
+            SystemClock.sleep(1_000)
+            shell("input keyevent KEYCODE_WAKEUP")
+            SystemClock.sleep(1_000)
+            assumeTrue("this phone has a lock", keyguard.isKeyguardLocked)
+            until { title() == app.getString(R.string.connection_to_mac) }
+            assertNull(shown()!!.text(Notification.EXTRA_TEXT))
+        } finally {
+            shell("wm dismiss-keyguard")
+        }
+        until { title() == app.getString(R.string.connection_to, "Secret Mac") }
+    }
+
+    @Test
+    fun thePhoneStaysAwakeOnlyDuringACopy() {
+        assertFalse(isAwake())
+        macs.copying("1", copy(isComplete = false))
+        until { isAwake() }
+        macs.show("1", ConnectionState.Looking(again = true, trouble = null))
+        until { !isAwake() }
+        macs.show("1", ConnectionState.Connected)
+        macs.copying("1", copy(isComplete = false))
+        until { isAwake() }
+        macs.copying("1", copy(isComplete = true))
+        until { !isAwake() }
+    }
+
+    @Test
+    fun itComesBackAndEndsOnlyWithTheConnection() {
+        // As if the person had swiped it away.
+        onMain { shown()!!.deleteIntent.send() }
+        until { title() == app.getString(R.string.connection_to, "Secret Mac") }
+        // Twice, as quickly as a person can.
+        val stop = shown()!!.actions.first().actionIntent
+        onMain {
+            stop.send()
+            stop.send()
+        }
+        until { shown() == null }
+        SystemClock.sleep(1_500)
+        assertNull(shown())
+    }
+
     @Test
     fun noOtherAppCanUseIt() {
         val service = app.packageManager.getServiceInfo(android.content.ComponentName(app, ConnectionService::class.java), 0)
         assertFalse(service.exported)
         val ours = FromNotification.Stop.intent(app)
         assertEquals(FromNotification.Stop, FromNotification.read(ours))
+        assertNull("from the last apps", FromNotification.read(Intent(ours).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
         // What another app can send to the activity.
         assertNull(FromNotification.read(Intent(ours).replaceExtras(null as android.os.Bundle?)))
         assertNull(FromNotification.read(Intent(ours).putExtra("secret", "a guess")))

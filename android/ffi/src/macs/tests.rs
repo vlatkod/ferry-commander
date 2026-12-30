@@ -244,7 +244,7 @@ fn nothing_that_a_mac_says_can_confuse_the_screen() {
     let name = "\u{202e}gpj.a\u{202c}b\n\u{1b}[2J\u{2066}c\u{65e5}\u{200d}.jpg";
     let copy = MacCopy::from(&MacProgress {
         direction: Direction::ToPhone,
-        name: None,
+        name: ferry_messages::Name::new(name),
         files_done: u64::MAX,
         files: 3,
         bytes_done: u64::MAX,
@@ -253,8 +253,7 @@ fn nothing_that_a_mac_says_can_confuse_the_screen() {
         is_complete: false,
     });
     let most = i64::MAX.unsigned_abs();
-    assert_eq!(plain(name), "gpj.ab[2Jc\u{65e5}\u{200d}.jpg");
-    assert_eq!(copy.file, None);
+    assert_eq!(copy.file.as_deref(), Some("gpj.ab[2Jc\u{65e5}\u{200d}.jpg"));
     assert_eq!((copy.files_done, copy.files), (3, 3));
     assert_eq!((copy.bytes_done, copy.bytes), (most, most));
     assert_eq!(copy.speed, Some(most));

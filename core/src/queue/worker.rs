@@ -100,7 +100,11 @@ const REPORTS: Duration = Duration::from_millis(500);
 
 impl Reports {
     fn copying(&mut self, shared: &Shared, session: &Arc<Session>, id: u64) {
-        if self.last.is_none_or(|last| last.elapsed() >= REPORTS) {
+        // A new connection knows nothing yet.
+        let is_known = |known: &Arc<Session>| Arc::ptr_eq(known, session);
+        if !self.session.as_ref().is_some_and(is_known)
+            || self.last.is_none_or(|last| last.elapsed() >= REPORTS)
+        {
             self.last = Some(Instant::now());
             self.session = Some(Arc::clone(session));
             session.report(shared.board().report(id));
@@ -108,9 +112,8 @@ impl Reports {
     }
 
     /// A transfer has ended. Its operation may be complete now.
-    fn ended(&mut self, shared: &Shared, id: u64) {
+    fn ended(&mut self, report: Option<crate::MacProgress>) {
         let Some(session) = &self.session else { return };
-        let report = shared.board().report(id);
         if report.as_ref().is_some_and(|report| report.is_complete) {
             session.report(report);
             // This stays on the screen.
@@ -198,8 +201,8 @@ impl Worker<'_> {
                 if let Err(end) = &end {
                     self.report(job.id, end);
                 }
-                self.shared.board().finish(job.id, end, findings, goes_on);
-                lock(&self.reports).ended(self.shared, job.id);
+                let report = self.shared.board().finish(job.id, end, findings, goes_on);
+                lock(&self.reports).ended(report);
                 if job.import.is_some() {
                     // If it doesn't work, the coordinator tries it again.
                     self.shared.remember_photo(job.id);

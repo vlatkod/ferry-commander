@@ -374,6 +374,38 @@ class MacListTest {
         until { row().copy == null }
     }
 
+    /** The connection is back so soon that what the Mac said before wasn't shown yet. */
+    @Test
+    fun aNewConnectionDoesNotShowWhatWasCopiedBefore() = test(studio) { list, core ->
+        connect(list, core)
+        core.events.copying("1", copy(1))
+        until { list.macs!!.single().copy == copy(1) }
+        core.events.copying("1", copy(2))
+        core.events.show("1", ConnectionState.Looking(again = true, trouble = null))
+        core.events.show("1", ConnectionState.Connected)
+        delay(500)
+        assertNull(list.macs!!.single().copy)
+    }
+
+    @Test
+    fun stopInTheNotificationIsForAllMacs() = test(studio, air) { list, core ->
+        connect(list, core)
+        list.connect("2")
+        core.events.copying("1", copy(2))
+        until { list.macs!!.first { it.id == "1" }.isCopying }
+        core.calls.clear()
+        list.leaveAll()
+        list.leaveAnyway()
+        until { "disconnect all" in core.calls }
+        core.calls.clear()
+        // In the app, it is only this one.
+        list.leave("1")
+        assertEquals("1", list.leaving)
+        list.leaveAnyway()
+        until { "disconnect 1" in core.calls }
+        assertFalse("disconnect all" in core.calls)
+    }
+
     @Test
     fun disconnectingDuringACopyIsAskedAbout() = test(studio) { list, core ->
         connect(list, core)

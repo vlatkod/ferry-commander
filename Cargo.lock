@@ -448,6 +448,7 @@ version = "1.0.1"
 dependencies = [
  "ferry-core",
  "ferry-link",
+ "ferry-messages",
  "futures-executor",
  "jiff",
  "serde",
