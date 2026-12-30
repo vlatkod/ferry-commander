@@ -87,7 +87,9 @@ between `start` and `stop`, which the person on the phone decides.
 - The files that a Mac has begun to send are written down in a private file of the app, with their
   number on the storage while they arrive, and with their size and dates afterwards. Only those
   can be continued, only by the same Mac, only until they are complete, and not after somebody
-  has changed or replaced them.
+  has changed or replaced them. If Android ended the app in the middle, or a card was taken out,
+  the last size and date are missing. Then a change within the file goes unnoticed, so the Mac
+  compares what is there before it continues.
 - Nothing is replaced on purpose, but Android's shared storage can't promise that in one step.
   So a copy reserves its final name with an empty file first, and if Android ends the app right
   then, that file stays. Renaming looks first, and a file that appears in the same moment can be

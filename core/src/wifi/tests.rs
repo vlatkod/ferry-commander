@@ -8,7 +8,7 @@ use std::fs;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -58,6 +58,8 @@ struct App {
     /// How long it takes to find the storages.
     slow_storages: Mutex<Duration>,
     pictures: AtomicUsize,
+    /// Showing anything panics.
+    is_broken: AtomicBool,
 }
 
 impl PhoneApp for App {
@@ -82,6 +84,10 @@ impl PhoneApp for App {
     }
 
     fn show(&self, _: Fingerprint, progress: Option<&Progress>) {
+        assert!(
+            !self.is_broken.load(Ordering::Acquire),
+            "a mistake in the app"
+        );
         self.shown.lock().unwrap().push(progress.cloned());
     }
 }
@@ -123,6 +129,7 @@ impl Phone {
             slow: Mutex::default(),
             slow_storages: Mutex::default(),
             pictures: AtomicUsize::new(0),
+            is_broken: AtomicBool::new(false),
         });
         let server = server(&app, &folder, times);
         server.start();
@@ -1382,6 +1389,20 @@ fn a_new_connection_keeps_its_place_on_the_screen() {
     assert_eq!(*phone.app.shown.lock().unwrap(), []);
     new.hangs_up();
     assert_eq!(*phone.app.shown.lock().unwrap(), [None]);
+}
+
+#[test]
+fn a_mistake_in_the_app_ends_only_one_connection() {
+    let phone = Phone::new();
+    let mut other = phone.connects();
+    let mac = phone.connects();
+    phone.app.is_broken.store(true, Ordering::Release);
+    mac.send(&Request::Progress { progress: None });
+    assert!(mac.phone.join().is_err());
+    assert_eq!(other.ask(&Request::Ping), Answer::Done);
+    phone.app.is_broken.store(false, Ordering::Release);
+    other.hangs_up();
+    assert!(!phone.server.is_connected());
 }
 
 #[test]

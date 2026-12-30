@@ -8,6 +8,7 @@
 //! messages and their rules are in `docs/wifi-messages.md`.
 
 use std::collections::{HashMap, VecDeque};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -46,7 +47,8 @@ pub trait PhoneApp: Send + Sync + 'static {
     fn thumbnail(&self, file: &Path, edge: u16) -> Option<Vec<u8>>;
 
     /// What the Mac says about its copies, for the screen, or `None` if there is none. The name
-    /// comes from the Mac, so show it without control characters, and not on the locked screen.
+    /// comes from the Mac, so show it without control characters, and not on the locked screen. Return quickly: the
+    /// other Macs wait meanwhile.
     fn show(&self, mac: Fingerprint, progress: Option<&Progress>);
 }
 
@@ -323,7 +325,9 @@ impl Drop for Leaving<'_> {
         self.server.left.notify_all();
         // Otherwise the Mac has a newer connection, and its progress must stay.
         if is_last {
-            self.server.app.show(self.mac, None);
+            // This can run because `show` has panicked. A second panic would end the whole app.
+            let show = AssertUnwindSafe(|| self.server.app.show(self.mac, None));
+            let _ = catch_unwind(show);
         }
     }
 }
