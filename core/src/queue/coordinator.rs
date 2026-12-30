@@ -15,9 +15,9 @@ use std::time::{Duration, Instant};
 use super::board::{Board, Unremembered};
 use super::journal::Journal;
 use super::{FolderAccess, QueueApp, QueueError, QueueSnapshot, worker};
-use crate::import::ImportHistory;
+use crate::import::{ImportHistory, SamePhone};
 use crate::watch::Alarm;
-use crate::{DeviceManager, DeviceSnapshot, DeviceWatch};
+use crate::{DeviceId, DeviceManager, DeviceSnapshot, DeviceWatch};
 
 /// At most five snapshots a second.
 pub(super) const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(200);
@@ -141,6 +141,39 @@ impl Shared {
         is_added
     }
 
+    /// Follows what the owners of paired phones have said, also with another app. Without the
+    /// history, every connection is a phone of its own, and nothing gets lost.
+    pub(super) fn follow_answers(&self) {
+        let Ok(answers) = self.history.same_phones() else {
+            return;
+        };
+        for (paired, answer) in &answers {
+            self.follow_answer(paired, answer);
+        }
+        let known = self.board().paired_as_one();
+        for paired in known {
+            if !answers.iter().any(|(answered, _)| *answered == paired) {
+                self.follow_answer(&paired, &SamePhone::Unknown);
+            }
+        }
+    }
+
+    pub(super) fn follow_answer(&self, paired: &DeviceId, answer: &SamePhone) {
+        let known = self.board().same_as(paired).cloned();
+        match answer {
+            SamePhone::Yes { cable, .. } if known.as_ref() == Some(cable) => {}
+            SamePhone::Yes { cable, .. } => {
+                if self.manager.treat_as_one(paired, cable) {
+                    self.change(|board| board.treat_as_one(paired, cable));
+                }
+            }
+            SamePhone::No | SamePhone::Unknown => {
+                self.manager.treat_as_two(paired);
+                self.change(|board| board.treat_as_two(paired));
+            }
+        }
+    }
+
     pub(super) fn stop(&self) {
         self.change(Board::quit);
     }
@@ -227,6 +260,7 @@ fn run(shared: &Arc<Shared>) {
     let mut devices = Some(0);
     let mut told_at: Option<Duration> = None;
     let mut remember_at = start;
+    shared.follow_answers();
     loop {
         // The watch has all changes in its latest snapshot, so one look is enough.
         if let Some(after) = devices

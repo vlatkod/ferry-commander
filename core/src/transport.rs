@@ -14,7 +14,9 @@ use std::time::Duration;
 use futures_util::Stream;
 
 use crate::change::Modify;
-use crate::{ConnectedBy, DateTime, Entry, Error, FoundDevice, MacProgress, Storage, StorageId};
+use crate::{
+    ConnectedBy, DateTime, DeviceId, Entry, Error, FoundDevice, MacProgress, Storage, StorageId,
+};
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -93,6 +95,9 @@ pub(crate) enum Change {
 #[derive(Debug, Clone)]
 pub(crate) struct Discovered {
     pub(crate) device: FoundDevice,
+    /// The ID of this very connection. That of `device` can be another one, if two connections
+    /// belong to one phone.
+    pub(crate) own: DeviceId,
     pub(crate) address: Address,
     /// Why it can't be connected to now, for a device that the transport knows although it
     /// isn't there. Nobody tries to connect to it then.

@@ -140,7 +140,274 @@ fn the_format_stays_the_same() {
         r#""modified":"2026-07-01T12:30:05"}"#,
         "\n"
     );
-    assert_eq!(fs::read_to_string(history.path()).unwrap(), expected);
+    // Version 1.0 has written exactly this.
+    let line = Line::new(&phone(), &photo(0), None).text().unwrap();
+    assert_eq!(line, expected);
+    let written = fs::read_to_string(history.path()).unwrap();
+    let (_, json) = written.rsplit_once(' ').unwrap();
+    let start = expected.rsplit_once(' ').unwrap().1.trim_end();
+    let start = start.strip_suffix('}').unwrap();
+    assert!(
+        json.starts_with(&format!("{start},\"imported\":")),
+        "{json}"
+    );
+}
+
+fn paired(number: u8) -> DeviceId {
+    DeviceId::paired([number; 16])
+}
+
+fn same() -> SamePhone {
+    SamePhone::Yes {
+        cable: DeviceId::new("18d1:SERIAL".into()),
+        model: Some("Pixel".into()),
+    }
+}
+
+/// SAME-6. The reader is the one of version 1.0, which must not change.
+#[test]
+fn version_1_0_still_reads_a_history_with_answers() {
+    let (_folder, history) = history(3);
+    history.set_same_phone(&paired(1), &same()).unwrap();
+    let wifi = Place::new(&paired(1), None, &storage("Phone"));
+    history.add(&wifi, &photo(7)).unwrap();
+    history.set_same_phone(&paired(1), &SamePhone::No).unwrap();
+    history
+        .set_same_phone(&paired(1), &SamePhone::Unknown)
+        .unwrap();
+    history.add(&phone(), &photo(3)).unwrap();
+    let file = fs::read(history.path()).unwrap();
+    let lines: Vec<_> = file.split_inclusive(|byte| *byte == b'\n').collect();
+    let mut found = Vec::new();
+    for line in &lines {
+        match version_1_0::read_line(line) {
+            version_1_0::Found::Photo(photo) => found.push((photo.device, photo.path)),
+            // Left alone, also when it repairs the file.
+            version_1_0::Found::Other => {}
+            version_1_0::Found::Newer | version_1_0::Found::Bad => panic!("it can't go on"),
+        }
+    }
+    let path = |number: usize| format!("/DCIM/IMG_{number}.jpg");
+    let cable = "18d1:SERIAL".to_owned();
+    let expected = [
+        (cable.clone(), path(0)),
+        (cable.clone(), path(1)),
+        (cable.clone(), path(2)),
+        (paired(1).key().to_owned(), path(7)),
+        (cable, path(3)),
+    ];
+    assert_eq!((lines.len(), &found[..]), (8, &expected[..]));
+}
+
+/// The code of version 1.0 that reads a line.
+mod version_1_0 {
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    #[allow(dead_code, reason = "they have to be there")]
+    pub(super) struct Line {
+        pub(super) device: String,
+        model: Option<String>,
+        storage: String,
+        removable: bool,
+        capacity: u64,
+        pub(super) path: String,
+        size: u64,
+        modified: String,
+    }
+
+    pub(super) enum Found {
+        Photo(Line),
+        Other,
+        Newer,
+        Bad,
+    }
+
+    fn stable_hash(text: &str) -> u64 {
+        text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    pub(super) fn read_line(line: &[u8]) -> Found {
+        let parts = || {
+            let line = std::str::from_utf8(line).ok()?.strip_suffix('\n')?;
+            let (format, rest) = line.split_once(' ')?;
+            let (hash, json) = rest.split_once(' ')?;
+            let is_whole = hash == format!("{:016x}", stable_hash(&format!("{format} {json}")));
+            is_whole.then_some((format.parse::<u32>().ok()?, json))
+        };
+        match parts() {
+            None => Found::Bad,
+            Some((format, _)) if format > 1 => Found::Newer,
+            Some((_, json)) => serde_json::from_str(json).map_or(Found::Other, Found::Photo),
+        }
+    }
+}
+
+#[test]
+fn the_last_answer_counts_and_survives_a_repair() {
+    let (folder, history) = history(1);
+    let answers = || ImportHistory::new(folder.path()).same_phones().unwrap();
+    assert_eq!(answers(), []);
+    history.set_same_phone(&paired(1), &SamePhone::No).unwrap();
+    history.set_same_phone(&paired(2), &SamePhone::No).unwrap();
+    history.set_same_phone(&paired(1), &same()).unwrap();
+    let size = fs::metadata(history.path()).unwrap().len();
+    // Saying it again adds nothing.
+    history.set_same_phone(&paired(1), &same()).unwrap();
+    assert_eq!(fs::metadata(history.path()).unwrap().len(), size);
+    let expected = [(paired(1), same()), (paired(2), SamePhone::No)];
+    assert_eq!(answers(), expected);
+    history.add(&phone(), &photo(2)).unwrap();
+
+    // Damaged in the middle. The answer before it counts again, which offers too much at most.
+    let file = fs::read_to_string(history.path()).unwrap();
+    fs::write(
+        history.path(),
+        file.replace(r#""answer":"same""#, r#""answer":"sane""#),
+    )
+    .unwrap();
+    let history = ImportHistory::new(folder.path());
+    history.add(&phone(), &photo(1)).unwrap();
+    assert!(aside(&history).exists());
+    assert_eq!(known(folder.path(), 3), [0, 1, 2]);
+    let no = |number| (paired(number), SamePhone::No);
+    assert_eq!(answers(), [no(1), no(2)]);
+}
+
+#[test]
+fn an_answer_that_makes_no_sense_links_nothing() {
+    let (_folder, history) = history(1);
+    let cable = |key: &str| SamePhone::Yes {
+        cable: DeviceId::new(key.into()),
+        model: None,
+    };
+    let serial = DeviceId::new("18d1:SERIAL".into());
+    history
+        .set_same_phone(&serial, &cable("18d1:OTHER"))
+        .unwrap();
+    history
+        .set_same_phone(&paired(1), &cable("port:1"))
+        .unwrap();
+    history
+        .set_same_phone(&paired(1), &cable(paired(2).key()))
+        .unwrap();
+    assert_eq!(history.same_phones().unwrap(), []);
+    // The same in the file.
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .open(history.path())
+        .unwrap();
+    for json in [
+        r#"{"paired":"18d1:SERIAL","answer":"different"}"#,
+        r#"{"paired":"wifi:1","answer":"same","cable":"wifi:2"}"#,
+        r#"{"paired":"wifi:1","answer":"same"}"#,
+        r#"{"paired":"wifi:1","answer":"perhaps"}"#,
+    ] {
+        file.write_all(line(1, json).as_bytes()).unwrap();
+    }
+    assert_eq!(history.same_phones().unwrap(), []);
+}
+
+/// SAME-7
+#[test]
+fn phones_of_the_same_model_are_listed_with_their_last_import() {
+    let (_folder, history) = history(2);
+    let old = place("18d1:OLD", Some("Pixel"));
+    // Version 1.0 didn't note when.
+    let line = Line::new(&old, &photo(1), None).text().unwrap();
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .open(history.path())
+        .unwrap();
+    file.write_all(line.as_bytes()).unwrap();
+    for (key, model) in [
+        ("04e8:S1", Some("SAMSUNG_Android")),
+        ("04e8:S2", None),
+        ("18d1:NEW", Some("Pixel 9")),
+        ("port:1", Some("Pixel")),
+        (paired(3).key(), Some("Pixel")),
+    ] {
+        history.add(&place(key, model), &photo(1)).unwrap();
+    }
+    let phones = |model| {
+        let phones = history.known_phones(Some(model)).unwrap();
+        let mut keys: Vec<_> = phones.iter().map(|p| p.id.key().to_owned()).collect();
+        // Those that say nothing about their model can be any.
+        keys.retain(|key| !key.starts_with("04e8"));
+        (keys, phones)
+    };
+    let (keys, all) = phones("Pixel");
+    assert_eq!(keys, ["18d1:SERIAL", "18d1:OLD"]);
+    assert_eq!(all.len(), 4);
+    let old = all
+        .iter()
+        .find(|phone| phone.id.key() == "18d1:OLD")
+        .unwrap();
+    assert_eq!(
+        (old.photos, old.last_import, old.newest_photo),
+        (1, None, Some(DATE))
+    );
+    assert_eq!(phones("SM-G991B").0, [""; 0]);
+    assert_eq!(phones("SM-G991B").1.len(), 2);
+    assert_eq!(history.known_phones(None).unwrap(), []);
+}
+
+#[test]
+fn dates_of_two_connections_are_compared_carefully() {
+    let date = |hour, minute, second, zone| DateTime {
+        hour,
+        minute,
+        second,
+        utc_offset_minutes: zone,
+        ..DATE
+    };
+    let wall = date(12, 30, 5, None);
+    for (other, itself, card) in [
+        (date(12, 30, 5, Some(120)), true, true),
+        (date(11, 30, 5, Some(60)), true, true),
+        (date(18, 15, 5, Some(345)), true, true),
+        (date(12, 30, 7, Some(120)), false, true),
+        (date(12, 45, 3, Some(0)), false, true),
+        (date(12, 30, 8, Some(120)), false, false),
+        (date(12, 37, 5, Some(120)), false, false),
+        // Without a zone, both come from the cable.
+        (date(13, 30, 5, None), false, false),
+    ] {
+        for (a, b) in [(wall, other), (other, wall)] {
+            assert_eq!(
+                (a.can_be(b, false), a.can_be(b, true)),
+                (itself, card),
+                "{other:?}"
+            );
+        }
+    }
+    // Two exact dates are the same moment or not.
+    assert!(date(12, 0, 0, Some(120)).can_be(date(10, 0, 0, Some(0)), false));
+    assert!(!date(12, 0, 0, Some(120)).can_be(date(12, 0, 0, Some(0)), true));
+    // 14 hours are the most.
+    let day = |day, hour| DateTime {
+        day,
+        ..date(hour, 30, 5, Some(0))
+    };
+    assert!(wall.can_be(day(2, 2), false));
+    assert!(!wall.can_be(day(2, 3), false));
+    // There is no such date.
+    let never = DateTime { month: 13, ..wall };
+    assert!(!never.can_be(wall, true));
+    assert_eq!(
+        read_date("2026-07-01T12:30:05+120"),
+        Some(date(12, 30, 5, Some(120)))
+    );
+    for text in [
+        "",
+        "2026-07-01",
+        "2026-07-01T12:30:05Z",
+        "ü026-07-01T12:30:05",
+    ] {
+        assert_eq!(read_date(text), None, "{text}");
+    }
 }
 
 #[test]
@@ -229,7 +496,7 @@ fn a_file_with_something_else_in_it_is_kept() {
 #[test]
 fn a_slightly_newer_version_can_add_fields_and_lines() {
     let (folder, history) = history(1);
-    let json = serde_json::to_string(&Line::new(&phone(), &photo(1))).unwrap();
+    let json = serde_json::to_string(&Line::new(&phone(), &photo(1), None)).unwrap();
     let more = json.replacen('{', r#"{"copied_to":"/Volumes/Photos","rating":5,"#, 1);
     let new = [line(1, &more), line(1, r#"{"album":["new"]}"#)].concat();
     let mut file = fs::File::options()

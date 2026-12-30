@@ -21,12 +21,13 @@ use crate::transport::Item;
 use crate::watch::Alarm;
 use crate::{Abilities, Device, DeviceSnapshot, DeviceStatus, Error, WatchedDevice};
 
+#[cfg(not(target_os = "android"))]
+mod both;
 mod crash;
 mod import;
 mod random;
 mod replace;
 mod trouble;
-#[cfg(not(target_os = "android"))]
 mod wifi;
 
 const CAMERA: Option<u64> = Some(2);

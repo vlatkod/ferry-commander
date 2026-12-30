@@ -187,6 +187,11 @@ impl DeviceManager {
         self.same().remove(paired);
     }
 
+    /// Whether a paired phone counts as this one.
+    pub(crate) fn has_two_ways(&self, cable: &DeviceId) -> bool {
+        self.same().values().any(|known| known == cable)
+    }
+
     fn same(&self) -> MutexGuard<'_, HashMap<DeviceId, DeviceId>> {
         self.same.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -422,6 +427,7 @@ impl DeviceManager {
         connection
             .map(|connection| {
                 Session::new(found.device.id.clone(), Some(found.address), connection)
+                    .with_own_id(found.own.clone())
             })
             .map_err(Error::or_not_ready)
     }

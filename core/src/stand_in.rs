@@ -22,6 +22,7 @@ impl Transport for Refusing {
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
         Box::pin(async {
             Ok(vec![Discovered {
+                own: DeviceId::stand_in(&self.name),
                 device: FoundDevice {
                     id: DeviceId::stand_in(&self.name),
                     name: Some(self.name.clone()),

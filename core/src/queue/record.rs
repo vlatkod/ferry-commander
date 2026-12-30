@@ -70,6 +70,15 @@ pub(super) struct Saved {
     /// The photo has to be remembered once it is copied. Since version 2.
     #[serde(default)]
     pub(super) import: Option<SavedImport>,
+    /// The ID that the phone had when this was added, if it has another one since its owner has
+    /// said which phone it is. The import history needs it, and so does taking that back.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "save_own",
+        deserialize_with = "load_own"
+    )]
+    pub(super) own: Option<DeviceId>,
 }
 
 /// What a transfer has to know if it imports a photo.
@@ -181,6 +190,11 @@ pub(super) fn needs(route: &Route, moves: bool, storage: &Storage) -> Shares {
 }
 
 impl Saved {
+    /// The ID of the connection that it was added for.
+    pub(super) fn own(&self) -> &DeviceId {
+        self.own.as_ref().unwrap_or(&self.device)
+    }
+
     pub(super) fn needs(&self) -> Shares {
         needs(&self.route, self.moves, &self.storage)
     }
@@ -230,6 +244,15 @@ fn is_plain(path: &Path) -> bool {
 
 fn save_device<S: Serializer>(device: &DeviceId, serializer: S) -> Result<S::Ok, S::Error> {
     device.key().serialize(serializer)
+}
+
+#[expect(clippy::ref_option, reason = "serde gives it like this")]
+fn save_own<S: Serializer>(own: &Option<DeviceId>, serializer: S) -> Result<S::Ok, S::Error> {
+    own.as_ref().map(DeviceId::key).serialize(serializer)
+}
+
+fn load_own<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<DeviceId>, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.map(DeviceId::new))
 }
 
 fn load_device<'de, D: Deserializer<'de>>(deserializer: D) -> Result<DeviceId, D::Error> {
