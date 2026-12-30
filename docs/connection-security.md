@@ -198,7 +198,7 @@ never connected again without a tap.
 | 11 | A Mac that asks for more than the person shares | The phone checks every request against Android's current permission (SHR-1) | #122, #132 |
 | 12 | A phone that sends wrong names, sizes or contents | Same checks as for USB: names, free space, sizes, the mark for files from outside (TRF-13) | #124, #131 |
 | 13 | Another app that starts or controls a connection | Services and receivers aren't exported, and the quick settings button needs Android's own permission | #129, #130 |
-| 14 | Pictures that attack a decoder | Only the systems' own decoders, with limits for sizes | #134 |
+| 14 | Pictures that attack a decoder | Only the systems' own decoders, with limits for sizes on both sides. The phone sends at most 500,000 bytes, and the Mac decodes at most 1024 pixels in width or height | #134 |
 | 15 | Recognising a person in other networks | A new random name with each start and network (SEC-3). The phone shows its key only to a Mac that it knows. The key of the Mac stays the same, see below | #120, #125 |
 | 16 | Names of files in logs, notifications or on the locked screen | They aren't logged, and the notification hides them on the locked screen | #129 |
 | 17 | A connection the person forgot | A permanent notification with Stop, and only the phone starts a connection (AND-8) | #129 |

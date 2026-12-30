@@ -241,6 +241,7 @@ fn job(setup: &Setup, id: u64, wanted: Wanted, stage: Stage, due: Instant) -> Jo
         slot,
         stage,
         due,
+        waits_since: None,
     }
 }
 
@@ -430,6 +431,29 @@ fn too_few_bytes_say_nothing_about_the_speed() {
     board.learn(40_000_000, Duration::from_secs(1));
     board.learn(1, Duration::from_millis(1));
     assert_eq!(board.part(now, true, false), 3_000_000);
+}
+
+#[test]
+fn parts_grow_until_their_speed_is_known() {
+    let mut board = Board::new(Pace::default());
+    let now = Instant::now();
+    let first = board.part(now, true, true);
+    board.could_not_learn(first.into());
+    assert_eq!(board.part(now, true, true), first * 2);
+    // The end of a file is no reason to begin again.
+    board.could_not_learn(10);
+    assert_eq!(board.part(now, true, true), first * 2);
+    for _ in 0..20 {
+        board.could_not_learn(board.part(now, true, true).into());
+    }
+    assert_eq!(board.part(now, true, true), 2 * 1024 * 1024);
+    // A slow network makes them short again, but not for ever.
+    board.learn(1024 * 1024, Duration::from_secs(1));
+    assert_eq!(board.part(now, true, true), 262_144);
+    board.could_not_learn(262_144);
+    assert_eq!(board.part(now, true, true), 524_288);
+    board.learn(524_288, Duration::from_millis(20));
+    assert!(board.part(now, true, true) > 2_000_000);
 }
 
 #[test]
@@ -1095,6 +1119,9 @@ fn quitting_does_not_wait_for_the_check_of_a_large_cached_file() {
 }
 
 mod measure;
+// The side of the Mac doesn't exist on Android.
+#[cfg(not(target_os = "android"))]
+mod wifi;
 
 fn start_of(stream: &MediaStream) -> Result<Vec<u8>, StreamError> {
     wait_for(stream.read(0, 100))

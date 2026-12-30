@@ -20,6 +20,7 @@ use super::{
     State, Wanted,
 };
 use crate::session::{Folder, Seen};
+use crate::transport::Small;
 use crate::watch::Alarm;
 use crate::{DevicePath, EntryKind, Error, Session};
 
@@ -31,6 +32,16 @@ const IDLE: Duration = Duration::from_mins(1);
 const OTHERS_FIRST: Duration = Duration::from_millis(500);
 const LOOK_AGAIN: Duration = Duration::from_millis(2);
 const QUIET: Duration = Duration::from_millis(5);
+
+/// When to ask again for a thumbnail that isn't ready yet: soon at first, then less often.
+const NOT_YET: Duration = Duration::from_millis(200);
+const NOT_YET_LATER: Duration = Duration::from_secs(1);
+
+/// How long to do that. The device makes one after the other, so this one can be quick and still
+/// wait for a slow one. For most photos there is another way. For others this is longer than a
+/// phone keeps trying to make one before it goes on with the next.
+const PATIENCE_PHOTO: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_secs(90);
 
 /// Photos that usually have a small picture near their start.
 const WITH_PICTURE: [&str; 17] = [
@@ -161,6 +172,7 @@ pub(super) fn ask(shared: &Arc<Shared>, slot: &Arc<Slot>, key: Key, stage: Stage
         key,
         stage,
         due: slot.asked + settle,
+        waits_since: None,
     };
     let mut all = shared.state();
     if all.is_stopped {
@@ -280,9 +292,11 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
                 first: None,
                 part,
                 speed: None,
+                untimed: None,
             };
             let next = block_on(step.take(&mut job));
-            let (began, first, speed) = (step.began, step.first, step.speed);
+            let (began, first) = (step.began, step.first);
+            let (speed, untimed) = (step.speed, step.untimed);
             let mut state = shared.state();
             let Some(device) = state.device(session) else {
                 return;
@@ -293,6 +307,8 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
             }
             if let Some((bytes, time)) = speed {
                 device.board.learn(bytes, time);
+            } else if let Some(bytes) = untimed {
+                device.board.could_not_learn(bytes);
             }
             match next {
                 Ok(Some(next)) => {
@@ -336,6 +352,8 @@ struct Step<'a> {
     part: u32,
     /// The bytes that arrived and the time they took.
     speed: Option<(u64, Duration)>,
+    /// The bytes that arrived, if there were too few to tell the time.
+    untimed: Option<u64>,
 }
 
 impl Step<'_> {
@@ -385,7 +403,7 @@ impl Step<'_> {
                 slot.end(PreviewState::Ready);
                 Ok(None)
             }
-            Stage::Thumbnail => self.thumbnail(&slot, &job.key, file).await,
+            Stage::Thumbnail => self.thumbnail(job, file).await,
             Stage::Start => self.start(&slot, &job.key, file).await,
             Stage::File(incoming) => {
                 let mut incoming = if let Some(incoming) = incoming {
@@ -424,19 +442,37 @@ impl Step<'_> {
 
     async fn thumbnail(
         &mut self,
-        slot: &Slot,
-        key: &Key,
+        job: &mut Job,
         file: (Folder, Seen),
     ) -> Result<Option<Stage>, PreviewError> {
+        let (slot, key) = (&*Arc::clone(&job.slot), &job.key);
         let connection = self.session.connection();
-        let bytes = connection.thumbnail(slot.source.storage, file.1.object);
-        let bytes = match self.session.request(bytes).await {
+        let answer = connection.thumbnail(slot.source.storage, file.1.object);
+        let answer = match self.session.request(answer).await {
             // It couldn't make sense of the answer, or there was none. There are other ways,
             // unless the phone hangs.
-            Err(Error::Device { .. }) => self.session.storages().await.map(|_| None),
-            bytes => bytes,
+            Err(Error::Device { .. }) => self.session.storages().await.map(|_| Small::Nothing),
+            answer => answer,
         };
-        let Some(bytes) = bytes?.filter(|bytes| is_picture(bytes)) else {
+        let bytes = match answer? {
+            Small::Picture(bytes) if is_picture(&bytes) => Some(bytes),
+            Small::NotYet => {
+                let now = Instant::now();
+                let waited = now - *job.waits_since.get_or_insert(now);
+                let patience = if is_start_useful(slot) {
+                    PATIENCE_PHOTO
+                } else {
+                    PATIENCE
+                };
+                if waited < patience {
+                    job.due = now + (waited / 5).clamp(NOT_YET, NOT_YET_LATER);
+                    return Ok(Some(Stage::Thumbnail));
+                }
+                None
+            }
+            _ => None,
+        };
+        let Some(bytes) = bytes else {
             if is_start_useful(slot) {
                 return Ok(Some(Stage::Start));
             }
@@ -493,6 +529,7 @@ impl Step<'_> {
             }));
         }
         self.speed = part.timed;
+        self.untimed = part.timed.is_none().then_some(part.bytes.len() as u64);
         Ok(Some(part.bytes))
     }
 

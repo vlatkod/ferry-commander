@@ -11,14 +11,14 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
 use ferry_link::{Devices, Door, Limits, Link, Met, PrivateKey, connect};
-use ferry_messages::{Answer, Date, Farewell, Item as Listed, ItemKind, Name, Picture, Piece};
+use ferry_messages::{Answer, Date, Farewell, Item as Listed, ItemKind, Name, Piece};
 use ferry_messages::{Problem, Request};
 use futures_executor::block_on;
 use futures_util::{FutureExt, StreamExt};
 
 use super::{PairedPhone, Patience, WifiPhones};
 use crate::transport::{
-    Address, Change, Connection, Item, ObjectId, Proof, SendFailure, Transport,
+    Address, Change, Connection, Item, ObjectId, Proof, SendFailure, Small, Transport,
 };
 use crate::wifi::ServeEnd;
 use crate::wifi::tests::{Phone, key, links};
@@ -645,26 +645,27 @@ fn a_busy_phone_is_asked_again_but_not_for_ever() {
     let busy = Answer::Failed {
         problem: Problem::Busy,
     };
-    let picture = Answer::Picture {
-        bytes: Picture::new(vec![7]).unwrap(),
-    };
+    let none = Answer::Child { item: None };
     let script = move |mut phone: Script| {
         for _ in 0..2 {
             phone.answers(std::slice::from_ref(&busy));
         }
-        phone.answers(&[picture]);
+        phone.answers(&[none]);
         for _ in 0..5 {
             phone.answers(std::slice::from_ref(&busy));
         }
-        // Nothing was asked a sixth time.
+        // Nothing was asked a sixth time. Whoever wants a small picture decides about that.
+        phone.answers(std::slice::from_ref(&busy));
         assert!(matches!(phone.next(), None | Some(Request::Goodbye { .. })));
     };
     play(QUICK, script, |_, connection| {
         let start = Instant::now();
-        let get = || block_on(connection.thumbnail(STORAGE, ObjectId(1)));
-        assert_eq!(get(), Ok(Some(vec![7])));
-        assert!(start.elapsed() >= QUICK.busy * 2);
+        let get = || block_on(connection.child(STORAGE, None, ObjectId(1)));
         assert_eq!(get(), Ok(None));
+        assert!(start.elapsed() >= QUICK.busy * 2);
+        assert!(get().is_err());
+        let picture = block_on(connection.thumbnail(STORAGE, ObjectId(1)));
+        assert_eq!(picture, Ok(Small::NotYet));
         thread::sleep(QUICK.busy * 2);
     });
 }

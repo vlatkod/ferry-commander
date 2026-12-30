@@ -97,6 +97,9 @@ pub struct PhoneServer {
     pub(super) digests: super::tests::Digests,
 }
 
+/// No Mac gets a larger picture this way, whatever it asks for. It would take much memory.
+const MAX_EDGE: u16 = 1024;
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Times {
     /// How often something is sent at least while an answer takes longer.
@@ -116,7 +119,8 @@ impl Default for Times {
             working: WORKING_EVERY.saturating_sub(Duration::from_millis(500)),
             page: PAGE_AFTER,
             names: MAX_FOLDER,
-            picture: [Duration::from_secs(20), Duration::from_millis(200)],
+            // The Mac asks again, and other requests don't have to wait for long.
+            picture: [Duration::from_secs(1), Duration::from_millis(75)],
         }
     }
 }
@@ -319,7 +323,7 @@ impl PhoneServer {
                 clock: 0,
                 sending: None,
                 failed: None,
-                last_read: None,
+                last_bytes: None,
                 is_stopped: &is_stopped,
             };
             visit.run(receiver)
@@ -380,7 +384,7 @@ struct Visit<'a> {
     sending: Option<Sending>,
     /// Why the part that is arriving is of no use.
     failed: Option<Problem>,
-    last_read: Option<Instant>,
+    last_bytes: Option<Instant>,
     is_stopped: &'a AtomicBool,
 }
 
@@ -720,7 +724,7 @@ impl Visit<'_> {
             Ok(open) => open,
             Err(problem) => return self.reply(Err(problem)),
         };
-        self.last_read = Some(Instant::now());
+        self.last_bytes = Some(Instant::now());
         self.out.send(&Answer::Reading {
             size: open.size(),
             modified: open.modified(),
@@ -746,7 +750,7 @@ impl Visit<'_> {
             };
             self.out.send(&Answer::Data { bytes })?;
         }
-        self.last_read = Some(Instant::now());
+        self.last_bytes = Some(Instant::now());
         let is_same = open.is_same();
         self.reply(is_same.then_some(Answer::Done).ok_or(Problem::Changed))
     }
@@ -780,7 +784,7 @@ impl Visit<'_> {
             self.look_at_access();
             self.check_file(file)?;
         }
-        self.last_read = Some(Instant::now());
+        self.last_bytes = Some(Instant::now());
         if !open.is_same() {
             return Err(Problem::Changed);
         }
@@ -794,11 +798,14 @@ impl Visit<'_> {
         })
     }
 
-    fn thumbnail(&self, file: Object, edge: u16) -> Result<Answer, Problem> {
+    fn thumbnail(&mut self, file: Object, edge: u16) -> Result<Answer, Problem> {
+        let edge = edge.min(MAX_EDGE);
         let revision = self.open(file)?.revision();
         let path = self.local.real_path(file).ok_or(Problem::Changed)?;
-        let is_copying =
-            self.sending.is_some() || self.last_read.is_some_and(|last| last.elapsed() < BUSY_FOR);
+        let is_copying = self.sending.is_some()
+            || self
+                .last_bytes
+                .is_some_and(|last| last.elapsed() < BUSY_FOR);
         let [quiet, copying] = self.server.times.picture;
         let app = Arc::clone(&self.server.app);
         let key = (path.clone(), revision, edge);
@@ -807,6 +814,9 @@ impl Visit<'_> {
             .server
             .pictures
             .get(&key, patience, move || app.thumbnail(&path, edge));
+        // That can take a second, and the person can have changed what is shared.
+        self.look_at_access();
+        self.check_file(file)?;
         match picture {
             Made::Ready(picture) => {
                 let picture = picture.and_then(Picture::new);
@@ -907,6 +917,7 @@ impl Visit<'_> {
 
     fn finish(&mut self) -> Result<(), LinkError> {
         let finished = self.check_change().and_then(|()| {
+            self.last_bytes = Some(Instant::now());
             let sending = self.sending.as_mut().ok_or(Problem::Other)?;
             sending.upload.finish()
         });

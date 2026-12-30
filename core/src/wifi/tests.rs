@@ -5,7 +5,8 @@
 //! A Mac and a phone on one computer, with a real encrypted connection between them.
 
 use std::fs;
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -63,17 +64,56 @@ pub(crate) fn key() -> Arc<SoftwareKey> {
 
 /// Both ends of a connection, first that of the Mac.
 pub(super) fn links(mac: Arc<SoftwareKey>, phone: Arc<SoftwareKey>) -> (Link, Link) {
+    links_over(mac, phone, |address| address)
+}
+
+/// The same, but the phone connects to the address that `way` gives for the one of the Mac.
+fn links_over(
+    mac: Arc<SoftwareKey>,
+    phone: Arc<SoftwareKey>,
+    way: impl FnOnce(SocketAddr) -> SocketAddr,
+) -> (Link, Link) {
     let phones = Devices::new([phone.public_key().fingerprint()]);
     let macs = Devices::new([mac.public_key().fingerprint()]);
     let door = Door::new(mac, phones, Limits::default()).unwrap();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let socket = TcpStream::connect(way(listener.local_addr().unwrap())).unwrap();
     let visitor = door.enter(listener.accept().unwrap().0).unwrap();
     let connecting = thread::spawn(move || connect(socket, phone, &macs, TIME).unwrap());
     let Met::Known(link) = visitor.meet().unwrap() else {
         panic!("the phone is known");
     };
     (link, connecting.join().unwrap())
+}
+
+/// Passes on what comes to the address that it returns, but only so many bytes in a second.
+fn slow_way(to: SocketAddr, speed: u32) -> SocketAddr {
+    const PIECE: usize = 64 * 1024;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let there = TcpStream::connect(to).unwrap();
+    thread::spawn(move || {
+        let here = listener.accept().unwrap().0;
+        for (mut from, mut into) in [
+            (here.try_clone().unwrap(), there.try_clone().unwrap()),
+            (there, here),
+        ] {
+            thread::spawn(move || {
+                let mut piece = vec![0; PIECE];
+                let mut free = Instant::now();
+                while let Ok(length @ 1..) = from.read(&mut piece) {
+                    let time = Duration::from_secs(1) * u32::try_from(length).unwrap() / speed;
+                    free = free.max(Instant::now()) + time;
+                    thread::sleep(free.saturating_duration_since(Instant::now()));
+                    if into.write_all(&piece[..length]).is_err() {
+                        break;
+                    }
+                }
+                let _ = into.shutdown(std::net::Shutdown::Write);
+            });
+        }
+    });
+    address
 }
 
 /// The app on the phone.
@@ -87,6 +127,8 @@ struct App {
     /// How long it takes to find the storages.
     slow_storages: Mutex<Duration>,
     pictures: AtomicUsize,
+    /// The picture of every photo, instead of one that nobody could show.
+    picture: Mutex<Option<Vec<u8>>>,
     /// Showing anything panics.
     is_broken: AtomicBool,
 }
@@ -109,7 +151,10 @@ impl PhoneApp for App {
         thread::sleep(slow);
         assert!(file.is_file());
         assert!(edge != 13, "Android can fail in any way");
-        file.ends_with("a.jpg").then(|| vec![7; edge.into()])
+        let picture = self.picture.lock().unwrap().clone();
+        let is_video = file.extension().is_some_and(|name| name == "mp4");
+        (is_video || file.ends_with("a.jpg"))
+            .then(|| picture.unwrap_or_else(|| vec![7; edge.into()]))
     }
 
     fn named(&self, file: &Path) {
@@ -168,6 +213,7 @@ impl Phone {
             slow: Mutex::default(),
             slow_storages: Mutex::default(),
             pictures: AtomicUsize::new(0),
+            picture: Mutex::default(),
             is_broken: AtomicBool::new(false),
         });
         let server = server(&app, &folder, times);
@@ -188,6 +234,26 @@ impl Phone {
     pub(crate) fn restart(&mut self) {
         self.server = server(&self.app, &self.folder, QUICK);
         self.server.start();
+    }
+
+    /// The picture of `a.jpg`, and how long it takes to make it. Returns how many were made.
+    pub(crate) fn set_picture(&self, picture: &[u8], slow: Duration) -> usize {
+        *self.app.picture.lock().unwrap() = Some(picture.into());
+        *self.app.slow.lock().unwrap() = slow;
+        self.app.pictures.load(Ordering::SeqCst)
+    }
+
+    /// With the times of the real app.
+    pub(crate) fn as_usual() -> Self {
+        Self::with_times(Times::default())
+    }
+
+    /// It never waits longer than this for a picture.
+    pub(crate) fn with_patience(patience: Duration) -> Self {
+        Self::with_times(Times {
+            picture: [patience; 2],
+            ..Times::default()
+        })
     }
 
     /// From now on, it says that so many bytes are free.
@@ -232,6 +298,14 @@ impl Phone {
         let (link, of_phone) = links(mac, self.key.clone());
         let server = Arc::clone(&self.server);
         (link, thread::spawn(move || server.serve(of_phone)))
+    }
+
+    /// Like Wi-Fi with so many bytes in a second.
+    pub(crate) fn slow_link_to(&self, mac: Arc<SoftwareKey>, speed: u32) -> Link {
+        let (link, of_phone) = links_over(mac, self.key.clone(), |to| slow_way(to, speed));
+        let server = Arc::clone(&self.server);
+        thread::spawn(move || server.serve(of_phone));
+        link
     }
 
     fn connects_to(&self, mac: Arc<SoftwareKey>) -> Mac {

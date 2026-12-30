@@ -16,7 +16,7 @@ use futures_util::{Stream, StreamExt};
 
 use crate::transport::{
     Address, BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId,
-    Part, SendError, Transport, Upload,
+    Part, SendError, Small, Transport, Upload,
 };
 use crate::{
     Abilities, ConnectedBy, DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage,
@@ -519,7 +519,7 @@ impl Connection for FakeConnection {
         &self,
         _storage: StorageId,
         file: ObjectId,
-    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>> {
+    ) -> BoxFuture<'_, Result<Small, Error>> {
         Box::pin(async move {
             self.state()?.thumbnails_asked.push(file.0);
             self.phone.answer().await;
@@ -528,7 +528,7 @@ impl Connection for FakeConnection {
             if let Some(error) = state.read_error.clone() {
                 return Err(error);
             }
-            Ok(state.thumbnails.get(&file.0).cloned())
+            Ok(state.thumbnails.get(&file.0).cloned().into())
         })
     }
 

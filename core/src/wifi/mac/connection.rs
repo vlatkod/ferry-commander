@@ -22,7 +22,7 @@ use crate::change::{Abilities, Answer as Changed, Modify};
 use crate::mac_folder::system_time;
 use crate::transport::{
     BoxFuture, Connection, Contents, Continues, Digest, Item, Items, ObjectId, Part, Proof,
-    SendError, Upload,
+    SendError, Small, Upload,
 };
 use crate::{DateTime, Entry, EntryKind, Error, MacProgress, Shares, Storage, StorageId};
 
@@ -322,22 +322,18 @@ impl Connection for WifiConnection {
         })
     }
 
-    fn thumbnail(
-        &self,
-        storage: StorageId,
-        file: ObjectId,
-    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>> {
+    fn thumbnail(&self, storage: StorageId, file: ObjectId) -> BoxFuture<'_, Result<Small, Error>> {
         Box::pin(async move {
             let request = Request::Thumbnail {
                 file: object(storage, file),
                 edge: EDGE,
             };
             match self.line()?.ask(request).await?.last()? {
-                Answer::Picture { bytes } => Ok(Some(bytes.into_vec())),
-                Answer::NoPicture
-                | Answer::Failed {
+                Answer::Picture { bytes } => Ok(Small::Picture(bytes.into_vec())),
+                Answer::NoPicture => Ok(Small::Nothing),
+                Answer::Failed {
                     problem: Problem::Busy,
-                } => Ok(None),
+                } => Ok(Small::NotYet),
                 Answer::Failed { problem } => Err(from_problem(problem)),
                 _ => Err(unexpected()),
             }
