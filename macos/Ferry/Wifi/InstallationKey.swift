@@ -41,8 +41,11 @@ final class InstallationKey: MacKey {
         /// Tells what will never work from what may work later.
         static func problem(_ error: any Error) -> KeyProblem {
             if let problem = error as? KeyProblem { return problem }
-            let never: [TKError.Code] = [.corruptedData, .badParameter, .objectNotFound]
-            if error is CryptoKitError || never.contains(where: { $0 == (error as? TKError)?.code }) {
+            // The last one is `invalidatedDeviceKey`, which older versions of Xcode don't know.
+            let never = [TKError.Code.corruptedData.rawValue, TKError.Code.badParameter.rawValue,
+                         TKError.Code.objectNotFound.rawValue, -10]
+            let code = (error as NSError).domain == TKErrorDomain ? (error as NSError).code : 0
+            if error is CryptoKitError || never.contains(code) {
                 return .Damaged
             }
             return .Unavailable(detail: Detail(text: "\(error)"))
@@ -61,7 +64,8 @@ final class InstallationKey: MacKey {
                 // It can be used as soon as the Mac was unlocked once, without asking the person.
                 return store(secureEnclaveMark, try SecureEnclave.P256.Signing.PrivateKey().dataRepresentation)
             } catch {
-                throw problem(error)
+                // There is no key yet that could be damaged.
+                throw .Unavailable(detail: Detail(text: "\(error)"))
             }
         }
     }

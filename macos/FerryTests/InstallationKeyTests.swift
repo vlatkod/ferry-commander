@@ -60,12 +60,12 @@ struct InstallationKeyTests {
         #expect(storage.key == stored)
     }
 
-    /// The check comes before the Secure Enclave, which can end the app if it gets such a key.
-    @Test(arguments: [false, true])
-    func everyDamageIsNoticed(hasSecureEnclave: Bool) throws {
-        guard !hasSecureEnclave || SecureEnclave.isAvailable else { return }
+    /// The check comes before anything looks at the key. Never try this with the Secure Enclave: if
+    /// the check were broken, damaged keys could end the service of macOS that all apps share.
+    @Test
+    func everyDamageIsNoticed() throws {
         let storage = Storage()
-        _ = try InstallationKey(from: storage, hasSecureEnclave: hasSecureEnclave)
+        _ = try InstallationKey(from: storage, hasSecureEnclave: false)
         let stored = try #require(storage.key)
         var damaged = stored.indices.map { place in
             var key = stored
@@ -94,6 +94,7 @@ struct InstallationKeyTests {
     func whatMayWorkLaterIsNotCalledDamaged() {
         func isDamaged(_ code: TKError.Code) -> Bool { InstallationKey.problem(TKError(code)) == .Damaged }
         #expect(isDamaged(.corruptedData) && isDamaged(.objectNotFound))
+        #expect(InstallationKey.problem(NSError(domain: TKErrorDomain, code: -10)) == .Damaged)
         #expect(!isDamaged(.communicationError) && !isDamaged(.authenticationFailed))
     }
 
