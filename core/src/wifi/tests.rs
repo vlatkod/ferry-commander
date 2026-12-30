@@ -18,8 +18,8 @@ use ferry_link::{
     SoftwareKey, connect,
 };
 use ferry_messages::{
-    Access, Answer, Answers, Date, Direction, Farewell, Folder, Item, ItemKind, MAX_LISTS, Name,
-    Object, Part, Piece, Problem, Progress, Request,
+    Access, Answer, Answers, Date, Direction, Farewell, Folder, Item, ItemKind, MAX_LISTS,
+    MAX_PART, Name, Object, Part, Piece, Problem, Progress, Request,
 };
 use tempfile::TempDir;
 
@@ -104,6 +104,7 @@ struct Mac {
 const QUICK: Times = Times {
     working: Duration::from_millis(100),
     page: Duration::from_millis(500),
+    names: 1_000_000,
     picture: [Duration::from_secs(5), Duration::from_millis(50)],
 };
 
@@ -1023,6 +1024,82 @@ fn bytes_of_a_part_are_not_written_once_the_access_is_gone() {
     assert_eq!(fs::read(phone.path("x")).unwrap(), [1]);
 }
 
+/// Asks for so much without reading it that the phone can't send any more.
+fn stops_reading(mac: &Mac, file: Object) {
+    for _ in 0..8 {
+        mac.send(&read(file, 0, MAX_PART as usize));
+    }
+    thread::sleep(Duration::from_millis(200));
+}
+
+#[test]
+fn a_mac_that_does_not_react_makes_nobody_wait_twice() {
+    let phone = Phone::new();
+    phone.write("video.mp4", vec![1; MAX_PART as usize]);
+    let mut macs = [phone.connects(), phone.connects(), phone.connects()];
+    for mac in &mut macs {
+        let (video, _) = mac.find(TOP, "video.mp4");
+        stops_reading(mac, video);
+    }
+    let start = Instant::now();
+    phone.server.stop(Farewell::Stopped);
+    let time = start.elapsed();
+    assert!(time < Duration::from_millis(3_900), "{time:?}");
+    // Otherwise this test shows nothing.
+    assert!(time > Duration::from_millis(1_500), "{time:?}");
+    for mac in macs {
+        assert_eq!(mac.phone.join().unwrap(), ServeEnd::ByPhone);
+    }
+}
+
+#[test]
+fn a_part_ends_when_the_access_is_gone() {
+    let phone = Phone::new();
+    phone.write("secret.pdf", vec![1; MAX_PART as usize]);
+    let mut mac = phone.connects();
+    let (secret, _) = mac.find(TOP, "secret.pdf");
+    stops_reading(&mac, secret);
+    phone.allow(Access::Photos);
+    let request = read(secret, 0, MAX_PART as usize);
+    for _ in 0..8 {
+        let answers = mac.hear_all(&request);
+        if answers.last() == Some(&failed(Problem::NotShared)) {
+            // It was stopped in the middle of a part.
+            assert!(answers.len() > 1);
+            return;
+        }
+    }
+    panic!("everything has arrived");
+}
+
+#[test]
+fn many_long_lists_are_not_kept_at_once() {
+    let phone = Phone::with_times(Times {
+        names: 2_500,
+        ..QUICK
+    });
+    for number in 0..1_100 {
+        fs::write(phone.path(&number.to_string()), "").unwrap();
+    }
+    let mut mac = phone.connects();
+    let mut lists = Vec::new();
+    for _ in 0..3 {
+        let answer = mac.ask(&Request::List { folder: TOP });
+        let Answer::Items {
+            more: Some(list), ..
+        } = answer
+        else {
+            panic!("no list");
+        };
+        lists.push(list);
+    }
+    let mut more = |list| mac.ask(&Request::More { list });
+    assert_eq!(more(lists[0]), failed(Problem::Changed));
+    for list in &lists[1..] {
+        assert!(matches!(more(*list), Answer::Items { more: None, .. }));
+    }
+}
+
 #[test]
 fn after_stop_nothing_is_done_any_more() {
     let phone = Phone::new();
@@ -1114,11 +1191,13 @@ fn a_page_is_sent_before_it_is_full_if_that_takes_too_long() {
 fn a_folder_that_cannot_be_deleted_completely_stays_complete() {
     use std::os::unix::fs::PermissionsExt;
     let phone = Phone::new();
-    phone.write("Trip/a", "a");
-    phone.write("Trip/locked/b", "b");
+    // The disk lists them in its own order, so that some are before the one that can't be read.
+    for number in 0..20 {
+        phone.write(&format!("Trip/{number}/a"), "a");
+    }
     let set = |mode| {
         let mode = fs::Permissions::from_mode(mode);
-        fs::set_permissions(phone.path("Trip/locked"), mode).unwrap();
+        fs::set_permissions(phone.path("Trip/5"), mode).unwrap();
     };
     set(0o000);
     let mut mac = phone.connects();
@@ -1127,7 +1206,7 @@ fn a_folder_that_cannot_be_deleted_completely_stays_complete() {
     let answer = mac.ask(&Request::Delete { item, revision });
     set(0o700);
     assert_eq!(answer, failed(Problem::Denied));
-    assert!(phone.path("Trip/a").exists() && phone.path("Trip/locked/b").exists());
+    assert!((0..20).all(|number| phone.path(&format!("Trip/{number}/a")).exists()));
 }
 
 /// A file with two names could be one of the person.

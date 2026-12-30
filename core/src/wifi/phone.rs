@@ -84,6 +84,8 @@ pub(super) struct Times {
     pub(super) working: Duration,
     /// How long the items for one page of a folder are collected.
     pub(super) page: Duration,
+    /// So many names are kept for all open lists together.
+    pub(super) names: usize,
     /// How long a picture may take if nothing is copied, and if something is.
     pub(super) picture: [Duration; 2],
 }
@@ -94,6 +96,7 @@ impl Default for Times {
             // A little earlier than the other side expects it.
             working: WORKING_EVERY.saturating_sub(Duration::from_millis(500)),
             page: PAGE_AFTER,
+            names: MAX_FOLDER,
             picture: [Duration::from_secs(20), Duration::from_millis(200)],
         }
     }
@@ -569,10 +572,11 @@ impl Visit<'_> {
     fn list(&mut self, folder: Folder) -> Result<Answer, Problem> {
         self.check_look()?;
         let items = self.local.items(folder)?;
+        let most = self.server.times.names;
         let count = |lists: &[List]| lists.iter().map(|list| list.items.count()).sum::<usize>();
         // Their names need memory.
         while self.lists.len() >= MAX_LISTS
-            || (!self.lists.is_empty() && count(&self.lists) + items.count() > MAX_FOLDER)
+            || (!self.lists.is_empty() && count(&self.lists) + items.count() > most)
         {
             let oldest = self.lists.iter().map(|list| list.used).min();
             self.lists.retain(|list| Some(list.used) != oldest);
