@@ -622,6 +622,7 @@ The models get the core as a `PhoneCore`, so tests can use a stand-in.
 | `FolderContents` | One visit to a folder: items, order, search, selection, scroll position, and whether it was read completely |
 | `TransferList` | All transfers, their totals, and the buttons. Each row is a `TransferItem` of its own, so progress redraws only that row |
 | `TransferQuestions` | Which question about existing files is on the screen |
+| `SamePhones` | What the user has said about phones [with two connections](#the-same-phone) |
 | `CopyStarter` | Starting copies with commands and by dragging, and asking for the folder on the Mac |
 | `Quitting` | Waiting for the phones before the app quits |
 | `FixConnection` | Who holds a phone, and taking it back from macOS. [Homebrew version only](#fix-connection) |
@@ -1024,6 +1025,18 @@ the phone isn't the one that the user decided to replace something with, the tra
 with `OriginalChanged`. Two phones of the same model with the same serial number and
 storages can't be told apart.
 
+If the owner has said that a phone over Wi-Fi [is the one with the cable](#the-same-phone),
+its transfers go on over the other connection. Each connection names things in its own way, so
+then:
+
+- The only storage of the same kind will do, whatever its name is. A card also needs the same
+  size, because people change cards.
+- The dates are compared [as for photos](#the-same-phone), without the 2 seconds of cards for
+  files that were copied already.
+- A transfer keeps the ID with which it was added (`own` in the queue's file), so taking the
+  answer back moves it to its own connection again. A thread first finishes the file it is at.
+  What is left moves after that (`move_transfers` in `queue/board.rs`).
+
 ### Equal names
 
 After a move, the copy is the only one there is. So there is one rule, and one file,
@@ -1044,7 +1057,8 @@ After a move, the copy is the only one there is. So there is one rule, and one f
 
 The number of a drive on the Mac changes when it is connected again, and so does that of a
 storage of a phone. So the guard opens the folders of earlier copies again, and tells
-storages apart by phone, name, kind and size. It does that before it decides, and holds a
+storages apart by phone and by whether they are a card. Two cards of one phone count as the same,
+so the user is asked more often than necessary, never less. It does that before it decides, and holds a
 lock from then on until the copy has its name. So no other copy can come in between.
 
 A file that the queue made is not replaced: the transfer says `NameTaken` for it. A copy that
@@ -1091,6 +1105,39 @@ two folders. These limits are left:
 If a folder can't be read, it is in `incomplete_folders`. Then nobody may say that everything
 was imported.
 
+### The same phone
+
+An Android app can't read the serial number. So a phone over Wi-Fi has an ID from pairing, and
+would offer everything again that came over the cable. Only its owner can say that it is the
+same one (SAME-1 to SAME-9).
+
+`ImportPlan::could_be` lists the phones to ask about: those with a cable from which photos were
+imported, if their model has the same name. Some phones, such as Samsung's, only say
+"SAMSUNG_Android" over the cable, so those can be any. The list is empty once the question is
+answered. The answer goes to `Queue::set_same_phone`, and is a line of its own in the history:
+
+| Answer | Effect |
+|---|---|
+| The same as this one | Each of the two knows the photos of the other. Everywhere else, they are one device with the ID of the cable |
+| None of them | The histories stay apart, and nobody asks again |
+| Not sure | Nothing is saved, so the next import asks again |
+
+Nothing is merged: each photo stays noted under the connection that brought it. So the answer
+can be taken back, and version 1.0, which skips such lines, still reads the file. A test has the
+code of 1.0 for that. The last answer about a phone counts. If the app is installed again on the
+phone, it has a new ID, and the question comes back.
+
+Between linked connections, a photo is the same if its path and size are equal, and it is on a
+card in both or in none, and the dates fit:
+
+- If both have a time zone, they have to be the same moment.
+- If one has none, as over the cable, they may differ by whole quarter hours, up to 14 hours.
+- On a card, 2 seconds more or less don't count, because many cards only store even seconds.
+- Two dates without a zone have to be equal.
+
+So a journey or summer time offers nothing twice. Another photo is only taken for the same one if
+it had the same path and size, and was taken a whole number of quarter hours before or after.
+
 ### Copying
 
 The name of a file on the Mac proves nothing, so nothing is skipped or replaced because of
@@ -1129,6 +1176,10 @@ has shown:
   shown before anything goes there.
 - Before anything is added, the space is checked, counting what the queue still has to write
   to that drive. The queue checks again for each file.
+- If the phone could be [one with a cable](#the-same-phone), the sheet asks before it shows what
+  is new. Nothing is chosen for Return, because a wrong "Same Phone" could hide a photo. After it,
+  the sheet waits until the phone is in the list with the ID of the cable, and searches it again.
+  `SamePhones` holds the answers, which can be changed in Settings, and lets the panes follow.
 - A search takes no turn on the phone, so the panes can be used meanwhile. It ends with the
   sheet, when the phone is gone or locked, and when the app quits.
 
@@ -1143,7 +1194,9 @@ imports, delete the folder.
 The App Store version can't reach this folder. It has its own history in its container, so it
 offers what the others have imported, and the other way round.
 
-Lines are only added, about 250 bytes for each photo. So the file isn't written anew when it
+Each line also says when the photo was imported. Version 1.0 didn't note that.
+
+Lines are only added, about 270 bytes for each photo. So the file isn't written anew when it
 grows, and an app reads only what is new in it. A lock on the file is held only while it is
 read or a line is added. If another app holds it for ten seconds, the error is `InUse`.
 
