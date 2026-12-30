@@ -37,6 +37,8 @@ END
   exit 1
 fi
 
+python3 -I check-translations.py
+
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 ./gradlew :app:check :app:assembleRelease :app:assembleDebugAndroidTest
 

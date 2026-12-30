@@ -185,7 +185,7 @@ fun ConnectionScreen(
         name,
         topBar = {
             TopAppBar(
-                title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(shown(name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton({ macs.open(null) }) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
                 },

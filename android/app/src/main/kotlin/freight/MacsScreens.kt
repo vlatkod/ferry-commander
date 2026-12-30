@@ -163,7 +163,7 @@ private fun MacCard(mac: MacRow, macs: MacList, onRemove: () -> Unit) {
         ) {
             Icon(painterResource(R.drawable.ic_mac), contentDescription = null)
             Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(shown(name), style = MaterialTheme.typography.titleMedium)
                 Text(
                     stringResource(status(mac)),
                     // A connection takes a while, and the person may look at the Mac.

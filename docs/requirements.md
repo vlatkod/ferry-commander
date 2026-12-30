@@ -258,6 +258,11 @@ Launch languages for the Mac app: English, German, Spanish, French, Japanese,
 Simplified Chinese, Brazilian Portuguese and Arabic. A native speaker reviews
 every translation before release.
 
+The Android app begins with English, German, Spanish, Japanese and Arabic. Its texts are in
+`android/app/src/main/res/values*/strings.xml`. A line at the top of each file says if no native
+speaker has read it yet. `android/check-translations.py` fails in CI if a text is missing, has
+other variables or plural forms, or would run in the wrong direction in Arabic.
+
 | ID | Requirement |
 |---|---|
 | LOC-1 | Interface text lives in an Xcode String Catalog, starting from `design/i18n.js`. Keep the plural forms. Don't build sentences from fragments. |
