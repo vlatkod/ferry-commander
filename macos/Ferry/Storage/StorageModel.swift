@@ -24,8 +24,10 @@ final class StorageModel {
     private(set) var files: [FileItem] = []
     /// All that fit, also those that aren't in the list.
     private(set) var matching: (count: UInt64, size: UInt64) = (0, 0)
-    /// The user has stopped the reading.
+    /// The user has stopped the reading, or it can't go on.
     private(set) var isStopped = false
+    /// Something was changed on the phone since it was read.
+    private(set) var isOutdated = false
     var selection: Set<ItemID> = []
 
     // MARK: What to show
@@ -52,7 +54,10 @@ final class StorageModel {
     @ObservationIgnored private var connections: UInt64
     /// The phone couldn't be used meanwhile.
     @ObservationIgnored private var wasAway = false
-    /// Goes up when the files can be others.
+    /// How often the connection was lost since more was found, and what was found until then.
+    @ObservationIgnored private var losses = (count: 0, found: UInt64(0))
+    /// Goes up when the phone or the card can be another one. If only a file has changed, the core
+    /// doesn't delete it, because its size and date are compared.
     @ObservationIgnored private(set) var age = 0
 
     /// Goes up with everything that changes the list.
@@ -61,6 +66,8 @@ final class StorageModel {
     @ObservationIgnored private var lastSearch: ContinuousClock.Instant?
     /// Where the first of the deleted files was, so that the keyboard goes on from there.
     @ObservationIgnored private var next: Int?
+    /// The core is told what was deleted. Until then, it still finds that.
+    @ObservationIgnored private var forgetting: Task<Void, Never>?
     /// The files of a folder share it, which saves asking the core whether two are the same.
     @ObservationIgnored private var folders: [ExactText: PhoneFolder] = [:]
 
@@ -107,6 +114,7 @@ final class StorageModel {
 
     func resume() {
         isStopped = false
+        losses.count = 0
         read()
     }
 
@@ -115,14 +123,18 @@ final class StorageModel {
         reader.cancel()
         following?.cancel()
         reader = devices.core.reader(of: storage.id, on: device)
-        age += 1
         usage = nil
-        isStopped = false
+        (isStopped, isOutdated, losses) = (false, false, (0, 0))
         // The list stays until there is something new.
         lastSearch = nil
         follow()
         read()
     }
+
+    /// Files have come or gone. Call `readIfOutdated` once nothing else is going to change.
+    func filesChanged() { isOutdated = true }
+
+    func readIfOutdated() { if isOutdated, isOpen, isHere { readAgain() } }
 
     private func follow() {
         following = Task { [weak self, reader, pause] in
@@ -142,9 +154,18 @@ final class StorageModel {
                 // The view was closed meanwhile.
                 if !isOpen || isStopped { reader.pause() }
             } catch {
-                devices.core.checkNow()
+                guard reader === self.reader else { return }
+                // It never began, so nothing else says that it doesn't go on.
+                isStopped = true
+                hasStopped()
             }
         }
+    }
+
+    /// The core finds out what is wrong with the phone, and the view shows that.
+    private func hasStopped() {
+        devices.core.checkNow()
+        if isOpen { announce(StorageText.stopped) }
     }
 
     private func receive(_ snapshot: UsageSnapshot) {
@@ -155,8 +176,7 @@ final class StorageModel {
             if lastSearch.map({ .now - $0 > pause * 2 }) ?? true { search() }
             return
         case .failed where before != snapshot.state:
-            // The core finds out what is wrong with the phone.
-            devices.core.checkNow()
+            hasStopped()
         case .complete where before != .complete && isOpen:
             announce(StorageText.finished)
         case .complete, .failed, .paused, .givesWay:
@@ -167,7 +187,12 @@ final class StorageModel {
 
     /// Call this after every change of the devices.
     func devicesChanged() {
-        guard let device = devices[device], case .ready(let storages) = device.status else { return wasAway = true }
+        guard let device = devices[device] else {
+            // It can be used with something else until it comes back.
+            if usage?.state == .complete { isOutdated = true }
+            return wasAway = true
+        }
+        guard case .ready(let storages) = device.status else { return wasAway = true }
         let isNew = connections != device.connections
         let same = storages.first { $0.id == storage.id && $0.isSame(as: storage) }
         guard let current = same ?? (isNew ? PaneModel.same(storage, in: storages) : nil) else {
@@ -184,16 +209,32 @@ final class StorageModel {
             if hasOnlyPhotos, type != .photo, type != .video { type = nil }
             return read()
         }
-        if isNew { age += 1 }
-        // Otherwise it would try again and again.
-        if isNew || wasAway { read() }
+        if isNew {
+            age += 1
+            // It may be another phone.
+            selection = []
+        }
+        guard isNew || wasAway else { return }
+        if isOutdated { return readIfOutdated() }
+        // A folder could break the connection each time. Then this would never end.
+        if usage?.state != .complete, isOpen, !isStopped {
+            losses = count > losses.found ? (1, count) : (losses.count + 1, losses.found)
+            if losses.count > Self.mostLosses {
+                isStopped = true
+                return announce(StorageText.stopped)
+            }
+        }
+        read()
     }
+
+    private static let mostLosses = 3
 
     private func forgetEverything() {
         reader.cancel()
         following?.cancel()
         following = nil
         usage = nil
+        isOutdated = false
         reader = devices.core.reader(of: storage.id, on: device)
         age += 1
         wanted += 1
@@ -211,6 +252,13 @@ final class StorageModel {
         guard let status = devices.status(of: device) else { return .disconnected }
         guard case .ready = status else { return .device(status) }
         return isHere ? nil : .storageMissing
+    }
+
+    /// What VoiceOver has to say because it is only drawn. The app tells everything about the phone
+    /// itself anyway.
+    var spokenProblem: String? {
+        guard problem == .storageMissing else { return nil }
+        return PaneMessage(.storageMissing, device: name, stillFails: false)?.title
     }
 
     enum Progress {
@@ -246,6 +294,8 @@ final class StorageModel {
     var selected: [FileItem] { files.filter { selection.contains($0.id) } }
     /// Those that commands are about.
     var usable: [FileItem] { problem == nil ? selected : [] }
+    /// The same for a menu, which can be about others than the selected ones.
+    func usable(_ ids: Set<ItemID>) -> [FileItem] { problem == nil ? files.filter { ids.contains($0.id) } : [] }
 
     var hasMore: Bool { matching.count > UInt64(files.count) && !files.isEmpty }
 
@@ -293,9 +343,11 @@ final class StorageModel {
         lastSearch = .now
         guard searching == nil else { return }
         searching = Task { [weak self] in
-            while let (number, reader, filter, most) = self?.request {
+            while let self {
+                await forgetting?.value
+                let (number, reader, filter, most) = request
                 let found = await reader.files(filter, most: most)
-                guard let self, !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return }
                 if number == wanted {
                     show(found)
                     searching = nil
@@ -308,6 +360,7 @@ final class StorageModel {
     private var request: (Int, any StorageReader, UsageFilter, Int) { (wanted, reader, filter, limit) }
 
     private func show(_ found: UsageFiles) {
+        let before = Dictionary(uniqueKeysWithValues: selected.map { ($0.id, $0.entry) })
         var occurrences: [ExactText: Int] = [:]
         files = found.files.compactMap { file in
             guard let name = file.path.components().last, let folder = folder(of: file.path) else { return nil }
@@ -321,8 +374,9 @@ final class StorageModel {
             )
         }
         matching = (found.count, found.size)
-        // What nobody sees must not be deleted.
-        let left = selection.intersection(files.map(\.id))
+        // What nobody sees must not be deleted. With two files of the same name in a folder, the
+        // same ID can be the other one now.
+        let left = Set(files.filter { before[$0.id] == $0.entry }.map(\.id))
         if left != selection { selection = left }
         if let next, selection.isEmpty, !files.isEmpty { selection = [files[min(next, files.count - 1)].id] }
         next = nil
@@ -350,10 +404,11 @@ final class StorageModel {
         next = files.firstIndex { ids.contains($0.id) }
         files.removeAll { ids.contains($0.id) }
         let paths = items.compactMap { try? $0.id.place.phone?.path.child(name: $0.entry.name) }
-        Task { [reader] in
+        forgetting = Task { [reader, forgetting] in
+            await forgetting?.value
             await reader.forget(paths)
-            search()
         }
+        search()
         // For the free space.
         devices.core.checkNow()
     }
@@ -366,9 +421,9 @@ struct SeenFiles: Seen {
     let items: [FileItem]
     private let age: Int
 
-    init(_ model: StorageModel) {
+    init(_ model: StorageModel, _ items: [FileItem]) {
         self.model = model
-        items = model.usable
+        self.items = items
         age = model.age
     }
 
@@ -378,6 +433,7 @@ struct SeenFiles: Seen {
     var areCurrent: Bool { isSamePlace && whyReadOnly == nil }
     var whyReadOnly: String? { model.whyReadOnly }
     func deleted(_ items: [FileItem]) { model.forget(items) }
+    func folder(of item: FileItem) -> String? { model.place(of: item) }
 }
 
 extension DeviceStorage {

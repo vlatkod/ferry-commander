@@ -118,7 +118,7 @@ enum StorageText {
     }
 
     static var showAll: String {
-        String(localized: "Show All Files", bundle: #bundle, comment: "Button that turns off the filters for the files of a phone.")
+        String(localized: "Clear Filters", bundle: #bundle, comment: "Button that turns off the filters for the files of a phone.")
     }
 
     // MARK: The files

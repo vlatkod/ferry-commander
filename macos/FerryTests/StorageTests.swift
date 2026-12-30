@@ -153,6 +153,100 @@ struct StorageTests {
         try await waitUntil { new.reads == 1 }
     }
 
+    @Test("If it can't begin, it says so instead of waiting for ever")
+    func cannotBegin() async throws {
+        try await start()
+        browser.isShowingStorage = true
+        let model = try #require(browser.storage)
+        let reader = try #require(core.storageReaders.last)
+        try await waitUntil { reader.reads == 1 }
+        browser.leaveStorage()
+        reader.readError = .Internal
+        browser.isShowingStorage = true
+        try await waitUntil { model.progress == .stopped }
+        #expect(spoken.texts.last == StorageText.stopped && core.checks == 1)
+        reader.readError = nil
+        model.resume()
+        #expect(model.progress == .reading)
+        try await waitUntil { reader.reads == 3 }
+    }
+
+    @Test("A folder that breaks the connection each time isn't read for ever")
+    func losses() async throws {
+        try await start()
+        browser.isShowingStorage = true
+        let model = try #require(browser.storage)
+        let reader = try #require(core.storageReaders.last)
+        try await waitUntil { reader.reads == 1 }
+        var connections: UInt64 = 1
+        func lose() async throws {
+            reader.send(.reading)
+            try await waitUntil { model.usage?.state == .reading }
+            reader.send(.failed(reason: .Disconnected))
+            try await waitUntil { model.usage?.state == .failed(reason: .Disconnected) }
+            connections += 1
+            try await send(phone(connections: connections))
+        }
+        for reads in 2...4 {
+            try await lose()
+            try await waitUntil { reader.reads == reads }
+        }
+        // It has found more, so it is worth going on.
+        reader.find([usageFile("/x.mp4", 1)])
+        for reads in 5...7 {
+            try await lose()
+            try await waitUntil { reader.reads == reads }
+        }
+        try await lose()
+        #expect(model.isStopped)
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(reader.reads == 7)
+        model.resume()
+        try await waitUntil { reader.reads == 8 }
+    }
+
+    @Test("What was changed on the phone meanwhile is read again, once all transfers are over")
+    func changedMeanwhile() async throws {
+        try await start()
+        let (model, _) = try await open()
+        core.queue.send([transfer(1, .running), transfer(2, .running, isToDevice: true), transfer(3)])
+        try await waitUntil { browser.transfers.items.count == 3 }
+        core.queue.send([transfer(1, .done), transfer(2, .running, isToDevice: true), transfer(3)])
+        try await waitUntil { browser.transfers.items.last?.transfer.state == .done }
+        #expect(!model.isOutdated)
+        core.queue.send([transfer(1, .done), transfer(2, .done, isToDevice: true), transfer(3)])
+        try await waitUntil { model.isOutdated }
+        #expect(core.storageReaders.count == 1)
+        core.queue.send([transfer(1, .done), transfer(2, .done, isToDevice: true), transfer(3, .done)])
+        try await waitUntil { core.storageReaders.count == 2 && core.storageReaders[1].reads == 1 }
+        #expect(!model.isOutdated && browser.storage === model && model.files.count == 4)
+    }
+
+    @Test("A phone that was away is read again, and nothing stays selected")
+    func wasAway() async throws {
+        try await start()
+        let (model, _) = try await open()
+        select(["a.mp4"], in: model)
+        core.send([])
+        try await waitUntil { browser.devices.devices.isEmpty }
+        try await send(phone(connections: 2))
+        #expect(model.selection.isEmpty)
+        try await waitUntil { core.storageReaders.count == 2 && core.storageReaders[1].reads == 1 }
+    }
+
+    @Test("Nothing is read while the window is closed")
+    func window() async throws {
+        try await start()
+        let window = StandInWindow(browser)
+        browser.isShowingStorage = true
+        let reader = try #require(core.storageReaders.last)
+        try await waitUntil { reader.reads == 1 }
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+        #expect(reader.pauses == 1)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        try await waitUntil { reader.reads == 2 }
+    }
+
     // MARK: Filters
 
     @Test("Filters and the search field ask the core, and only the latest answer counts")
@@ -225,6 +319,38 @@ struct StorageTests {
         // The keyboard goes on from there.
         try await waitUntil { model.selected.map(\.entry.name) == [".c.mp4"] }
         #expect(browser.storage === model)
+    }
+
+    @Test("A menu is about the files that were clicked, not about the selected ones")
+    func menu() async throws {
+        try await start()
+        let (model, _) = try await open()
+        select(["a.mp4"], in: model)
+        let clicked = Set(model.files.filter { $0.entry.name == "d.zip" }.map(\.id))
+        browser.askToDelete(model.usable(clicked), in: model)
+        guard case .delete(let dialog) = browser.changes.dialog else { throw CancellationError() }
+        #expect(dialog.items.map(\.entry.name) == ["d.zip"])
+        #expect(dialog.seen.folder(of: dialog.items[0]) == "Download")
+        // The shortcuts of the menus also work while a question is open.
+        browser.unlessAsked { browser.isShowingStorage = false }
+        #expect(browser.storage === model)
+        await browser.changes.confirm(dialog)
+        #expect(core.changes == ["delete /Download d.zip"])
+        browser.askToDelete(model.usable, in: model)
+        #expect(browser.changes.dialog != nil)
+        browser.leaveStorage()
+        #expect(browser.changes.dialog == nil && browser.changes.problem == nil)
+    }
+
+    @Test("Of two files with the same name, the other one never becomes selected")
+    func twins() async throws {
+        core.filesOnStorage = [usageFile("/x", 900 * mega, .other), usageFile("/x", 5, .photo), usageFile("/y", 7), usageFile("/z", 3)]
+        try await start()
+        let (model, _) = try await open()
+        model.selection = [model.files[0].id]
+        model.type = .photo
+        try await waitUntil { model.files.count == 1 }
+        #expect(model.files[0].entry.kind == .file(size: 5) && model.selection.isEmpty)
     }
 
     @Test("What couldn't be deleted stays in the list")

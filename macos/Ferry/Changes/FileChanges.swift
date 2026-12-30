@@ -17,10 +17,13 @@ protocol Seen {
     var whyReadOnly: String? { get }
     /// These don't exist any more.
     func deleted(_ items: [FileItem])
+    /// Where an item is, if the user can't know that anyway.
+    func folder(of item: FileItem) -> String?
 }
 
 extension Seen {
     var device: DeviceId? { items.first?.id.place.phone?.device }
+    func folder(of _: FileItem) -> String? { nil }
 }
 
 /// Items of a folder.

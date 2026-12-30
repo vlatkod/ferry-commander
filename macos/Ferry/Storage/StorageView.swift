@@ -203,10 +203,11 @@ struct StorageView: View {
             .width(min: 60, ideal: 64)
         }
         .contextMenu(forSelectionType: ItemID.self) { ids in
-            // A click elsewhere has selected these already.
-            if !ids.isEmpty { StorageMenu(model: model, browser: browser) }
-        } primaryAction: { _ in
-            if model.usable.count == 1 { browser.showInFolder(model.usable[0]) }
+            // A click elsewhere is about that row, and the selection stays as it is.
+            if !ids.isEmpty { StorageMenu(items: model.usable(ids), model: model, browser: browser) }
+        } primaryAction: { ids in
+            let items = model.usable(ids)
+            if items.count == 1 { browser.showInFolder(items[0]) }
         }
         .onDeleteCommand(perform: browser.deleteSelection)
         .onExitCommand(perform: browser.leaveStorage)
@@ -290,20 +291,20 @@ private struct ShowInFolderLabel: View {
     }
 }
 
-/// The commands for the selected files.
+/// The commands for these files.
 private struct StorageMenu: View {
+    let items: [FileItem]
     let model: StorageModel
     let browser: BrowserModel
 
     var body: some View {
-        let items = model.usable
         Button { browser.showInFolder(items[0]) } label: { ShowInFolderLabel() }
             .disabled(items.count != 1)
         Divider()
-        Button { browser.copySelection(moves: false) } label: { Text(verbatim: CopyText.copyToMac) }
+        Button { browser.copyToMac(items, from: model) } label: { Text(verbatim: CopyText.copyToMac) }
             .disabled(items.isEmpty)
         Divider()
-        Button { browser.askToDelete(in: model) } label: { Text(verbatim: ChangeText.delete(onMac: false)) }
+        Button { browser.askToDelete(items, in: model) } label: { Text(verbatim: ChangeText.delete(onMac: false)) }
             .dimmed(items.isEmpty, because: model.whyReadOnly)
     }
 }
@@ -360,7 +361,7 @@ private struct StorageActions: View {
             .disabled(items.count != 1)
         Button { browser.copySelection(moves: false) } label: { Text(verbatim: CopyText.copyToMac) }
             .disabled(items.isEmpty)
-        Button(role: .destructive) { browser.askToDelete(in: model) } label: { Text(verbatim: ChangeText.delete(onMac: false)) }
+        Button(role: .destructive) { browser.askToDelete(items, in: model) } label: { Text(verbatim: ChangeText.delete(onMac: false)) }
             .dimmed(items.isEmpty, because: model.whyReadOnly)
     }
 }

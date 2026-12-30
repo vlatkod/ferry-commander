@@ -418,15 +418,19 @@ end of the name says what a file is.
 `macos/Ferry/Storage/` shows this in place of the panes (⌘3, or a click on the meter in the
 sidebar). There is one `StorageModel` for each storage that was looked at.
 
-- It reads only while the view is open, and keeps what it has found until the phone is gone or
-  something is changed on it in another way. The view asks for a new state at most 5 times in a
+- It reads only while the view is open in a window, and keeps what it has found until the phone is
+  gone or something is changed on it in another way. If that happens while the view is open, it
+  reads again as soon as no transfer is left. The view asks for a new state at most 5 times in a
   second. The files are looked up away from the main thread, and only the latest answer counts.
-- After a lost connection it goes on by itself once the phone is connected again. After any other
-  error the user has to continue, or it could try for ever. Another card, or another choice of what
+- After a lost connection it goes on by itself once the phone is connected again, but only three
+  times without finding more, because a folder could break the connection each time. After that and
+  after any other error the user has to continue. Another card, or another choice of what
   the phone shares, begins from nothing.
 - The panes stay as they are, but they are covered: no command may be about files that nobody sees
   (`PaneModel.isCovered`). `BrowserModel` passes on to the view what works there too: deleting,
   copying to the Mac, searching and reading again.
+- A question stays on the screen until it is answered, so the commands that lead away wait for that
+  (`BrowserModel.unlessAsked`).
 - Each file knows its own folder, so one question can be about files of several folders (`Seen`). The
   list can change while the question is open. So the question closes only if the phone, the card or
   what is shared has changed, and the core compares size and date of each file before it deletes it.

@@ -52,7 +52,7 @@ protocol PhoneCore: Sendable {
 typealias Deleter = @Sendable (FolderEntry, PhoneFolder) async throws -> Void
 
 /// Finds out what fills one storage. Letting go of it ends the reading.
-protocol StorageReader: Sendable {
+protocol StorageReader: AnyObject, Sendable {
     /// Begins, or goes on with the present connection. Throws `DeviceError`.
     func read() async throws
     /// Stops for now. What was found is kept.
@@ -66,10 +66,16 @@ protocol StorageReader: Sendable {
     func forget(_ paths: [DevicePath]) async
 }
 
-private struct CoreStorageReader: StorageReader {
+private final class CoreStorageReader: StorageReader {
     let devices: DeviceManager
     let device: DeviceId
     let usage: CoreUsage
+
+    init(devices: DeviceManager, device: DeviceId, usage: CoreUsage) {
+        self.devices = devices
+        self.device = device
+        self.usage = usage
+    }
 
     func read() async throws { usage.read(session: try await devices.open(device).core) }
     func pause() { usage.pause() }
