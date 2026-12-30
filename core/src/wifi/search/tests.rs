@@ -597,7 +597,11 @@ fn announcing_again_and_again_does_not_make_the_phone_ask() {
 fn where_the_mac_was_comes_before_what_others_announce() {
     let phone = Phone::new();
     let mac = Mac::new(&phone);
-    let search = Search::new(&phone, &[&mac]);
+    let times = Times {
+        handshake: Duration::from_secs(5),
+        ..QUICK
+    };
+    let search = Search::with_times(&phone, &[&mac], times);
     let silent: Vec<_> = (0..MAX_PLACES).map(|_| silent()).collect();
     for (number, (_, address)) in silent.iter().enumerate() {
         search.search.found(&number.to_string(), *address);
@@ -607,7 +611,8 @@ fn where_the_mac_was_comes_before_what_others_announce() {
     search.search.try_address(mac.id(), mac.address());
     search.search.connect(mac.id()).unwrap();
     search.until(&mac, &MacState::Connected);
-    assert!(start.elapsed() < QUICK.handshake);
+    // None of the others has given up yet.
+    assert!(start.elapsed() < Duration::from_secs(3));
     assert!(search.search.0.state().places.len() <= MAX_PLACES);
 
     // Also if each of them passes the connection on to the Mac.
@@ -660,4 +665,76 @@ fn the_hint_is_about_the_wanted_mac() {
     search.until(&two, &trouble(Trouble::NotFound));
     search.search.connect(one.id()).unwrap();
     search.until(&one, &trouble(Trouble::NotOpen));
+}
+
+#[test]
+fn a_full_list_makes_room_only_for_what_counts() {
+    let address = |port| SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+    let full = |change: &dyn Fn(u16, &mut Place)| {
+        let mut state = State::default();
+        for port in 1..=16 {
+            change(port, state.place(address(port), false).unwrap());
+        }
+        assert_eq!(state.places.len(), MAX_PLACES);
+        state
+    };
+    let first = |state: &State| state.places[0].address.port();
+    let mac = || key().public_key().fingerprint();
+
+    // Nothing is known about them, so the oldest goes.
+    let mut state = full(&|_, _| {});
+    assert!(state.place(address(20), false).is_some());
+    assert_eq!(first(&state), 2);
+    // Different Macs, or places that are just being asked, only go for one that is needed.
+    for change in [
+        &(|_, place: &mut Place| place.seen = Seen::Mac(mac())) as &dyn Fn(u16, &mut Place),
+        &|_, place| place.is_checked = true,
+        &|_, place| place.is_old = true,
+    ] {
+        let mut state = full(change);
+        assert!(state.place(address(20), false).is_none());
+        assert_eq!(first(&state), 1);
+        assert!(state.place(address(20), true).is_some());
+        assert_eq!((first(&state), state.places.len()), (2, MAX_PLACES));
+    }
+    // One Mac at many addresses makes room.
+    let same = mac();
+    let mut state = full(&|_, place| place.seen = Seen::Mac(same));
+    assert!(state.place(address(20), false).is_some());
+    // Where a Mac was goes last.
+    let mut state = full(&|port, place| place.is_old = port < 16);
+    assert!(state.place(address(20), true).is_some());
+    assert_eq!(first(&state), 1);
+}
+
+#[test]
+fn an_answer_from_the_old_network_does_not_count() {
+    let phone = Phone::new();
+    let mac = Mac::new(&phone);
+    let search = Search::new(&phone, &[&mac]);
+    let (_silent, address) = silent();
+    search.search.try_address(mac.id(), address);
+    let inside = &search.search.0;
+    until(|| inside.state().places[0].is_checked);
+    search.search.network_changed();
+    let number = inside.state().places[0].number;
+    // As if the Mac had answered right before.
+    inside.checked(number, Seen::Mac(mac.id()));
+    search.says_nothing(Duration::from_millis(100));
+    // The other check still ends.
+    inside.state().checks += 1;
+}
+
+/// Otherwise another hint would flash up right before the connection.
+#[test]
+fn a_hint_does_not_change_when_the_mac_has_come() {
+    let phone = Phone::new();
+    let mac = Mac::new(&phone);
+    let search = Search::new(&phone, &[&mac]);
+    search.search.connect(mac.id()).unwrap();
+    search.until(&mac, &trouble(Trouble::NotFound));
+    search.search.found("a", mac.address());
+    let before = search.until(&mac, &MacState::Connected);
+    let is_state = |told: &&Told| matches!(told, Told::State(..));
+    assert_eq!(before.iter().find(is_state), None);
 }

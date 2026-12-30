@@ -156,14 +156,19 @@ keys, and each looks only in its own keychain, so a phone has to be paired with 
 Both names are new with every start of the app, in every other network and after every sleep. No
 name of the person, the Mac or the phone, no model and no fingerprint. The usual way to announce a
 service uses the name of the Mac as its host name. So the app registers a host name of its own for
-the address, as `dns-sd -P` does.
+the address, as `dns-sd -P` does, and announces each address only in its own network.
+
+The Mac looks at its addresses every two seconds. So right after a change or after sleep, the old
+names can be seen in the new network for up to two seconds. A change to another network in which
+the Mac has the same address, without sleep in between, isn't noticed. Then the names stay.
 
 **Finding a Mac again.** Anybody can announce anything, so an address is only a hint. The phone
 asks at each one who is there: the Mac proves its key, and the phone hangs up before it shows its
 own. It connects only to a Mac that it knows. It asks only at addresses that can be in the same
-network, never on the internet or on the phone itself, and remembers at most 16. Whoever fills
-those can keep it from finding a Mac by its announcement, but not at the address where it was the
-last time. A Mac that doesn't know the phone any more, or that was disconnected by its person, is
+network, never on the internet or on the phone itself, and remembers at most 16. It asks each at
+most about ten times a minute, however often it is announced, because the Mac refuses a phone after
+20 failures. Whoever fills the 16 can delay finding a Mac by its announcement, but not at the
+address where it was the last time, which always has a place and is asked first. A Mac that doesn't know the phone any more, or that was disconnected by its person, is
 never called again without a tap.
 
 ## Threats and protection

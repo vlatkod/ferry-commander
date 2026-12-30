@@ -148,8 +148,12 @@ phone, Android looks for announcements, and `MacSearch` (`wifi/search.rs`) does 
 - After eight seconds without success it says what is probably wrong. "The network keeps devices
   apart" is certain only if the Mac is announced and doesn't answer. Many such networks also hide
   the announcement. Then it looks as if the Mac was away, so that hint has to mention both.
+  A thread of its own keeps the time, so this hint never waits for an attempt.
 - Ending a connection and starting to answer happen under one lock. So a tap on Stop also ends a
   connection that is just being made.
+- For each Mac it keeps only the last address, because the port is another one whenever the app
+  on the Mac is opened. Every 30 seconds it asks again whether the Macs that it has found are still
+  there, but not those that are connected.
 - `Listener` looks at the addresses of the Mac every two seconds and leaves out VPNs.
 
 The rules are in [requirements.md](requirements.md#version-11-planned).
