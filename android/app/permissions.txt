@@ -4,9 +4,10 @@
 allowBackup false
 debuggable false
 usesCleartextTraffic false
+networkSecurityConfig none
 exported activity freight.MainActivity
 
 # From androidx.core: keeps other apps from sending to receivers that are registered while the
 # app runs. Only the app itself can have it.
-permission ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+permission ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION signature
 uses-permission ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

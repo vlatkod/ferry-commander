@@ -19,9 +19,15 @@ val repository: Directory = rootProject.layout.projectDirectory.dir("..")
 val appVersion: String = providers.fileContents(repository.file("Cargo.toml")).asText.get()
     .lineSequence().first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
 
-/** Goes up with every version: 1.2.3 is 10203. A candidate such as 1.2.3-rc.1 has the same number. */
-val appVersionCode: Int = appVersion.substringBefore('-').split('.').map(String::toInt)
-    .let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
+/**
+ * The number of commits, as for the Mac app. Google Play takes each number only once, so a candidate
+ * and the release after it need different ones. Without the whole history, this is no release.
+ */
+val appVersionCode: Int = providers.exec {
+    workingDir = repository.asFile
+    commandLine("git", "rev-list", "--count", "HEAD")
+    isIgnoreExitValue = true
+}.standardOutput.asText.get().trim().toIntOrNull() ?: 1
 
 /** A processor, as Android and as Rust call it, and how the compiler of the NDK calls it. */
 enum class Processor(val abi: String, val rust: String, val driver: String) {
@@ -104,6 +110,7 @@ abstract class BuildRust : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
     @get:Internal abstract val workspace: DirectoryProperty
     @get:Internal abstract val ndk: DirectoryProperty
+    @get:Input abstract val ndkVersion: Property<String>
     @get:Internal abstract val work: DirectoryProperty
     @get:OutputDirectory abstract val libraries: DirectoryProperty
 
@@ -174,8 +181,9 @@ androidComponents {
             sources.from(rustSources)
             workspace = repository
             ndk = ndkFolder
-            // One each, so that they don't wait for each other.
-            work = layout.buildDirectory.dir("cargo/${processor.abi}")
+            ndkVersion = android.ndkVersion
+            // One each, so that they don't wait for each other. Cargo doesn't notice another NDK.
+            work = layout.buildDirectory.dir("cargo/${android.ndkVersion}/${processor.abi}")
             libraries = layout.buildDirectory.dir("generated/rust/${processor.abi}")
         }
     }
@@ -261,7 +269,7 @@ abstract class CheckManifest : DefaultTask() {
         fun org.w3c.dom.Element.value(name: String) = getAttributeNS(space, name)
         val found = buildList {
             for (tag in listOf("permission", "uses-permission", "uses-permission-sdk-23")) {
-                all(tag).forEach { add("$tag ${it.value("name")}") }
+                all(tag).forEach { add("$tag ${it.value("name")} ${it.value("protectionLevel")}".trim()) }
             }
             for (tag in listOf("activity", "activity-alias", "service", "receiver", "provider")) {
                 all(tag).filter { it.value("exported") == "true" }
@@ -271,6 +279,8 @@ abstract class CheckManifest : DefaultTask() {
             add("allowBackup ${application.value("allowBackup")}")
             add("debuggable ${application.value("debuggable").ifEmpty { "false" }}")
             add("usesCleartextTraffic ${application.value("usesCleartextTraffic")}")
+            // With this, Android ignores the line above.
+            add("networkSecurityConfig ${application.value("networkSecurityConfig").ifEmpty { "none" }}")
         }.map { it.replace(applicationId.get(), "\${applicationId}") }.sorted()
         val wanted = expected.get().asFile.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.sorted()
         if (found != wanted) {

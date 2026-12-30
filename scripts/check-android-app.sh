@@ -24,6 +24,7 @@ sdk=${ANDROID_HOME:-$(sed -n 's/^sdk.dir=//p' local.properties)}
 tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
 ndk="$sdk/ndk/$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' app/build.gradle.kts)"
 readelf=$(find "$ndk/toolchains/llvm/prebuilt" -name llvm-readelf)
+[[ -x $readelf ]]
 app=app/build/outputs/apk/release/app-release-unsigned.apk
 
 # Phones whose memory pages have 16 KB can't load a library that is made for 4 KB.
@@ -32,23 +33,27 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 unzip -q "$app" 'lib/*' -d "$work"
 for abi in arm64-v8a armeabi-v7a x86_64; do
-  for library in libferry_android.so libjnidispatch.so; do
-    file="$work/lib/$abi/$library"
-    test -f "$file"
-    [[ $abi == armeabi-v7a ]] && continue
-    if "$readelf" -lW "$file" | awk '$1 == "LOAD" { n++; if (strtonum16($NF) < 16384) bad = 1 } END { exit !(bad || !n) }
-      function strtonum16(text,   i, value) {
-        for (i = 3; i <= length(text); i++) value = value * 16 + index("0123456789abcdef", tolower(substr(text, i, 1))) - 1
-        return value
-      }'; then
-      echo "$abi/$library isn't made for pages of 16 KB." >&2
-      exit 1
-    fi
-  done
+  test -f "$work/lib/$abi/libferry_android.so"
+  test -f "$work/lib/$abi/libjnidispatch.so"
+done
+# All of them, because a new version of a library can bring its own.
+for file in "$work"/lib/{arm64-v8a,x86_64}/*.so; do
+  # In a variable, so that a failure ends the script.
+  headers=$("$readelf" -lW "$file")
+  if ! awk '$1 == "LOAD" { n++; if (number($NF) < 16384) bad = 1 } END { exit bad || !n }
+    function number(text,   i, value) {
+      for (i = 3; i <= length(text); i++) value = value * 16 + index("0123456789abcdef", tolower(substr(text, i, 1))) - 1
+      return value
+    }' <<<"$headers"; then
+    echo "${file#"$work/lib/"} isn't made for pages of 16 KB." >&2
+    exit 1
+  fi
 done
 # Only the interface may be visible from outside.
-if "$readelf" --dyn-syms -W "$work/lib/arm64-v8a/libferry_android.so" |
-  awk '$7 != "UND" && $5 == "GLOBAL" { print $8 }' | grep -vE '^(ffi_|uniffi_|UNIFFI_)' | grep .; then
+symbols=$("$readelf" --dyn-syms -W "$work/lib/arm64-v8a/libferry_android.so")
+visible=$(awk '$7 != "UND" && ($5 == "GLOBAL" || $5 == "WEAK") { print $8 }' <<<"$symbols")
+grep -q '^uniffi_' <<<"$visible"
+if grep -vE '^(ffi_|uniffi_|UNIFFI_)' <<<"$visible"; then
   echo "The library shows more than its interface." >&2
   exit 1
 fi

@@ -3,8 +3,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Exact versions. verification-metadata.xml holds the checksum of every file. After a change, run
-#   ./gradlew --write-verification-metadata sha256 build :app:assembleDebugAndroidTest
-# and look at what is new.
+#   GRADLE_USER_HOME=$(mktemp -d) ./gradlew --write-verification-metadata sha256 build :app:assembleDebugAndroidTest
+# and look at what is new. The empty folder matters: files that Gradle already has are left out.
 
 [versions]
 agp = "9.5.3"
