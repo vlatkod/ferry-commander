@@ -138,8 +138,14 @@ struct SamePhoneTests {
         let pane = browser.pane
         pane.show(wifi)
         let path = try DevicePath(text: "/DCIM/Camera")
+        // Without the folder, the pane would go to the top once the phone answers.
+        for (device, storage) in [(wifi, UInt64(1)), (cable, 1), (cable, 7)] {
+            core.set(PhoneFolder(device: device, storage: standInStorage(number: storage), path: path), ["1.jpg"])
+        }
         pane.open(.phone(PhoneFolder(device: wifi, storage: standInStorage(number: 1), path: path)))
         func shown() -> PhoneFolder? { pane.contents?.place.phone }
+        func settled() async throws { try await waitUntil { pane.contents?.isSettled == true } }
+        try await settled()
         #expect(shown()?.device == wifi)
         try await browser.samePhones.say(.same(phone: cable, name: nil), about: wifi)
         // Not before the phone has that ID.
@@ -149,10 +155,12 @@ struct SamePhoneTests {
             id: standInStorage(number: 7), name: "Phone", isRemovable: false, capacity: 5, free: 1, shares: .allFiles
         )
         try await send([device(cable, .ready(storages: [own]))])
+        try await settled()
         #expect(pane.device == cable && shown() == PhoneFolder(device: cable, storage: own.id, path: path))
 
         try await browser.samePhones.say(.different, about: wifi)
         try await send([device(wifi)])
+        try await settled()
         #expect(pane.device == wifi && shown() == PhoneFolder(device: wifi, storage: standInStorage(number: 1), path: path))
 
         // With the cable, the phone stays the one with the cable.
