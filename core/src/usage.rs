@@ -473,7 +473,7 @@ impl State {
     }
 
     fn forget(&mut self, path: &DevicePath) {
-        let is_gone = |folder: &DevicePath| folder == path || is_in(folder, path);
+        let is_gone = |folder: &DevicePath| is_in(folder, path);
         if self
             .current
             .as_ref()
@@ -570,8 +570,8 @@ fn amount(types: &mut [(FileType, Amount); 6], wanted: FileType) -> &mut Amount 
     &mut types[wanted as usize].1
 }
 
-/// Whether something is somewhere below a folder.
+/// Whether something is a folder, or somewhere below it.
 fn is_in(path: &DevicePath, folder: &DevicePath) -> bool {
     let mut names = path.components();
-    folder.components().all(|name| names.next() == Some(name)) && names.next().is_some()
+    folder.components().all(|name| names.next() == Some(name))
 }
