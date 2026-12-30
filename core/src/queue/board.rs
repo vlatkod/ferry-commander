@@ -322,6 +322,16 @@ impl Entry {
         }
     }
 
+    /// The next answer has to be about the files that are in the way then. "Replace" is asked
+    /// about even if it was said in advance.
+    fn forget_answer(&mut self) {
+        self.question = None;
+        self.saved.asks |= self.saved.decision == Some(OnConflict::Replace);
+        if self.saved.asks {
+            self.saved.decision = None;
+        }
+    }
+
     fn is_first_look(&self) -> bool {
         let saved = &self.saved;
         saved.decision == Some(OnConflict::Replace) && !saved.asks && self.question.is_none()
@@ -837,6 +847,8 @@ impl Board {
     /// A paired phone is the one with this ID from now on, see [`belongs_to`](Self::belongs_to).
     pub(super) fn treat_as_one(&mut self, paired: &DeviceId, cable: &DeviceId) {
         self.same.insert(paired.clone(), cable.clone());
+        // Also for the copies of transfers that are running.
+        self.ledger.join(paired, cable);
         self.links.entry(cable.clone()).or_default();
         let mut changed = Vec::new();
         for (id, entry) in &mut self.entries {
@@ -875,21 +887,37 @@ impl Board {
             link.has_two_ways = self.same.values().any(|cable| cable == device);
         }
         self.move_transfers();
-        // Nobody knows for which of two phones these were meant, so the user decides.
-        let entries = self.entries.iter();
-        let doubtful = entries.filter(|(_, entry)| {
-            entry.saved.is_own_unknown && !self.has_two_ways(&entry.saved.device)
-        });
-        let doubtful: Vec<_> = doubtful.map(|(id, _)| *id).collect();
-        for id in &doubtful {
-            if let Some(entry) = self.entries.get_mut(id) {
-                entry.saved.is_own_unknown = false;
-            }
-            if !self.wish(*id, Wish::Pause) {
-                self.apply(*id, Event::Pause);
-            }
-        }
+        let all: Vec<_> = self.entries.keys().copied().collect();
+        let doubtful: Vec<_> = all
+            .into_iter()
+            .filter(|id| self.pause_doubtful(*id))
+            .collect();
         self.save_entries(&doubtful);
+    }
+
+    fn is_doubtful(&self, id: u64) -> bool {
+        self.entries.get(&id).is_some_and(|entry| {
+            entry.saved.is_own_unknown && !self.has_two_ways(&entry.saved.device)
+        })
+    }
+
+    /// Pauses a transfer if nobody knows for which of two phones it was meant, so that the user
+    /// decides. Returns whether something has changed.
+    ///
+    /// One that asks something or has failed can't be paused. So call this whenever it could go on.
+    fn pause_doubtful(&mut self, id: u64) -> bool {
+        // If it is running, `finish` comes here again.
+        if !self.is_doubtful(id) || self.wish(id, Wish::Pause) {
+            return false;
+        }
+        self.apply(id, Event::Pause);
+        let Some(entry) = self.entry(id).filter(|e| e.state == TransferState::Paused) else {
+            return false;
+        };
+        entry.saved.is_own_unknown = false;
+        // The user has seen the files of the other phone.
+        entry.forget_answer();
+        true
     }
 
     /// The device that a transfer for this one belongs to now.
@@ -1205,6 +1233,7 @@ impl Board {
 
     pub(super) fn resume(&mut self, ids: &[TransferId]) {
         self.change_each(ids, |board, id| {
+            let is_doubtful = board.is_doubtful(id);
             if let Some(entry) = board.entries.get_mut(&id) {
                 entry.attempts = 0;
                 // It ends all the same, but then it waits for its turn.
@@ -1212,6 +1241,8 @@ impl Board {
                     && run.wish == Some(Wish::Pause)
                 {
                     run.wish = None;
+                    // The user has seen that it was going to pause because of this.
+                    entry.saved.is_own_unknown &= !is_doubtful;
                     board.entry(id);
                     return true;
                 }
@@ -1237,6 +1268,7 @@ impl Board {
                     entry.saved.decision = None;
                 }
             }
+            board.pause_doubtful(id);
             board.follow_link(id);
             true
         });
@@ -1265,6 +1297,7 @@ impl Board {
                 entry.saved.decision = Some(answer);
                 entry.start_outcome_again();
             }
+            board.pause_doubtful(id);
             board.follow_link(id);
             true
         });
@@ -1330,8 +1363,7 @@ impl Board {
             }
             entry.question = None;
             if entry.saved.decision == Some(OnConflict::Replace) {
-                entry.saved.decision = None;
-                entry.saved.asks = true;
+                entry.forget_answer();
             }
         }
     }
@@ -1933,6 +1965,7 @@ impl Board {
             Event::Miss => self.miss(id, None),
             event => self.apply(id, event),
         };
+        self.pause_doubtful(id);
         self.follow_link(id);
         self.save_entries(&[id]);
         // Afterwards, nobody knows any more about what failed and was cleared from the list.
@@ -2116,9 +2149,9 @@ fn remember(ledger: &Ledger, saved: &Saved, file: &SavedFile) {
                 .filter(|id| **id != saved.device.key());
             for id in others.map(|id| DeviceId::new(id.clone())) {
                 let storage = StorageKey::new(&id, &saved.storage);
-                ledger.add_on_device(&storage, copy.clone());
+                ledger.add_on_device(&storage, &copy);
             }
-            ledger.add_on_device(&StorageKey::new(&saved.device, &saved.storage), copy);
+            ledger.add_on_device(&StorageKey::new(&saved.device, &saved.storage), &copy);
         }
     }
 }
