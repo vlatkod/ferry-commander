@@ -58,7 +58,9 @@ class SystemAccessTest {
     @Test
     fun aPhotoKeepsThePlaceWhereItWasTaken() {
         assertFalse("Install the app again: it may use all files", Environment.isExternalStorageManager())
-        val own = File(checkNotNull(context.getExternalFilesDir(null)), "place.jpg")
+        // The shell can read this folder in every version. With another ending, nobody takes the
+        // place out on the way.
+        val own = File(@Suppress("DEPRECATION") context.externalMediaDirs.first(), "place.tmp")
         own.outputStream().use {
             Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
         }
@@ -74,7 +76,7 @@ class SystemAccessTest {
         // A new phone without a camera app doesn't have the folder yet.
         shell("mkdir -p ${photo.parent}")
         shell("cp $own $photo")
-        assertEquals("$photo", shell("ls $photo").trim())
+        assertEquals(shell("ls -l $own ${photo.parent}"), "$photo", shell("ls $photo").trim())
         assertNotNull(ExifInterface(own.path).latLong())
         assertNotNull("Android has taken out the place", ExifInterface(photo.path).latLong())
         assertArrayEquals(own.readBytes(), photo.readBytes())
