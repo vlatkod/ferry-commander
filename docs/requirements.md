@@ -262,7 +262,7 @@ every translation before release.
 | LOC-1 | Interface text lives in an Xcode String Catalog, starting from `design/i18n.js`. Keep the plural forms. Don't build sentences from fragments. |
 | LOC-2 | Every launch language is complete and reviewed by a native speaker. |
 | LOC-3 | Sizes, dates and numbers use the system formatters. |
-| LOC-4 | Arabic mirrors the layout. File names, paths and shortcuts still read correctly. |
+| LOC-4 | Arabic mirrors the layout, also if only the app is set to it. File names, paths and shortcuts still read correctly. |
 | LOC-5 | Layouts allow for text about 40% longer than English. |
 
 ## Accessibility (A11Y)

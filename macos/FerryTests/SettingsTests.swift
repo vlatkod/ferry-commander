@@ -137,6 +137,31 @@ struct SettingsTests {
         #expect(!language.needsRestart && make().chosen == nil)
     }
 
+    @Test("Arabic mirrors the windows, and any other choice undoes it")
+    func direction() {
+        let domain = "\(files.path)/settings"
+        func make() -> AppLanguage { AppLanguage(defaults: files.defaults, domain: domain, available: ["ar", "de", "en"]) }
+        func saved() -> Bool? { files.defaults.persistentDomain(forName: domain)?["AppleTextDirection"] as? Bool }
+        let language = make()
+        #expect(saved() == nil)
+        language.chosen = "ar"
+        #expect(saved() == true)
+        language.chosen = "de"
+        #expect(saved() == nil)
+        language.chosen = "ar"
+        language.chosen = nil
+        #expect(saved() == nil)
+        // Chosen in the System Settings while the app was closed.
+        files.defaults.set(["ar-EG", "en"], forKey: "AppleLanguages")
+        #expect(make().chosen == "ar" && saved() == true)
+        #expect(files.defaults.stringArray(forKey: "AppleLanguages") == ["ar-EG", "en"])
+        files.defaults.set(["en"], forKey: "AppleLanguages")
+        #expect(make().chosen == "en" && saved() == nil)
+        files.defaults.set(true, forKey: "AppleTextDirection")
+        files.defaults.removeObject(forKey: "AppleLanguages")
+        #expect(make().chosen == nil && saved() == nil)
+    }
+
     @Test("The settings reach the copies, and a new phone opens the window")
     func wiring() async throws {
         let core = StandInCore()
