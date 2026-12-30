@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use ferry_link::{Door, Limits, SoftwareKey, Stranger};
 
 use super::*;
-use crate::wifi::tests::{Phone, key};
+use crate::wifi::tests::{Phone, key, links};
 use crate::{Announcement, DeviceId, Listener, PairedPhone, Reception, WifiPhones};
 
 const QUICK: Times = Times {
@@ -376,6 +376,48 @@ fn stopping_wins_at_every_moment() {
     until(|| !phone.server.is_connected() && !mac.is_connected());
 }
 
+/// The connection is made, and the person taps Stop before the phone begins to answer.
+#[test]
+fn a_connection_that_was_given_up_is_not_answered() {
+    let phone = Phone::new();
+    let (mac, of_phone) = links(key(), phone.key.clone());
+    let ended = phone.server.serve_if(of_phone, || false);
+    assert_eq!(ended, ServeEnd::ByPhone);
+    assert!(!phone.server.is_connected());
+    drop(mac);
+}
+
+/// Another known Mac has got the address of the one that is wanted.
+#[test]
+fn another_mac_at_the_address_is_not_taken_for_the_wanted_one() {
+    let phone = Phone::new();
+    let (one, two) = (Mac::new(&phone), Mac::new(&phone));
+    let search = Search::new(&phone, &[&one, &two]);
+    search.search.found("a", one.address());
+    assert_eq!(search.next(), Told::Nearby(one.id(), true));
+    search.search.0.state().places[0].seen = Seen::Mac(two.id());
+    search.search.connect(two.id()).unwrap();
+    let before = search.until(&two, &trouble(Trouble::NotFound));
+    assert!(!before.contains(&Told::State(two.id(), MacState::Connected)));
+    assert!(!one.is_connected());
+}
+
+/// The Mac hangs up right away, for example because something is wrong there.
+#[test]
+fn a_mac_that_hangs_up_at_once_is_not_called_all_the_time() {
+    let phone = Phone::new();
+    let mac = Mac::new(&phone);
+    mac.phones.remove(&DeviceId::paired([7; 16]));
+    let search = Search::new(&phone, &[&mac]);
+    search.search.found("a", mac.address());
+    search.search.connect(mac.id()).unwrap();
+    thread::sleep(Duration::from_millis(1_500));
+    let told = search.told.try_iter();
+    let connected = Told::State(mac.id(), MacState::Connected);
+    let times = told.filter(|told| *told == connected).count();
+    assert!((1..=7).contains(&times), "{times}");
+}
+
 /// Whoever announces a lot can't keep the phone from the Mac, nor lead it anywhere else.
 #[test]
 fn a_flood_of_announcements_changes_little() {
@@ -383,6 +425,9 @@ fn a_flood_of_announcements_changes_little() {
     let mac = Mac::new(&phone);
     let search = Search::new(&phone, &[&mac]);
     search.search.try_address(mac.address());
+    // The Mac doesn't answer at the moment.
+    until(|| search.search.0.state().places[0].seen == Seen::Mac(mac.id()));
+    search.search.0.state().places[0].seen = Seen::NoAnswer;
     let silent: Vec<_> = (0..40).map(|_| silent()).collect();
     for (number, (_, address)) in silent.iter().enumerate() {
         search.search.found(&number.to_string(), *address);
@@ -412,5 +457,9 @@ fn only_addresses_nearby_are_tried() {
     }
     // For documentation, so no computer has it.
     assert!(!is_near(203, 0, 113, 5, 1));
+    let far = SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, 5), 1);
+    search.search.found("a", far);
+    search.search.try_address(far);
+    assert!(search.search.0.state().places.is_empty());
     assert!(!is_near(192, 168, 1, 2, 0));
 }
