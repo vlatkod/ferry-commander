@@ -68,8 +68,12 @@ archive() {
 CFBundleShortVersionString $marketing
 CFBundleVersion $number
 LSMinimumSystemVersion $MACOSX_DEPLOYMENT_TARGET
-ITSAppUsesNonExemptEncryption false
+NSBonjourServices.0 _freightcmdr._tcp
 END
+  # The app encrypts by itself, so Apple has to ask about it.
+  if plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Contents/Info.plist" >/dev/null; then
+    fail "Info.plist says something about encryption, but only the owner can answer that."
+  fi
   plutil -extract NSHumanReadableCopyright raw "$app/Contents/Info.plist" >/dev/null ||
     fail "Info.plist has no copyright."
 

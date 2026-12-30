@@ -574,6 +574,58 @@ class Unpacking(Quiet):
                 release.unpack("missing", folder)
 
 
+@unittest.skipUnless(sys.platform == "darwin", "only a Mac can sign apps")
+class Entitlements(unittest.TestCase):
+    """What check-entitlements.sh says about small apps that are signed only for the test."""
+
+    SCRIPT = release.ROOT / "macos/check-entitlements.sh"
+    LIST = release.ROOT / "macos/Config/AppStore.entitlements"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.app = Path(folder.name, "Small.app")
+        program = self.app / "Contents/MacOS/Small"
+        program.parent.mkdir(parents=True)
+        (self.app / "Contents/Info.plist").write_bytes(plistlib.dumps(
+            {"CFBundleExecutable": "Small", "CFBundleIdentifier": "org.example.small"}))
+        source = Path(folder.name, "small.c")
+        source.write_text("int main(void) { return 0; }")
+        subprocess.run(["cc", "-o", program, source], check=True)
+
+    def sign(self, rights):
+        file = self.app.parent / "rights"
+        file.write_bytes(plistlib.dumps(rights))
+        subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements", file, self.app],
+                       check=True, capture_output=True)
+
+    def accepts(self, *more):
+        done = subprocess.run([self.SCRIPT, self.app, *more], capture_output=True)
+        return done.returncode == 0
+
+    def test_only_the_list_is_accepted(self):
+        rights = plistlib.loads(self.LIST.read_bytes())
+        self.assertTrue(self.accepts(self.LIST), "it isn't signed yet")
+        self.sign(rights)
+        self.assertTrue(self.accepts(self.LIST))
+        self.assertFalse(self.accepts(), "the Homebrew version needs none")
+        for wrong in (rights | {"com.apple.security.print": True}, {},
+                      rights | {"com.apple.security.temporary-exception.files.absolute-path.read-only": ["/"]}):
+            self.sign(wrong)
+            self.assertFalse(self.accepts(self.LIST), wrong)
+
+    def test_a_broken_signature_hides_nothing(self):
+        self.sign({"com.apple.security.print": True})
+        (self.app / "Contents/Resources").mkdir()
+        (self.app / "Contents/Resources/added").write_text("later")
+        self.assertFalse(self.accepts(self.LIST))
+        self.assertFalse(self.accepts())
+
+    def test_the_homebrew_version_needs_none(self):
+        self.sign({})
+        self.assertTrue(self.accepts())
+
+
 class Workflow(unittest.TestCase):
     """Reads release.yml as text, because Python has no reader for YAML."""
 

@@ -368,6 +368,24 @@ end of the name says what a file is.
   error and not an empty card.
 - The list of files stays in memory. 300,000 files take 5 to 30 ms to filter and sort on a Mac.
 
+## The Mac app in the local network
+
+- **Permissions.** The App Store version may open and accept connections, and nothing else was
+  added. `macos/check-app-store.sh` compares the whole list, so another permission can't slip in.
+  The Homebrew version runs outside the App Sandbox and needs none.
+- **The question of macOS.** Since macOS 15, macOS asks once whether an app may use the local
+  network. `macos/Config/App-Info.plist` has the reason in English and the name of the Bonjour
+  service, and `InfoPlist.xcstrings` the reason in the other languages. Nothing may be opened in the
+  network before a person wants to add a phone or has one, so that the question never comes as a
+  surprise.
+- **If something is blocked** (planned, #127). If the person refuses, announcing the service fails
+  with `kDNSServiceErr_PolicyDenied` (-65570). Then the app will show the way to System Settings,
+  Privacy & Security, Local Network. The firewall can't be asked: an app only sees that nothing
+  arrives. So if no phone comes within ten seconds, the screen will add what usually helps: the
+  same Wi-Fi, the firewall, a VPN, or a cable.
+- **The key** of this Mac is an `InstallationKey` in `macos/Ferry/Wifi/`. `CoreKey` checks it before
+  the core uses it. [connection-security.md](connection-security.md) says where it is kept.
+
 ## Previews
 
 `Previews` in `core/src/previews.rs` loads them, and `CorePreviews` passes them to Swift. The

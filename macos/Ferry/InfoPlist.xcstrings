@@ -1,0 +1,60 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSLocalNetworkUsageDescription" : {
+      "comment" : "macOS shows this when it asks whether the app may use the local network.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم Freight Commander شبكتك المحلية للاتصال بهاتفك ونسخ الملفات عبر Wi‑Fi."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freight Commander nutzt dein lokales Netzwerk, um sich mit deinem Handy zu verbinden und Dateien über WLAN zu kopieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freight Commander uses your local network to connect to your phone and copy files over Wi‑Fi."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freight Commander usa tu red local para conectarse a tu teléfono y copiar archivos por Wi‑Fi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freight Commander utilise votre réseau local pour se connecter à votre téléphone et copier des fichiers en Wi‑Fi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freight Commander は、スマートフォンに接続して Wi‑Fi でファイルをコピーするためにローカルネットワークを使用します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Freight Commander usa sua rede local para se conectar ao celular e copiar arquivos por Wi‑Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freight Commander 使用本地网络连接你的手机，并通过 Wi‑Fi 拷贝文件。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

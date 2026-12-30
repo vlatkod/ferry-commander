@@ -137,14 +137,23 @@ messages of up to 64 bytes.
 
 | Where | How |
 |---|---|
-| Mac app, App Store | The data protection keychain, for this device only, not synchronised |
-| Mac app, Homebrew | The same, if its signature allows that keychain. Otherwise the login keychain, not synchronised, which backups of the Mac include. #126 decides |
+| Mac app, App Store | Made in the Secure Enclave, which never gives the private part away. What the app stores opens only in the Secure Enclave of this Mac. It is in the data protection keychain, for this device only, not synchronised |
+| Mac app, Homebrew | The same key, but in the login keychain, because the other one needs a provisioning profile. Not synchronised. Backups of the Mac include it, but it is of no use on another Mac |
+| Both, on a Mac without a Secure Enclave | An ordinary key in the same places. In the login keychain, a backup then includes the key itself |
 | Android app | Keystore, not exportable. Left out of backups together with the list of Macs |
 | Terminal app | A file with the mode 0600, left out of Time Machine. The app refuses to use it if it belongs to somebody else, or if its mode lets others read it. A command that is started by hand or by a script can't count on a Keychain without questions. Every other program of the same user could read it, as with the keys of `ssh` |
 
-On the Mac the key is in the memory of the app while it is in use.
+A key from the Secure Enclave is never in the memory of the app. The others are while they are in
+use. A key that can't be read is never replaced, because no phone would know the Mac any more: the
+app says so instead, and only the person can decide to make a new one and pair the phones again.
+That is needed after everything was moved to a new Mac, whose Secure Enclave can't open the old
+key. A check value is stored with the key, because CryptoKit ends the app for some damaged ones.
+The Secure Enclave opens others and refuses only to sign with them, so the app also signs something
+once before it relies on its key. The App Store version and the Homebrew version have different
+keys, and each looks only in its own keychain, so a phone has to be paired with each.
 
-**What is announced.** Bonjour shows a random name and the port. The name changes with every
+**What is announced.** Bonjour shows a random name and the port, as the service
+`_freightcmdr._tcp`. The name changes with every
 start of the app and whenever the network changes. No name of the person or the phone, no
 model and no fingerprint. The entry also needs a host name. By default that is the name of the
 Mac, so register a random one, or, if that can't be done reliably, say so here (#125). A paired

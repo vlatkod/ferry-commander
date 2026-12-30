@@ -28,7 +28,7 @@ use ferry_messages::FormatError;
 
 pub use devices::Devices;
 pub use door::{Door, Limits, Met, TooMany, Visitor};
-pub use key::{Fingerprint, KeyError, KeyStore, PrivateKey, PublicKey, SoftwareKey};
+pub use key::{Fingerprint, KeyError, KeyStore, PrivateKey, PublicKey, SoftwareKey, check_key};
 #[cfg(not(target_os = "android"))]
 pub use key_file::KeyFile;
 pub use link::{Link, Receiver, Sender, Stranger, connect, connect_to_pair};

@@ -29,6 +29,8 @@ WHY THE APP ASKS FOR EACH PERMISSION
 
 OTHER NOTES
 - Closing the window doesn't quit the app, so that copies can continue. It stays in the menu bar. To quit, open the window from there and press Command-Q.
-- The app makes no network connections and collects no data.
+- Up to version 1.0, the app makes no network connections. From 1.1, it connects to the user's own
+  phone in the local network, and only for that it has the two network permissions. It never
+  connects to a server, and collects no data.
 - "Android" is mentioned because the app exchanges files with Android phones. It isn't affiliated with Google.
 - The source code is public: https://github.com/vlatkod/freight-commander

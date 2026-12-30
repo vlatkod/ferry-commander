@@ -23,6 +23,13 @@ impl fmt::Debug for Detail {
 
 #[uniffi::export]
 impl Detail {
+    /// For what macOS says to the app itself.
+    #[must_use]
+    #[uniffi::constructor]
+    pub fn new(text: String) -> Self {
+        Self(text)
+    }
+
     /// The text. It is in English, not meant for users, and untrusted.
     #[must_use]
     pub fn text(&self) -> String {

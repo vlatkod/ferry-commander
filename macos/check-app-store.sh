@@ -3,7 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Looks for "Fix Connection" in the App Store version.
+# Looks for "Fix Connection" in the App Store version, and compares what both versions may do and
+# what they say about the local network.
 #
 #   macos/check-app-store.sh <App Store app> <Homebrew app>
 #
@@ -68,5 +69,22 @@ for name in \
   _posix_spawn _posix_spawnp _execve _system "${class}NSTask" "${class}NSRunningApplication"
 do
   if grep -qxF -- "$name" <<<"$store_imports"; then wrong "the App Store version uses $name."; fi
+done
+
+here=$(dirname "$0")
+"$here/check-entitlements.sh" "$app_store" "$here/Config/AppStore.entitlements" || result=1
+"$here/check-entitlements.sh" "$homebrew" || result=1
+
+# Without the first two, macOS refuses the local network. Without the texts, it asks in English.
+reason=NSLocalNetworkUsageDescription
+for app in "$app_store" "$homebrew"; do
+  contents="$app/Contents"
+  services=$(plutil -extract NSBonjourServices json -o - "$contents/Info.plist" 2>/dev/null) || services=
+  [[ $services == '["_freightcmdr._tcp"]' ]] || wrong "$app lists other Bonjour services: $services"
+  plutil -extract $reason raw "$contents/Info.plist" >/dev/null 2>&1 || wrong "$app doesn't say why it needs the network."
+  for folder in "$contents"/Resources/*.lproj; do
+    plutil -extract $reason raw "$folder/InfoPlist.strings" >/dev/null 2>&1 ||
+      wrong "$(basename "$folder") doesn't say why the app needs the network."
+  done
 done
 exit $result
