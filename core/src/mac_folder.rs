@@ -8,11 +8,13 @@
 //! time and without following symbolic links. So no name from a device can lead
 //! out of the folder, even if someone swaps a folder for a link meanwhile.
 
+use std::collections::BTreeMap;
 use std::fs::{File, TryLockError};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jiff::Timestamp;
@@ -31,7 +33,7 @@ mod read;
 
 use read::{changed, modified};
 
-pub(crate) use read::{Copied, MacItem, Original, is_same_date};
+pub(crate) use read::{Copied, MacItem, Original, is_same_date, is_settled};
 
 /// The extended attribute of a temporary file that says what it is a copy of.
 #[cfg(target_vendor = "apple")]
@@ -275,6 +277,38 @@ impl MacFolder {
             }
         }
         Ok(others)
+    }
+
+    /// On a phone: removes what ended copies of one original have left, if the storage can't
+    /// note what they are. Android ends apps at any time, so there can be many. Their names
+    /// are only used for that, because nothing is ever replaced there.
+    ///
+    /// Keep what this returns until the copy is over. Android's shared storage has no locks, so
+    /// only this says that another copy of the same original is running. The app has only one
+    /// process.
+    #[must_use]
+    pub(crate) fn remove_leftovers(&self, place: u64) -> InUse {
+        let (in_use, is_only_one) = InUse::new(place);
+        if !is_only_one {
+            return in_use;
+        }
+        let flags = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        for number in 0..100 {
+            let name = temporary_name(place, number);
+            let Ok(file) = rustix::fs::openat(&self.0, &*name, flags, Mode::empty()) else {
+                continue;
+            };
+            let file = File::from(file);
+            // Another program is using it, or this copy can continue it.
+            let is_locked = matches!(file.try_lock(), Err(TryLockError::WouldBlock));
+            if is_locked || read_note(&file).is_some() {
+                continue;
+            }
+            if let Ok(Some(_)) = self.size_if_temporary(&name, &file) {
+                let _ = rustix::fs::unlinkat(&self.0, &*name, AtFlags::empty());
+            }
+        }
+        in_use
     }
 
     /// The names of what could be unfinished copies of this original.
@@ -607,6 +641,33 @@ impl Source {
         } else {
             0
         })
+    }
+}
+
+/// An original that is being copied by this program, by its [`Source::place`].
+pub(crate) struct InUse(u64);
+
+static IN_USE: Mutex<BTreeMap<u64, usize>> = Mutex::new(BTreeMap::new());
+
+impl InUse {
+    /// Also returns whether no other copy of it is running.
+    fn new(place: u64) -> (Self, bool) {
+        let mut all = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = all.entry(place).or_default();
+        *count += 1;
+        (Self(place), *count == 1)
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        let mut all = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = all.get_mut(&self.0) {
+            *count -= 1;
+            if *count == 0 {
+                all.remove(&self.0);
+            }
+        }
     }
 }
 

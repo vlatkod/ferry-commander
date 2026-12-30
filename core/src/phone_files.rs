@@ -14,6 +14,7 @@ use crate::follow::{Alone, Follow, Mark, Temporary, Version};
 use crate::guard::{Guard, Ledger};
 use crate::local::{Local, LocalStorage, MAX_NAME};
 use crate::mac_folder::{MacFolder, numbered};
+use crate::name::is_taken;
 use crate::session::Folder;
 use crate::transport::BoxFuture;
 use crate::{
@@ -140,8 +141,20 @@ impl PhoneFiles {
             .await?;
         let mut kept = mover.kept;
         for folder in folders.iter().rev() {
-            // It says itself what is left in it.
-            if let Err(reason) = self.session.delete_empty_folder(storage, folder).await {
+            // An empty one could be missing at the new place.
+            let is_incomplete = copies.incomplete_folders().iter().any(|incomplete| {
+                let mut inside = incomplete.folder.components();
+                folder.components().all(|part| inside.next() == Some(part))
+            });
+            let deleted = if is_incomplete {
+                Err(KeptReason::NotEmpty)
+            } else if stop.check().is_err() {
+                Err(KeptReason::Interrupted)
+            } else {
+                // It says itself what is left in it.
+                self.session.delete_empty_folder(storage, folder).await
+            };
+            if let Err(reason) = deleted {
                 kept.push((folder.clone(), reason));
             }
         }
@@ -236,13 +249,17 @@ impl PhoneFiles {
             self.find_folder(storage, into).await?,
         ];
         let [from, target] = folders;
+        // Moving refuses even a name that only looks the same.
+        let names = session.names(target).await?;
+        let names = names.ok_or(ChangeError::IncompleteFolder)?;
+        let is_taken = |new: &str| is_taken(new, names.keys().map(String::as_str));
         let target = self.local.folder(target.0, target.1)?;
-        if !target.has(name)? {
+        if !is_taken(name) && !target.has(name)? {
             return Ok(session.move_item(storage, path, into).await?);
         }
         let from = self.local.folder(from.0, from.1)?;
         let new = free_name(name, |new| {
-            Ok(target.has(new)? || new != name && from.has(new)?)
+            Ok(is_taken(new) || target.has(new)? || new != name && from.has(new)?)
         })?;
         session.rename(storage, path, &new).await?;
         let renamed = parent.child(&new)?;

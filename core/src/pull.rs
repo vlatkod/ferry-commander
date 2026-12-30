@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::follow::{Alone, Follow, Survey, Temporary, Version};
 use crate::guard::{Guard, Ledger, Verdict};
 use crate::mac_folder::{Guarded, Partial, Placed, Source};
-use crate::transport::{Contents, ObjectId};
+use crate::transport::{Contents, ObjectId, Proof};
 use crate::{DateTime, DevicePath, Entry, EntryKind, Error, MacFolder, Session, StorageId};
 
 /// Progress is reported at most this often.
@@ -90,7 +90,7 @@ impl Stop {
         self.0.load(Ordering::Acquire)
     }
 
-    fn check(&self) -> Result<(), PullError> {
+    pub(crate) fn check(&self) -> Result<(), PullError> {
         if self.is_stopped() {
             return Err(PullError::Stopped);
         }
@@ -203,12 +203,17 @@ pub struct VerifiedCopy {
     path: DevicePath,
     size: u64,
     modified: Option<DateTime>,
+    proof: Proof,
     copy: Placed,
 }
 
 impl VerifiedCopy {
     pub(crate) fn object(&self) -> ObjectId {
         self.object
+    }
+
+    pub(crate) fn proof(&self) -> Proof {
+        self.proof
     }
 
     pub(crate) fn copy(&self) -> &Placed {
@@ -944,6 +949,8 @@ impl Run<'_> {
         if !self.follow.begin(version, Temporary::Mac { place }) {
             return Err(Error::Changed.into());
         }
+        let is_this_device = self.session.is_this_device();
+        let _in_use = is_this_device.then(|| into.remove_leftovers(place));
         let mut partial = into.partial(source, old.as_ref())?;
         partial.guard(Guarded {
             guard: self.guard,
@@ -954,15 +961,21 @@ impl Run<'_> {
 
         let received = self.receive(object, size, modified, &mut partial).await;
         let received = match received {
-            Ok(()) => self.check_unchanged(folder, name, object, &entry).await,
-            error => error,
-        };
-        if let Err(error) = received {
-            if error.spoils_partial() {
-                partial.remove();
+            Ok(proof) => {
+                let same = self.check_unchanged(folder, name, object, &entry).await;
+                same.map(|()| proof)
             }
-            return Err(error);
-        }
+            Err(error) => Err(error),
+        };
+        let proof = match received {
+            Ok(proof) => proof,
+            Err(error) => {
+                if error.spoils_partial() {
+                    partial.remove();
+                }
+                return Err(error);
+            }
+        };
         self.follow.mark(&original, partial.mark()?);
         let copy = partial.finish(name, size, modified, on_conflict)?;
         Ok(copy.map(|copy| VerifiedCopy {
@@ -971,6 +984,7 @@ impl Run<'_> {
             path,
             size,
             modified,
+            proof,
             copy,
         }))
     }
@@ -982,19 +996,20 @@ impl Run<'_> {
         size: u64,
         modified: Option<DateTime>,
         partial: &mut Partial<'_>,
-    ) -> Result<(), PullError> {
+    ) -> Result<Proof, PullError> {
         // The last bytes are read again and compared. A date tells only seconds, and
         // two phones can have the same serial number.
         let expected = partial.tail(OVERLAP)?;
         if !expected.is_empty() {
             let from = partial.len() - expected.len() as u64;
             if let Some(mut contents) = self.open(object, size, modified, from).await? {
+                let proof = contents.proof();
                 let received = self
                     .receive_from(&mut *contents, size, partial, &expected)
                     .await;
                 let ended = self.end(&mut *contents, received).await?;
                 if ended == Received::All {
-                    return Ok(());
+                    return Ok(proof);
                 }
             }
             partial.restart()?;
@@ -1003,9 +1018,10 @@ impl Run<'_> {
         let mut contents = contents.ok_or_else(|| Error::Device {
             detail: "the device can't read this file".into(),
         })?;
+        let proof = contents.proof();
         let received = self.receive_from(&mut *contents, size, partial, &[]).await;
         self.end(&mut *contents, received).await?;
-        Ok(())
+        Ok(proof)
     }
 
     async fn open(

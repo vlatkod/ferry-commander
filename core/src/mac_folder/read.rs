@@ -268,9 +268,7 @@ impl Copied {
         Self {
             version: Version::new(metadata),
             changed: (metadata.ctime(), metadata.ctime_nsec()),
-            is_settled: [metadata.mtime(), metadata.ctime()]
-                .into_iter()
-                .all(is_past),
+            is_settled: is_settled([metadata.mtime(), metadata.ctime()]),
         }
     }
 
@@ -293,6 +291,11 @@ impl Copied {
         } = now.copied;
         Ok(self.is_settled && (version, changed) == (self.version, self.changed))
     }
+}
+
+/// Whether nothing has touched a file for a while, if it was last changed at these times.
+pub(crate) fn is_settled(times: [i64; 2]) -> bool {
+    times.into_iter().all(is_past)
 }
 
 /// Whether a time in seconds is so far from now that a change made now gets another.

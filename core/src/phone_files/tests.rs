@@ -10,7 +10,7 @@ use futures_executor::block_on;
 
 use super::*;
 use crate::change::Modify;
-use crate::local::faults::ON_READ;
+use crate::local::faults::{BETWEEN, JUST_CHANGED, ON_READ};
 use crate::mac_folder::faults;
 use crate::transport::{Connection, SendFailure};
 use crate::{DateTime, Entry, EntryKind, StorageId};
@@ -53,7 +53,14 @@ impl Phone {
     /// `None` in Android's shared storage, which has no links.
     fn with_links() -> Option<Self> {
         let phone = Self::new();
-        phone.path("card-link").exists().then_some(phone)
+        if !phone.has_links() {
+            eprintln!("skipped: this storage has no links");
+        }
+        phone.has_links().then_some(phone)
+    }
+
+    fn has_links(&self) -> bool {
+        self.path("card-link").exists()
     }
 
     fn path(&self, path: &str) -> PathBuf {
@@ -332,9 +339,7 @@ fn moving_within_a_storage_copies_nothing() {
 
 #[test]
 fn moving_to_the_card_deletes_only_what_was_copied() {
-    let Some(phone) = Phone::with_links() else {
-        return;
-    };
+    let phone = Phone::new();
     phone.write("internal/folder/a.txt", "a");
     phone.write("internal/folder/inside/b.txt", "b");
     let moved = phone.move_item((INTERNAL, "/folder"), (CARD, "/")).unwrap();
@@ -343,6 +348,9 @@ fn moving_to_the_card_deletes_only_what_was_copied() {
     assert_eq!(phone.names("card/folder"), ["a.txt", "inside"]);
 
     // What can't be copied stays, and the folder around it too.
+    if !phone.has_links() {
+        return;
+    }
     phone.write("internal/folder/a.txt", "new");
     symlink("a.txt", phone.path("internal/folder/link")).unwrap();
     let moved = phone.move_item((INTERNAL, "/folder"), (CARD, "/")).unwrap();
@@ -496,7 +504,9 @@ fn files_are_read_from_any_position() {
         part.unwrap().unwrap().bytes
     };
     assert_eq!(part(3, 4), b"3456");
-    assert_eq!(part(8, u32::MAX), b"89");
+    assert_eq!(part(8, 16 << 20), b"89");
+    // Never as much memory as somebody asks for.
+    assert!(block_on(local.read_part(INTERNAL, id, 0, u32::MAX)).is_err());
     assert_eq!(part(u64::MAX, 4), b"");
 }
 
@@ -567,4 +577,241 @@ fn deleting_and_renaming_keep_the_numbers_of_everything_else() {
     assert_ne!(object(&phone, INTERNAL, "Folder"), folder);
     let old = block_on(phone.files.local.list(INTERNAL, Some(folder)));
     assert_eq!(old.err(), Some(Error::Changed));
+}
+
+#[test]
+fn a_file_that_appears_in_an_empty_folder_is_not_deleted_with_it() {
+    let phone = Phone::new();
+    phone.write("internal/folder/a.txt", "a");
+    let local = &phone.files.local;
+    let id = object(&phone, INTERNAL, "folder");
+    // Something was saved in it after it was found to be empty.
+    assert_eq!(
+        block_on(local.delete_empty(INTERNAL, id)),
+        Ok(Err(Error::Changed))
+    );
+    assert_eq!(phone.names("internal/folder"), ["a.txt"]);
+    fs::remove_file(phone.path("internal/folder/a.txt")).unwrap();
+    assert_eq!(block_on(local.delete_empty(INTERNAL, id)), Ok(Ok(())));
+    assert_eq!(phone.names("internal"), Vec::<String>::new());
+}
+
+/// The size and the date in seconds stay the same.
+#[test]
+fn an_original_that_changes_is_never_deleted() {
+    let phone = Phone::new();
+    let old = vec![1; 2 << 20];
+    let mut new = old.clone();
+    new[0] = 2;
+    let date = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_782_901_805);
+    let write = move |path: &Path, contents: &[u8]| {
+        fs::write(path, contents).unwrap();
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(date).unwrap();
+    };
+    let path = phone.path("internal/a.bin");
+    for is_replaced in [false, true] {
+        write(&path, &old);
+        let (place, new, other) = (path.clone(), new.clone(), phone.path("internal/new"));
+        after_a_megabyte(move || {
+            if is_replaced {
+                write(&other, &new);
+                fs::rename(&other, &place).unwrap();
+            } else {
+                write(&place, &new);
+            }
+        });
+        let moved = phone.move_item((INTERNAL, "/a.bin"), (CARD, "/"));
+        ON_READ.set(None);
+        assert!(moved.is_err() || !moved.unwrap().is_complete());
+        assert_eq!(fs::read(&path).unwrap()[0], 2);
+    }
+
+    // After it was read.
+    write(&path, &old);
+    let id = object(&phone, INTERNAL, "a.bin");
+    let local = &phone.files.local;
+    let contents = block_on(local.read(INTERNAL, id, 0, 0)).unwrap().unwrap();
+    let proof = contents.proof();
+    write(&path, &new);
+    let deleted = block_on(local.delete_copied(INTERNAL, id, proof));
+    assert_eq!(deleted, Ok(Err(Error::Changed)));
+    let contents = block_on(local.read(INTERNAL, id, 0, 0)).unwrap().unwrap();
+    // A folder with its name is something else.
+    fs::remove_file(&path).unwrap();
+    phone.write("internal/a.bin/b.txt", "b");
+    let deleted = block_on(local.delete_copied(INTERNAL, id, contents.proof()));
+    assert_eq!(deleted, Ok(Err(Error::Changed)));
+    assert_eq!(phone.names("internal/a.bin"), ["b.txt"]);
+}
+
+#[test]
+fn an_original_that_was_just_changed_stays() {
+    let phone = Phone::new();
+    phone.write("internal/a.txt", "a");
+    JUST_CHANGED.set(true);
+    let moved = phone.move_item((INTERNAL, "/a.txt"), (CARD, "/"));
+    JUST_CHANGED.set(false);
+    assert_eq!(
+        moved.unwrap().kept,
+        [(at("/a.txt"), KeptReason::JustChanged)]
+    );
+    assert_eq!(phone.names("internal"), ["a.txt"]);
+    assert_eq!(phone.names("card"), ["a.txt"]);
+}
+
+#[test]
+fn empty_folders_stay_if_a_move_is_stopped() {
+    let phone = Phone::new();
+    phone.write("internal/folder/big.bin", vec![7; 5 << 20]);
+    fs::create_dir_all(phone.path("internal/folder/empty/sub")).unwrap();
+    let stop = Stop::new();
+    let request = stop.clone();
+    after_a_megabyte(move || request.stop());
+    let moved = block_on(phone.files.move_item(
+        (INTERNAL, &at("/folder")),
+        (CARD, &at("/")),
+        &stop,
+        &mut |_| {},
+    ));
+    ON_READ.set(None);
+    let kept = moved.unwrap().kept.len();
+    assert_eq!(kept, 3);
+    assert_eq!(phone.names("internal/folder"), ["big.bin", "empty"]);
+    assert_eq!(phone.names("internal/folder/empty"), ["sub"]);
+}
+
+#[test]
+fn an_empty_folder_that_was_not_created_stays() {
+    use std::os::unix::fs::PermissionsExt;
+    let phone = Phone::new();
+    fs::create_dir_all(phone.path("internal/folder/empty")).unwrap();
+    fs::create_dir(phone.path("card/target")).unwrap();
+    let target = phone.path("card/target");
+    let set = |mode| fs::set_permissions(&target, fs::Permissions::from_mode(mode)).unwrap();
+    set(0o555);
+    let is_closed = fs::write(target.join("x"), "").is_err();
+    if is_closed {
+        let moved = phone.move_item((INTERNAL, "/folder"), (CARD, "/target"));
+        assert!(moved.is_err() || moved.unwrap().kept.len() == 2);
+        assert_eq!(phone.names("internal/folder"), ["empty"]);
+    } else {
+        eprintln!("skipped: this storage has no permissions");
+    }
+    set(0o755);
+}
+
+#[test]
+fn a_full_storage_ends_a_move_without_losing_anything() {
+    let phone = Phone::new();
+    phone.write("internal/folder/a.bin", vec![1; 1 << 20]);
+    phone.write("internal/folder/b.bin", vec![2; 1 << 20]);
+    let all = ["a.bin", "b.bin"];
+    // It is known before, or it fills up meanwhile.
+    faults::FREE.set(Some(1 << 20));
+    let moved = phone.move_item((INTERNAL, "/folder"), (CARD, "/"));
+    faults::FREE.set(None);
+    assert!(matches!(
+        moved,
+        Err(PhoneCopyError::Copy(PullError::NotEnoughSpace { .. }))
+    ));
+    assert_eq!(phone.names("internal/folder"), all);
+    assert_eq!(phone.names("card"), Vec::<String>::new());
+
+    faults::FULL_AT.set(Some(600_000));
+    let moved = phone.move_item((INTERNAL, "/folder"), (CARD, "/"));
+    faults::FULL_AT.set(None);
+    assert!(moved.is_err() || !moved.unwrap().is_complete());
+    assert_eq!(phone.names("internal/folder"), all);
+    let copies = phone.path("card/folder");
+    if copies.exists() {
+        assert!(
+            names(&copies)
+                .iter()
+                .all(|name| name.starts_with(".ferry-"))
+        );
+    }
+}
+
+#[test]
+fn what_ended_copies_have_left_is_removed() {
+    let phone = Phone::new();
+    phone.write("internal/a.txt", "all of it");
+    faults::NO_NOTES.set(true);
+    let size = 9;
+    let session = phone.files.session();
+    let (entries, _) = phone.list(INTERNAL, "/").unwrap();
+    let path = at("/a.txt");
+    let modified = entries[0].modified;
+    let source = crate::mac_folder::Source::new(session.device(), INTERNAL, &path, size, modified);
+    // As if Android had ended the app three times.
+    for number in 0..3 {
+        let name = format!("card/.ferry-{:016x}-{number}.partial", source.place());
+        phone.write(&name, "all");
+    }
+    phone.write("card/.ferry-0000000000000000-0.partial", "of another file");
+    // Not while another copy of it is running, which may be using them.
+    let card = phone.files.local.folder(CARD, None).unwrap();
+    let running = card.remove_leftovers(source.place());
+    let name = format!("card/.ferry-{:016x}-0.partial", source.place());
+    phone.write(&name, "all");
+    let second = card.remove_leftovers(source.place());
+    assert!(phone.path(&name).exists());
+    drop((running, second));
+
+    let copied = phone.copy((INTERNAL, "/a.txt"), (CARD, "/"));
+    faults::NO_NOTES.set(false);
+    assert!(copied.unwrap().is_complete());
+    let left = [".ferry-0000000000000000-0.partial", "a.txt"];
+    assert_eq!(phone.names("card"), left);
+}
+
+#[test]
+fn a_storage_keeps_its_number() {
+    // A changed number would leave files behind after an update.
+    assert_eq!(LocalStorage::id_of(None), 1);
+    assert_eq!(LocalStorage::id_of(Some("1234-ABCD")), CARD_NUMBER);
+    assert_eq!(LocalStorage::id_of(Some("1234-abcd")), CARD_NUMBER);
+}
+
+const CARD_NUMBER: u64 = 0xbd84_3d14_b01a_299c;
+
+#[test]
+fn a_name_that_only_looks_taken_gets_a_number() {
+    let phone = Phone::new();
+    phone.write("internal/kız.jpg", "new");
+    phone.write("internal/folder/kiz.jpg", "old");
+    let moved = phone.move_item((INTERNAL, "/kız.jpg"), (INTERNAL, "/folder"));
+    assert!(moved.unwrap().is_complete());
+    assert_eq!(phone.names("internal/folder"), ["kiz.jpg", "kız 2.jpg"]);
+}
+
+#[test]
+fn a_file_that_takes_the_name_meanwhile_is_not_replaced() {
+    let phone = Phone::new();
+    phone.write("internal/photo.JPG", "mine");
+    let other = phone.path("internal/photo.jpg");
+    BETWEEN.set(Some(Box::new(move || fs::write(&other, "other").unwrap())));
+    let session = phone.files.session();
+    let renamed = block_on(session.rename(INTERNAL, &at("/photo.JPG"), "photo.jpg"));
+    let has_run = phone.names("internal").len() == 2;
+    BETWEEN.set(None);
+    // Only storage that ignores the case needs the second step.
+    if has_run {
+        assert!(renamed.is_err());
+        let read = |name: &str| fs::read_to_string(phone.path("internal").join(name)).unwrap();
+        assert_eq!(read("photo.jpg"), "other");
+        assert_eq!(read("photo 2.jpg"), "mine");
+    }
+}
+
+#[test]
+fn a_tree_that_is_too_deep_is_not_deleted_in_part() {
+    let phone = Phone::new();
+    let deep = ["d"; crate::pull::MAX_DEPTH + 1].join("/");
+    fs::create_dir_all(phone.path("internal/folder").join(deep)).unwrap();
+    phone.write("internal/folder/a.txt", "a");
+    let deleted = block_on(phone.files.session().delete(INTERNAL, &at("/folder")));
+    assert!(deleted.is_err());
+    assert_eq!(phone.names("internal/folder"), ["a.txt", "d"]);
 }

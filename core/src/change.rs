@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use crate::name::is_taken;
 use crate::session::{Folder, Seen};
-use crate::transport::{BoxFuture, ObjectId};
+use crate::transport::{BoxFuture, ObjectId, Proof};
 use crate::{DateTime, DevicePath, EntryKind, Error, NameError, Session, StorageId, check_name};
 
 /// How a device answered a change: done, or not done and why.
@@ -58,6 +58,28 @@ pub(crate) trait Modify {
 
     /// Deletes a file, or a folder with everything in it.
     fn delete(&self, storage: StorageId, object: ObjectId) -> BoxFuture<'_, Result<Answer, Error>>;
+
+    /// Deletes a file that was copied. A device that can check and delete in one step refuses
+    /// with [`Error::Changed`] unless it is a file and still what `proof` says.
+    fn delete_copied(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        proof: Proof,
+    ) -> BoxFuture<'_, Result<Answer, Error>> {
+        let _ = proof;
+        self.delete(storage, file)
+    }
+
+    /// Deletes a folder that was empty a moment ago. A device that can do that in one step
+    /// refuses with [`Error::Changed`] if something is in it by now. Others delete that too.
+    fn delete_empty(
+        &self,
+        storage: StorageId,
+        folder: ObjectId,
+    ) -> BoxFuture<'_, Result<Answer, Error>> {
+        self.delete(storage, folder)
+    }
 }
 
 /// What a device lets an app change on one storage, from

@@ -61,16 +61,25 @@ only Android can do. The USB part isn't in it.
 ```
 
 **The phone's files:** on the phone, `PhoneFiles` copies and moves files between storages with
-the same code that copies to a Mac folder, so an interrupted copy never looks complete there
-either. Below it, `Local` (in `local.rs`) is a transport like MTP, but for the phone's own
+the same code that copies to a Mac folder, so files get their final name only when they are
+complete. Below it, `Local` (in `local.rs`) is a transport like MTP, but for the phone's own
 storages. The connection to the Mac will use it too.
 
 - It opens the folders of a path one after another and never follows a link. So nothing outside
   the shared storage can be reached, even if a folder is replaced by a link at that moment.
-- A card that was taken out or replaced is noticed by the number of its file system.
-- Nothing is ever replaced. Android's shared storage can't promise that in one step, so there
-  the core looks first. Changing only upper and lower case takes two steps, because Android
-  otherwise reports success and does nothing.
+- A card that was taken out is noticed by the number of its file system. Another card usually has
+  another path too.
+- A moved original is deleted only if nothing about it has changed since it was opened, to the
+  nanosecond, and never if it had been changed in the two seconds before. A folder is deleted
+  only while it is empty, which the system checks in the same step.
+- Nothing is replaced on purpose, but Android's shared storage can't promise that in one step.
+  So a copy reserves its final name with an empty file first, and if Android ends the app right
+  then, that file stays. Renaming looks first, and a file that appears in the same moment can be
+  lost.
+- Changing only upper and lower case takes two steps, because Android otherwise reports success
+  and does nothing.
+- The shared storage can't note what an unfinished copy is. So copies start again there, and
+  the next copy of the same file removes what was left.
 
 `scripts/test-android-core.sh` runs the tests for this in an emulator, also in the shared
 storage.

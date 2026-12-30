@@ -59,6 +59,9 @@ pub struct Session {
     pub(crate) sending: Mutex<HashSet<String>>,
 }
 
+/// So many names are remembered at most, unless a single folder has more.
+const MAX_SEEN: usize = 100_000;
+
 /// The items of one folder by name.
 pub(crate) type Names = HashMap<String, Seen>;
 
@@ -361,6 +364,11 @@ impl Session {
         lock(&self.seen).clear();
     }
 
+    /// Whether these are the files of the phone that this program runs on.
+    pub(crate) fn is_this_device(&self) -> bool {
+        self.address().is_none()
+    }
+
     /// The connection, for requests made through [`request`](Self::request).
     pub(crate) fn connection(&self) -> &dyn Connection {
         &*self.connection
@@ -505,7 +513,13 @@ impl Listing {
                     return State::Failed(unreadable());
                 }
                 Ok(None) => {
-                    lock(&self.session.seen).insert(self.folder, Arc::clone(&self.names));
+                    let mut seen = lock(&self.session.seen);
+                    let names: usize = seen.values().map(|names| names.len()).sum();
+                    if names + self.names.len() > MAX_SEEN {
+                        // Whatever is needed again is read again.
+                        seen.clear();
+                    }
+                    seen.insert(self.folder, Arc::clone(&self.names));
                     return State::Complete;
                 }
                 Err(error) => return State::Failed(error),
