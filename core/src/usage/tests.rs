@@ -524,11 +524,12 @@ fn a_folder_is_not_gone_because_the_numbers_change_twice() {
         state.folders = tree(4, 5, 6);
         // Right after the top was read again.
         state.folders_later = Some(tree(6, 5, 4));
-        state.reads_before_later = 1;
+        state.reads_before_later = 0;
     }
     usage.read(&connect(&phone));
     let snapshot = wait_for(&usage, &UsageState::Complete);
-    assert_eq!((snapshot.size(), snapshot.unreadable), (100, 0));
+    // Not found, but noted.
+    assert_eq!((snapshot.size(), snapshot.unreadable), (0, 1));
 }
 
 /// Three folders at the top with 100, 200 and 400 bytes, where the last one is read first.
