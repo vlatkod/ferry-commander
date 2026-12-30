@@ -172,11 +172,11 @@ fn a_photo_is_remembered_later_if_that_does_not_work_at_once() {
     queue.wait_for_all(TransferState::Done);
     queue.clear(&queue.ids());
     assert_eq!(queue.wait_for(|_| true).transfers, []);
+    assert_eq!(queue.0.board().all_unremembered(10).len(), 5);
 
     fs::remove_dir(&path).unwrap();
-    // The queue knows, although the history doesn't.
-    let plan = world.find(&queue);
-    assert_eq!((names(&plan), plan.waiting()), (vec![], 5));
+    // The queue knows those that the history doesn't know yet. From here on, it may add them.
+    assert_eq!(names(&world.find(&queue)), NONE);
     queue.end();
     let queue = world.open();
     let place = Place::new(&id(0), Some(&"Fake".into()), &storage());

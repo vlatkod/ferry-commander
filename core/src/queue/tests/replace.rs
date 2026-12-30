@@ -71,8 +71,11 @@ impl Queue {
 
     /// Adds a copy that doesn't begin.
     fn pause_new(&self, item: Route) {
-        self.add(copy_all(vec![item])).unwrap();
-        self.pause(&[self.last()]);
+        // At once, or it could be over before.
+        self.0.change(|board| {
+            board.add(copy_all(vec![item])).unwrap();
+            board.pause(&[board.last()]);
+        });
         self.wait_for(|s| {
             let state = s.transfers.last().map(|t| t.state);
             assert_ne!(state, Some(TransferState::Done));
