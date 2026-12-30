@@ -22,7 +22,7 @@ use ferry_messages::{
 use futures_util::FutureExt;
 
 use super::begun::{Begun, Claim};
-use super::pictures::Pictures;
+use super::pictures::{Made, Pictures};
 use super::pulse::Pulse;
 use crate::change::Modify;
 use crate::import::media_kind;
@@ -85,7 +85,7 @@ impl Default for Times {
     fn default() -> Self {
         Self {
             // A little earlier than the other side expects it.
-            working: WORKING_EVERY - Duration::from_millis(500),
+            working: WORKING_EVERY.saturating_sub(Duration::from_millis(500)),
             page: PAGE_AFTER,
             picture: [Duration::from_secs(20), Duration::from_millis(200)],
         }
@@ -628,12 +628,12 @@ impl Visit<'_> {
             .pictures
             .get(key, patience, move || app.thumbnail(&path, edge));
         match picture {
-            Some(picture) => {
+            Made::Ready(picture) => {
                 let picture = picture.and_then(Picture::new);
                 Ok(picture.map_or(Answer::NoPicture, |bytes| Answer::Picture { bytes }))
             }
-            None if is_copying => Err(Problem::Busy),
-            None => Ok(Answer::NoPicture),
+            Made::NotYet if is_copying => Err(Problem::Busy),
+            Made::NotYet => Ok(Answer::NoPicture),
         }
     }
 

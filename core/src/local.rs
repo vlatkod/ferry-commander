@@ -5,8 +5,7 @@
 //! The files of the phone that this program runs on, as a [`Connection`].
 //!
 //! So everything above it, such as listing, copying, numbering and deleting, works on the
-//! phone in the same way as from the Mac. Later, a paired Mac reaches the files through this
-//! too.
+//! phone in the same way as from the Mac. A paired Mac reaches the files through [`shared`].
 //!
 //! Only what is below a storage can be reached. Each request opens the folders along the way
 //! one name at a time, relative to the one before and without following links. So neither

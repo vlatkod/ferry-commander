@@ -8,7 +8,12 @@
 
 use ferry_messages::{Date, Folder, Item as Entry, ItemKind, Name, Object, Problem};
 
-use super::*;
+use super::{
+    Arc, AtFlags, CString, Errno, Error, File, FileExt, FileType, Item, Local, LocalItems,
+    LocalUpload, Mode, OFlags, ObjectId, OsStr, OwnedFd, PathBuf, Seek, SeekFrom, Stat, StorageId,
+    SystemTime, TimeZone, Timestamp, check_tree, delete, drive, flush, from_errno, from_io,
+    is_settled, lasting_hash, offset, rename, revision, size, stat_at, zone,
+};
 
 /// Something in a folder.
 pub(crate) enum Found {

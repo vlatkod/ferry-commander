@@ -48,12 +48,16 @@ GRADLE = {
 }  # fmt: skip
 LIBFFI = "libffi, in JNA\nhttps://github.com/libffi/libffi\n\nMIT License\n\nCopyright (c) 1996-2025 Anthony Green, Red Hat, Inc and others."
 # With a choice, the first one of these is used.
-PREFERRED = ["MIT", "Apache-2.0", "MPL-2.0", "Unicode-3.0", "Zlib"]
+PREFERRED = ["MIT", "Apache-2.0", "MPL-2.0", "Unicode-3.0", "Zlib", "ISC", "BSD-3-Clause"]
+# One file with everything, because they contain code of many others.
+WHOLE = ["aws-lc-rs", "aws-lc-sys"]
 FILES = {
     "MIT": ["LICENSE-MIT*", "license-mit*", "LICENSE.MIT*", "LICENSE*MIT*", "LICENSE*", "LICENCE*", "license*", "COPYING"],
     "Apache-2.0": ["LICENSE-APACHE*", "LICENSE*", "license*"],
     "Unicode-3.0": ["LICENSE-UNICODE*", "LICENSE*UNICODE*"],
     "Zlib": ["LICENSE-ZLIB*", "LICENSE*"],
+    "ISC": ["LICENSE*"],
+    "BSD-3-Clause": ["LICENSE*"],
 }
 LINE = "\n\n" + "-" * 60 + "\n\n"
 # How to recognise the texts.
@@ -62,6 +66,8 @@ PHRASES = {
     "Apache-2.0": "Apache License",
     "Unicode-3.0": "UNICODE LICENSE",
     "Zlib": "as-is",
+    "ISC": "Permission to use, copy, modify, and/or distribute this software",
+    "BSD-3-Clause": "Redistribution and use in source and binary forms",
 }
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -131,6 +137,13 @@ def text(package, licence):
     sys.exit(f"error: {package['name']} has no text of its licence {licence}.")
 
 
+def texts(package):
+    if package["name"] in WHOLE:
+        content = (Path(package["manifest_path"]).parent / "LICENSE").read_text(encoding="utf-8")
+        return ["\n".join(line.rstrip() for line in content.strip().splitlines())]
+    return [text(package, one) for one in chosen(package["license"] or "")]
+
+
 def rust_version():
     return re.search(r'channel = "(.+?)"', (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")).group(1)
 
@@ -192,9 +205,8 @@ def document(names, targets, libraries, packages):
     for package in sorted(packages, key=lambda one: (one["name"], one["version"])):
         if (package["name"], package["version"]) not in wanted or package["source"] is None:
             continue
-        licences = chosen(package["license"] or "")
         lines = [f"{package['name']} {package['version']}", package["repository"] or package["homepage"] or ""]
-        parts.append("\n".join(filter(None, lines)) + "\n\n" + "\n\n".join(text(package, one) for one in licences))
+        parts.append("\n".join(filter(None, lines)) + "\n\n" + "\n\n".join(texts(package)))
     if libraries:
         parts += gradle(libraries, packages)
     rust = RUST.read_text(encoding="utf-8").strip()

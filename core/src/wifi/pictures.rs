@@ -27,6 +27,13 @@ enum State {
     Done(Option<Vec<u8>>),
 }
 
+pub(super) enum Made {
+    /// With the picture, if there is one.
+    Ready(Option<Vec<u8>>),
+    /// Asking again later can find it.
+    NotYet,
+}
+
 /// Sets the result, also after a panic.
 struct Finish {
     pictures: Pictures,
@@ -47,14 +54,13 @@ impl Pictures {
         self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Returns the picture, `Some(None)` if there is none, or `None` if it takes longer than
-    /// `patience`. Asking again later can find it.
+    /// Waits for the picture, but not longer than `patience`.
     pub(super) fn get(
         &self,
         key: Key,
         patience: Duration,
         make: impl FnOnce() -> Option<Vec<u8>> + Send + 'static,
-    ) -> Option<Option<Vec<u8>>> {
+    ) -> Made {
         let end = Instant::now() + patience;
         let mut make = Some(make);
         let mut job = self.job();
@@ -63,14 +69,14 @@ impl Pictures {
                 Some(Job {
                     key: other,
                     state: State::Done(picture),
-                }) if *other == key => return Some(picture.clone()),
+                }) if *other == key => return Made::Ready(picture.clone()),
                 Some(Job {
                     state: State::Running,
                     ..
                 }) => {
                     let left = end.saturating_duration_since(Instant::now());
                     if left.is_zero() {
-                        return None;
+                        return Made::NotYet;
                     }
                     let waited = self.0.1.wait_timeout(job, left);
                     job = waited.unwrap_or_else(PoisonError::into_inner).0;
@@ -78,7 +84,9 @@ impl Pictures {
                 _ => {
                     // It was made, and is another one already. That can't happen with one
                     // thread that asks.
-                    let make = make.take()?;
+                    let Some(make) = make.take() else {
+                        return Made::NotYet;
+                    };
                     *job = Some(Job {
                         key,
                         state: State::Running,

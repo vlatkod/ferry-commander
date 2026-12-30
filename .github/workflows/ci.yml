@@ -102,10 +102,14 @@ jobs:
             exit 1
           fi
           grep "error.*: a build with stand-ins is only for tests" <<<"$refusal"
-      # The Android app uses the core without the USB part. This only compiles, so it needs no
-      # Android tools.
+      # The Android app uses the core without the USB part. The encryption contains C code, so
+      # this needs the compilers for Android.
       - name: Check the core for Android
-        run: scripts/check-android-core.sh
+        run: |
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/app/build.gradle.kts)
+          test -d "$ANDROID_HOME/ndk/$ndk" || yes 2>/dev/null |
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" >/dev/null || true
+          scripts/check-android-core.sh
       - name: Look for input that breaks the reading of messages
         if: steps.changes.outputs.messages == 'true'
         run: scripts/fuzz.sh 60

@@ -413,6 +413,28 @@ fn a_mac_looks_around_and_reads() {
     assert_eq!(mac.phone.join().unwrap(), ServeEnd::ByMac(Farewell::Ended));
 }
 
+/// Otherwise the Mac could put a part of the old file and one of the new file together.
+#[test]
+fn a_file_that_changes_while_it_is_read_is_noticed() {
+    let phone = Phone::new();
+    phone.write("a", vec![1; 4 << 20]);
+    let mut mac = phone.connects();
+    let (file, _) = mac.find(TOP, "a");
+    // The connection can't hold all of it, so the phone is still reading.
+    let request = read(file, 0, 4 << 20);
+    mac.send(&request);
+    assert!(matches!(mac.hear(), Ok(Answer::Reading { .. })));
+    thread::sleep(Duration::from_millis(30));
+    phone.write("a", vec![2; 4 << 20]);
+    let end = loop {
+        match mac.hear().unwrap() {
+            Answer::Data { .. } => {}
+            end => break end,
+        }
+    };
+    assert_eq!(end, failed(Problem::Changed));
+}
+
 fn goodbye(reason: Farewell) -> Vec<u8> {
     Request::Goodbye { reason }.encode().unwrap()
 }
@@ -664,31 +686,7 @@ fn with_less_access_nothing_else_is_shown_or_changed() {
         assert!(not_sent(&answer));
 
         for (item, revision) in [(photo, revision), (secret, of_secret)] {
-            for request in [
-                Request::CreateFolder {
-                    folder: TOP,
-                    name: name("new"),
-                },
-                Request::Rename {
-                    item,
-                    name: name("other.jpg"),
-                    revision: Some(revision),
-                },
-                Request::Move {
-                    item,
-                    to: None,
-                    revision: None,
-                },
-                Request::Delete {
-                    item,
-                    revision: Some(revision),
-                },
-                Request::Delete {
-                    item,
-                    revision: None,
-                },
-                Request::DeleteEmpty { item },
-            ] {
+            for request in changes(item, revision) {
                 assert!(must_be_refused(&request));
                 assert_eq!(mac.ask(&request), hidden, "{request:?}");
             }
@@ -752,6 +750,35 @@ fn with_less_access_nothing_else_is_shown_or_changed() {
         assert_eq!(mac.ask(&resume), Answer::Done);
         assert_eq!(mac.changes, 2);
     }
+}
+
+/// Everything that changes an item or adds a folder, in one message.
+fn changes(item: Object, revision: u64) -> [Request; 6] {
+    [
+        Request::CreateFolder {
+            folder: TOP,
+            name: name("new"),
+        },
+        Request::Rename {
+            item,
+            name: name("other.jpg"),
+            revision: Some(revision),
+        },
+        Request::Move {
+            item,
+            to: None,
+            revision: None,
+        },
+        Request::Delete {
+            item,
+            revision: Some(revision),
+        },
+        Request::Delete {
+            item,
+            revision: None,
+        },
+        Request::DeleteEmpty { item },
+    ]
 }
 
 fn snapshot(phone: &Phone) -> Vec<(PathBuf, Option<Vec<u8>>)> {
@@ -836,7 +863,7 @@ fn a_large_folder_comes_in_pages() {
     else {
         panic!("no page");
     };
-    assert!(items.is_empty());
+    assert_eq!(items, []);
     assert!(matches!(
         mac.ask(&Request::More { list }),
         Answer::Items { more, .. } if more == Some(list)
