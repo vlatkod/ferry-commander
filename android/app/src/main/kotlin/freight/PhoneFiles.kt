@@ -32,6 +32,20 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private fun Context.volumes(): List<StorageVolume> =
+    getSystemService(StorageManager::class.java).storageVolumes.filter { volume ->
+        volume.directory != null && volume.state in setOf(Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY)
+    }
+
+private fun Context.place(volume: StorageVolume): StoragePlace {
+    val path = checkNotNull(volume.directory).path
+    val name = if (volume.isPrimary) getString(R.string.storage_internal) else volume.getDescription(this)
+    return StoragePlace(storageId(volume.isPrimary, volume.uuid, path), name, volume.isRemovable, path)
+}
+
+/** The storages that are there now. */
+fun Context.storagePlaces(): List<StoragePlace> = volumes().map(::place)
+
 /** The files on this phone, read by the shared Rust code. */
 class PhoneFiles(private val context: Context) : FileSource, FileChanger {
     private class Opened(val places: List<StoragePlace>, val files: Files)
@@ -39,22 +53,13 @@ class PhoneFiles(private val context: Context) : FileSource, FileChanger {
     @Volatile private var opened = Opened(emptyList(), Files(emptyList()))
 
     override fun storages(): List<Storage> {
-        val volumes = context.getSystemService(StorageManager::class.java).storageVolumes.filter(::isThere)
-        val places = volumes.map(::place)
+        val volumes = context.volumes()
+        val places = volumes.map(context::place)
         if (places != opened.places) opened = Opened(places, Files(places))
         val spaces = opened.files.spaces().associateBy { it.id }
         return volumes.zip(places).mapNotNull { (volume, place) ->
             spaces[place.id]?.let { Storage(place.id, place.name, volume.isPrimary, it.capacity, it.free) }
         }
-    }
-
-    private fun isThere(volume: StorageVolume): Boolean = volume.directory != null &&
-        volume.state in setOf(Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY)
-
-    private fun place(volume: StorageVolume): StoragePlace {
-        val path = checkNotNull(volume.directory).path
-        val name = if (volume.isPrimary) context.getString(R.string.storage_internal) else volume.getDescription(context)
-        return StoragePlace(storageId(volume.isPrimary, volume.uuid, path), name, volume.isRemovable, path)
     }
 
     override fun isFolder(place: Place): Boolean = file(place)?.isDirectory == true

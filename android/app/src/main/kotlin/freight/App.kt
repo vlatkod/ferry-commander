@@ -5,19 +5,48 @@
 package freight
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import freight.commander.R
 
-private enum class Page { Welcome, Access, Files }
+private enum class Page { Welcome, Access, Main }
+
+private enum class Tab(@StringRes val text: Int, @DrawableRes val icon: Int) {
+    Files(R.string.files, R.drawable.ic_folder),
+    Macs(R.string.macs, R.drawable.ic_mac),
+}
 
 /** Everything on the screen. */
 @Composable
-fun App(access: AccessState, memory: Memory, requests: AccessRequests, files: FilesOnScreen) {
-    var page by rememberSaveable { mutableStateOf(if (memory.isWelcomed) Page.Files else Page.Welcome) }
+fun App(
+    access: AccessState,
+    memory: Memory,
+    requests: AccessRequests,
+    files: FilesOnScreen,
+    macs: MacList,
+    camera: CameraAccess,
+) {
+    var page by rememberSaveable { mutableStateOf(if (memory.isWelcomed) Page.Main else Page.Welcome) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Files) }
     // What was shared when the person opened the page about access.
     var before by rememberSaveable { mutableStateOf(FileAccess.Nothing) }
 
@@ -32,31 +61,63 @@ fun App(access: AccessState, memory: Memory, requests: AccessRequests, files: Fi
         Page.Welcome -> WelcomeScreen(
             onStart = {
                 memory.isWelcomed = true
-                if (access.current == FileAccess.Nothing) change() else page = Page.Files
+                if (access.current == FileAccess.Nothing) change() else page = Page.Main
             },
         )
         Page.Access -> {
             // The app opens also without access.
-            BackHandler { page = Page.Files }
+            BackHandler { page = Page.Main }
             LaunchedEffect(access.current) {
                 val now = access.current
                 // Android can end the app while its settings are open, so it may have been more.
                 if (now == FileAccess.Nothing) before = now
-                if (now == FileAccess.AllFiles || (now != FileAccess.Nothing && now != before)) page = Page.Files
+                if (now == FileAccess.AllFiles || (now != FileAccess.Nothing && now != before)) page = Page.Main
             }
             LaunchedEffect(requests.isAccepted) {
                 if (requests.isAccepted) {
                     requests.isAccepted = false
-                    page = Page.Files
+                    page = Page.Main
                 }
             }
-            AccessScreen(access.current, requests, onBack = { page = Page.Files })
+            AccessScreen(access.current, requests, onBack = { page = Page.Main })
         }
-        Page.Files ->
-            if (access.current == FileAccess.Nothing) {
-                NoAccessScreen(onChangeAccess = ::change)
-            } else {
-                FilesScreen(files, access.current, onChangeAccess = ::change)
+        Page.Main -> if (macs.adding != null) {
+            AddMacScreen(macs, access.current, camera)
+        } else {
+            BackHandler(tab == Tab.Macs) { tab = Tab.Files }
+            // The buttons for selected files take the place of the tabs.
+            val hasActions = tab == Tab.Files && (files.changes.selected.isNotEmpty() || files.changes.clip != null)
+            Tabs(tab, isShown = !hasActions, onChoose = { tab = it }) {
+                when {
+                    tab == Tab.Macs -> MacsScreen(macs, access.current, onChangeAccess = ::change)
+                    access.current == FileAccess.Nothing -> NoAccessScreen(onChangeAccess = ::change)
+                    else -> FilesScreen(files, access.current, onChangeAccess = ::change)
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun Tabs(tab: Tab, isShown: Boolean, onChoose: (Tab) -> Unit, content: @Composable () -> Unit) {
+    Scaffold(
+        bottomBar = {
+            if (isShown) {
+                ShortNavigationBar {
+                    for (one in Tab.entries) {
+                        ShortNavigationBarItem(
+                            selected = one == tab,
+                            onClick = { onChoose(one) },
+                            icon = { Icon(painterResource(one.icon), contentDescription = null) },
+                            label = { Text(stringResource(one.text)) },
+                        )
+                    }
+                }
+            }
+        },
+        contentWindowInsets = WindowInsets(0),
+    ) { insets ->
+        // The screens have bars of their own, and must not leave room for the system again.
+        Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) { content() }
     }
 }

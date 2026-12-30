@@ -25,7 +25,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
 | `messages/` | What Mac and phone say to each other over Wi-Fi, see [wifi-messages.md](wifi-messages.md) | In progress for 1.1, not used by the apps yet |
 | `link/` | The encrypted connection over Wi-Fi, see [connection-security.md](connection-security.md) | In progress for 1.1, not used by the apps yet |
-| `android/` | The Android app: Kotlin and Jetpack Compose, on top of the core | Started. Welcome and [access to files](#planned-for-version-11). `android/ffi/` is the Rust crate behind it |
+| `android/` | The Android app: Kotlin and Jetpack Compose, on top of the core | Started. Welcome, [access to files](#planned-for-version-11), [files](#the-files-in-the-android-app) and [Macs](#the-macs-in-the-android-app). `android/ffi/` is the Rust crate behind it |
 
 Releases to Homebrew go through a separate tap repository,
 `vlatkod/homebrew-tap` (planned).
@@ -443,6 +443,23 @@ end of the name says what a file is.
   only in the memory. So after the app was ended, another app can't open the address again. Apps
   (APK files) aren't opened, because that would need a permission to install them.
 - Names that start with a dot aren't shown, as on the Mac.
+
+## The Macs in the Android app
+
+- **Rust connects, Kotlin asks.** `Macs` in `android/ffi/src/macs.rs` keeps the list of Macs, pairs
+  and holds the connections. `MacList` has the state of the screens and knows nothing about
+  Android, so its tests need no phone. `PhoneMacs` puts both together with `MacKey` (the key in the
+  Keystore) and `MacNetwork`.
+- **`MacNetwork`** listens for announcements only while the app is on the screen, and tells when the
+  phone is in another network. If the phone prefers mobile data, because the Wi-Fi has no internet, the
+  app's own connections use the Wi-Fi. It never goes around a VPN.
+- **Nothing is sent before the person agrees.** Reading a code or typing an address only fills a
+  page that asks. The bridge refuses to pair unless such a page is open.
+- **The camera** is asked for when the person wants to scan, and runs only on that page. CameraX
+  gives the pictures to ZXing in the memory. Both work without Google services. Dark codes on light
+  and light codes on dark are read, because terminals show both. Without a camera, the page offers
+  the address.
+- For now, connections end when the app leaves the screen. Staying connected is #129.
 
 ## Previews
 

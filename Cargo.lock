@@ -447,12 +447,16 @@ name = "ferry-android"
 version = "1.0.1"
 dependencies = [
  "ferry-core",
+ "ferry-link",
  "futures-executor",
  "jiff",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror",
  "unicode-normalization",
  "uniffi",
+ "zeroize",
 ]
 
 [[package]]

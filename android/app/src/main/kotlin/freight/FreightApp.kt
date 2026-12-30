@@ -19,9 +19,11 @@ class FreightApp : Application() {
     /** Only made when there are files to show. */
     val worker by lazy { Worker(LastWork(this), MainScope(), Dispatchers.IO) }
 
+    val macs by lazy { MacList(MainScope(), Dispatchers.IO) { events -> PhoneMacs(this, events) } }
+
     override fun onCreate() {
         super.onCreate()
-        access = AccessState { fileAccess() }
+        access = AccessState(changed = { macs.accessChanged() }) { fileAccess() }
         memory = Memory(this)
         watchAllFilesAccess { access.refresh() }
     }

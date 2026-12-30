@@ -57,12 +57,15 @@ fun Context.fileAccess(): FileAccess =
     }
 
 /** What the person shares now. It can change at any time, also while the app is on the screen. */
-class AccessState(private val look: () -> FileAccess) {
+class AccessState(private val changed: () -> Unit = {}, private val look: () -> FileAccess) {
     var current by mutableStateOf(look())
         private set
 
     fun refresh() {
-        current = look()
+        val now = look()
+        if (now == current) return
+        current = now
+        changed()
     }
 }
 

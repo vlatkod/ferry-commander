@@ -9,6 +9,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -62,7 +64,7 @@ class AccessScreensTest {
 
     /** As if the app were opened again. */
     private fun show() = compose.runOnUiThread {
-        compose.activity.setContent { FreightTheme { App(access, memory, requests, files) } }
+        compose.activity.setContent { FreightTheme { App(access, memory, requests, files, FakeMacs().list, NoCamera) } }
     }
 
     private fun share(now: FileAccess) = compose.runOnUiThread {
@@ -72,6 +74,9 @@ class AccessScreensTest {
 
     private fun text(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
     private fun tap(id: Int) = text(id).performClick()
+
+    /** The title, and not the tab with the same name. */
+    private fun filesPage() = compose.onNode(hasText(compose.activity.getString(R.string.files)) and !isSelectable())
 
     @Test
     fun nothingIsAskedForAtTheStart() {
@@ -88,12 +93,12 @@ class AccessScreensTest {
         tap(R.string.access_open)
         assertEquals(listOf("all files"), requests.asked)
         share(FileAccess.AllFiles)
-        text(R.string.files).assertIsDisplayed()
+        filesPage().assertIsDisplayed()
         text(R.string.no_access_title).assertDoesNotExist()
         text(R.string.change).assertDoesNotExist()
         // The welcome comes only once.
         show()
-        text(R.string.files).assertIsDisplayed()
+        filesPage().assertIsDisplayed()
     }
 
     @Test
@@ -110,7 +115,7 @@ class AccessScreensTest {
 
         // The app opens without access too, and shows how to change that.
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.back)).performClick()
-        text(R.string.files).assertIsDisplayed()
+        filesPage().assertIsDisplayed()
         text(R.string.no_access_title).assertIsDisplayed()
         tap(R.string.no_access_fix)
         text(R.string.access_title).assertIsDisplayed()
@@ -134,7 +139,7 @@ class AccessScreensTest {
         share(FileAccess.AllFiles)
         // An app that has access already doesn't ask.
         tap(R.string.welcome_start)
-        text(R.string.files).assertIsDisplayed()
+        filesPage().assertIsDisplayed()
         share(FileAccess.Nothing)
         text(R.string.no_access_title).assertIsDisplayed()
         share(FileAccess.Photos)
@@ -184,4 +189,11 @@ class AccessScreensTest {
         text(R.string.access_photos).assertDoesNotExist()
         text(R.string.access_other_photos).assertDoesNotExist()
     }
+}
+
+/** For tests that have nothing to do with Macs. */
+object NoCamera : CameraAccess {
+    override val state = CameraState.Missing
+    override fun ask() = Unit
+    override fun failed() = Unit
 }

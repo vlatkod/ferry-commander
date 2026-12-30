@@ -1,0 +1,346 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package freight
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import freight.core.ConnectionEnd
+import freight.core.ConnectionState
+import freight.core.KeyProblem
+import freight.core.KnownMac
+import freight.core.PairingProblem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Where a Mac waits for this phone: what a code says, or an address that was typed. */
+interface MacTarget {
+    /** A code proves which Mac it is. With an address, only the person can compare that. */
+    val isCode: Boolean
+}
+
+/** Both screens show the same digits now. */
+interface MacQuestion {
+    val digits: String
+
+    fun equal()
+
+    fun decline()
+
+    /** Returns once both persons have answered. The Mac is known then. Throws a [PairingProblem]. */
+    fun wait(): KnownMac
+}
+
+/** What the core and Android do for the Macs. Every call can take seconds, except for reading. */
+interface MacCore {
+    fun all(): List<KnownMac>
+    fun readCode(text: String): MacTarget?
+    fun readAddress(text: String): MacTarget?
+    fun openPairing()
+    fun closePairing()
+
+    /** Asks the Mac. **Only after the person has agreed to give it access.** Throws a [PairingProblem]. */
+    fun pair(target: MacTarget): MacQuestion
+
+    /** Whether the list of Macs is on the screen. Throws a [KeyProblem]. */
+    fun look(isShown: Boolean)
+
+    /** Whether to listen for announcements in the network. */
+    fun listen(isOn: Boolean)
+
+    /** Throws a [KeyProblem]. */
+    fun connect(mac: String)
+    fun disconnect(mac: String)
+    fun disconnectAll()
+
+    /** Returns `false` if it would be known again after the next start. */
+    fun remove(mac: String): Boolean
+
+    /** The person shares something else now. */
+    fun accessChanged()
+}
+
+/** What the core reports, on any thread. */
+interface MacEvents {
+    fun nearby(mac: String, isNearby: Boolean)
+    fun show(mac: String, state: ConnectionState)
+}
+
+/** A Mac in the list. */
+data class MacRow(val id: String, val name: String, val isNearby: Boolean, val state: ConnectionState?) {
+    /** The person wants to be connected with it. */
+    val isWanted: Boolean get() = state is ConnectionState.Looking || state == ConnectionState.Connected
+}
+
+/** The page that adds a Mac. */
+sealed interface Adding {
+    data object Scan : Adding
+    data object Type : Adding
+
+    /** Whether this Mac may have access. Nothing was sent yet. */
+    data class Agree(val target: MacTarget) : Adding
+    data object Asking : Adding
+
+    /** The person has to compare the digits. */
+    data class Compare(val digits: String) : Adding
+
+    /** Now the person on the Mac has to answer. */
+    data class Waiting(val digits: String) : Adding
+    data class Failed(val problem: PairingProblem, val isCode: Boolean) : Adding
+}
+
+/** Said once, below the list. */
+sealed interface MacNews {
+    data class Added(val name: String) : MacNews
+    data class Removed(val name: String) : MacNews
+    data class NotRemoved(val name: String) : MacNews
+    data object NoKey : MacNews
+}
+
+/**
+ * The Macs on the screen, and adding one. It belongs to the whole app, so that turning the phone
+ * changes nothing. Used only on the main thread.
+ *
+ * @param core made in the background, because it reads files
+ */
+class MacList(
+    private val scope: CoroutineScope,
+    private val background: CoroutineDispatcher,
+    core: (MacEvents) -> MacCore,
+) : MacEvents {
+    /** Nothing until the list was read. */
+    var macs by mutableStateOf<List<MacRow>?>(null)
+        private set
+    var adding by mutableStateOf<Adding?>(null)
+        private set
+    var news by mutableStateOf<MacNews?>(null)
+
+    private val core by lazy { core(this) }
+
+    // One call after the other. Saying goodbye to a Mac takes long, and must not hold up a new code.
+    private val connections = background.limitedParallelism(1)
+    private val pairing = background.limitedParallelism(1)
+
+    private var isShown = false
+    private var isInFront = false
+    private var attempt = 0
+    private var running: Job? = null
+    private var question: MacQuestion? = null
+
+    // What the core was asked for the last time. Used only where the connections are.
+    private var looks = false
+    private var listens = false
+
+    init {
+        scope.launch { reload() }
+    }
+
+    private suspend fun reload() {
+        val known = withContext(connections) { core.all() }
+        val before = macs.orEmpty().associateBy { it.id }
+        // The newest first.
+        macs = known.reversed().map { mac ->
+            before[mac.id]?.copy(name = mac.name) ?: MacRow(mac.id, mac.name, isNearby = false, state = null)
+        }
+        update()
+    }
+
+    private fun change(mac: String, how: (MacRow) -> MacRow) {
+        macs = macs?.map { if (it.id == mac) how(it) else it }
+        update()
+    }
+
+    // The app and its screens
+
+    /** The list is on the screen, or isn't any more. */
+    fun shown(isShown: Boolean) {
+        this.isShown = isShown
+        update()
+    }
+
+    /**
+     * The app is on the screen, or isn't any more. Then connections end, because nothing would show
+     * them: that needs the notification of issue #129.
+     */
+    fun inFront(isInFront: Boolean) {
+        this.isInFront = isInFront
+        if (!isInFront) {
+            when (adding) {
+                // Nobody can compare or agree to anything now.
+                is Adding.Agree, Adding.Asking, is Adding.Compare, is Adding.Waiting -> close()
+                Adding.Scan, Adding.Type, is Adding.Failed, null -> {}
+            }
+            if (macs.orEmpty().any { it.isWanted }) scope.launch(connections) { core.disconnectAll() }
+        }
+        update()
+    }
+
+    private fun update() {
+        val hasMacs = !macs.isNullOrEmpty()
+        val isLooking = isInFront && isShown && hasMacs
+        val isListening = isInFront && hasMacs && (isShown || macs.orEmpty().any { it.isWanted })
+        scope.launch(connections) {
+            if (looks != isLooking) {
+                try {
+                    core.look(isLooking)
+                    looks = isLooking
+                } catch (_: KeyProblem) {
+                    say(MacNews.NoKey)
+                }
+            }
+            if (listens != isListening) {
+                listens = isListening
+                core.listen(isListening)
+            }
+        }
+    }
+
+    /** The connected Macs look again at what they can see. */
+    fun accessChanged() {
+        scope.launch(connections) { core.accessChanged() }
+    }
+
+    private fun say(news: MacNews) {
+        scope.launch { this@MacList.news = news }
+    }
+
+    // Connections
+
+    fun connect(mac: String) {
+        change(mac) { it.copy(state = ConnectionState.Looking(again = false, trouble = null)) }
+        scope.launch(connections) {
+            try {
+                core.connect(mac)
+            } catch (_: KeyProblem) {
+                show(mac, ConnectionState.Ended(ConnectionEnd.KEY))
+            }
+        }
+    }
+
+    fun disconnect(mac: String) {
+        scope.launch(connections) { core.disconnect(mac) }
+    }
+
+    fun remove(mac: MacRow) {
+        scope.launch {
+            val isGone = withContext(connections) { core.remove(mac.id) }
+            news = if (isGone) MacNews.Removed(mac.name) else MacNews.NotRemoved(mac.name)
+            reload()
+        }
+    }
+
+    override fun nearby(mac: String, isNearby: Boolean) {
+        scope.launch { change(mac) { it.copy(isNearby = isNearby) } }
+    }
+
+    override fun show(mac: String, state: ConnectionState) {
+        scope.launch { change(mac) { it.copy(state = state) } }
+    }
+
+    // Adding a Mac
+
+    /** The person wants to add a Mac, or to try again. */
+    fun add(withCode: Boolean = true) {
+        stop()
+        adding = if (withCode) Adding.Scan else Adding.Type
+        scope.launch(pairing) { core.openPairing() }
+    }
+
+    /** Leaves adding a Mac, whatever is going on. */
+    fun close() {
+        stop()
+        adding = null
+        scope.launch(pairing) { core.closePairing() }
+    }
+
+    fun back() = when (val now = adding) {
+        Adding.Type -> adding = Adding.Scan
+        is Adding.Agree -> adding = if (now.target.isCode) Adding.Scan else Adding.Type
+        else -> close()
+    }
+
+    /** The answer to an earlier attempt must not show up any more. */
+    private fun stop() {
+        attempt += 1
+        running?.cancel()
+        running = null
+        question = null
+    }
+
+    fun type() {
+        adding = Adding.Type
+    }
+
+    /** Everything that the camera finds, on any thread. Returns whether it is one of our codes. */
+    fun scanned(text: String): Boolean {
+        val target = core.readCode(text) ?: return false
+        scope.launch { if (adding == Adding.Scan) adding = Adding.Agree(target) }
+        return true
+    }
+
+    /** Returns `false` if this isn't an address. */
+    fun typed(text: String): Boolean {
+        val target = core.readAddress(text) ?: return false
+        if (adding == Adding.Type) adding = Adding.Agree(target)
+        return true
+    }
+
+    /** The person gives the Mac access. Only from here on does it get to know the phone. */
+    fun agree() {
+        val target = (adding as? Adding.Agree)?.target ?: return
+        val mine = attempt
+        adding = Adding.Asking
+        running = scope.launch {
+            try {
+                // After the screen was opened for the core too.
+                withContext(pairing) {}
+                val asked = withContext(background) { core.pair(target) }
+                if (mine != attempt) return@launch
+                question = asked
+                if (target.isCode) {
+                    adding = Adding.Waiting(asked.digits)
+                    // The code has proved which Mac it is, and the person has agreed to it.
+                    launch(pairing) { asked.equal() }
+                } else {
+                    adding = Adding.Compare(asked.digits)
+                }
+                val mac = withContext(background) { asked.wait() }
+                if (mine == attempt) added(mac)
+            } catch (problem: PairingProblem) {
+                if (mine == attempt) {
+                    question = null
+                    adding = Adding.Failed(problem, target.isCode)
+                }
+            }
+        }
+    }
+
+    /** Whether the person says that the digits are the same. */
+    fun compared(areEqual: Boolean) {
+        val compare = adding as? Adding.Compare ?: return
+        val asked = question ?: return
+        if (!areEqual) {
+            scope.launch(pairing) { asked.decline() }
+            close()
+            return
+        }
+        adding = Adding.Waiting(compare.digits)
+        scope.launch(pairing) { asked.equal() }
+    }
+
+    private suspend fun added(mac: KnownMac) {
+        // Not cancelled with the attempt, which is over now.
+        scope.launch {
+            news = MacNews.Added(mac.name)
+            reload()
+            connect(mac.id)
+        }
+        close()
+    }
+}

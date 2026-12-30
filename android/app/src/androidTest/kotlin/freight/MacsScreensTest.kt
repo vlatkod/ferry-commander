@@ -1,0 +1,214 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package freight
+
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import freight.commander.R
+import freight.core.ConnectionEnd
+import freight.core.ConnectionState
+import freight.core.ConnectionTrouble
+import freight.core.KnownMac
+import freight.core.PairingProblem
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MacsScreensTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private var shared = FileAccess.AllFiles
+    private val access = AccessState { shared }
+    private lateinit var macs: FakeMacs
+    private val studio = KnownMac("1", "Studio Mac")
+
+    private val camera = object : CameraAccess {
+        override var state by mutableStateOf(CameraState.NotAsked)
+        var asked = 0
+
+        override fun ask() {
+            asked += 1
+        }
+
+        override fun failed() {
+            state = CameraState.Missing
+        }
+    }
+
+    private val requests = object : AccessRequests {
+        override var refusal by mutableStateOf(Refusal.None)
+        override var isAccepted by mutableStateOf(false)
+        override fun openAllFiles() = Unit
+        override fun askForPhotos() = Unit
+        override fun openAppSettings() = Unit
+    }
+
+    private fun show(vararg known: KnownMac) {
+        macs = FakeMacs(known.toList())
+        val context = compose.activity.applicationContext
+        context.deleteSharedPreferences("test")
+        val memory = Memory(context, "test").apply { isWelcomed = true }
+        val files = FakeFiles(PhoneFiles(context))
+        compose.runOnUiThread {
+            compose.activity.setContent { FreightTheme { App(access, memory, requests, files, macs.list, camera) } }
+        }
+        tap(R.string.macs)
+    }
+
+    @Before
+    fun nothingIsAskedBefore() = assertEquals(0, camera.asked)
+
+    private fun string(id: Int, vararg values: Any) = compose.activity.getString(id, *values)
+    private fun text(id: Int, vararg values: Any) = compose.onNodeWithText(string(id, *values))
+    private fun tap(id: Int) = text(id).performClick()
+    private fun button(action: Int, mac: String) = compose.onNodeWithContentDescription(string(R.string.mac_action, string(action), mac))
+    private fun wait(what: SemanticsMatcher) = compose.waitUntil(5_000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
+    private fun wait(id: Int, vararg values: Any) = wait(hasText(string(id, *values)))
+
+    @Test
+    fun aMacIsAddedWithItsCode() {
+        show()
+        wait(R.string.macs_none)
+        assertEquals("the camera is asked for only when it is needed", 0, camera.asked)
+        tap(R.string.macs_scan)
+        compose.waitUntil { camera.asked == 1 }
+        macs.list.scanned("a menu in a restaurant")
+        text(R.string.scan_title).assertIsDisplayed()
+        macs.list.scanned("code")
+        wait(R.string.agree_all)
+        assertEquals("nothing is sent before the person agrees", emptyList<String>(), macs.calls.toList())
+        tap(R.string.agree_yes)
+        wait(R.string.allow_title)
+        compose.onNodeWithContentDescription("1 2 3 4 5 6").assertIsDisplayed()
+        macs.answers.put(Result.success(studio))
+        wait(hasText("Studio Mac"))
+        text(R.string.mac_connecting).assertIsDisplayed()
+        macs.show("1", ConnectionState.Connected)
+        wait(R.string.mac_connected)
+        button(R.string.mac_disconnect, "Studio Mac").performClick()
+        wait(R.string.mac_away)
+    }
+
+    @Test
+    fun withoutTheCameraTheAddressIsTyped() {
+        show()
+        wait(R.string.macs_none)
+        tap(R.string.macs_scan)
+        compose.waitUntil { camera.asked == 1 }
+        camera.state = CameraState.Refused
+        text(R.string.scan_off).assertIsDisplayed()
+        tap(R.string.scan_allow)
+        compose.waitUntil { camera.asked == 2 }
+        camera.failed()
+        text(R.string.scan_none).assertIsDisplayed()
+        text(R.string.scan_allow).assertDoesNotExist()
+        tap(R.string.scan_type)
+
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("192.168.1.20")
+        tap(R.string.next)
+        text(R.string.address_wrong).assertIsDisplayed()
+        field.performTextReplacement("192.168.1.20:50123")
+        tap(R.string.next)
+        tap(R.string.agree_yes)
+        wait(R.string.compare_title)
+        assertEquals(listOf("pair"), macs.calls.toList())
+        tap(R.string.compare_no)
+        wait(R.string.macs_none)
+        compose.waitUntil { macs.calls.toList() == listOf("pair", "decline") }
+    }
+
+    @Test
+    fun everyFailureHasAWayOn() {
+        show()
+        wait(R.string.macs_none)
+        for ((problem, title) in listOf(
+            PairingProblem.Expired() to R.string.expired_title,
+            PairingProblem.Declined() to R.string.denied_title,
+            PairingProblem.CodeSeen() to R.string.seen_title,
+            PairingProblem.Elsewhere() to R.string.elsewhere_title,
+            PairingProblem.Blocked() to R.string.blocked_title,
+        )) {
+            macs.problem = problem
+            compose.runOnUiThread { macs.list.add() }
+            wait(R.string.scan_title)
+            macs.list.scanned("code")
+            wait(R.string.agree_yes)
+            tap(R.string.agree_yes)
+            wait(title)
+            text(R.string.scan_again).assertIsDisplayed()
+        }
+        text(R.string.blocked_cable).performScrollTo().assertIsDisplayed()
+        tap(R.string.close)
+        wait(R.string.macs_none)
+    }
+
+    @Test
+    fun aMacThatIsNotFoundIsExplained() {
+        show(studio)
+        wait(R.string.mac_away)
+        macs.nearby("1", true)
+        wait(R.string.mac_nearby)
+        button(R.string.mac_connect, "Studio Mac").performClick()
+        wait(R.string.mac_connecting)
+        compose.waitUntil { "connect 1" in macs.calls }
+        macs.show("1", ConnectionState.Looking(again = false, trouble = ConnectionTrouble.NOT_FOUND))
+        wait(R.string.missing_title, "Studio Mac")
+        macs.show("1", ConnectionState.Looking(again = false, trouble = ConnectionTrouble.BLOCKED))
+        wait(R.string.blocked_cable)
+        button(R.string.cancel, "Studio Mac").performClick()
+        wait(R.string.mac_nearby)
+        macs.show("1", ConnectionState.Ended(ConnectionEnd.REMOVED))
+        wait(R.string.mac_forgotten)
+    }
+
+    @Test
+    fun aMacIsRemovedAfterAQuestion() {
+        show(studio)
+        wait(R.string.mac_away)
+        val more = hasContentDescription(string(R.string.mac_more, "Studio Mac"))
+        compose.onNode(more).performClick()
+        tap(R.string.mac_remove)
+        text(R.string.mac_remove_title, "Studio Mac").assertIsDisplayed()
+        tap(R.string.cancel)
+        compose.onNode(more).performClick()
+        tap(R.string.mac_remove)
+        tap(R.string.mac_remove)
+        wait(R.string.macs_none)
+    }
+
+    @Test
+    fun theListSaysIfTheMacsSeeNothing() {
+        shared = FileAccess.Nothing
+        access.refresh()
+        show(studio)
+        wait(R.string.macs_no_access)
+        tap(R.string.no_access_fix)
+        text(R.string.access_title).assertIsDisplayed()
+        shared = FileAccess.Photos
+        compose.runOnUiThread(access::refresh)
+        // Back to where the person was.
+        wait(R.string.macs_title)
+        text(R.string.macs_no_access).assertDoesNotExist()
+    }
+}

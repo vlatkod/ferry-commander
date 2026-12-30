@@ -16,7 +16,12 @@ cd "$(dirname "$0")/../android"
 if [[ ${1:-} == emulator ]]; then
   results=app/build/outputs/androidTest-results/connected/debug
   rm -rf "$results"
-  ./gradlew :app:connectedDebugAndroidTest && exit
+  if ./gradlew :app:connectedDebugAndroidTest; then
+    # Gradle is also content if the app can't be installed and nothing ran.
+    grep -qs '<testcase ' "$results"/*.xml && exit
+    echo "No test ran." >&2
+    exit 1
+  fi
   # Gradle says only that something failed.
   python3 -I - "$results" <<'END'
 import sys

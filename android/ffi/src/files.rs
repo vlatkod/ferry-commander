@@ -69,6 +69,17 @@ pub struct StoragePlace {
     pub path: String,
 }
 
+impl From<StoragePlace> for LocalStorage {
+    fn from(storage: StoragePlace) -> Self {
+        Self {
+            id: storage.id,
+            name: storage.name,
+            removable: storage.removable,
+            path: storage.path.into(),
+        }
+    }
+}
+
 /// The number for a storage, which is the same whenever the app starts.
 #[uniffi::export]
 #[must_use]
@@ -136,15 +147,7 @@ impl Files {
     #[uniffi::constructor]
     #[must_use]
     pub fn new(storages: Vec<StoragePlace>) -> Self {
-        let storages: Vec<_> = storages
-            .into_iter()
-            .map(|storage| LocalStorage {
-                id: storage.id,
-                name: storage.name,
-                removable: storage.removable,
-                path: storage.path.into(),
-            })
-            .collect();
+        let storages: Vec<_> = storages.into_iter().map(LocalStorage::from).collect();
         Self {
             phone: PhoneFiles::new(storages.clone()),
             storages,
