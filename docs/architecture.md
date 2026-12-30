@@ -302,13 +302,17 @@ works over cable and Wi-Fi, because it only reads folders through a session. No 
 end of the name says what a file is.
 
 - A thread reads one folder after another. It waits as long as something is copied or a video is
-  played, and lets every other request go first. Between two pages of 200 files, it looks again.
+  played, and lets listings and previews go first. It looks again after every 200 files. Phones that
+  describe a whole folder at once can't be interrupted within one.
+- It doesn't keep a connection that is to be replaced by a better one, because copies wait for that.
 - Stopping takes effect at once. Only the folder that was just being read is read again later, so
   nothing is missing and nothing counts twice. That also holds after a lost connection.
 - Hidden files count, such as photos in Android's trash. Folders that belong to other apps are
   closed. They are part of "Apps and system", which is the used space that is in none of the files.
-- If a folder can't be read, the app is told how many, because the rest is too large then.
-- The list of files stays in memory. 300,000 files take about 15 ms to filter and sort on a Mac.
+- A folder that was changed while it was read is read once more. If something still can't be read,
+  the app is told how much, because the rest is too large then. A card that was taken out is an
+  error and not an empty card.
+- The list of files stays in memory. 300,000 files take 5 to 30 ms to filter and sort on a Mac.
 
 ## Previews
 

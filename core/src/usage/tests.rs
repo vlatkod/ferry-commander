@@ -10,6 +10,7 @@ use futures_executor::block_on;
 use super::*;
 use crate::DeviceManager;
 use crate::fake::{FakePhone, STORAGE, folder};
+use crate::session::Running;
 use crate::transport::{Item, ObjectId};
 
 const TIME: Duration = Duration::from_secs(10);
@@ -224,7 +225,7 @@ fn other_requests_go_first() {
     let phone = phone();
     let session = connect(&phone);
     let usage = StorageUsage::new(STORAGE);
-    let asking = crate::session::Running::new(&session.requests);
+    let asking = Running::new(&session.requests);
     usage.read(&session);
     thread::sleep(Duration::from_millis(50));
     assert_eq!(phone.state().lists, 0);
@@ -358,10 +359,16 @@ fn what_cannot_be_read_is_counted_once() {
     assert_eq!(amounts(&snapshot)[5], (2, 16));
     let files = usage.files(&UsageFilter::default(), 99);
     assert_eq!((files.files.len(), files.all.count), (7, 8));
+    // It takes no place from another one either.
+    let large = UsageFilter {
+        file_type: Some(FileType::Other),
+        ..UsageFilter::default()
+    };
+    assert_eq!(names(&usage.files(&large, 1)), ["/download/.hidden"]);
 }
 
 #[test]
-fn a_folder_that_changes_is_read_again() {
+fn a_folder_that_is_deleted_meanwhile_is_no_problem() {
     let phone = phone();
     {
         let mut state = phone.state();
@@ -372,7 +379,7 @@ fn a_folder_that_changes_is_read_again() {
         state.folders_later = Some(later);
     }
     let (_, snapshot) = read(&phone);
-    // The folder for downloads is gone before it was read.
+    // The folder for downloads was deleted before it was read.
     let expected = [(2, 60), (1, 500), (0, 0), (1, 5), (1, 1000), (0, 0)];
     assert_eq!(amounts(&snapshot), expected);
     assert_eq!(snapshot.unreadable, 0);
@@ -381,16 +388,14 @@ fn a_folder_that_changes_is_read_again() {
 #[test]
 fn what_was_deleted_is_forgotten() {
     let (usage, before) = read(&phone());
-    usage.forget(&path("/DCIM/Screenshots"));
-    usage.forget(&path("/download/song.mp3"));
+    usage.forget(&[path("/DCIM/Screenshots"), path("/download/song.mp3")]);
     // Neither was there.
-    usage.forget(&path("/DCI"));
-    usage.forget(&path("/a.JPG"));
+    usage.forget(&[path("/DCI"), path("/a.JPG")]);
     let snapshot = usage.snapshot();
     assert_ne!(snapshot.revision, before.revision);
     let expected = [(1, 30), (1, 500), (0, 0), (1, 5), (1, 1000), (1, 7)];
     assert_eq!(amounts(&snapshot), expected);
-    usage.forget(&path("/DCIM"));
+    usage.forget(&[path("/DCIM")]);
     assert_eq!(amounts(&usage.snapshot())[..2], [(0, 0), (0, 0)]);
     assert_eq!(usage.files(&UsageFilter::default(), 9).all.count, 3);
 }
@@ -433,13 +438,12 @@ fn sizes_that_a_phone_makes_up_do_no_harm() {
     let (usage, snapshot) = read(&phone);
     assert_eq!(snapshot.size(), u64::MAX);
     assert_eq!(amounts(&snapshot)[5], (2, u64::MAX));
-    for name in ["/a.bin", "/b.bin", "/c.jpg"] {
-        usage.forget(&path(name));
-    }
+    usage.forget(&["/a.bin", "/b.bin", "/c.jpg"].map(path));
     assert_eq!(usage.snapshot().size(), 0);
 }
 
-/// A phone with very many files. Run it with `--ignored --nocapture --release` to see the times.
+/// A phone with very many files. To see the times, run it with `--ignored --nocapture`, and with
+/// `CARGO_PROFILE_DEV_OPT_LEVEL=3`.
 #[test]
 #[ignore = "measures"]
 fn many_files() {
@@ -469,4 +473,204 @@ fn many_files() {
     let start = Instant::now();
     let files = usage.files(&UsageFilter::default(), 1000);
     println!("the largest {} in {:?}", files.files.len(), start.elapsed());
+}
+
+/// Phones can do that at any time.
+#[test]
+fn new_numbers_change_nothing() {
+    for reads_before_later in 0..5 {
+        let phone = phone();
+        {
+            let mut state = phone.state();
+            let new = |id: u64| id + 100;
+            let renumber = |item: &Item| match item {
+                Item::Known(ObjectId(id), entry) => Item::Known(ObjectId(new(*id)), entry.clone()),
+                Item::Unreadable => Item::Unreadable,
+            };
+            let folders = state.folders.iter();
+            let folders = folders.map(|(id, items)| (id.map(new), items.iter().map(renumber)));
+            let later = folders.map(|(id, items)| (id, items.collect())).collect();
+            state.folders_later = Some(later);
+            state.reads_before_later = reads_before_later;
+        }
+        let (_, snapshot) = read(&phone);
+        assert_eq!(amounts(&snapshot), ALL, "{reads_before_later}");
+        assert_eq!(snapshot.unreadable, 0);
+    }
+}
+
+/// A folder is gone together with the one that it was in.
+#[test]
+fn a_deleted_tree_is_no_problem() {
+    let phone = phone();
+    {
+        let mut state = phone.state();
+        let mut later = state.folders.clone();
+        later.remove(&Some(2));
+        later.remove(&Some(4));
+        let top = later.get_mut(&None).unwrap();
+        top.retain(|item| !matches!(item, Item::Known(ObjectId(2), _)));
+        state.folders_later = Some(later);
+        // After the top, the downloads and the folder with the other one in it.
+        state.reads_before_later = 2;
+    }
+    let (_, snapshot) = read(&phone);
+    // What was read before stays: nobody has said that it is gone.
+    let expected = [(1, 30), (1, 500), (1, 70), (1, 5), (1, 1000), (1, 7)];
+    assert_eq!(amounts(&snapshot), expected);
+    assert_eq!(snapshot.unreadable, 0);
+}
+
+/// That happens if a file is deleted while its folder is listed.
+#[test]
+fn what_was_only_missing_once_is_read_again() {
+    let phone = phone();
+    {
+        let mut state = phone.state();
+        state.folders_later = Some(state.folders.clone());
+        let photos = state.folders.get_mut(&Some(2)).unwrap();
+        photos.push(Item::Unreadable);
+        state.reads_before_later = 2;
+    }
+    let (_, snapshot) = read(&phone);
+    assert_eq!(amounts(&snapshot), ALL);
+    assert_eq!(snapshot.unreadable, 0);
+}
+
+/// Waits until the thread is in the middle of the folder with the photos.
+fn read_until_photos(phone: &FakePhone) -> (Arc<Session>, StorageUsage) {
+    {
+        let mut state = phone.state();
+        let photo = |id| sized(id, &format!("{id}.jpg"), 1, None);
+        let photos = state.folders.get_mut(&Some(2)).unwrap();
+        photos.extend((100..110).map(photo));
+        state.stuck_after = Some(6);
+    }
+    let session = connect(phone);
+    let usage = StorageUsage::new(STORAGE);
+    usage.read(&session);
+    let start = Instant::now();
+    loop {
+        if let Some((_, folder)) = &usage.0.state().current
+            && folder.path == path("/DCIM")
+        {
+            break;
+        }
+        assert!(start.elapsed() < TIME);
+        thread::sleep(Duration::from_millis(1));
+    }
+    // So the first files are here, but nobody knows of them yet.
+    thread::sleep(Duration::from_millis(50));
+    (session, usage)
+}
+
+#[test]
+fn only_what_was_deleted_is_forgotten_while_reading() {
+    let phone = phone();
+    let (_session, usage) = read_until_photos(&phone);
+    usage.forget(&[path("/DCIM/a.JPG"), path("/DCIM/Screenshots")]);
+    phone.state().stuck_after = None;
+    let snapshot = wait_for(&usage, &UsageState::Complete);
+    let mut expected = ALL;
+    expected[0] = (10, 10);
+    assert_eq!(amounts(&snapshot), expected);
+}
+
+/// The next folder has nothing to do with it.
+#[test]
+fn a_folder_that_is_deleted_while_it_is_read_takes_no_other_with_it() {
+    for error in [Error::Changed, Error::NotFound, Error::AccessDenied] {
+        let phone = phone();
+        let (_session, usage) = read_until_photos(&phone);
+        usage.forget(&[path("/DCIM")]);
+        {
+            let mut state = phone.state();
+            state.item_error = Some(error);
+            state.stuck_after = None;
+        }
+        let snapshot = wait_for(&usage, &UsageState::Complete);
+        let expected = [(0, 0), (0, 0), (1, 70), (1, 5), (1, 1000), (1, 7)];
+        assert_eq!(amounts(&snapshot), expected);
+        assert_eq!(snapshot.unreadable, 0);
+    }
+}
+
+#[test]
+fn a_storage_that_is_gone_is_not_an_empty_one() {
+    let phone = phone();
+    let gone = StorageId(STORAGE.0 + 1);
+    let usage = StorageUsage::new(gone);
+    usage.read(&connect(&phone));
+    wait_for(&usage, &UsageState::Failed(Error::NotFound));
+
+    // Taken out in the middle: other cards are still there, and every folder is missing.
+    let phone = self::phone();
+    let (_session, usage) = read_until_photos(&phone);
+    {
+        let mut state = phone.state();
+        state.storage = Some(gone);
+        state.folders.clear();
+        state.stuck_after = None;
+    }
+    wait_for(&usage, &UsageState::Failed(Error::NotFound));
+    assert_eq!(usage.snapshot().unreadable, 0);
+}
+
+/// Otherwise copies would wait until everything was read.
+#[test]
+fn it_does_not_keep_a_connection_that_ends() {
+    let phone = phone();
+    let (session, usage) = read_until_photos(&phone);
+    session.set_leaving(true);
+    phone.state().stuck_after = None;
+    wait_for(&usage, &UsageState::Failed(Error::Disconnected));
+    assert!(session.end_if_unused());
+
+    // Also if it waits for something that never ends.
+    let session = connect(&phone);
+    session.set_playing(true);
+    usage.read(&session);
+    wait_for(&usage, &UsageState::GivesWay);
+    session.abandon();
+    wait_for(&usage, &UsageState::Failed(Error::Disconnected));
+    usage.read(&connect(&phone));
+    wait_for(&usage, &UsageState::Complete);
+}
+
+/// Previews wait until nobody else asks.
+#[test]
+fn it_does_not_count_as_somebody_who_waits() {
+    let phone = phone();
+    let (session, usage) = read_until_photos(&phone);
+    assert!(!session.is_asked());
+    // But the connection must not end now.
+    assert!(session.is_in_use() && !session.end_if_unused());
+    phone.state().stuck_after = None;
+    wait_for(&usage, &UsageState::Complete);
+}
+
+/// An app may do that after every change, and would never end otherwise.
+#[test]
+fn what_changes_nothing_is_not_reported() {
+    let phone = phone();
+    let (session, usage) = read_until_photos(&phone);
+    let revision = usage.snapshot().revision;
+    usage.read(&session);
+    usage.forget(&[]);
+    assert_eq!(usage.snapshot().revision, revision);
+    phone.state().stuck_after = None;
+    let complete = wait_for(&usage, &UsageState::Complete);
+    usage.read(&session);
+    usage.pause();
+    assert_eq!(usage.snapshot(), complete);
+}
+
+#[test]
+fn unknown_sizes_are_noted() {
+    let phone = FakePhone::default();
+    let top = vec![sized(1, "a.mp4", u32::MAX.into(), None)];
+    phone.state().folders.insert(None, top);
+    let (_, snapshot) = read(&phone);
+    assert_eq!(amounts(&snapshot)[1], (1, u32::MAX.into()));
+    assert_eq!(snapshot.unreadable, 1);
 }

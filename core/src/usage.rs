@@ -5,17 +5,18 @@
 //! Finds out what fills a storage: the sizes by type of file, and the largest files.
 //!
 //! A thread of its own reads one folder after another, without opening any file. It reads
-//! nothing while something is copied, and lets every other request go first. What it finds
-//! stays in memory and is never saved.
+//! nothing while something is copied, and between two pages it lets others go first. What it
+//! finds stays in memory and is never saved.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::poll_fn;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
 
 use crate::import::{ImportKind, media_kind};
+use crate::transport::ObjectId;
 use crate::{DateTime, DevicePath, Entry, EntryKind, Error, Session, Storage, StorageId};
 
 #[cfg(test)]
@@ -37,6 +38,9 @@ const ARCHIVES: &[&str] = &[
     "7z", "aab", "apk", "apkm", "apks", "bz2", "cab", "deb", "dmg", "exe", "gz", "img", "iso",
     "jar", "msi", "obb", "pkg", "rar", "rpm", "tar", "tgz", "xapk", "xz", "zip", "zst",
 ];
+
+/// What a phone says over USB about a file with 4 GB or more, if it can't say how much.
+const UNKNOWN_SIZE: u64 = u32::MAX as u64;
 
 /// What a file is, as far as its name says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -106,6 +110,11 @@ impl Amount {
         self.count += 1;
         self.size = self.size.saturating_add(size);
     }
+
+    fn remove(&mut self, size: u64) {
+        self.count -= 1;
+        self.size = self.size.saturating_sub(size);
+    }
 }
 
 /// How far the reading is.
@@ -119,7 +128,9 @@ pub enum UsageState {
     Paused,
     /// Everything was read, except [`UsageSnapshot::unreadable`].
     Complete,
-    /// The device can't be used. What was read is kept, and [`StorageUsage::read`] goes on.
+    /// The device can't be used, or not over this connection any more. What was read is kept, and
+    /// [`StorageUsage::read`] goes on. [`Error::NotFound`] says that the storage is gone, for
+    /// example because a card was taken out. After [`Error::Disconnected`], it needs a new session.
     Failed(Error),
 }
 
@@ -132,8 +143,8 @@ pub struct UsageSnapshot {
     pub state: UsageState,
     /// The files of each type, in the order of [`FileType::ALL`].
     pub types: [(FileType, Amount); 6],
-    /// Files and folders that the device couldn't describe or read. Folders that belong to other
-    /// apps don't count.
+    /// Files and folders that the device couldn't describe or read, and files that have 4 GB or
+    /// more without the device saying how much. Folders that belong to other apps don't count.
     pub unreadable: usize,
 }
 
@@ -216,7 +227,8 @@ impl StorageUsage {
                 progress: UsageState::Paused,
                 session: None,
                 run: 0,
-                waiting: vec![Waiting::new(DevicePath::top())],
+                waiting: vec![Waiting::new(DevicePath::top(), None)],
+                gone: HashSet::new(),
                 current: None,
                 folders: Vec::new(),
                 files: HashMap::new(),
@@ -239,11 +251,13 @@ impl StorageUsage {
     /// read again.
     pub fn pause(&self) {
         self.0.change(|state| {
-            if matches!(state.progress, UsageState::Reading | UsageState::GivesWay) {
-                state.put_back();
-                state.progress = UsageState::Paused;
-                state.session = None;
+            if !state.is_running() {
+                return None;
             }
+            state.put_back();
+            state.progress = UsageState::Paused;
+            state.session = None;
+            Some(())
         });
     }
 
@@ -277,9 +291,14 @@ impl StorageUsage {
         self.0.state().files(filter, most)
     }
 
-    /// Something was deleted or moved away on the device. Removes it, with everything in it.
-    pub fn forget(&self, path: &DevicePath) {
-        self.0.change(|state| state.forget(path));
+    /// These were deleted or moved away on the device. Removes them, with everything in them.
+    pub fn forget(&self, paths: &[DevicePath]) {
+        if !paths.is_empty() {
+            self.0.change(|state| {
+                state.forget(paths);
+                Some(())
+            });
+        }
     }
 }
 
@@ -307,16 +326,17 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn change<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
+    /// `None` says that nothing was changed, so nobody has to know.
+    fn change<T>(&self, change: impl FnOnce(&mut State) -> Option<T>) -> Option<T> {
         let (result, readers) = {
             let mut state = self.state();
-            let result = change(&mut state);
+            let result = change(&mut state)?;
             state.revision += 1;
             (result, std::mem::take(&mut state.readers))
         };
         self.wake.notify_all();
         readers.into_iter().for_each(Waker::wake);
-        result
+        Some(result)
     }
 }
 
@@ -331,7 +351,9 @@ struct State {
     waiting: Vec<Waiting>,
     /// The folder that is being read, with its number.
     current: Option<(usize, Waiting)>,
-    /// Those with files.
+    /// What was deleted in the folder that is being read. The device may have listed it before.
+    gone: HashSet<DevicePath>,
+    /// All that were begun.
     folders: Vec<ReadFolder>,
     /// By the number of their folder.
     files: HashMap<usize, Vec<Found>>,
@@ -344,14 +366,17 @@ struct State {
 #[derive(Clone)]
 struct Waiting {
     path: DevicePath,
-    /// It has changed while it was read, so this is another try.
+    /// `None` for the top.
+    object: Option<ObjectId>,
+    /// It wasn't read completely, or its number wasn't right any more. This is the last try.
     is_retry: bool,
 }
 
 impl Waiting {
-    fn new(path: DevicePath) -> Self {
+    fn new(path: DevicePath, object: Option<ObjectId>) -> Self {
         Self {
             path,
+            object,
             is_retry: false,
         }
     }
@@ -367,6 +392,8 @@ struct ReadFolder {
 
 struct Found {
     name: Box<str>,
+    /// Its name can be in a path. Otherwise it is counted but can't be shown.
+    has_path: bool,
     size: u64,
     modified: Option<DateTime>,
     file_type: FileType,
@@ -382,44 +409,60 @@ impl State {
         }
     }
 
+    fn is_running(&self) -> bool {
+        matches!(self.progress, UsageState::Reading | UsageState::GivesWay)
+    }
+
     /// Takes the next folder, or returns `None` if there are no more.
     fn next_folder(&mut self) -> Option<Waiting> {
         let next = self.waiting.pop()?;
         let is = |name: &str, wanted: &[&str]| wanted.iter().any(|w| name.eq_ignore_ascii_case(w));
         let first = next.path.components().next().unwrap_or_default();
+        let is_screenshots = |name| is(name, &["Screenshots", "Screenshot"]);
         self.folders.push(ReadFolder {
             is_download: is(first, &["Download", "Downloads"]),
-            is_screenshot: next
-                .path
-                .components()
-                .any(|name| is(name, &["Screenshots"])),
+            is_screenshot: next.path.components().any(is_screenshots),
             path: next.path.clone(),
             unreadable: 0,
         });
+        self.gone.clear();
         self.current = Some((self.folders.len() - 1, next.clone()));
         Some(next)
     }
 
     /// Adds what is in the folder that is being read.
-    fn add(&mut self, entries: Vec<Entry>) {
+    fn add(&mut self, page: Vec<(ObjectId, Entry)>) {
         let Some((number, folder)) = &self.current else {
             return;
         };
         let (number, path) = (*number, folder.path.clone());
         let files = self.files.entry(number).or_default();
         let mut folders = Vec::new();
-        for entry in entries {
+        let mut unreadable = 0;
+        for (object, entry) in page {
+            let place = path.child(&entry.name).ok();
+            if place
+                .as_ref()
+                .is_some_and(|place| self.gone.contains(place))
+            {
+                continue;
+            }
             let size = match entry.kind {
                 EntryKind::Folder => {
-                    folders.push(entry.name);
+                    match place {
+                        Some(place) => folders.push(Waiting::new(place, Some(object))),
+                        None => unreadable += 1,
+                    }
                     continue;
                 }
                 EntryKind::File { size } => size,
             };
+            unreadable += usize::from(size == UNKNOWN_SIZE);
             let file_type = FileType::of(&entry.name);
             amount(&mut self.types, file_type).add(size);
             files.push(Found {
                 name: entry.name.into(),
+                has_path: place.is_some(),
                 size,
                 modified: entry.modified,
                 file_type,
@@ -427,14 +470,15 @@ impl State {
         }
         if path.components().next().is_none() {
             // The last one is read first. This one holds little that can be read.
-            folders.sort_by_key(|name| !name.eq_ignore_ascii_case("Android"));
+            let is_android = |folder: &Waiting| {
+                let name = folder.path.components().next();
+                name.is_some_and(|name| name.eq_ignore_ascii_case("Android"))
+            };
+            folders.sort_by_key(|folder| !is_android(folder));
         }
-        for name in folders {
-            match path.child(&name) {
-                Ok(child) => self.waiting.push(Waiting::new(child)),
-                // Its name can't be in a path.
-                Err(_) => self.miss(1),
-            }
+        self.waiting.append(&mut folders);
+        if unreadable > 0 {
+            self.miss(unreadable);
         }
     }
 
@@ -450,55 +494,85 @@ impl State {
     fn put_back(&mut self) {
         if let Some((number, folder)) = self.current.take() {
             self.clear(number);
-            // What is in it was found again and again otherwise.
+            // What is in it is found again.
             self.waiting
                 .retain(|other| !is_in(&other.path, &folder.path));
             self.waiting.push(folder);
         }
     }
 
-    /// The folder that is being read isn't there any more.
-    fn drop_current(&mut self) {
+    /// The same, but this was the only other try.
+    fn try_again(&mut self) {
+        if let Some((_, folder)) = &mut self.current {
+            folder.is_retry = true;
+        }
         self.put_back();
-        self.waiting.pop();
+    }
+
+    /// These are the folders in a folder now. Those that wait may have other numbers by now, or
+    /// be gone.
+    fn renumber(&mut self, parent: &DevicePath, folders: &HashMap<String, Vec<ObjectId>>) {
+        self.waiting.retain_mut(|folder| {
+            let Some((place, name)) = folder.path.split() else {
+                return true;
+            };
+            if place != *parent {
+                return true;
+            }
+            let Some(objects) = folders.get(name) else {
+                return false;
+            };
+            if folder
+                .object
+                .is_none_or(|object| !objects.contains(&object))
+            {
+                folder.object = objects.first().copied();
+            }
+            true
+        });
     }
 
     fn clear(&mut self, number: usize) {
         for file in self.files.remove(&number).into_iter().flatten() {
-            let amount = amount(&mut self.types, file.file_type);
-            amount.count -= 1;
-            amount.size = amount.size.saturating_sub(file.size);
+            amount(&mut self.types, file.file_type).remove(file.size);
         }
         self.unreadable -= std::mem::take(&mut self.folders[number].unreadable);
     }
 
-    fn forget(&mut self, path: &DevicePath) {
-        let is_gone = |folder: &DevicePath| is_in(folder, path);
-        if self
-            .current
-            .as_ref()
-            .is_some_and(|(_, folder)| is_gone(&folder.path))
-        {
-            self.drop_current();
-        }
-        self.waiting.retain(|folder| !is_gone(&folder.path));
-        let gone = |(number, folder): (usize, &ReadFolder)| is_gone(&folder.path).then_some(number);
-        let gone: Vec<_> = self.folders.iter().enumerate().filter_map(gone).collect();
-        for number in gone {
-            self.clear(number);
-        }
-        let Some((parent, name)) = path.split() else {
-            return;
+    fn forget(&mut self, paths: &[DevicePath]) {
+        let gone: HashSet<_> = paths.iter().collect();
+        let is_gone = |path: &DevicePath| {
+            let mut place = Some(path.clone());
+            while let Some(path) = place {
+                if gone.contains(&path) {
+                    return true;
+                }
+                place = path.split().map(|(parent, _)| parent);
+            }
+            false
         };
-        for (number, folder) in self.folders.iter().enumerate() {
-            if folder.path == parent
-                && let Some(files) = self.files.get_mut(&number)
-                && let Some(place) = files.iter().position(|file| &*file.name == name)
+        let current = self.current.as_ref();
+        if let Some(number) = current.and_then(|(n, folder)| is_gone(&folder.path).then_some(*n)) {
+            self.clear(number);
+            self.current = None;
+        }
+        self.gone.extend(paths.iter().cloned());
+        self.waiting.retain(|folder| !is_gone(&folder.path));
+        let mut files: HashMap<DevicePath, HashSet<&str>> = HashMap::new();
+        for (parent, name) in paths.iter().filter_map(DevicePath::split) {
+            files.entry(parent).or_default().insert(name);
+        }
+        for number in 0..self.folders.len() {
+            let path = &self.folders[number].path;
+            if let Some(names) = files.get(path)
+                && let Some(found) = self.files.get_mut(&number)
             {
-                let file = files.swap_remove(place);
-                let amount = amount(&mut self.types, file.file_type);
-                amount.count -= 1;
-                amount.size = amount.size.saturating_sub(file.size);
+                for file in found.extract_if(.., |file| names.contains(&*file.name)) {
+                    amount(&mut self.types, file.file_type).remove(file.size);
+                }
+            }
+            if self.files.contains_key(&number) && is_gone(path) {
+                self.clear(number);
             }
         }
     }
@@ -518,7 +592,9 @@ impl State {
             }
             for file in files.iter().filter(|file| file.fits(filter)) {
                 all.add(file.size);
-                found.push((Reverse(file.size), &folder.path, file));
+                if file.has_path {
+                    found.push((Reverse(file.size), &folder.path, file));
+                }
             }
         }
         let order = |a: &Listed<'_>, b: &Listed<'_>| {
@@ -534,7 +610,6 @@ impl State {
         found.sort_unstable_by(order);
         let files = found.into_iter().filter_map(|(_, folder, file)| {
             Some(UsageFile {
-                // A name that no path can have is counted but can't be shown.
                 path: folder.child(&file.name).ok()?,
                 size: file.size,
                 modified: file.modified,

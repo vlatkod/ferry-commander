@@ -100,6 +100,8 @@ pub(crate) struct State {
     pub(crate) stuck: bool,
     /// Items of a listing after this many don't arrive until this is `None`.
     pub(crate) stuck_after: Option<usize>,
+    /// The next item of a listing fails once like this.
+    pub(crate) item_error: Option<Error>,
     /// The phone refuses to be opened or to name its storages.
     pub(crate) refuses: bool,
     /// Requests fail as if the phone had been unplugged and plugged in again.
@@ -620,6 +622,9 @@ impl Items for FakeItems {
             });
             if is_gone.await {
                 return Some(Err(Error::Disconnected));
+            }
+            if let Some(error) = self.phone.state().item_error.take() {
+                return Some(Err(error));
             }
             self.returned += 1;
             self.items.pop_front().map(Ok)
