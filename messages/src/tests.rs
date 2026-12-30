@@ -60,6 +60,7 @@ fn item() -> Item {
 }
 
 /// One of every request, with all choices.
+#[expect(clippy::too_many_lines, reason = "one of each kind")]
 fn requests() -> Vec<Request> {
     let progress = Progress {
         direction: Direction::ToPhone,
@@ -165,6 +166,7 @@ fn requests() -> Vec<Request> {
 }
 
 /// One of every answer, with all choices.
+#[expect(clippy::too_many_lines, reason = "one of each kind")]
 fn answers() -> Vec<Answer> {
     let storage = StorageInfo {
         id: 1,

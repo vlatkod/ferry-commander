@@ -216,8 +216,8 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
 - Only one file is being sent at a time. `Write` can't go beyond its size, and `Finish` comes only
   when nothing is missing.
 - `Digest` tells what is in a part of a file without sending it. The part has at least one byte.
-  The phone stops after half a second or at the end of the file and says up to where it got, so that others get their turn. The Mac then
-  asks for the rest.
+  The phone stops after half a second or at the end of the file and says up to where it got, so that
+  others get their turn. The Mac then asks for the rest.
 - `Resume` is allowed only for a file that this Mac has begun to send and hasn't finished. The Mac
   compares what is there with its original first, with `Digest`, and sends the revision of what it
   has compared. It goes on where the two begin to differ.

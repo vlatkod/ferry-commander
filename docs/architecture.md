@@ -309,8 +309,15 @@ one, `.ferry-….partial`, on the Mac as well as on the device.
 | | To the Mac | To the device |
 |---|---|---|
 | Check | Size, and that the original is unchanged | The same. The device is asked for the size |
-| Interrupted copy | Kept and continued later | Removed, and started again |
+| Interrupted copy | Kept and continued later | Over the cable: removed, and started again. Over Wi-Fi, the queue continues it |
 | Replacing a file | The two files trade names in one step where the disk can do that, then the old one is deleted | The old file is renamed to `photo.ferry-old.jpg`, the new one gets the name, then the old one is deleted |
+
+**Continuing on the phone** needs more than size and date: a power failure can take what had
+arrived, and another app can write to the file. So the core asks the phone for the checksum of
+each part of what is there (`Digest`), compares it with the same part of the original, and goes
+on at the first part that is different. The phone allows that only for a file that this Mac has
+begun and nobody has changed since. In all other cases the file is removed and sent from the start.
+MTP can neither tell a checksum nor write in the middle of a file.
 
 "Complete" means the right size, not that every byte was compared. Reading a file
 back from the device would take about as long as sending it.
@@ -461,6 +468,8 @@ end of the name says what a file is.
 - **A Mac that both have agreed to is saved,** even if the person leaves at that moment. `MacList`
   always waits for the end: after Cancel it removes the Mac again, and after locking the phone it
   shows it, but doesn't connect.
+- **`Gallery`** tells Android about files that Macs have copied, several at once. Android notices
+  by itself what is moved, renamed or deleted, but not what is copied.
 - **Nothing is sent before the person agrees.** Reading a code or typing an address only fills a
   page that asks. The bridge refuses to pair unless such a page is open.
 - **The camera** is asked for when the person wants to scan, and runs only on that page. CameraX
@@ -925,7 +934,7 @@ original because of its file. It keeps it, and says so.
 |---|---|---|
 | Before the first byte | The transfer in the file | Begins |
 | During a file, to the Mac | A temporary file with a note about its original | Continues it, if size and date are the same |
-| During a file, to the phone | A temporary file, whose name is in the queue's file | Removes it and sends the file again |
+| During a file, to the phone | A temporary file, whose name is in the queue's file | Over the cable, removes it and sends the file again. Over Wi-Fi, continues it after comparing what is there |
 | After the copy got its name, before that was noted | The complete copy | If the file has the mark of this transfer, it is that copy, also if it got a number with "keep both". Otherwise the user is asked, or with "keep both" there is a second copy |
 | While replacing on the Mac | The old file, or the new one, under its name. The other one may have a temporary name | Copies again. The old file is not deleted any more, but reported as left over |
 | While replacing on the phone | Both files, one of them perhaps under a name of its own | The old file gets its name back, if that is free and the file is certainly the one that was to be replaced. Otherwise it is reported as left over. Then the copy is made again, unless the user has canceled |

@@ -377,7 +377,7 @@ fn an_original_that_changed_meanwhile_is_sent_from_the_start() {
     }
     let mut files = air.on_phone();
     let copy = files.remove("DCIM/Camera/video.mp4");
-    assert!(copy == Some(noise(2, LARGE + 1)));
+    assert!(copy.is_some_and(|copy| copy == noise(2, LARGE + 1)));
     // What is left of the first one isn't deleted, because its original is gone.
     assert!(files.len() <= 1);
     assert_eq!(
@@ -626,7 +626,10 @@ fn moves_survive_a_connection_that_comes_and_goes() {
         thread::sleep(Duration::from_millis(20 + pause));
         let snapshot = queue.wait_for(|_| true);
         let states = snapshot.transfers.iter().map(|t| t.state);
-        is_over.store(states.clone().all(|s| s.is_finished()), Ordering::Release);
+        is_over.store(
+            states.clone().all(TransferState::is_finished),
+            Ordering::Release,
+        );
         assert!(
             !states.clone().any(|s| s == TransferState::Failed),
             "{snapshot:?}"

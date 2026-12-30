@@ -350,6 +350,7 @@ final class TransferListTests {
         #expect(status(transfer(1, .locked)).contains("unlock"))
         #expect(status(transfer(1, .interrupted), .inUse).contains("another app"))
         #expect(status(transfer(1, .interrupted, isToDevice: true, bytes: 5)).contains("starts again"))
+        #expect(status(transfer(1, .interrupted, device: "wifi:1", isToDevice: true, bytes: 5)).contains("resume"))
         #expect(status(transfer(1, .interrupted, bytes: 5)).contains("resume"))
         #expect(status(transfer(1, .failed, failed: 1)) == "1 item couldn’t be copied")
         #expect(wording.notes(transfer(1, .done, moves: true, copied: 2, kept: 2)) == ["Copied. 2 originals stayed where they are."])

@@ -29,6 +29,13 @@ impl DeviceId {
     pub fn short(&self) -> String {
         self.0.short()
     }
+
+    /// Whether it is a phone that was added over Wi-Fi. A copy to it goes on in the middle of a
+    /// file.
+    #[must_use]
+    pub fn is_paired(&self) -> bool {
+        self.0.is_paired()
+    }
 }
 
 /// Identifies a storage while its device stays connected. Don't save it.

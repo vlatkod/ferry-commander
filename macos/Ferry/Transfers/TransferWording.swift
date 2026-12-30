@@ -97,8 +97,8 @@ struct TransferWording {
                 comment: "State of a transfer. The variable is the name of a phone."
             )
         }
-        // Phones can't add to a file that was cut off (TRF-7).
-        if transfer.isToDevice, transfer.bytes > 0 {
+        // Over the cable, phones can't add to a file that was cut off (TRF-7).
+        if transfer.isToDevice, transfer.bytes > 0, !transfer.device.isPaired() {
             return String(
                 localized: "Interrupted — reconnect to continue. A file that was cut off starts again.", bundle: #bundle,
                 comment: "State of a transfer to a phone that was unplugged."
