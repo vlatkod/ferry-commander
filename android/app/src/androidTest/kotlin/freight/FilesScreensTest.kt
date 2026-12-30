@@ -4,6 +4,7 @@
 
 package freight
 
+import android.text.format.Formatter
 import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -11,6 +12,10 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -18,16 +23,24 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import freight.commander.R
+import freight.core.ChangeProblem
 import freight.core.FileItem
+import freight.core.JobReport
+import java.util.concurrent.Semaphore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -202,6 +215,185 @@ class FilesScreensTest {
         waitFor(string(R.string.only_photos))
         compose.onAllNodesWithText(string(R.string.shortcut_downloads)).assertCountEquals(0)
         text(string(R.string.shortcut_camera)).assertIsDisplayed()
+    }
+
+    private fun row(name: String) = compose.onNode(hasClickAction().and(hasText(name)))
+    private fun plural(id: Int, count: Int) = compose.activity.resources.getQuantityString(id, count, count)
+    private fun names(place: Place) = files.folders.getValue(place).map { it.name }
+
+    /** A button at the bottom or in a dialog. The dialog comes last. */
+    private fun tap(id: Int) = compose.onAllNodes(hasText(string(id)).and(hasClickAction())).onLast().performClick()
+
+    @Test
+    fun aLongPressSelectsAndAShortOneGoesOn() {
+        openTop()
+        row("IMG_9.txt").performTouchInput { longClick() }
+        waitFor(plural(R.plurals.selected, 1))
+        row("IMG_9.txt").assertIsOn()
+        row("IMG_10.txt").assertIsOff().performClick()
+        waitFor(plural(R.plurals.selected, 2))
+        // Only one can get another name.
+        text(string(R.string.rename)).assertIsNotEnabled()
+        button(string(R.string.select_all)).performClick()
+        waitFor(plural(R.plurals.selected, 4))
+        button(string(R.string.select_none)).assertIsDisplayed()
+        // One step back ends only the selection.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onAllNodesWithText(plural(R.plurals.selected, 4)).assertCountEquals(0)
+        assertEquals(top, files.browser.place)
+        assertTrue(files.opened.isEmpty())
+    }
+
+    @Test
+    fun filesAreMovedIntoAnotherFolder() {
+        openTop()
+        row("IMG_9.txt").performTouchInput { longClick() }
+        tap(R.string.move)
+        waitFor(plural(R.plurals.picked_here, 1))
+        // Files are no place for others.
+        row("IMG_10.txt").assertIsNotEnabled()
+        row("DCIM").performClick()
+        waitFor("Camera")
+        tap(R.string.move_here)
+        waitFor(string(R.string.moved))
+        waitFor("IMG_9.txt")
+        assertEquals(listOf("Camera", "IMG_9.txt"), names(top.child("DCIM")))
+        assertTrue("IMG_9.txt" !in names(top))
+        compose.onAllNodesWithText(string(R.string.move_here)).assertCountEquals(0)
+    }
+
+    @Test
+    fun theFirstPageIsNoPlaceForFiles() {
+        openTop()
+        button(string(R.string.more, "IMG_9.txt")).performClick()
+        waitFor(string(R.string.copy))
+        tap(R.string.copy)
+        waitFor(plural(R.plurals.picked_here, 1))
+        button(string(R.string.back)).performClick()
+        waitFor(plural(R.plurals.picked, 1))
+        text(string(R.string.copy_here)).assertIsNotEnabled()
+        tap(R.string.cancel)
+        compose.onAllNodesWithText(string(R.string.copy_here)).assertCountEquals(0)
+    }
+
+    @Test
+    fun deletingAsksFirst() {
+        openTop()
+        button(string(R.string.more, "IMG_9.txt")).performClick()
+        waitFor(string(R.string.delete))
+        tap(R.string.delete)
+        waitFor(string(R.string.delete_body))
+        text(string(R.string.delete_one, "IMG_9.txt")).assertIsDisplayed()
+        tap(R.string.cancel)
+        assertTrue("IMG_9.txt" in names(top))
+        row("IMG_9.txt").performTouchInput { longClick() }
+        row("IMG_10.txt").performClick()
+        tap(R.string.delete)
+        waitFor(plural(R.plurals.delete_several, 2))
+        tap(R.string.delete)
+        waitFor(string(R.string.deleted))
+        compose.waitUntil(5_000) { rows() == listOf("Ärger.txt") }
+        assertEquals(listOf("DCIM", "Ärger.txt"), names(top))
+    }
+
+    @Test
+    fun aNewNameIsAskedForUntilItIsRight() {
+        openTop()
+        button(string(R.string.more, "IMG_9.txt")).performClick()
+        waitFor(string(R.string.rename))
+        tap(R.string.rename)
+        val field = compose.onNode(hasSetTextAction())
+        // Only the name is selected, not what kind of file it is.
+        field.performTextInput("img_10")
+        tap(R.string.rename)
+        waitFor(string(R.string.name_taken))
+        field.performTextReplacement("a:b.txt")
+        compose.onAllNodesWithText(string(R.string.name_taken)).assertCountEquals(0)
+        tap(R.string.rename)
+        waitFor(string(R.string.name_character, ":"))
+        field.performTextReplacement("New.txt")
+        tap(R.string.rename)
+        waitFor("New.txt")
+        assertTrue("IMG_9.txt" !in names(top))
+    }
+
+    @Test
+    fun aFolderIsCreated() {
+        openTop()
+        button(string(R.string.new_folder)).performClick()
+        waitFor(string(R.string.create))
+        tap(R.string.create)
+        waitFor(string(R.string.name_empty))
+        compose.onNode(hasSetTextAction()).performTextInput("Trips")
+        tap(R.string.create)
+        waitFor("Trips")
+        compose.onAllNodesWithText(string(R.string.create)).assertCountEquals(0)
+    }
+
+    @Test
+    fun aRunningJobCanBeStopped() {
+        files.gate = Semaphore(0)
+        openTop()
+        button(string(R.string.more, "IMG_9.txt")).performClick()
+        waitFor(string(R.string.copy))
+        tap(R.string.copy)
+        tap(R.string.copy_here)
+        waitFor(string(R.string.copying))
+        // It is where the other button was, so somebody could tap it twice.
+        val cancel = compose.onNode(hasClickAction().and(hasText(string(R.string.cancel))))
+        cancel.performClick()
+        cancel.assertIsNotEnabled()
+        compose.waitUntil(5_000) { runCatching { cancel.assertIsEnabled() }.isSuccess }
+        // The files can still be looked at.
+        row("DCIM").performClick()
+        waitFor("Camera")
+        text(string(R.string.copying)).assertIsDisplayed()
+        tap(R.string.cancel)
+        waitFor(string(R.string.stopped))
+        compose.onAllNodesWithText(string(R.string.copying)).assertCountEquals(0)
+        assertEquals(listOf("Camera"), names(top.child("DCIM")))
+    }
+
+    @Test
+    fun tooLittleSpaceIsExplained() {
+        files.problem = ChangeProblem.NoSpace(3_000_000_000uL, 1_000_000_000uL)
+        openTop()
+        button(string(R.string.more, "IMG_9.txt")).performClick()
+        waitFor(string(R.string.copy))
+        tap(R.string.copy)
+        tap(R.string.copy_here)
+        waitFor(string(R.string.space_title))
+        val sizes = listOf(3_000_000_000, 1_000_000_000).map { Formatter.formatShortFileSize(compose.activity, it) }
+        text(string(R.string.space_body, sizes[0], sizes[1])).assertIsDisplayed()
+        tap(R.string.close)
+        compose.onAllNodesWithText(string(R.string.space_title)).assertCountEquals(0)
+    }
+
+    /** Something else can fill the storage while the job runs. */
+    @Test
+    fun aJobThatWasDoneInPartNeverSaysThatNothingChanged() {
+        files.report = JobReport(1u, 1u, 1u, ChangeProblem.NoSpace(2uL, 1uL), emptyList())
+        openTop()
+        row("IMG_9.txt").performTouchInput { longClick() }
+        tap(R.string.copy)
+        tap(R.string.copy_here)
+        waitFor(string(R.string.not_copied))
+        val parts = listOf(plural(R.plurals.left_copy, 1), string(R.string.why_full), plural(R.plurals.kept, 1))
+        text(parts.joinToString("\n\n")).assertIsDisplayed()
+    }
+
+    @Test
+    fun withOnlyPhotosNothingCanBeChanged() {
+        openTop()
+        show(FileAccess.Photos)
+        waitFor(string(R.string.only_photos))
+        compose.onAllNodesWithContentDescription(string(R.string.new_folder)).assertCountEquals(0)
+        row("IMG_9.txt").performTouchInput { longClick() }
+        compose.onAllNodesWithText(plural(R.plurals.selected, 1)).assertCountEquals(0)
+        compose.runOnUiThread { files.opened.clear() }
+        button(string(R.string.more, "IMG_10.txt")).performClick()
+        waitFor(string(R.string.open))
+        compose.onAllNodesWithText(string(R.string.delete)).assertCountEquals(0)
     }
 
     /** Whoever can't see the screen needs a name for everything that does something. */

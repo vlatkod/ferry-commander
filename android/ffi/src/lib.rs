@@ -12,8 +12,10 @@
 #[cfg(panic = "abort")]
 compile_error!("a panic must not end the app, so this crate needs panic = \"unwind\"");
 
+mod changes;
 mod files;
 
+pub use changes::{ChangeProblem, FileJob, FilePlace, FileTask, JobProgress, JobReport};
 pub use files::{
     FileItem, FileProblem, FileSearch, Files, FolderReader, FoundItem, StoragePlace, StorageSpace,
     storage_id,

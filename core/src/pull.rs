@@ -86,7 +86,9 @@ impl Stop {
         self.0.store(true, Ordering::Release);
     }
 
-    pub(crate) fn is_stopped(&self) -> bool {
+    /// Whether [`stop`](Self::stop) was called.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
 
@@ -127,9 +129,24 @@ pub struct PullReport {
     incomplete_folders: Vec<IncompleteFolder>,
     /// Why it ended before every file had its turn.
     pub(crate) ended: Option<PullError>,
+    /// What the copy of the folder is called, if it isn't a single file or a whole storage.
+    top_folder: Option<String>,
 }
 
 impl PullReport {
+    /// What is new in the folder that was copied into: the copy of the file or of the folder.
+    /// The folder can be incomplete.
+    #[must_use]
+    pub fn arrived(&self) -> Option<&str> {
+        self.top_folder.as_deref().or(match &self.files[..] {
+            [file] => match &file.result {
+                FileResult::Complete(copy) => Some(copy.name()),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
     /// Every file that was found, with its result.
     #[must_use]
     pub fn files(&self) -> &[PulledFile] {
@@ -444,6 +461,7 @@ impl Session {
             files: Vec::with_capacity(plan.files().count()),
             incomplete_folders: Vec::new(),
             ended: None,
+            top_folder: plan.top_folder().map(str::to_owned),
         };
         for folder in plan.folders {
             run.pull_folder(folder, &mut report).await;

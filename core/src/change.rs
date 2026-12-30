@@ -20,7 +20,9 @@ use std::sync::Arc;
 use crate::name::is_taken;
 use crate::session::{Folder, Seen};
 use crate::transport::{BoxFuture, ObjectId, Proof};
-use crate::{DateTime, DevicePath, EntryKind, Error, NameError, Session, StorageId, check_name};
+use crate::{
+    DateTime, DevicePath, Entry, EntryKind, Error, NameError, Session, Stop, StorageId, check_name,
+};
 
 /// How a device answered a change: done, or not done and why.
 ///
@@ -58,6 +60,18 @@ pub(crate) trait Modify {
 
     /// Deletes a file, or a folder with everything in it.
     fn delete(&self, storage: StorageId, object: ObjectId) -> BoxFuture<'_, Result<Answer, Error>>;
+
+    /// The same, but a device that deletes one item after the other can be stopped in between.
+    /// Then it returns an error.
+    fn delete_until(
+        &self,
+        storage: StorageId,
+        object: ObjectId,
+        stop: &Stop,
+    ) -> BoxFuture<'_, Result<Answer, Error>> {
+        let _ = stop;
+        self.delete(storage, object)
+    }
 
     /// Deletes a file that was copied. A device that can check and delete in one step refuses
     /// with [`Error::Changed`] unless it is a file and still what `proof` says.
@@ -163,7 +177,20 @@ pub(crate) struct Step {
 }
 
 /// What tells whether a file or folder is still as somebody saw it.
-type Looks = (EntryKind, Option<DateTime>);
+#[derive(Debug, Clone, Copy)]
+struct Looks {
+    kind: EntryKind,
+    modified: Option<DateTime>,
+    /// A folder has another date as soon as something in it changes.
+    any_date_for_folders: bool,
+}
+
+impl Looks {
+    fn fits(self, entry: &Entry) -> bool {
+        let any_date = self.any_date_for_folders && self.kind == EntryKind::Folder;
+        entry.kind == self.kind && (any_date || entry.modified == self.modified)
+    }
+}
 
 /// Changes to the device. Each method looks its paths up again, and only one of
 /// them runs at a time.
@@ -283,7 +310,7 @@ impl Session {
         storage: StorageId,
         path: &DevicePath,
     ) -> Result<(), ChangeError> {
-        self.delete_if(storage, path, None).await
+        self.delete_if(storage, path, None, &Stop::new()).await
     }
 
     /// Like [`delete`](Self::delete), but only if the item still has this kind, size and
@@ -301,7 +328,35 @@ impl Session {
         kind: EntryKind,
         modified: Option<DateTime>,
     ) -> Result<(), ChangeError> {
-        self.delete_if(storage, path, Some((kind, modified))).await
+        let looks = Looks {
+            kind,
+            modified,
+            any_date_for_folders: false,
+        };
+        self.delete_if(storage, path, Some(looks), &Stop::new())
+            .await
+    }
+
+    /// Like [`delete_seen`](Self::delete_seen), but a folder can have another date by now, and
+    /// on this phone's own storage the person can stop it in the middle of a folder. Then it
+    /// returns an error, and what is deleted stays deleted.
+    ///
+    /// # Errors
+    ///
+    /// The same.
+    pub async fn delete_listed(
+        self: &Arc<Self>,
+        storage: StorageId,
+        path: &DevicePath,
+        (kind, modified): (EntryKind, Option<DateTime>),
+        stop: &Stop,
+    ) -> Result<(), ChangeError> {
+        let looks = Looks {
+            kind,
+            modified,
+            any_date_for_folders: true,
+        };
+        self.delete_if(storage, path, Some(looks), stop).await
     }
 
     async fn delete_if(
@@ -309,6 +364,7 @@ impl Session {
         storage: StorageId,
         path: &DevicePath,
         expected: Option<Looks>,
+        stop: &Stop,
     ) -> Result<(), ChangeError> {
         let _changing = self.start_change().await?;
         let (parent, name) = path.split().ok_or(ChangeError::StorageRoot)?;
@@ -322,7 +378,7 @@ impl Session {
             )
             .await?;
         match outcome(
-            self.request(self.connection().delete(storage, object))
+            self.request(self.connection().delete_until(storage, object, stop))
                 .await,
         ) {
             // Android answers like this when it could delete only some of a
@@ -481,9 +537,7 @@ impl Session {
                 Some(entry)
                     if entry.name == step.name
                         && (entry.kind == EntryKind::Folder) == step.found.is_folder
-                        && step
-                            .expected
-                            .is_none_or(|expected| expected == (entry.kind, entry.modified)) => {}
+                        && step.expected.is_none_or(|expected| expected.fits(&entry)) => {}
                 _ => return Err(Error::Changed),
             }
         }

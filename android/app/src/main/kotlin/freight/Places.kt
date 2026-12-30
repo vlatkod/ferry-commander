@@ -13,6 +13,9 @@ data class Place(val storage: ULong, val path: String = "/") {
 
     fun child(name: String) = copy(path = if (path == "/") "/$name" else "$path/$name")
 
+    /** Whether the other one is this one or somewhere in it. */
+    fun contains(other: Place) = storage == other.storage && other.names.take(names.size) == names
+
     /** The folder itself after [count] of its names. */
     fun upTo(count: Int) = copy(path = "/" + names.take(count).joinToString("/"))
 }
