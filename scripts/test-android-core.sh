@@ -23,12 +23,19 @@ case $("$adb" shell getprop ro.product.cpu.abi | tr -d '\r') in
   x86_64) target=x86_64-linux-android ;;
   *) echo "Unknown processor." >&2 && exit 1 ;;
 esac
-rustup target add "$target"
 ndk=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/app/build.gradle.kts)
 compilers=$(echo "$sdk/ndk/$ndk"/toolchains/llvm/prebuilt/*/bin)
-linker="CARGO_TARGET_$(tr 'a-z-' 'A-Z_' <<<"$target")_LINKER"
-export "$linker=$compilers/${target}30-clang"
-export "CC_${target//-/_}=$compilers/${target}30-clang" "AR_${target//-/_}=$compilers/llvm-ar"
+use_compilers() {
+  local name=${1//-/_} compiler=$compilers/${1/armv7-/armv7a-}30-clang
+  export "CARGO_TARGET_$(tr a-z A-Z <<<"$name")_LINKER=$compiler" "CC_$name=$compiler" \
+    "AR_$name=$compilers/llvm-ar"
+}
+# The emulator has only one kind of processor, but the encryption contains C code for each.
+for other in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
+  use_compilers "$other"
+  rustup target add "$other"
+  cargo clippy --locked --package ferry-link --target "$other" --target-dir target/android -- -D warnings
+done
 
 build() {
   CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked --package "$1" --lib --no-run \

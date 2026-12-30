@@ -35,10 +35,17 @@ pub use tls::WhichMac;
 /// Why there is no connection any more, or none at all.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LinkError {
-    /// One side doesn't know the other one, or the other side couldn't prove its key. Never try
-    /// again without asking the person.
-    #[error("the devices don't know each other")]
+    /// This side doesn't know the other one, or the other one couldn't prove its key. For a
+    /// phone, that only means that another Mac is at this address, so it can try the next one.
+    #[error("this is another device")]
     NotRecognised,
+    /// The other side has proved who it is, but doesn't know this one any more. Never try again
+    /// without asking the person.
+    #[error("the other device doesn't know this one")]
+    Refused,
+    /// Too many devices that want to pair are connected.
+    #[error("too many connections")]
+    TooMany,
     /// This side is too old for the other one.
     #[error("this app needs an update")]
     UpdateThis,
@@ -48,9 +55,15 @@ pub enum LinkError {
     /// The other side has ended the connection properly.
     #[error("the other device has ended the connection")]
     Ended,
-    /// This side has ended the connection, or the device was removed.
+    /// This side has ended the connection.
     #[error("the connection was closed")]
     Closed,
+    /// The person has removed the device on this side.
+    #[error("the device was removed")]
+    Removed,
+    /// The device has connected again, so this connection isn't needed any more.
+    #[error("the device has a newer connection")]
+    Replaced,
     /// It was cut off, or nothing came for too long.
     #[error("the connection was lost")]
     Lost,
@@ -72,12 +85,16 @@ impl From<rustls::Error> for LinkError {
             Error::InvalidCertificate(
                 CertificateError::ApplicationVerificationFailure | CertificateError::BadSignature,
             )
-            | Error::NoCertificatesPresented
-            | Error::AlertReceived(
+            | Error::NoCertificatesPresented => Self::NotRecognised,
+            Error::AlertReceived(
                 AlertDescription::AccessDenied
                 | AlertDescription::DecryptError
                 | AlertDescription::CertificateRequired,
-            ) => Self::NotRecognised,
+            ) => Self::Refused,
+            Error::Other(rustls::OtherError(other)) => match other.downcast_ref::<KeyError>() {
+                Some(error) => Self::Key(error.clone()),
+                None => Self::Encryption(other.to_string()),
+            },
             other => Self::Encryption(other.to_string()),
         }
     }

@@ -27,6 +27,8 @@ pub struct Limits {
     pub failures: u32,
     /// How long an address waits after too many failures.
     pub pause: Duration,
+    /// How many devices can be connected that want to pair.
+    pub strangers: usize,
 }
 
 impl Default for Limits {
@@ -37,6 +39,7 @@ impl Default for Limits {
             waiting_from_one: 3,
             failures: 20,
             pause: Duration::from_mins(1),
+            strangers: 4,
         }
     }
 }
@@ -60,6 +63,27 @@ struct State {
     waiting: HashMap<IpAddr, usize>,
     /// How many attempts have failed since when.
     failures: HashMap<IpAddr, (u32, Instant)>,
+    strangers: usize,
+}
+
+/// The place of a [`Stranger`]. It is free again once this is dropped.
+pub(crate) struct Place(Door);
+
+impl Place {
+    fn take(door: &Door) -> Option<Self> {
+        let mut state = door.0.state();
+        if state.strangers >= door.0.limits.strangers {
+            return None;
+        }
+        state.strangers += 1;
+        Some(Self(door.clone()))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.0.state().strangers -= 1;
+    }
 }
 
 /// The connection was refused before anything was read from it.
@@ -153,9 +177,12 @@ impl Visitor {
         let met = self.socket.take().ok_or(LinkError::Closed);
         let met = met.and_then(|socket| self.greet(socket));
         let mut state = self.door.0.state();
-        if met.is_ok() {
+        if let Ok(Met::Known(_)) = met {
             state.failures.remove(&self.address);
-        } else {
+        } else if let Err(error) = &met
+            // That isn't the fault of the phone.
+            && !matches!(error, LinkError::Key(_) | LinkError::TooMany)
+        {
             if state.failures.len() >= MAX_ADDRESSES {
                 // Somebody has a lot of addresses, so these numbers are of no use.
                 state.failures.clear();
@@ -180,7 +207,8 @@ impl Visitor {
     fn stranger(&self, greeted: Greeted) -> Result<Met, LinkError> {
         // The screen could have been closed since the handshake.
         self.door.0.devices.check_stranger()?;
-        Ok(Met::Stranger(Stranger::new(greeted)))
+        let place = Place::take(&self.door).ok_or(LinkError::TooMany)?;
+        Ok(Met::Stranger(Stranger::new(greeted, Some(place))))
     }
 }
 

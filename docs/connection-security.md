@@ -123,8 +123,9 @@ Removing also cancels an open pairing, and the phone looks at the entry before e
 
 **Limits.** On the Mac, 16 connections can be in the handshake at the same time, 3 of them from one
 address, and each has 10 seconds. After 20 failures within a minute, an address waits until the
-minute is over. A device has only one connection, and a new one replaces the old one. Somebody
-unknown can send only messages of up to 64 bytes, and only for three minutes.
+minute is over. A device has only one connection, and a new one replaces the old one. While
+pairing is open, up to 4 unknown devices can be connected, for three minutes at most, and only with
+messages of up to 64 bytes.
 
 **Keys at rest.**
 
@@ -133,7 +134,7 @@ unknown can send only messages of up to 64 bytes, and only for three minutes.
 | Mac app, App Store | The data protection keychain, for this device only, not synchronised |
 | Mac app, Homebrew | The same, if its signature allows that keychain. Otherwise the login keychain, not synchronised, which backups of the Mac include. #126 decides |
 | Android app | Keystore, not exportable. Left out of backups together with the list of Macs |
-| Terminal app | A file with the mode 0600, left out of Time Machine. The app refuses to use it if others can read it. A command that is started by hand or by a script can't count on a Keychain without questions. Every other program of the same user could read it, as with the keys of `ssh` |
+| Terminal app | A file with the mode 0600, left out of Time Machine. The app refuses to use it if it belongs to somebody else, or if its mode lets others read it. A command that is started by hand or by a script can't count on a Keychain without questions. Every other program of the same user could read it, as with the keys of `ssh` |
 
 On the Mac the key is in the memory of the app while it is in use.
 

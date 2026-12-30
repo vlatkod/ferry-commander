@@ -7,13 +7,14 @@
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use ferry_messages::{Agreement, Frames, Hello, LOST_AFTER, MAX_BODY};
 use rustls::Connection;
 
+use crate::door::Place;
 use crate::tls::{self, Expected, WhichMac};
 use crate::{Devices, Fingerprint, LinkError, PrivateKey, PublicKey};
 
@@ -27,35 +28,68 @@ pub(crate) struct Wire {
     socket: TcpStream,
     tls: Mutex<Connection>,
     /// Held from the encryption until the bytes are sent, because their order matters.
-    sending: Mutex<()>,
-    is_closed: AtomicBool,
+    sending: Mutex<Sending>,
+    /// Why this side has cut the connection.
+    cut: OnceLock<LinkError>,
+    /// When the last byte has arrived or left.
+    last: Mutex<Instant>,
 }
+
+#[derive(Default)]
+struct Sending {
+    /// Why nothing can be sent any more.
+    ended: Option<LinkError>,
+}
+
+/// How often a send that is stuck looks whether the connection is lost.
+const LOOKS: Duration = Duration::from_secs(1);
+/// How long ending a connection properly can take.
+const ENDING: Duration = Duration::from_secs(2);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Wire {
-    /// Ends both halves at once, also if one is waiting. Never waits itself.
-    pub(crate) fn close(&self) {
-        self.is_closed.store(true, Ordering::SeqCst);
+    /// Cuts the connection at once, also if a thread is waiting for it. Never waits itself. Both
+    /// halves return the first reason.
+    pub(crate) fn close(&self, why: LinkError) {
+        let _ = self.cut.set(why);
         // It may have ended already.
         let _ = self.socket.shutdown(Shutdown::Both);
     }
 
     fn check(&self) -> Result<(), LinkError> {
-        let is_closed = self.is_closed.load(Ordering::SeqCst);
-        (!is_closed).then_some(()).ok_or(LinkError::Closed)
+        self.cut.get().cloned().map_or(Ok(()), Err)
     }
 
-    /// If this side has closed the connection, that is the reason for every other problem.
+    /// If this side has cut the connection, that is the reason for every other problem.
     fn reason(&self, error: LinkError) -> LinkError {
         self.check().err().unwrap_or(error)
     }
 
+    fn touch(&self) {
+        *lock(&self.last) = Instant::now();
+    }
+
     fn send(&self, message: &[u8]) -> Result<(), LinkError> {
-        let _sending = lock(&self.sending);
+        let mut sending = lock(&self.sending);
         self.check()?;
+        if let Some(error) = &sending.ended {
+            return Err(error.clone());
+        }
+        let sent = self.send_portions(message);
+        sent.map_err(|error| {
+            let error = self.reason(error);
+            // Nobody knows how much has arrived. But what the other side has sent before it went
+            // can still be read, for example why.
+            sending.ended = Some(error.clone());
+            let _ = self.socket.shutdown(Shutdown::Write);
+            error
+        })
+    }
+
+    fn send_portions(&self, message: &[u8]) -> Result<(), LinkError> {
         let mut bytes = Vec::new();
         for portion in message.chunks(PORTION) {
             {
@@ -65,31 +99,68 @@ impl Wire {
             }
             // Without the lock on the encryption. Otherwise both sides could wait for each other
             // if both send a lot.
-            if let Err(error) = (&self.socket).write_all(&bytes) {
-                let error = self.reason(error.into());
-                // Nobody knows how much has arrived.
-                self.close();
-                return Err(error);
-            }
+            self.write(&bytes, None)?;
             bytes.clear();
+        }
+        Ok(())
+    }
+
+    /// Until `end`, or as long as bytes arrive or leave.
+    fn write(&self, mut bytes: &[u8], end: Option<Instant>) -> Result<(), LinkError> {
+        self.touch();
+        while !bytes.is_empty() {
+            match (&self.socket).write(bytes) {
+                Ok(count) => {
+                    bytes = &bytes[count..];
+                    self.touch();
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if is_timeout(&error) => {
+                    let is_over = end.is_some_and(|end| Instant::now() >= end);
+                    if is_over || lock(&self.last).elapsed() >= LOST_AFTER {
+                        return Err(LinkError::Lost);
+                    }
+                }
+                Err(error) => return Err(error.into()),
+            }
         }
         Ok(())
     }
 
     /// Says that nothing more comes, so that the other side can tell it from a lost connection.
     fn end(&self) {
-        let _sending = lock(&self.sending);
+        let end = Instant::now() + ENDING;
+        let mut sending = loop {
+            match self.sending.try_lock() {
+                Ok(sending) => break sending,
+                Err(TryLockError::Poisoned(error)) => break error.into_inner(),
+                Err(TryLockError::WouldBlock) if Instant::now() < end => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                // The other side doesn't read any more.
+                Err(TryLockError::WouldBlock) => return self.close(LinkError::Closed),
+            }
+        };
+        if sending.ended.is_some() || self.check().is_err() {
+            return;
+        }
+        sending.ended = Some(LinkError::Closed);
         let mut bytes = Vec::new();
         {
             let mut tls = lock(&self.tls);
             tls.send_close_notify();
             let _ = encrypted(&mut tls, &mut bytes);
         }
-        if self.check().is_ok() {
-            let _ = (&self.socket).write_all(&bytes);
-            let _ = self.socket.shutdown(Shutdown::Write);
-        }
+        let _ = self.write(&bytes, Some(end));
+        let _ = self.socket.shutdown(Shutdown::Write);
     }
+}
+
+fn is_timeout(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
 }
 
 /// Takes everything that has to be sent.
@@ -106,23 +177,26 @@ pub struct Sender(Arc<Wire>);
 
 impl Sender {
     /// Sends one message as `encode` returns it, with its length in front. Waits if the other
-    /// side is slow.
+    /// side is slow, and gives up if no byte could be sent and none has arrived for
+    /// [`LOST_AFTER`]. So the other side has to receive all the time, even if it is busy.
     ///
     /// # Errors
     ///
-    /// See [`LinkError`]. The connection is over then.
+    /// See [`LinkError`]. Nothing more can be sent then, but what the other side has said before
+    /// can still be received.
     pub fn send(&self, message: &[u8]) -> Result<(), LinkError> {
         self.0.send(message)
     }
 
-    /// Ends the connection after everything that was sent.
+    /// Ends the connection after everything that was sent. This can take two seconds if the
+    /// other side doesn't read, so don't call it where a person would notice.
     pub fn end(&self) {
         self.0.end();
     }
 
     /// Cuts the connection at once, without waiting for anything.
     pub fn close(&self) {
-        self.0.close();
+        self.0.close(LinkError::Closed);
     }
 }
 
@@ -150,13 +224,15 @@ impl Receiver {
     /// # Errors
     ///
     /// See [`LinkError`]. The connection is over then. That is also the case if nothing has
-    /// come for [`LOST_AFTER`].
+    /// come for [`LOST_AFTER`]. So a phone calls this only while it waits for the Mac, and not
+    /// while it works on an answer: the Mac has nothing to say then.
     pub fn receive(&mut self) -> Result<Vec<u8>, LinkError> {
         let received = self.next();
         received.map_err(|error| {
             let error = self.wire.reason(error);
+            // After a proper end, this side can still send.
             if error != LinkError::Ended {
-                self.wire.close();
+                self.wire.close(error.clone());
             }
             error
         })
@@ -188,6 +264,7 @@ impl Receiver {
             if count == 0 {
                 return Err(LinkError::Lost);
             }
+            self.wire.touch();
             let mut tls = lock(&self.wire.tls);
             self.has_ended = decrypt(&mut tls, &self.buffer[..count], &mut self.frames)?;
         }
@@ -200,9 +277,7 @@ impl Drop for Receiver {
             devices.unregister(device, &self.wire);
         }
         // What was sent last still arrives, because the system sends it on.
-        self.wire.is_closed.store(true, Ordering::SeqCst);
-        let _ = self.wire.socket.shutdown(Shutdown::Write);
-        let _ = self.wire.socket.shutdown(Shutdown::Read);
+        self.wire.close(LinkError::Closed);
     }
 }
 
@@ -254,7 +329,7 @@ impl Until<'_> {
 
 /// The system calls it `WouldBlock`, but rustls would try again then.
 fn timed_out(error: io::Error) -> io::Error {
-    if error.kind() == io::ErrorKind::WouldBlock {
+    if is_timeout(&error) {
         io::ErrorKind::TimedOut.into()
     } else {
         error
@@ -296,6 +371,8 @@ pub(crate) fn greet(
 ) -> Result<Box<Greeted>, LinkError> {
     // Small messages go back and forth, so waiting for more would slow everything down.
     socket.set_nodelay(true)?;
+    // On a Mac, it is as its listener was.
+    socket.set_nonblocking(false)?;
     let greeted = shake_hands(&socket, &mut tls, end);
     let (frames, other, binding, version) = match greeted {
         Ok(greeted) => greeted,
@@ -309,12 +386,13 @@ pub(crate) fn greet(
         }
     };
     socket.set_read_timeout(Some(LOST_AFTER))?;
-    socket.set_write_timeout(Some(LOST_AFTER))?;
+    socket.set_write_timeout(Some(LOOKS))?;
     let wire = Wire {
         socket,
         tls: Mutex::new(tls),
         sending: Mutex::default(),
-        is_closed: AtomicBool::new(false),
+        cut: OnceLock::new(),
+        last: Mutex::new(Instant::now()),
     };
     Ok(Box::new(Greeted {
         wire: Arc::new(wire),
@@ -334,7 +412,13 @@ fn shake_hands(
     // `send` limits its portions itself.
     tls.set_buffer_limit(None);
     while tls.is_handshaking() {
-        tls.complete_io(&mut until)?;
+        tls.complete_io(&mut until).map_err(|error| {
+            match error.into() {
+                // The other side hasn't proved yet who it is, so anybody could have sent this.
+                LinkError::Refused => LinkError::Lost,
+                error => error,
+            }
+        })?;
     }
     let key = tls.peer_certificates().and_then(|keys| keys.first());
     let key = key.and_then(|key| PublicKey::from_info(key));
@@ -426,7 +510,6 @@ impl Link {
 
 /// A connection to a device that isn't known yet. Only messages of up to 64 bytes are possible,
 /// and only for three minutes.
-#[derive(Debug)]
 pub struct Stranger {
     /// The key that the other side has proved. It says nothing about who that is.
     pub device: Fingerprint,
@@ -437,10 +520,19 @@ pub struct Stranger {
     pub binding: [u8; 32],
     sender: Sender,
     receiver: Receiver,
+    /// On the Mac, which has only a few places for strangers.
+    _place: Option<Place>,
+}
+
+impl fmt::Debug for Stranger {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Nothing of the secret.
+        f.write_str("Stranger")
+    }
 }
 
 impl Stranger {
-    pub(crate) fn new(greeted: Greeted) -> Self {
+    pub(crate) fn new(greeted: Greeted, place: Option<Place>) -> Self {
         Self {
             device: greeted.other,
             version: greeted.version,
@@ -454,6 +546,7 @@ impl Stranger {
                 until: Some(Instant::now() + STRANGER_STAYS),
                 registered: None,
             },
+            _place: place,
         }
     }
 
@@ -486,15 +579,15 @@ impl Stranger {
 ///
 /// # Errors
 ///
-/// Returns [`LinkError::NotRecognised`] if it is another one, or if that Mac doesn't know this
-/// phone any more.
+/// Returns [`LinkError::NotRecognised`] if it is another one, so the phone can try the next
+/// address, and [`LinkError::Refused`] if that Mac doesn't know this phone any more.
 pub fn connect(
     socket: TcpStream,
     key: Arc<dyn PrivateKey>,
     macs: &Devices,
     time: Duration,
 ) -> Result<Link, LinkError> {
-    let tls = tls::client(key, Expected::Known(macs.clone()))?;
+    let tls = tls::client(key, Expected::KnownMac(macs.clone()))?;
     let greeted = greet(socket, tls, Instant::now() + time)?;
     Link::register(greeted, macs).map_err(|_| LinkError::NotRecognised)
 }
@@ -504,8 +597,8 @@ pub fn connect(
 ///
 /// # Errors
 ///
-/// Returns [`LinkError::NotRecognised`] if it isn't the Mac with this code, or if that Mac
-/// doesn't show the screen for pairing.
+/// Returns [`LinkError::NotRecognised`] if it isn't the Mac with this code, and
+/// [`LinkError::Refused`] if that Mac doesn't show the screen for pairing.
 pub fn connect_to_pair(
     socket: TcpStream,
     key: Arc<dyn PrivateKey>,
@@ -513,5 +606,5 @@ pub fn connect_to_pair(
     time: Duration,
 ) -> Result<Stranger, LinkError> {
     let tls = tls::client(key, Expected::Mac(mac))?;
-    greet(socket, tls, Instant::now() + time).map(|greeted| Stranger::new(*greeted))
+    greet(socket, tls, Instant::now() + time).map(|greeted| Stranger::new(*greeted, None))
 }

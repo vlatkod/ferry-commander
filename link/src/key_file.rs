@@ -6,6 +6,7 @@
 
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
@@ -20,6 +21,9 @@ const MAX: u16 = 1_024;
 
 /// Keeps a key in a file that only this user can read, like the keys of `ssh`. Time Machine
 /// leaves it out.
+///
+/// It checks the owner and the mode of the file, as `ssh` does, and not the access control lists
+/// of macOS. Those exist only if somebody has set them.
 #[derive(Debug, Clone)]
 pub struct KeyFile(PathBuf);
 
@@ -42,10 +46,28 @@ impl KeyFile {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
             linked => linked?,
         }
-        if let Some(folder) = self.0.parent() {
-            File::open(folder)?.sync_all()?;
-        }
+        File::open(self.folder())?.sync_all()?;
         Ok(true)
+    }
+
+    fn folder(&self) -> &Path {
+        let folder = self.0.parent().filter(|path| !path.as_os_str().is_empty());
+        folder.unwrap_or(Path::new("."))
+    }
+
+    /// If the app was ended right after it had made the key, the file has a second name.
+    fn remove_second_names(&self, inode: u64) -> io::Result<()> {
+        let start = self.0.file_name().unwrap_or_default().as_encoded_bytes();
+        for entry in std::fs::read_dir(self.folder())? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let rest = name.as_encoded_bytes().strip_prefix(start);
+            let is_temporary = rest.is_some_and(|rest| rest.len() == 21 && rest.ends_with(b".new"));
+            if is_temporary && entry.metadata()?.ino() == inode {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -71,6 +93,10 @@ impl KeyStore for KeyFile {
         file.take(u64::from(MAX) + 1).read_to_end(&mut key)?;
         if key.is_empty() || key.len() > usize::from(MAX) {
             return Err(KeyError::Damaged);
+        }
+        if stat.st_nlink > 1 {
+            // Another program could be faster, or the key is used all the same.
+            let _ = self.remove_second_names(stat.st_ino);
         }
         Ok(Some(key))
     }

@@ -214,15 +214,18 @@ fn somebody_unknown_is_refused_on_both_sides() {
     pair.phones.remove(&pair.phone.public_key().fingerprint());
     let (mac, phone) = pair.meet();
     assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
-    assert_eq!(phone.unwrap_err(), LinkError::NotRecognised);
+    assert_eq!(phone.unwrap_err(), LinkError::Refused);
 
     // The phone doesn't know the Mac, and doesn't show it its own key.
     let mut pair = Pair::known();
     let phone_key = Arc::new(Counting(Arc::clone(&pair.phone), AtomicUsize::new(0)));
     pair.phone = Arc::<Counting>::clone(&phone_key);
     pair.macs = Devices::new([key().public_key().fingerprint()]);
+    // This is only for a Mac.
+    pair.macs.let_strangers_in(true);
     let (mac, phone) = pair.meet();
-    assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
+    // Anybody could have sent this refusal, so the Mac doesn't believe it.
+    assert_eq!(mac.unwrap_err(), LinkError::Lost);
     assert_eq!(phone.unwrap_err(), LinkError::NotRecognised);
     assert_eq!(phone_key.1.load(Ordering::SeqCst), 0);
 }
@@ -241,8 +244,12 @@ fn a_copied_public_key_is_of_no_use() {
             signs: key(),
         });
         let (mac, phone) = pair.meet();
-        assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
-        assert_eq!(phone.unwrap_err(), LinkError::NotRecognised);
+        let (mac, phone) = (mac.unwrap_err(), phone.unwrap_err());
+        if is_mac {
+            assert_eq!((mac, phone), (LinkError::Lost, LinkError::NotRecognised));
+        } else {
+            assert_eq!((mac, phone), (LinkError::NotRecognised, LinkError::Refused));
+        }
     }
 }
 
@@ -267,7 +274,7 @@ fn somebody_in_the_middle_is_refused() {
         connect_to_pair(socket, middle, WhichMac::AnyWithComparison, TIME).map(|_| ())
     });
     assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
-    assert_eq!(end, Err(LinkError::NotRecognised));
+    assert_eq!(end, Err(LinkError::Refused));
 }
 
 /// While pairing, somebody in the middle is possible at first. Then both ends have different
@@ -289,7 +296,7 @@ fn strangers_come_in_only_for_pairing_and_with_short_messages() {
     let pair = Pair::strangers();
     let (mac, phone) = pair.pair(WhichMac::AnyWithComparison);
     assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
-    assert_eq!(phone.unwrap_err(), LinkError::NotRecognised);
+    assert_eq!(phone.unwrap_err(), LinkError::Refused);
 
     pair.phones.let_strangers_in(true);
     let (mac, phone) = pair.pair(WhichMac::AnyWithComparison);
@@ -302,12 +309,9 @@ fn strangers_come_in_only_for_pairing_and_with_short_messages() {
     phone.send(&message(65)).unwrap();
     assert_eq!(mac.receive(), Err(LinkError::Format(FormatError::TooLarge)));
     // And it is over then.
-    assert_eq!(mac.receive(), Err(LinkError::Closed));
-
-    // A phone that is known can pair again.
-    pair.phones.add(pair.phone.public_key().fingerprint());
-    pair.phones.let_strangers_in(false);
-    assert!(pair.pair(WhichMac::AnyWithComparison).1.is_ok());
+    assert_eq!(mac.receive(), Err(LinkError::Format(FormatError::TooLarge)));
+    // The secret can't get into a log.
+    assert_eq!(format!("{mac:?}"), "Stranger");
 }
 
 #[test]
@@ -322,7 +326,7 @@ fn a_code_belongs_to_one_mac() {
     stranger(mac);
     assert!(phone.is_ok());
     let (mac, phone) = pair.pair(start(&*key()));
-    assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
+    assert_eq!(mac.unwrap_err(), LinkError::Lost);
     assert_eq!(phone.unwrap_err(), LinkError::NotRecognised);
 }
 
@@ -338,11 +342,11 @@ fn removing_a_device_ends_its_connection_at_once() {
     let sender = mac.sender.clone();
     let waits = thread::spawn(move || phone.receiver.receive());
     pair.phones.remove(&device);
-    assert_eq!(mac.receiver.receive(), Err(LinkError::Closed));
-    assert_eq!(sender.send(&ping()), Err(LinkError::Closed));
+    assert_eq!(mac.receiver.receive(), Err(LinkError::Removed));
+    assert_eq!(sender.send(&ping()), Err(LinkError::Removed));
     assert_eq!(waits.join().unwrap(), Err(LinkError::Lost));
     assert!(!pair.phones.is_connected(&device));
-    assert_eq!(pair.meet().1.unwrap_err(), LinkError::NotRecognised);
+    assert_eq!(pair.meet().1.unwrap_err(), LinkError::Refused);
 }
 
 /// However the two moments fall together, no connection is left.
@@ -361,7 +365,7 @@ fn a_device_that_is_removed_while_it_connects_stays_out() {
         removes.join().unwrap();
         assert!(!pair.phones.is_connected(&device));
         if let Ok(Met::Known(mut link)) = mac {
-            assert_eq!(link.receiver.receive(), Err(LinkError::Closed));
+            assert_eq!(link.receiver.receive(), Err(LinkError::Removed));
         }
     }
 }
@@ -371,7 +375,7 @@ fn a_new_connection_replaces_the_old_one() {
     let pair = Pair::known();
     let (mut old, _old_phone) = pair.links();
     let (new, mut phone) = pair.links();
-    assert_eq!(old.receiver.receive(), Err(LinkError::Closed));
+    assert_eq!(old.receiver.receive(), Err(LinkError::Replaced));
     drop(old);
     assert!(pair.phones.is_connected(&new.device));
     new.sender.send(&ping()).unwrap();
@@ -474,7 +478,7 @@ fn a_phone_without_a_key_is_refused() {
         })
     });
     assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
-    assert_eq!(phone.unwrap_err(), LinkError::NotRecognised);
+    assert_eq!(phone.unwrap_err(), LinkError::Refused);
     // Or one that would send a certificate.
     let (mac, phone) = pair.meet_with(|socket| {
         connect_with(socket, |config| {
@@ -617,7 +621,7 @@ fn an_answer_that_is_no_hello_ends_the_connection() {
     ] {
         let pair = Pair::known();
         let (mac, ()) = pair.meet_with(|socket| {
-            let known = tls::Expected::Known(pair.macs.clone());
+            let known = tls::Expected::KnownMac(pair.macs.clone());
             let mut tls = tls::client(Arc::clone(&pair.phone), known).unwrap();
             while tls.is_handshaking() {
                 tls.complete_io(&mut &socket).unwrap();
@@ -637,6 +641,121 @@ fn an_answer_that_is_no_hello_ends_the_connection() {
             )
         );
         assert!(refused == error || is_format, "{refused:?}");
+    }
+}
+
+/// What the other side has said before it went is still heard, and a send that fails doesn't look
+/// like something that this side wanted.
+#[test]
+fn a_farewell_is_heard_even_if_sending_fails() {
+    let (mut mac, phone) = Pair::known().links();
+    phone.sender.send(&ping()).unwrap();
+    phone.sender.close();
+    let big = vec![0; 1 << 20];
+    let failed = loop {
+        if let Err(error) = mac.sender.send(&big) {
+            break error;
+        }
+    };
+    assert_eq!(failed, LinkError::Lost);
+    assert_eq!(mac.sender.send(&ping()), Err(LinkError::Lost));
+    let heard = mac.receiver.receive();
+    assert!(heard.is_ok() || heard == Err(LinkError::Lost));
+    assert_eq!(mac.receiver.receive(), Err(LinkError::Lost));
+}
+
+#[test]
+fn after_the_end_answers_can_still_come() {
+    let (mut mac, mut phone) = Pair::known().links();
+    mac.sender.end();
+    assert_eq!(mac.sender.send(&ping()), Err(LinkError::Closed));
+    assert_eq!(phone.receiver.receive(), Err(LinkError::Ended));
+    phone.sender.send(&ping()).unwrap();
+    assert!(mac.receiver.receive().is_ok());
+}
+
+/// The other side doesn't read, and a thread is stuck because of that.
+#[test]
+fn ending_never_takes_long() {
+    let (mac, _phone) = Pair::known().links();
+    let sender = mac.sender.clone();
+    let stuck = thread::spawn(move || while sender.send(&vec![0; 1 << 20]).is_ok() {});
+    thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    mac.sender.end();
+    assert!(start.elapsed() < Duration::from_secs(5));
+    stuck.join().unwrap();
+}
+
+#[test]
+fn only_so_many_strangers_stay() {
+    let pair = Pair::strangers();
+    pair.phones.let_strangers_in(true);
+    let door = pair.door();
+    let connect = || {
+        let (end, socket) = sockets();
+        let visitor = door.enter(end).unwrap();
+        let met = thread::spawn(|| visitor.meet());
+        let any = WhichMac::AnyWithComparison;
+        let phone = connect_to_pair(socket, key(), any, TIME);
+        (met.join().unwrap(), phone)
+    };
+    let mut open: Vec<_> = (0..4).map(|_| connect()).collect();
+    assert!(open.iter().all(|(mac, _)| mac.is_ok()));
+    assert_eq!(connect().0.unwrap_err(), LinkError::TooMany);
+    // One that is gone makes room for another.
+    open.pop();
+    assert!(connect().0.is_ok());
+}
+
+#[test]
+fn a_listener_that_does_not_wait_is_fine() {
+    let pair = Pair::known();
+    let (end, socket) = sockets();
+    end.set_nonblocking(true).unwrap();
+    let visitor = pair.door().enter(end).unwrap();
+    let met = thread::spawn(|| visitor.meet());
+    thread::sleep(Duration::from_millis(50));
+    connect(socket, pair.phone, &pair.macs, TIME).unwrap();
+    known(met.join().unwrap());
+}
+
+/// Anybody in the network can send this before the encryption begins.
+#[test]
+fn a_forged_refusal_is_not_believed() {
+    let pair = Pair::known();
+    for alert in [49, 51, 116] {
+        let (mut end, socket) = sockets();
+        end.write_all(&[21, 3, 3, 0, 2, 2, alert]).unwrap();
+        let phone = connect(socket, Arc::clone(&pair.phone), &pair.macs, TIME);
+        assert_eq!(phone.unwrap_err(), LinkError::Lost);
+    }
+}
+
+#[test]
+fn a_key_that_fails_is_reported() {
+    struct Locked(PublicKey);
+    impl PrivateKey for Locked {
+        fn public_key(&self) -> PublicKey {
+            self.0.clone()
+        }
+
+        fn sign(&self, _: &[u8]) -> Result<Vec<u8>, KeyError> {
+            Err(KeyError::Unavailable("locked".into()))
+        }
+    }
+    let locked = LinkError::Key(KeyError::Unavailable("locked".into()));
+    for is_mac in [true, false] {
+        let mut pair = Pair::known();
+        let side = if is_mac {
+            &mut pair.mac
+        } else {
+            &mut pair.phone
+        };
+        *side = Arc::new(Locked(side.public_key()));
+        let (mac, phone) = pair.meet();
+        let own = if is_mac { mac.err() } else { phone.err() };
+        assert_eq!(own, Some(locked.clone()));
     }
 }
 
@@ -673,6 +792,11 @@ mod key_file {
         assert_eq!(mode & 0o7777, 0o600);
         // Nothing else is left there.
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        // The app was ended while it made the key.
+        let second = folder.path().join("key.0123456789abcdef.new");
+        std::fs::hard_link(&path, &second).unwrap();
+        SoftwareKey::load_or_make(&store).unwrap();
+        assert!(!second.exists());
         // Never replaced.
         assert_eq!(store.store_first(b"other"), Ok(false));
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);

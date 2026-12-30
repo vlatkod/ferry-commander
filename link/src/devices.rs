@@ -64,12 +64,12 @@ impl Devices {
         let mut state = self.state();
         state.known.remove(device);
         if let Some(wire) = state.open.remove(device) {
-            wire.close();
+            wire.close(LinkError::Removed);
         }
     }
 
     /// Whether the Mac lets devices in that it doesn't know. Only while it shows the screen for
-    /// pairing, and never by default.
+    /// pairing, and never by default. This changes nothing for connections that a phone makes.
     pub fn let_strangers_in(&self, lets_in: bool) {
         self.state().lets_strangers_in = lets_in;
     }
@@ -90,7 +90,7 @@ impl Devices {
             return false;
         }
         if let Some(old) = state.open.insert(device, Arc::clone(wire)) {
-            old.close();
+            old.close(LinkError::Replaced);
         }
         true
     }

@@ -17,7 +17,8 @@ use rustls::server::{AlwaysResolvesServerRawPublicKeys, NoServerSessionStorage};
 use rustls::sign::{CertifiedKey, Signer, SigningKey};
 use rustls::{
     CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, DistinguishedName,
-    Error, PeerIncompatible, ServerConfig, ServerConnection, SignatureAlgorithm, SignatureScheme,
+    Error, OtherError, PeerIncompatible, ServerConfig, ServerConnection, SignatureAlgorithm,
+    SignatureScheme,
 };
 
 use crate::{Devices, Fingerprint, PrivateKey, PublicKey};
@@ -38,14 +39,18 @@ pub enum WhichMac {
 /// Who may finish the handshake.
 #[derive(Clone)]
 pub(crate) enum Expected {
-    Known(Devices),
+    /// On the Mac: a phone that is known, or any while it lets strangers in.
+    Phone(Devices),
+    /// On the phone: a Mac that is known, and nobody else.
+    KnownMac(Devices),
     Mac(WhichMac),
 }
 
 impl Expected {
     fn admits(&self, key: &Fingerprint) -> bool {
         match self {
-            Self::Known(devices) => devices.admits(key),
+            Self::Phone(devices) => devices.admits(key),
+            Self::KnownMac(devices) => devices.is_known(key),
             // Not a secret, so the time that this takes doesn't matter.
             Self::Mac(WhichMac::FromCode(start)) => key.as_bytes().starts_with(start),
             Self::Mac(WhichMac::AnyWithComparison) => true,
@@ -215,7 +220,7 @@ impl SigningKey for OwnKey {
 impl Signer for OwnKey {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
         let signature = self.0.sign(message);
-        signature.map_err(|error| Error::General(error.to_string()))
+        signature.map_err(|error| Error::Other(OtherError(Arc::new(error))))
     }
 
     fn scheme(&self) -> SignatureScheme {
@@ -243,7 +248,7 @@ pub(crate) fn server(
     key: Arc<dyn PrivateKey>,
     devices: Devices,
 ) -> Result<Arc<ServerConfig>, Error> {
-    let (provider, verifier) = verifier(Expected::Known(devices));
+    let (provider, verifier) = verifier(Expected::Phone(devices));
     let mut config = ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_client_cert_verifier(verifier)
