@@ -298,6 +298,41 @@ fn a_lost_phone_goes_on_where_it_was() {
     assert_eq!(amounts(&snapshot), ALL);
 }
 
+/// Otherwise it would seem to be full of apps.
+#[test]
+fn a_locked_phone_is_not_an_empty_one() {
+    let phone = FakePhone::default();
+    phone.state().folders.insert(None, Vec::new());
+    let session = connect(&phone);
+    phone.state().storages_error = Some(Error::NotReady);
+    let usage = StorageUsage::new(STORAGE);
+    usage.read(&session);
+    wait_for(&usage, &UsageState::Failed(Error::NotReady));
+}
+
+/// The old connection may never answer.
+#[test]
+fn a_new_connection_replaces_one_that_hangs() {
+    let phone = phone();
+    let session = connect(&phone);
+    let usage = StorageUsage::new(STORAGE);
+    phone.state().stuck = true;
+    usage.read(&session);
+    let start = Instant::now();
+    while !session.is_asked() {
+        assert!(start.elapsed() < TIME);
+    }
+    // Another phone, so that the first one keeps hanging.
+    let other = self::phone();
+    let new = connect(&other);
+    // Doing it twice changes nothing.
+    usage.read(&new);
+    usage.read(&new);
+    let snapshot = wait_for(&usage, &UsageState::Complete);
+    assert_eq!(amounts(&snapshot), ALL);
+    phone.state().stuck = false;
+}
+
 /// They belong to other apps, so they are a part of the rest.
 #[test]
 fn closed_folders_are_no_problem() {
@@ -397,6 +432,7 @@ fn sizes_that_a_phone_makes_up_do_no_harm() {
     phone.state().folders.insert(None, top);
     let (usage, snapshot) = read(&phone);
     assert_eq!(snapshot.size(), u64::MAX);
+    assert_eq!(amounts(&snapshot)[5], (2, u64::MAX));
     for name in ["/a.bin", "/b.bin", "/c.jpg"] {
         usage.forget(&path(name));
     }
