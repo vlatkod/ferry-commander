@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -33,13 +34,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /** Lines of text get hard to read on tablets if they are longer. */
@@ -47,6 +52,24 @@ private val Widest = 560.dp
 
 /** On a lower screen, buttons that always stay would leave no room for the text above them. */
 private val LowestWithButtons = 480.dp
+
+/**
+ * A name of a file, folder or device next to text in the language of the app. Without this, a name
+ * such as "photo (1).jpg" would get another order between Arabic texts, and an Arabic name with a
+ * number everywhere else.
+ */
+@Composable
+fun shown(name: String): String =
+    if (LocalLayoutDirection.current == LayoutDirection.Rtl || name.any(::isRightToLeft)) "\u2068$name\u2069" else name
+
+private fun isRightToLeft(letter: Char): Boolean = when (letter.directionality) {
+    CharDirectionality.RIGHT_TO_LEFT, CharDirectionality.RIGHT_TO_LEFT_ARABIC -> true
+    else -> false
+}
+
+/** For a name that is being typed. Its first letter says in which direction it runs. */
+@Composable
+fun typedStyle(): TextStyle = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrLtr)
 
 /** Whether the text is so large that things next to each other get too narrow. */
 @Composable

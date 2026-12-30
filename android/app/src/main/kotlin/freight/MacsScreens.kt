@@ -163,7 +163,7 @@ private fun MacCard(mac: MacRow, macs: MacList, onRemove: () -> Unit) {
         ) {
             Icon(painterResource(R.drawable.ic_mac), contentDescription = null)
             Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(shown(name), style = MaterialTheme.typography.titleMedium)
                 Text(
                     stringResource(status(mac)),
                     // A connection takes a while, and the person may look at the Mac.
@@ -256,7 +256,7 @@ internal fun Help(trouble: ConnectionTrouble, name: String) {
 internal fun Points(points: List<Int>) {
     points.forEachIndexed { index, point ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (points.size > 1) Text("${index + 1}.", style = MaterialTheme.typography.bodyMedium)
+            if (points.size > 1) Text("${number((index + 1).toULong())}.", style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(point), style = MaterialTheme.typography.bodyMedium)
         }
     }

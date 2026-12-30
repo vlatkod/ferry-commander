@@ -14,6 +14,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -134,6 +135,12 @@ class ConnectionService : Service() {
             // Android has ended the state of this service meanwhile, but not yet the service.
             manager.notify(ID, notification)
         }
+    }
+
+    /** The person may have chosen another language. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        post(macs.macs.orEmpty().filter { it.isWanted })
     }
 
     private suspend fun follow() {

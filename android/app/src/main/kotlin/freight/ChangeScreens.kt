@@ -255,6 +255,7 @@ private fun NameDialog(naming: Naming, changes: Changes) {
                 },
                 Modifier.fillMaxWidth().focusRequester(focus),
                 enabled = !naming.isBusy,
+                textStyle = typedStyle(),
                 label = { Text(stringResource(R.string.name)) },
                 supportingText = naming.issue?.let { issue ->
                     { Text(text(issue), Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }

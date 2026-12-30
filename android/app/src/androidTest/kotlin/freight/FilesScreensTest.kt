@@ -9,6 +9,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -109,6 +112,28 @@ class FilesScreensTest {
         assertEquals("/IMG_9.txt", files.opened.single().place.path)
         // There was no app for it.
         waitFor(string(R.string.open_no_app))
+    }
+
+    /** Without help, the name would be shown as ").jpg1) photo". */
+    @Test
+    fun namesKeepTheirOrderBetweenArabicTexts() {
+        files.folders[top] = listOf(FileItem("Trip (2)", null, null), FileItem("photo (1).jpg", 5uL, null))
+        files.folders[top.child("Trip (2)")] = listOf(FileItem("a (3).txt", 5uL, null))
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("ar"))) {
+                    FreightTheme { FilesScreen(files, FileAccess.AllFiles, onChangeAccess = {}) }
+                }
+            }
+        }
+        waitFor("الملفات")
+        compose.onNode(hasClickAction().and(hasText("Internal storage", substring = true))).performClick()
+        waitFor("\u2068photo (1).jpg\u2069")
+        button("المزيد لـ \u2068photo (1).jpg\u2069").assertExists()
+        // In the title and in the path.
+        compose.onNodeWithText("\u2068Trip (2)\u2069").performClick()
+        waitFor("\u2068a (3).txt\u2069")
+        assertEquals(2, compose.onAllNodesWithText("\u2068Trip (2)\u2069").fetchSemanticsNodes().size)
     }
 
     @Test

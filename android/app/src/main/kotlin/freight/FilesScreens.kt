@@ -104,6 +104,7 @@ import freight.core.FileProblem
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DecimalStyle
 import java.time.format.FormatStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -260,7 +261,7 @@ private fun StorageRow(storage: Storage, onOpen: () -> Unit) {
     ) {
         Icon(painterResource(if (storage.isInternal) R.drawable.ic_phone else R.drawable.ic_sd_card), contentDescription = null)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(storage.name, style = MaterialTheme.typography.bodyLarge)
+            Text(shown(storage.name), style = MaterialTheme.typography.bodyLarge)
             // The text below says the same.
             LinearProgressIndicator(
                 progress = { used },
@@ -284,7 +285,10 @@ internal fun size(bytes: ULong): String = Formatter.formatShortFileSize(LocalCon
 private fun rememberDays(): DateTimeFormatter {
     val configuration = LocalConfiguration.current
     return remember(configuration) {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(configuration.locales[0]).withZone(ZoneId.systemDefault())
+        val locale = configuration.locales[0]
+        // Some languages have digits of their own. Sizes and counts use them too.
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+            .withDecimalStyle(DecimalStyle.of(locale)).withZone(ZoneId.systemDefault())
     }
 }
 
@@ -332,7 +336,7 @@ private fun FolderPage(
                     if (query == null) Crumbs(place, storageName, isEnabled = false) {}
                 } else if (query == null) {
                     TopAppBar(
-                        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        title = { Text(shown(title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         navigationIcon = { BackButton(browser) },
                         actions = {
                             IconButton(browser::startSearch) {
@@ -418,6 +422,7 @@ private fun SearchField(query: String, hint: String, onChange: (String) -> Unit)
             onChange(it)
         },
         Modifier.fillMaxWidth().focusRequester(focus),
+        textStyle = typedStyle(),
         placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         trailingIcon = {
             if (text.isNotEmpty()) {
@@ -456,7 +461,7 @@ private fun Crumbs(place: Place, storageName: String, isEnabled: Boolean = true,
             if (index > 0) Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, Modifier.size(16.dp))
             // The last one is open already.
             TextButton({ onOpen(place.upTo(index)) }, enabled = isEnabled && index < names.lastIndex, colors = colors) {
-                Text(name, maxLines = 1)
+                Text(shown(name), maxLines = 1)
             }
         }
     }
@@ -515,7 +520,7 @@ private fun Listing(
     LazyColumn(Modifier.fillMaxSize().imePadding(), list, contentPadding = insets) {
         if (note != null) item("note", "note") { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { note() } }
         items(listed.rows, key = { it.place.path }, contentType = { "row" }) { row ->
-            val folderName = if (isSearch) (listOf(storageName) + row.folder.names).joinToString(" › ") else null
+            val folderName = if (isSearch) (listOf(storageName) + row.folder.names).map { shown(it) }.joinToString(" › ") else null
             val use = when {
                 selected.isNotEmpty() -> if (row.place in selected) RowUse.Selected else RowUse.NotSelected
                 clip == null -> RowUse.Open
@@ -591,7 +596,7 @@ private fun FileRow(
     ) {
         if (use == RowUse.Selected) Check() else Picture(kind, picture)
         Column(Modifier.weight(1f)) {
-            Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(shown(item.name), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             // Always as many lines, also before the count is there, so that all rows have the same height.
             val lines = if (isLargeText()) 2 else 1
             Text(
@@ -722,7 +727,7 @@ private fun RowMenu(
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             Text(
-                row.item.name,
+                shown(row.item.name),
                 Modifier.padding(horizontal = 24.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )

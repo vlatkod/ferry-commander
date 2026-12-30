@@ -44,7 +44,7 @@ window.ANDROID_TEXT = {
   hNoneBody: ["Open Freight Commander on your Mac and choose Add over Wi‑Fi. Then scan the code it shows.", "Öffne Freight Commander am Mac und wähle „Per WLAN hinzufügen“. Scanne dann den angezeigten Code.", "Abre Freight Commander en el Mac y elige «Añadir por Wi‑Fi». Luego escanea el código que aparece.", "Mac で Freight Commander を開き、「Wi‑Fi で追加」を選びます。表示されたコードをスキャンしてください。", "افتح Freight Commander على Mac واختر «إضافة عبر Wi‑Fi»، ثم امسح الرمز الظاهر."],
   hScan: ["Scan a Mac", "Mac scannen", "Escanear un Mac", "Mac をスキャン", "مسح رمز Mac"],
   hNear: ["Nearby", "In der Nähe", "Cerca", "近くにあります", "قريب"],
-  hAway: ["Not found on this network", "In diesem Netzwerk nicht gefunden", "No está en esta red", "このネットワークにはありません", "غير موجود على هذه الشبكة"],
+  hAway: ["Not found on this network", "In diesem Netzwerk nicht gefunden", "No se ha encontrado en esta red", "このネットワークで見つかりません", "غير موجود على هذه الشبكة"],
   hConnect: ["Connect", "Verbinden", "Conectar", "接続", "اتصال"],
   hAccess: ["Your Macs can’t see any files. Turn on access.", "Deine Macs sehen keine Dateien. Schalte den Zugriff ein.", "Tus Mac no pueden ver ningún archivo. Activa el acceso.", "Mac からファイルが見えません。アクセスをオンにしてください。", "لا تستطيع أجهزة Mac رؤية أي ملفات. فعّل الوصول."],
   hFix: ["Turn on", "Einschalten", "Activar", "オンにする", "تفعيل"],
@@ -88,7 +88,7 @@ window.ANDROID_TEXT = {
   lcTitle: ["Freight Commander can’t look for your Mac", "Freight Commander kann deinen Mac nicht suchen", "Freight Commander no puede buscar tu Mac", "Mac を探せません", "لا يمكن لـ Freight Commander البحث عن Mac"],
   lcBody: ["Android needs your permission before apps can connect to devices on your Wi‑Fi.", "Android braucht deine Erlaubnis, bevor sich Apps mit Geräten im WLAN verbinden.", "Android necesita tu permiso para que las apps se conecten a dispositivos de tu Wi‑Fi.", "Wi‑Fi 上のデバイスに接続するには、Android の許可が必要です。", "يحتاج أندرويد إلى إذنك قبل أن تتصل التطبيقات بأجهزة على شبكة Wi‑Fi."],
 
-  seOn: ["Connected", "Verbunden", "Conectado", "接続中", "متصل"],
+  seOn: ["Connected", "Verbunden", "Conectado", "接続済み", "متصل"],
   seLost: ["Reconnecting…", "Wird neu verbunden …", "Reconectando…", "再接続中…", "جارٍ إعادة الاتصال…"],
   seIdle: ["Ready for your Mac", "Bereit für deinen Mac", "Listo para tu Mac", "準備完了", "جاهز لجهاز Mac"],
   seIdleBody: ["Choose files in Freight Commander on {mac}. You can leave this app; the connection stays on.", "Wähle Dateien in Freight Commander auf {mac}. Du kannst die App verlassen, die Verbindung bleibt.", "Elige archivos en Freight Commander en {mac}. Puedes salir de la app: la conexión sigue activa.", "{mac} の Freight Commander でファイルを選んでください。アプリを離れても接続は続きます。", "اختر الملفات في Freight Commander على {mac}. يمكنك مغادرة التطبيق وسيبقى الاتصال قائمًا."],
@@ -140,7 +140,7 @@ window.ANDROID_TEXT = {
   shTap: ["Tap to connect", "Zum Verbinden tippen", "Toca para conectar", "タップして接続", "اضغط للاتصال"],
   shNoMac: ["No Mac added", "Kein Mac", "Sin Mac", "Mac なし", "لا يوجد Mac"],
   shNone: ["No notifications", "Keine Benachrichtigungen", "Sin notificaciones", "通知はありません", "لا إشعارات"],
-  shConn: ["Connected to {mac}", "Mit {mac} verbunden", "Conectado a {mac}", "{mac} に接続中", "متصل بـ {mac}"],
+  shConn: ["Connected to {mac}", "Mit {mac} verbunden", "Conectado a {mac}", "{mac} に接続済み", "متصل بـ {mac}"],
   shStop: ["Stop", "Stopp", "Detener", "停止", "إيقاف"],
   shShow: ["Open Freight Commander", "Freight Commander öffnen", "Abrir Freight Commander", "Freight Commander を開く", "فتح Freight Commander"],
 
