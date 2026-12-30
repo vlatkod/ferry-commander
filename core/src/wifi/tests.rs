@@ -152,7 +152,8 @@ impl PhoneApp for App {
         assert!(file.is_file());
         assert!(edge != 13, "Android can fail in any way");
         let picture = self.picture.lock().unwrap().clone();
-        file.ends_with("a.jpg")
+        let is_video = file.extension().is_some_and(|name| name == "mp4");
+        (is_video || file.ends_with("a.jpg"))
             .then(|| picture.unwrap_or_else(|| vec![7; edge.into()]))
     }
 
@@ -245,6 +246,14 @@ impl Phone {
     /// With the times of the real app.
     pub(crate) fn as_usual() -> Self {
         Self::with_times(Times::default())
+    }
+
+    /// It never waits longer than this for a picture.
+    pub(crate) fn with_patience(patience: Duration) -> Self {
+        Self::with_times(Times {
+            picture: [patience; 2],
+            ..Times::default()
+        })
     }
 
     /// From now on, it says that so many bytes are free.

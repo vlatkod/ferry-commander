@@ -19,8 +19,8 @@ pub(super) struct Job {
     pub(super) stage: Stage,
     /// The device isn't asked before this.
     pub(super) due: Instant,
-    /// How often the device has said that the thumbnail isn't ready yet.
-    pub(super) waited: u8,
+    /// Since when the device says that the thumbnail isn't ready yet.
+    pub(super) waits_since: Option<Instant>,
 }
 
 /// What to try next.
@@ -133,8 +133,10 @@ impl Board {
             .iter()
             .enumerate()
             .filter(|(_, job)| job.due <= now && !self.is_on_its_way(job));
-        // The first of those that are equally urgent.
-        match ready.min_by_key(|(_, job)| job.urgency()) {
+        // The first of those that are equally urgent. But the device makes one small picture after
+        // the other and keeps only a few, so whoever has waited longest for one comes first.
+        let order = |job: &Job| (job.urgency(), job.waits_since.is_none(), job.waits_since);
+        match ready.min_by_key(|(_, job)| order(job)) {
             Some((index, _)) => Next::Run(Box::new(self.jobs.remove(index))),
             None => Next::Sleep,
         }
@@ -186,8 +188,11 @@ impl Board {
     }
 
     /// So few bytes came that nobody can tell how fast. More will say it. Without that, a video over
-    /// Wi-Fi would stay at the shortest parts during a copy.
+    /// Wi-Fi would stay at the shortest parts during a copy, or after a slow moment.
     pub(super) fn could_not_learn(&mut self, bytes: u64) {
+        if bytes >= LEAST_PART && self.speed.take().is_some() {
+            self.untimed = LEAST_PART;
+        }
         self.untimed = self
             .untimed
             .max(bytes.saturating_mul(2))

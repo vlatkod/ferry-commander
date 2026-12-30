@@ -84,7 +84,8 @@ between `start` and `stop`, which the person on the phone decides.
   is still there while an answer takes longer.
 - Small pictures are made on a thread of their own, one at a time and with at most 1024 pixels on
   the longer edge. The server waits a second for one, or 75 ms while a file is copied, and then
-  lets the Mac ask again. So a large video doesn't keep other requests waiting.
+  lets the Mac ask again. So a large video keeps other requests waiting for a second at
+  most, and during a copy for 75 ms.
 - The files that a Mac has begun to send are written down in a private file of the app, with their
   number on the storage while they arrive, and with their size and dates afterwards. Only those
   can be continued, only by the same Mac, only until they are complete, and not after somebody
@@ -536,7 +537,9 @@ pauses. Previews then wait, and `Loading` says so with `waits_for_copy`.
 wait until nobody else has asked the phone for 5 ms, but at most half a second.
 
 **Over Wi-Fi,** the phone can say that a thumbnail isn't ready yet. Then the request goes back to
-the board and is asked again after 0.2 seconds, at most ten times. Meanwhile, others get their turn.
+the board and is asked again after 0.2 seconds, later every second. The phone makes one after the
+other, so the one that has waited longest is asked first. After 90 seconds, or 10 for a photo whose
+start can be read instead, it counts as missing. Meanwhile, others get their turn.
 A short part of a file arrives too quickly to say how fast the network is. So parts double until one
 can be timed. Otherwise a video would stay at the shortest ones during a copy, and stutter.
 

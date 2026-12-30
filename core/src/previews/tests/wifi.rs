@@ -129,6 +129,69 @@ fn a_thumbnail_that_takes_longer_still_arrives() {
     assert_eq!(air.phone.set_picture(PICTURE, Duration::ZERO), 1);
 }
 
+/// The phone makes one after the other, so the last one waits for all of them.
+#[test]
+fn slow_thumbnails_do_not_make_others_give_up() {
+    let air = Air::with(Phone::as_usual(), quick());
+    air.phone.set_picture(PICTURE, Duration::from_millis(1200));
+    let session = air.session();
+    let videos = (0..4).map(|n| air.put(&format!("{n}.mp4"), &bytes(3000)));
+    let requests: Vec<_> = videos
+        .map(|video| air.previews.request(&session, video, Wanted::Thumbnail))
+        .collect();
+    for request in &requests {
+        assert_thumbnail(&last(request), PICTURE);
+    }
+    assert_eq!(air.phone.set_picture(PICTURE, Duration::ZERO), 4);
+}
+
+/// Only a few are kept on the phone, and each pause of a copy is too short for one of them.
+#[test]
+fn a_long_list_gets_its_thumbnails_during_a_copy() {
+    let mut settings = quick();
+    settings.pace = Pace {
+        rest: Duration::from_millis(100),
+        ..Pace::default()
+    };
+    let phone = Phone::with_patience(Duration::from_millis(75));
+    let air = Air::with(phone, settings);
+    let photos: Vec<_> = (0..20)
+        .map(|n| air.put(&format!("{n}.mp4"), &bytes(3000)))
+        .collect();
+    air.phone.set_picture(PICTURE, Duration::from_millis(120));
+    let session = air.session();
+    let _copy = session.traffic.copy();
+    let requests: Vec<_> = photos
+        .iter()
+        .map(|photo| {
+            air.previews
+                .request(&session, photo.clone(), Wanted::Thumbnail)
+        })
+        .collect();
+    for request in &requests {
+        assert_thumbnail(&last(request), PICTURE);
+    }
+    assert_eq!(air.phone.set_picture(PICTURE, Duration::ZERO), 20);
+}
+
+#[test]
+fn a_thumbnail_is_not_sent_if_less_is_shared_meanwhile() {
+    let air = Air::with(Phone::as_usual(), quick());
+    let video = air.put("a.mp4", &bytes(3000));
+    air.phone.set_picture(PICTURE, Duration::from_millis(600));
+    let session = air.session();
+    let folder = block_on(session.find_folder(video.storage, &DevicePath::top())).unwrap();
+    let seen = block_on(session.locate(folder, "a.mp4")).unwrap();
+    let connection = session.connection();
+    let answer = std::thread::scope(|scope| {
+        let answer = scope.spawn(|| block_on(connection.thumbnail(video.storage, seen.object)));
+        until(|| air.phone.set_picture(PICTURE, Duration::from_millis(600)) == 1);
+        air.phone.allow(Access::Nothing);
+        answer.join().unwrap()
+    });
+    assert!(answer.is_err(), "{answer:?}");
+}
+
 #[test]
 fn a_photo_without_a_thumbnail_gives_its_start() {
     let air = Air::new();

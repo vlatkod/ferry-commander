@@ -66,7 +66,7 @@ class SmallPictures(private val context: Context) {
      * What Android's gallery calls this file. Nothing if it doesn't know it as it is now: its
      * picture would show what the file was before.
      */
-    private fun known(file: File): Uri? {
+    internal fun known(file: File): Uri? {
         @Suppress("DEPRECATION")
         val path = MediaStore.Files.FileColumns.DATA
         val columns = arrayOf(

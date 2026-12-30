@@ -241,7 +241,7 @@ fn job(setup: &Setup, id: u64, wanted: Wanted, stage: Stage, due: Instant) -> Jo
         slot,
         stage,
         due,
-        waited: 0,
+        waits_since: None,
     }
 }
 
@@ -447,9 +447,13 @@ fn parts_grow_until_their_speed_is_known() {
         board.could_not_learn(board.part(now, true, true).into());
     }
     assert_eq!(board.part(now, true, true), 2 * 1024 * 1024);
-    // A slow network makes them short again.
+    // A slow network makes them short again, but not for ever.
     board.learn(1024 * 1024, Duration::from_secs(1));
     assert_eq!(board.part(now, true, true), 262_144);
+    board.could_not_learn(262_144);
+    assert_eq!(board.part(now, true, true), 524_288);
+    board.learn(524_288, Duration::from_millis(20));
+    assert!(board.part(now, true, true) > 2_000_000);
 }
 
 #[test]

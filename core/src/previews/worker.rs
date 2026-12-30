@@ -33,10 +33,15 @@ const OTHERS_FIRST: Duration = Duration::from_millis(500);
 const LOOK_AGAIN: Duration = Duration::from_millis(2);
 const QUIET: Duration = Duration::from_millis(5);
 
-/// When to ask again for a thumbnail that isn't ready yet, and how often. One that takes longer
-/// than a few seconds is probably never ready.
+/// When to ask again for a thumbnail that isn't ready yet: soon at first, then less often.
 const NOT_YET: Duration = Duration::from_millis(200);
-const PATIENCE: u8 = 10;
+const NOT_YET_LATER: Duration = Duration::from_secs(1);
+
+/// How long to do that. The device makes one after the other, so this one can be quick and still
+/// wait for a slow one. For most photos there is another way. For others this is longer than a
+/// phone keeps trying to make one before it goes on with the next.
+const PATIENCE_PHOTO: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_secs(90);
 
 /// Photos that usually have a small picture near their start.
 const WITH_PICTURE: [&str; 17] = [
@@ -167,7 +172,7 @@ pub(super) fn ask(shared: &Arc<Shared>, slot: &Arc<Slot>, key: Key, stage: Stage
         key,
         stage,
         due: slot.asked + settle,
-        waited: 0,
+        waits_since: None,
     };
     let mut all = shared.state();
     if all.is_stopped {
@@ -451,10 +456,19 @@ impl Step<'_> {
         };
         let bytes = match answer? {
             Small::Picture(bytes) if is_picture(&bytes) => Some(bytes),
-            Small::NotYet if job.waited < PATIENCE => {
-                job.waited += 1;
-                job.due = Instant::now() + NOT_YET;
-                return Ok(Some(Stage::Thumbnail));
+            Small::NotYet => {
+                let now = Instant::now();
+                let waited = now - *job.waits_since.get_or_insert(now);
+                let patience = if is_start_useful(slot) {
+                    PATIENCE_PHOTO
+                } else {
+                    PATIENCE
+                };
+                if waited < patience {
+                    job.due = now + (waited / 5).clamp(NOT_YET, NOT_YET_LATER);
+                    return Ok(Some(Stage::Thumbnail));
+                }
+                None
             }
             _ => None,
         };

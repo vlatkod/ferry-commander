@@ -85,6 +85,7 @@ class SmallPicturesTest {
         }
         // First unknown to the gallery, then known.
         for (round in 1..2) {
+            assertEquals("the gallery knows it", round == 2, pictures.known(file) != null)
             val bytes = pictures.make(file.path, 512)
             val small = decode(bytes)
             assertEquals("$round", 256 to 512, small.width to small.height)
@@ -103,8 +104,10 @@ class SmallPicturesTest {
         assertColor(Color.RED, decode(pictures.make(file.path, 512)))
         jpeg("a.jpg", 901, 900, Color.BLUE)
         file.setLastModified(file.lastModified() + 5_000)
+        assertNull(pictures.known(file))
         assertColor(Color.BLUE, decode(pictures.make(file.path, 512)))
         scan(file)
+        assertNotNull(pictures.known(file))
         assertColor(Color.BLUE, decode(pictures.make(file.path, 512)))
     }
 
@@ -121,6 +124,7 @@ class SmallPicturesTest {
         val file = File(folder, "a.mp4")
         video(file)
         for (round in 1..2) {
+            assertEquals("the gallery knows it", round == 2, pictures.known(file) != null)
             val small = decode(pictures.make(file.path, 128))
             assertEquals("$round", 128 to 96, small.width to small.height)
             scan(file)
