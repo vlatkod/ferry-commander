@@ -16,7 +16,7 @@ transferir,usb,mtp,teléfono,móvil,fotos,vídeo,importar,copiar,archivos,cable,
 
 ## Description
 
-Freight Commander pasa archivos entre tu teléfono Android y tu Mac con un cable USB o por Wi-Fi. Conecta el teléfono, desbloquéalo y elige Transferencia de archivos: sus carpetas se abren en una ventana que funciona como el resto de tu Mac.
+Freight Commander pasa archivos entre tu teléfono Android y tu Mac con un cable USB o por Wi-Fi. Con cable, conecta el teléfono, desbloquéalo y elige Transferencia de archivos: sus carpetas se abren en una ventana que funciona como el resto de tu Mac.
 
 EXPLORA Y COPIA
 • Mira las carpetas del teléfono en lista o en iconos, y abre una vista previa antes de copiar un archivo
@@ -28,7 +28,7 @@ EXPLORA Y COPIA
 SIN CABLE
 • Añade el teléfono una sola vez escaneando un código con la app gratuita Freight Commander para Android
 • El teléfono y el Mac se comunican directamente en tu propia red, con cifrado y sin ningún servidor
-• Tú eliges qué archivos comparte el teléfono y puedes eliminarlo cuando quieras
+• Comparte todos los archivos o solo fotos y vídeos, y quita el teléfono de tu Mac cuando quieras
 
 IMPORTA FOTOS Y VÍDEOS
 • Encuentra las fotos y los vídeos de la carpeta de la cámara que aún no has importado

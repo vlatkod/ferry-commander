@@ -18,7 +18,7 @@ WITH AN ANDROID PHONE
 WITHOUT A CABLE
 1. Install Freight Commander for Android on the phone. The website says where to get it.
 2. On the Mac, choose File > Add over Wi-Fi and allow the local network. The app shows a code.
-3. On the phone, tap Scan a Mac, scan the code, and choose Allow on the Mac.
+3. On the phone, allow access to files, open Macs, tap Scan a Mac, scan the code and tap Give access. Then choose Allow on the Mac.
 
 WITHOUT AN ANDROID PHONE
 1. The welcome window opens at the first start. Choose a folder there, or skip it.
@@ -29,7 +29,7 @@ WITHOUT AN ANDROID PHONE
 WHY THE APP ASKS FOR EACH PERMISSION
 - com.apple.security.device.usb: to talk to the phone over USB. This is what the app is for.
 - com.apple.security.files.user-selected.read-write: to read and save files in folders the user chooses in the standard macOS dialog. The app remembers these folders, and each can be removed in Settings.
-- com.apple.security.network.server and .client: only for the phones that the user has added, in the local network. The server part waits for them, because the phone starts the connection. The app never connects to a server on the internet.
+- com.apple.security.network.server and .client: only for the phones that the user has added, in the local network. The server part waits for them, because the phone starts the connection. The client part is needed to stop that: the app connects to itself once, so that it stops waiting. The app never connects to a server on the internet.
 - Local network: to be found by the user's phone.
 - Notifications (optional): to say that a copy has finished or needs attention.
 - Login item (optional, off until the user turns it on): Freight Commander then starts at login and waits in the menu bar, so that it can open when a phone is connected.

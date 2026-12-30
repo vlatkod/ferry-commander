@@ -53,6 +53,13 @@
   <h2>The command <code>freight</code> starts something else</h2>
   <p>An npm package also installs a command with this name, and the terminal starts whichever it finds first. <code>which -a freight</code> lists them all. Start this one with its full path, or remove the other one.</p>
 
+  <h2 id="delete">Delete what Freight Commander remembers</h2>
+  <p>Deleting the app doesn’t delete everything it has saved on your Mac. Quit Freight Commander first. Without this data, imports offer all photos again, and phones have to be added again.</p>
+  <ul>
+    <li>In the Finder, choose <strong>Go to Folder…</strong> in the Go menu, and enter <code>~/Library</code>. In the folders <strong>Application Support</strong> and <strong>Caches</strong>, delete everything whose name begins with <code>cc.alwayscompile.ferrycommander</code>. With the version from the App Store, delete <strong>Freight Commander</strong> in the folder <strong>Containers</strong>.</li>
+    <li>In the app Keychain Access, search for <strong>Freight Commander</strong> and delete the entry.</li>
+  </ul>
+
   <h2>Something else</h2>
   <p>Report it on GitHub. Include your phone model, Android version, macOS version and what happened. Reports are public, so leave out private file names.</p>
   <a class="button" href="https://github.com/vlatkod/freight-commander/issues" data-repo="/issues">Report a problem</a>

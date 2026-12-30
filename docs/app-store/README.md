@@ -32,7 +32,7 @@ Drafts for App Store Connect. Nothing here has been submitted.
 | Privacy Policy URL | `https://vlatkod.github.io/freight-commander/privacy.html` |
 | Support URL | `https://vlatkod.github.io/freight-commander/support.html` |
 | Marketing URL | `https://vlatkod.github.io/freight-commander/` |
-| App Privacy | Data Not Collected. The app sends nothing, and diagnostics are only saved to a file |
+| App Privacy | Data Not Collected. Files go only to the user's own devices, and diagnostics are only saved to a file |
 | Encryption | Up to 1.0: none of its own. From 1.1: connections over Wi-Fi use TLS 1.3 from a library in the app. App Store Connect asks about it for each build, and the owner answers there |
 | Sign-in | Not required |
 | Copyright | `2026 Vlatko Dimov and contributors`. Apple adds the © |

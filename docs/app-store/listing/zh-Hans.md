@@ -16,7 +16,7 @@ Freight Commander
 
 ## Description
 
-Freight Commander 通过 USB 线缆或 Wi-Fi 在 Android 手机和 Mac 之间传输文件。连接手机，解锁并选择“文件传输”，手机上的文件夹就会在窗口中打开，操作方式与 Mac 上的其他 App 一样。
+Freight Commander 通过 USB 线缆或 Wi-Fi 在 Android 手机和 Mac 之间传输文件。使用线缆时，连接手机，解锁并选择“文件传输”，手机上的文件夹就会在窗口中打开，操作方式与 Mac 上的其他 App 一样。
 
 浏览和拷贝
 • 以列表或图标查看手机上的文件夹，拷贝前可预览文件
@@ -28,7 +28,7 @@ Freight Commander 通过 USB 线缆或 Wi-Fi 在 Android 手机和 Mac 之间传
 无需线缆
 • 用 Android 版免费 App“Freight Commander”扫描一次代码，即可添加手机
 • 手机和 Mac 在你自己的网络中直接通信，全程加密，不经过服务器
-• 由你选择手机共享哪些文件，并可随时移除手机
+• 可共享所有文件，或仅共享照片和视频，并可随时从 Mac 上移除手机
 
 导入照片和视频
 • 找出相机文件夹中尚未导入的照片和视频

@@ -16,7 +16,7 @@ transfer,usb,mtp,phone,photos,video,import,copy,files,manager,cable,folder,brows
 
 ## Description
 
-Freight Commander moves files between your Android phone and your Mac, over a USB cable or Wi-Fi. Connect the phone, unlock it, choose File transfer, and its folders open in a window that works like the rest of your Mac.
+Freight Commander moves files between your Android phone and your Mac, over a USB cable or Wi-Fi. With a cable, connect the phone, unlock it and choose File transfer. Its folders then open in a window that works like the rest of your Mac.
 
 BROWSE AND COPY
 • See the phone's folders as a list or as icons, and preview a file before you copy it
@@ -28,7 +28,7 @@ BROWSE AND COPY
 WITHOUT A CABLE
 • Add your phone once by scanning a code with the free Freight Commander app for Android
 • The phone and the Mac talk directly to each other in your own network, encrypted and without a server
-• You choose which files the phone shares, and can remove it at any time
+• Share all files or only photos and videos, and remove the phone from your Mac at any time
 
 IMPORT PHOTOS AND VIDEOS
 • Find the photos and videos in the camera folder that you haven't imported yet

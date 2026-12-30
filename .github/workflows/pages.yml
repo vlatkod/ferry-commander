@@ -13,8 +13,9 @@
 # workflow then only publishes when the ref is main.
 #
 # What the site says about a version must not be public before that version is. So a
-# push to main publishes only if main has the version of the latest release. The release
-# itself publishes the rest.
+# push to main publishes only if main has the version of the latest release. A run by hand,
+# such as after a release, always publishes. If main is ahead then, for example because an
+# older version got a correction, it takes the site from the tag of the latest release.
 name: Pages
 
 on:
@@ -100,13 +101,36 @@ jobs:
 
           version=""
           if [ -n "$tag" ]; then
-            if [[ "$tag" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            if [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
               version="${BASH_REMATCH[1]}"
             else
-              echo "::warning::The latest release tag is not a version number, so the site shows no version"
+              # Nobody could tell then whether main is ahead.
+              echo "::error::The tag of the latest release is not a version number."
+              exit 1
             fi
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Never publish more than the latest release has
+        id: release
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          publish=true
+          main=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ -n "$VERSION" ] && [ "$main" != "$VERSION" ]; then
+            if [ "$EVENT" = push ]; then
+              echo "::notice::main has version $main, and $VERSION is the latest release. The release publishes the site."
+              publish=false
+            else
+              echo "::notice::main has version $main, so this publishes the site of version $VERSION."
+              git fetch --quiet --depth 1 origin "refs/tags/v$VERSION"
+              rm -rf site
+              git checkout --quiet FETCH_HEAD -- site
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
       - name: Copy the site and add the version
         run: |
@@ -117,20 +141,6 @@ jobs:
           # exactly as they did. $VERSION holds only digits and dots, checked above.
           if [ -n "$VERSION" ]; then
             find _site -name '*.html' -exec sed -i "s|<!-- ferry-version -->|<span> Version $VERSION.</span>|" {} +
-          fi
-
-      - name: Wait for the release, if main is ahead of it
-        id: release
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          main=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          if [ "$EVENT" = push ] && [ -n "$VERSION" ] && [ "$main" != "$VERSION" ]; then
-            echo "::notice::main has version $main, and $VERSION is the latest release. The release publishes the site."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
