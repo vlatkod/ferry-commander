@@ -101,7 +101,9 @@ between `start` and `stop`, which the person on the phone decides.
   being copied, the next copy gets another name, and what was left stays in the first one.
 
 - `Android/data` and `Android/obb` belong to other apps. Android closes them, but on some
-  versions they look empty. So the core never opens them and says that they are closed.
+  versions they look empty. So the core never opens them and says that they are closed. It also
+  doesn't rename, move or delete them or `Android` itself, and gives their names to nothing else:
+  under another name, what is in them would be open.
 
 `scripts/test-android-core.sh` runs the tests for this in an emulator, also in the shared
 storage.

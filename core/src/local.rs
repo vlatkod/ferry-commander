@@ -387,6 +387,28 @@ impl Shared {
         Ok((self.open_folder(storage, parent)?, name))
     }
 
+    /// Refuses changes to the folders that [`belongs_to_other_apps`] is about, and to what they
+    /// are in. Under another name, their contents would be open to everybody.
+    fn check_movable(&self, storage: StorageId, object: ObjectId) -> Result<(), Error> {
+        let path = self.known().path(storage, object).ok_or(Error::Changed)?;
+        check_place(&path)
+    }
+
+    /// Refuses to give their names to something else, which would close that.
+    fn check_target(
+        &self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+        name: &str,
+    ) -> Result<(), Error> {
+        let mut path = match folder {
+            Some(folder) => self.known().path(storage, folder).ok_or(Error::Changed)?,
+            None => Vec::new(),
+        };
+        path.push(name.to_owned());
+        check_place(&path)
+    }
+
     fn open_file(&self, storage: StorageId, file: ObjectId) -> Result<(File, Stat), Error> {
         let (folder, name) = self.open_parent(storage, file)?;
         // Without NONBLOCK, opening a pipe could wait for ever.
@@ -404,11 +426,25 @@ impl Shared {
 /// Whether a folder holds the private files of apps. Android closes these folders to every other
 /// app, but how that looks depends on its version. It can look as if they were empty.
 fn belongs_to_other_apps(path: &[String]) -> bool {
-    let is = |place: usize, wanted: &str| {
-        let name = path.get(place);
-        name.is_some_and(|name| name.eq_ignore_ascii_case(wanted))
-    };
-    is(0, "Android") && (is(1, "data") || is(1, "obb"))
+    path.len() >= 2 && leads_to_other_apps(&path[..2])
+}
+
+/// Whether it is `Android`, `Android/data` or `Android/obb`.
+fn leads_to_other_apps(path: &[String]) -> bool {
+    let is = |name: &String, wanted: &str| name.eq_ignore_ascii_case(wanted);
+    match path {
+        [top] => is(top, "Android"),
+        [top, name] => is(top, "Android") && (is(name, "data") || is(name, "obb")),
+        _ => false,
+    }
+}
+
+fn check_place(path: &[String]) -> Result<(), Error> {
+    if leads_to_other_apps(path) {
+        Err(Error::AccessDenied)
+    } else {
+        Ok(())
+    }
 }
 
 /// Makes a change that affects one item, and says whether it was made.
@@ -1017,11 +1053,12 @@ impl Modify for Local {
         Box::pin(async move {
             change(|| {
                 check(name)?;
+                self.0.check_movable(storage, object)?;
+                let folder = self.0.known().get(object).and_then(|item| item.parent);
+                self.0.check_target(storage, folder, name)?;
                 let (parent, old) = self.0.open_parent(storage, object)?;
                 rename((&parent, &old), (&parent, name)).map_err(from_errno)?;
-                let mut known = self.0.known();
-                let folder = known.get(object).and_then(|item| item.parent);
-                known.set(object, folder, name);
+                self.0.known().set(object, folder, name);
                 Ok(())
             })
         })
@@ -1035,7 +1072,9 @@ impl Modify for Local {
     ) -> BoxFuture<'_, Result<Answer, Error>> {
         Box::pin(async move {
             change(|| {
+                self.0.check_movable(storage, object)?;
                 let (parent, name) = self.0.open_parent(storage, object)?;
+                self.0.check_target(storage, folder, &name)?;
                 let target = self.0.open_folder(storage, folder)?;
                 rename((&parent, &name), (&target, &name)).map_err(from_errno)?;
                 self.0.known().set(object, folder, &name);
@@ -1047,6 +1086,7 @@ impl Modify for Local {
     fn delete(&self, storage: StorageId, object: ObjectId) -> BoxFuture<'_, Result<Answer, Error>> {
         Box::pin(async move {
             change(|| {
+                self.0.check_movable(storage, object)?;
                 let (parent, name) = self.0.open_parent(storage, object)?;
                 let above = rustix::fs::fstat(&parent).map_err(from_errno)?;
                 let checked = check_tree(&parent, OsStr::new(&name), 0, drive(&above));
@@ -1104,6 +1144,7 @@ impl Modify for Local {
     ) -> BoxFuture<'_, Result<Result<bool, Error>, Error>> {
         Box::pin(async move {
             change(|| {
+                self.0.check_movable(storage, folder)?;
                 let (parent, name) = self.0.open_parent(storage, folder)?;
                 match rustix::fs::unlinkat(&parent, &*name, AtFlags::REMOVEDIR) {
                     // Linux has the one, and other systems may have the other.
