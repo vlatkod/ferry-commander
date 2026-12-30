@@ -46,11 +46,21 @@ final class BrowserModel {
         didSet {
             guard let window, window !== oldValue else { return }
             // SwiftUI can keep the views of a closed window.
-            closing = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
-                .sink { [weak self] _ in MainActor.assumeIsolated { self?.inspectorClosed() } }
+            let center = NotificationCenter.default
+            closing = [
+                center.publisher(for: NSWindow.willCloseNotification, object: window).sink { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.inspectorClosed()
+                        self?.storage?.close()
+                    }
+                },
+                center.publisher(for: NSWindow.didBecomeKeyNotification, object: window).sink { [weak self] _ in
+                    MainActor.assumeIsolated { self?.storage?.open() }
+                },
+            ]
         }
     }
-    @ObservationIgnored private var closing: AnyCancellable?
+    @ObservationIgnored private var closing: [AnyCancellable] = []
     @ObservationIgnored private var hidesFirstWindow = false
     /// Off in tests, which must not open windows.
     @ObservationIgnored var offersWelcome = false
@@ -327,7 +337,10 @@ final class BrowserModel {
 
     func leaveStorage() {
         guard let storage else { return }
+        // Nobody sees any more what the question is about.
+        if case .delete(let delete) = changes.dialog, delete.seen is SeenFiles { changes.cancel() }
         storage.close()
+        if storage.isOutdated { storages.removeAll { $0 === storage } }
         self.storage = nil
         isSearching = false
         panes.values.forEach { $0.isCovered = false }
@@ -555,7 +568,11 @@ final class BrowserModel {
     }
 
     func askToDelete(in model: StorageModel) {
-        changes.askToDelete(SeenFiles(model), from: (model.name, DeviceWording.name(model.storage)))
+        askToDelete(model.usable, in: model)
+    }
+
+    func askToDelete(_ items: [FileItem], in model: StorageModel) {
+        changes.askToDelete(SeenFiles(model, items), from: (model.name, DeviceWording.name(model.storage)))
     }
 
     private func ifInFront(_ act: () -> Void) {
@@ -617,6 +634,15 @@ final class BrowserModel {
     /// For the command in the menu and its shortcut, which also work while the window is
     /// behind something.
     func showImportIfInFront() { ifWindowInFront(showImport) }
+
+    /// For commands that change what the window shows. Not behind a question about that.
+    func unlessAsked(_ act: () -> Void) {
+        guard changes.dialog == nil, window?.attachedSheet == nil else {
+            NSSound.beep()
+            return
+        }
+        act()
+    }
 
     /// For commands in the menus: without the window, nobody sees which files they are about.
     func ifWindowInFront(_ act: () -> Void) {
@@ -687,7 +713,7 @@ final class BrowserModel {
             return SpokenProblems.Pane(
                 side: side, place: pane.contents?.place, attempts: pane.attempts, state: pane.spokenState, isActive: side == active
             )
-        }, others: [TransferWording.banner(transfers)?.text, devices.hasProblem ? DeviceWording.cannotList : nil].compactMap(\.self))
+        }, others: [storage?.spokenProblem, TransferWording.banner(transfers)?.text, devices.hasProblem ? DeviceWording.cannotList : nil].compactMap(\.self))
     }
 
     func speakProblems() { problems.news(problemsNow).forEach(announce) }
@@ -713,6 +739,12 @@ final class BrowserModel {
             // Something has come or gone, but only these transfers can say where.
             let done = transfers.items.filter { $0.operation == item.operation }.map(\.transfer)
             storages.removeAll { model in model !== storage && done.contains { $0.device == model.device } }
+            if let storage {
+                let isChanged = done.contains { $0.device == storage.device && ($0.isToDevice || $0.moves) }
+                if isChanged { storage.filesChanged() }
+                // Not after each of many.
+                if transfers.unfinished(on: storage.device).isEmpty { storage.readIfOutdated() }
+            }
             for side in sides where done.contains(where: { Self.changes($0, pane(side)) }) { pane(side).refresh() }
         }
     }
@@ -756,14 +788,17 @@ final class BrowserModel {
 
     func copySelection(moves: Bool) {
         if let storage {
-            guard !moves, let top = PhoneFolder(top: storage.storage.id, of: storage.device) else { return }
-            let items = storage.usable
-            Task { await copies.copyToMac(items, from: top, moves: false) }
+            if !moves { copyToMac(storage.usable, from: storage) }
             return
         }
         guard let folder = pane.placeForCopies?.phone, !moves || pane.whyReadOnly == nil else { return }
         let items = pane.itemsToCopy
         Task { await copies.copyToMac(items, from: folder, moves: moves) }
+    }
+
+    func copyToMac(_ items: [FileItem], from model: StorageModel) {
+        guard let top = PhoneFolder(top: model.storage.id, of: model.device) else { return }
+        Task { await copies.copyToMac(items, from: top, moves: false) }
     }
 
     func copyFromMac() {

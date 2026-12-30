@@ -162,7 +162,7 @@ struct BrowserCommands: Commands {
             ViewCommands(browser: browser, preferences: browser.preferences, pane: pane)
         }
         CommandMenu(Text("Go", bundle: #bundle, comment: "Title of a menu with the commands Back, Forward and Enclosing Folder.")) {
-            Button(action: browser.goBack) { BrowserText.back }
+            Button { browser.unlessAsked(browser.goBack) } label: { BrowserText.back }
                 .keyboardShortcut("[")
                 .disabled(!browser.canGoBack)
             Button(action: pane.goForward) { BrowserText.forward }
@@ -194,7 +194,9 @@ private struct ViewCommands: View {
             EmptyView()
         }
         .pickerStyle(.inline)
-        Toggle(isOn: $browser.isShowingStorage) { Text(verbatim: StorageText.title) }
+        Toggle(isOn: Binding(
+            get: { browser.isShowingStorage }, set: { shows in browser.unlessAsked { browser.isShowingStorage = shows } }
+        )) { Text(verbatim: StorageText.title) }
             .keyboardShortcut("3")
             .disabled(!browser.isShowingStorage && browser.defaultStorage == nil)
         // The icon view has no column titles to click.
@@ -231,7 +233,7 @@ private struct ViewCommands: View {
             Text("Show Hidden Files", bundle: #bundle, comment: "Command in the View menu, for files whose names start with a dot.")
         }
         .keyboardShortcut(".", modifiers: [.command, .shift])
-        Button(action: browser.refresh) {
+        Button { browser.unlessAsked(browser.refresh) } label: {
             Text("Refresh", bundle: #bundle, comment: "Command in the View menu that reads the folders in the window again.")
         }
         .keyboardShortcut("r")
@@ -247,8 +249,10 @@ extension BrowserModel {
             get: { [self] in storage == nil ? preferences.viewMode : nil },
             set: { [self] mode in
                 guard let mode else { return }
-                leaveStorage()
-                preferences.viewMode = mode
+                unlessAsked {
+                    leaveStorage()
+                    preferences.viewMode = mode
+                }
             }
         )
     }
