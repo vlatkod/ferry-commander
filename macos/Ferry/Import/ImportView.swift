@@ -9,6 +9,7 @@ struct ImportView: View {
     @Bindable var model: SmartImport
     let access: FolderAccess
     let close: @MainActor () -> Void
+    @State private var picked: DeviceId?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -20,13 +21,18 @@ struct ImportView: View {
             if let problem = model.problem {
                 warning(problem)
             }
-            buttons
+            // The question has its own.
+            if !isAsking { buttons }
         }
         .padding(20)
         .frame(width: 460)
         // Without this, the app can't be quit while the sheet is open.
         .background(SheetWatcher {})
         .interactiveDismissDisabled(model.isAdding)
+    }
+
+    private var isAsking: Bool {
+        if case .asking = model.stage { true } else { false }
     }
 
     private var header: some View {
@@ -66,7 +72,16 @@ struct ImportView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if model.isUnsure, found.files > 0 {
+                    Text("Photos you imported by cable can be in this list too.", bundle: #bundle, comment: "In the import dialog, after “Not Sure” whether the phone is the same as one with a cable.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(ImportWording.notes(found), id: \.self, content: warning)
+            }
+        case .asking(let phones):
+            SamePhoneQuestion(name: model.name, phones: phones, picked: $picked, isSaving: model.isAnswering) { answer in
+                Task { await model.answer(answer) }
             }
         case .unusable(let status):
             warning(ImportWording.unusable(status, name: model.name))

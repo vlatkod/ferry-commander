@@ -334,12 +334,24 @@ final class TransferList {
     // MARK: Importing
 
     func findNewPhotos(on device: DeviceId) async throws -> any FoundPhotos {
-        // The app may have just been opened.
+        try await opened().findNewPhotos(on: device)
+    }
+
+    /// The app may have just been opened.
+    private func opened() async throws -> any TransferQueue {
         while stage == .opening { await change() }
         try Task.checkCancellation()
         guard let queue else { throw QueueAddError.Stopped }
-        return try await queue.findNewPhotos(on: device)
+        return queue
     }
+
+    func setSamePhone(paired: DeviceId, answer: SamePhone) async throws {
+        try await opened().setSamePhone(paired: paired, answer: answer)
+    }
+
+    func samePhones() async throws -> [SamePhoneAnswer] { try await opened().samePhones() }
+
+    func knownPhones(name: String) async throws -> [KnownPhone] { try await opened().knownPhones(name: name) }
 
     func space(for photos: any FoundPhotos, in folder: String, byDay: Bool) async throws -> ImportSpace {
         guard let queue else { throw QueueAddError.Stopped }

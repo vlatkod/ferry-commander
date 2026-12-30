@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Bindable var language: AppLanguage
     let openOnConnect: OpenOnConnect
     let wifi: WifiPhoneList
+    let samePhones: SamePhones
     let addPhone: () -> Void
 
     var body: some View {
@@ -54,7 +55,7 @@ struct SettingsView: View {
                 Text("General", bundle: #bundle, comment: "Heading in Settings, and in the inspector above the kind, size and date of a file.")
             }
             FolderAccessSection(access: access)
-            WifiPhoneSection(list: wifi, add: addPhone)
+            WifiPhoneSection(list: wifi, samePhones: samePhones, add: addPhone)
             Section {
             } footer: {
                 Text("Freight Commander is free — no account, no ads, no subscription.", bundle: #bundle, comment: "At the end of Settings. “Freight Commander” is the app’s name.")

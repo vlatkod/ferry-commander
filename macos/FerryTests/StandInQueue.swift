@@ -53,6 +53,25 @@ final class StandInQueue: TransferQueue {
 
     private nonisolated func note(_ call: Call) { MainActor.assumeIsolated { calls.append(call) } }
 
+    // MARK: The same phone
+
+    var answers: [SamePhoneAnswer] = []
+    var knownPhones: [KnownPhone] = []
+    var answerError: ImportFindError?
+    private(set) var said: [(paired: DeviceId, answer: SamePhone)] = []
+
+    nonisolated func setSamePhone(paired: DeviceId, answer: SamePhone) async throws { try await note(paired, answer) }
+    nonisolated func samePhones() async throws -> [SamePhoneAnswer] { await answers }
+    nonisolated func knownPhones(name _: String) async throws -> [KnownPhone] { await knownPhones }
+
+    private func note(_ paired: DeviceId, _ answer: SamePhone) throws {
+        if let answerError { throw answerError }
+        said.append((paired, answer))
+        answers.removeAll { $0.paired == paired }
+        if case .open = answer { return }
+        answers.append(SamePhoneAnswer(paired: paired, answer: answer))
+    }
+
     // MARK: Importing
 
     /// What the next search finds, or why it fails.
@@ -133,12 +152,14 @@ final class StandInQueue: TransferQueue {
 
 final class StandInPhotos: FoundPhotos {
     private let value: ImportSummary
+    private let phones: [KnownPhone]
 
     init(
         files: UInt64 = 3, photos: UInt64 = 2, videos: UInt64 = 1, bytes: UInt64 = 1000,
         incompleteFolders: UInt64 = 0, waiting: UInt64 = 0, imported: UInt64 = 0, otherFiles: UInt64 = 0,
-        isHistoryDamaged: Bool = false
+        isHistoryDamaged: Bool = false, couldBe: [KnownPhone] = []
     ) {
+        phones = couldBe
         value = ImportSummary(
             files: files, photos: photos, videos: videos, bytes: bytes,
             incompleteFolders: incompleteFolders, waiting: waiting, imported: imported, otherFiles: otherFiles,
@@ -147,6 +168,7 @@ final class StandInPhotos: FoundPhotos {
     }
 
     func summary() -> ImportSummary { value }
+    func couldBe() -> [KnownPhone] { phones }
 }
 
 /// A transfer from the phone to a folder on the Mac, unless something else is asked for.
