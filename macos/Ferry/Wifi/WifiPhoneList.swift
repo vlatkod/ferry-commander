@@ -49,6 +49,7 @@ final class WifiPhoneList {
         self.core = core
         self.announce = announce
         adding = PhoneAdding(core: core, announce: announce, sleep: sleep)
+        adding.isDenied = { [weak self] in self?.isDenied ?? false }
     }
 
     deinit {
@@ -78,8 +79,9 @@ final class WifiPhoneList {
         switch event {
         case .phones(let phones): self.phones = phones
         case .denied(let isDenied):
-            if isDenied, !self.isDenied, adding.stage != .closed { announce(WifiText.isDenied) }
+            let isNew = isDenied && !self.isDenied
             self.isDenied = isDenied
+            if isNew { adding.sayDenied() }
         case .problem(let problem): self.problem = problem
         case .news(let attempt, let news): adding.receive(news, of: attempt)
         }
@@ -123,6 +125,8 @@ final class PhoneAdding {
     private(set) var hasCode = true
     /// Told when the person has to look at the window.
     @ObservationIgnored var needsLook: @MainActor () -> Void = {}
+    /// macOS doesn't let the app use the local network. The window says so instead of the tips.
+    @ObservationIgnored var isDenied: @MainActor () -> Bool = { false }
 
     @ObservationIgnored private let core: any WifiCore
     @ObservationIgnored private let announce: @MainActor (String) -> Void
@@ -205,6 +209,7 @@ final class PhoneAdding {
             guard (try? await sleep(max(.zero, time - Self.patience))) != nil, !Task.isCancelled else { return }
             self?.expire()
         }
+        sayDenied()
         let news = early
         early = []
         for one in news { receive(one.news, of: one.attempt) }
@@ -212,7 +217,12 @@ final class PhoneAdding {
 
     private func showTips() {
         showsTips = true
-        announce(WifiText.firstTip)
+        if !isDenied() { announce(WifiText.firstTip) }
+    }
+
+    /// Only while the window shows it.
+    func sayDenied() {
+        if case .waiting = stage, isDenied() { announce(WifiText.isDenied) }
     }
 
     private func expire() {
@@ -225,7 +235,8 @@ final class PhoneAdding {
         guard stage != .closed else { return }
         next(.failed(problem))
         core.close()
-        announce(WifiText.message(problem).title)
+        let message = WifiText.message(problem)
+        announce([message.title, message.text].compactMap(\.self).joined(separator: " "))
     }
 
     func receive(_ news: PairingNews, of attempt: UInt64) {

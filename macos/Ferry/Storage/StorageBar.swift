@@ -98,12 +98,12 @@ struct PartFill: View {
 
     private var color: Color {
         switch kind {
-        case .files(.photo): .part(0x257DE0, dark: 0x338CED)
-        case .files(.video): .part(0xF47230, dark: 0xE76624)
-        case .files(.music): .part(0x00B894, dark: 0x00A888)
-        case .files(.document): .part(0xF2A600, dark: 0xD28E05)
-        case .files(.archive): .part(0xEE7FAC, dark: 0xE24D8B)
-        case .files(.other): .part(0x008A17, dark: 0x0AAC23)
+        case .files(.photo): .part(0x257DE0, dark: 0x338CED, strong: 0x2376D3)
+        case .files(.video): .part(0xF47230, dark: 0xE76624, strong: 0xBE5925)
+        case .files(.music): .part(0x00B894, dark: 0x00A888, strong: 0x00866C)
+        case .files(.document): .part(0xF2A600, dark: 0xD28E05, strong: 0x9D6C00)
+        case .files(.archive): .part(0xEE7FAC, dark: 0xE24D8B, strong: 0xAB5B7C)
+        case .files(.other): .part(0x008A17, dark: 0x0AAC23, strong: 0x008A17)
         case .rest, .notRead: .rest
         case .free: .free
         }
@@ -111,13 +111,21 @@ struct PartFill: View {
 }
 
 extension Color {
-    fileprivate static let rest = part(0x8E8E95, dark: 0x85858C)
-    fileprivate static let free = part(0xE3E3E8, dark: 0x3A3A3F)
+    fileprivate static let rest = part(0x8E8E95, dark: 0x85858C, strong: 0x5C5C62, strongDark: 0xA5A5AB)
+    fileprivate static let free = part(0xE3E3E8, dark: 0x3A3A3F, strong: 0x949497, strongDark: 0x69696D)
 
     /// They belong to the bar, not to the user's accent colour.
-    fileprivate static func part(_ light: UInt32, dark: UInt32) -> Color {
+    ///
+    /// The strong ones are for “Increase contrast” in the settings of macOS.
+    fileprivate static func part(_ light: UInt32, dark: UInt32, strong: UInt32, strongDark: UInt32? = nil) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            let value = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            let all: [NSAppearance.Name] = [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]
+            let value = switch appearance.bestMatch(from: all) {
+            case .darkAqua: dark
+            case .accessibilityHighContrastAqua: strong
+            case .accessibilityHighContrastDarkAqua: strongDark ?? dark
+            default: light
+            }
             func share(_ shift: UInt32) -> CGFloat { CGFloat(value >> shift & 0xFF) / 255 }
             return NSColor(srgbRed: share(16), green: share(8), blue: share(0), alpha: 1)
         })

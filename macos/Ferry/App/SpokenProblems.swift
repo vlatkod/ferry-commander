@@ -28,6 +28,8 @@ final class SpokenProblems {
         var panes: [Pane] = []
         /// About the whole app.
         var others: [String] = []
+        /// Not problems yet. Each is said only once while the app runs.
+        var hints: [String] = []
     }
 
     private struct Said: Equatable {
@@ -38,11 +40,13 @@ final class SpokenProblems {
 
     private var said: [PaneSide: Said] = [:]
     private var others: [String] = []
+    private var hints: Set<String> = []
 
     /// What there is to say now.
     func news(_ now: Now) -> [String] {
         var texts = now.others.filter { !others.contains($0) }
         others = now.others
+        texts += now.hints.filter { hints.insert($0).inserted }
         for pane in now.panes {
             switch pane.state {
             case .undecided: break
