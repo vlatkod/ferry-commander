@@ -1398,22 +1398,25 @@ fn a_mac_that_does_not_react_makes_nobody_wait_twice() {
 
 #[test]
 fn a_part_ends_when_the_access_is_gone() {
-    let phone = Phone::new();
-    phone.write("secret.pdf", vec![1; MAX_PART as usize]);
-    let mut mac = phone.connects();
-    let (secret, _) = mac.find(TOP, "secret.pdf");
-    stops_reading(&mac, secret);
-    phone.allow(Access::Photos);
-    let request = read(secret, 0, MAX_PART as usize);
-    for _ in 0..8 {
-        let answers = mac.hear_all(&request);
-        if answers.last() == Some(&failed(Problem::NotShared)) {
-            // It was stopped in the middle of a part.
-            assert!(answers.len() > 1);
+    // Sometimes the access ends exactly between two parts, which shows nothing.
+    for _ in 0..10 {
+        let phone = Phone::new();
+        phone.write("secret.pdf", vec![1; MAX_PART as usize]);
+        let mut mac = phone.connects();
+        let (secret, _) = mac.find(TOP, "secret.pdf");
+        stops_reading(&mac, secret);
+        phone.allow(Access::Photos);
+        let request = read(secret, 0, MAX_PART as usize);
+        let stopped = (0..8)
+            .map(|_| mac.hear_all(&request))
+            .find(|answers| answers.last() == Some(&failed(Problem::NotShared)))
+            .expect("everything has arrived");
+        // It was stopped in the middle of a part.
+        if stopped.len() > 1 {
             return;
         }
     }
-    panic!("everything has arrived");
+    panic!("a part never ended early");
 }
 
 #[test]
