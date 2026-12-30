@@ -6,10 +6,18 @@
 # Builds and packs every download as a release does, without keys. Nothing is uploaded.
 # The results are in build/release/. The cask and formula there show the checksums of
 # these files, so they can't be used to install anything.
+#
+#   scripts/release/dry-run.sh            everything for the Mac
+#   scripts/release/dry-run.sh android    the Android app
 
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+if [[ ${1:-} == android ]]; then
+  scripts/release/build-android.sh
+  UNSIGNED="$PWD/build/release/android/unsigned" scripts/release/sign-android.sh
+  exit
+fi
 rm -rf build/release
 for what in homebrew cli app-store; do
   echo

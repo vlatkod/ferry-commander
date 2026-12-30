@@ -146,8 +146,16 @@ abstract class BuildRust : DefaultTask() {
             // The encryption contains C code.
             environment("CC_$variable", compiler)
             environment("AR_$variable", compilers.resolve("llvm-ar").path)
+            // The same names on every computer, so that others can build the same file. The real ones also
+            // say who has built it. These flags are added to those in .cargo/config.toml.
+            val cargo = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
+            val names = listOf(workspace.get().asFile.canonicalPath to "/freight", cargo to "/cargo")
+            // The C compiler gets its flags as one text, so a folder with a space in its name can't be in there.
+            environment("CFLAGS_$variable", names.filter { ' ' !in it.first }.joinToString(" ") { (from, to) -> "-ffile-prefix-map=$from=$to" })
+            val flags = names.joinToString { (from, to) -> "\"--remap-path-prefix=$from=$to\"" }
             commandLine(
-                "cargo", "rustc", "--locked", "--package", "ferry-android", "--lib", "--crate-type", "cdylib",
+                "cargo", "--config", "target.$name.rustflags=[$flags]",
+                "rustc", "--locked", "--package", "ferry-android", "--lib", "--crate-type", "cdylib",
                 "--profile", "android", "--target", name, "--target-dir", work.get().asFile.path,
             )
         }
