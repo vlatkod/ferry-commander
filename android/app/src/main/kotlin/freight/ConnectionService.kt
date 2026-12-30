@@ -152,7 +152,15 @@ class ConnectionService : Service() {
 
     private fun post(wanted: List<MacRow>) {
         val mac = wanted.toShow() ?: return
-        manager.notify(ID, notification(mac, wanted.count { it.state == ConnectionState.Connected }))
+        val notification = notification(mac, wanted.count { it.state == ConnectionState.Connected })
+        try {
+            // Like the first one. Android can show them in another order if they come in two ways, and
+            // then one with a name could replace the one for a locked phone.
+            startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } catch (_: IllegalStateException) {
+            // Android has ended the state of this service meanwhile, but not yet the service.
+            manager.notify(ID, notification)
+        }
     }
 
     private suspend fun follow() {
