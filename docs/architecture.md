@@ -69,8 +69,8 @@ storages. The connection to the Mac will use it too.
   the shared storage can be reached, even if a folder is replaced by a link at that moment.
 - A card that was taken out is noticed by the number of its file system. Another card usually has
   another path too.
-- A moved original is deleted only if nothing about it has changed since it was opened, to the
-  nanosecond, and never if it had been changed in the two seconds before. A folder is deleted
+- A moved original is deleted only if its size and its dates are the same as when it was opened,
+  as exactly as the storage keeps them, and never if it had been changed in the two seconds before. A folder is deleted
   only while it is empty, which the system checks in the same step.
 - Nothing is replaced on purpose, but Android's shared storage can't promise that in one step.
   So a copy reserves its final name with an empty file first, and if Android ends the app right
@@ -79,7 +79,8 @@ storages. The connection to the Mac will use it too.
 - Changing only upper and lower case takes two steps, because Android otherwise reports success
   and does nothing.
 - The shared storage can't note what an unfinished copy is. So copies start again there, and
-  the next copy of the same file removes what was left.
+  the next copy of the same file into the same folder removes what was left. If a whole folder was
+  being copied, the next copy gets another name, and what was left stays in the first one.
 
 `scripts/test-android-core.sh` runs the tests for this in an emulator, also in the shared
 storage.

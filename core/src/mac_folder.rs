@@ -288,9 +288,12 @@ impl MacFolder {
     /// process.
     #[must_use]
     pub(crate) fn remove_leftovers(&self, place: u64) -> InUse {
-        let (in_use, is_only_one) = InUse::new(place);
-        if !is_only_one {
-            return in_use;
+        // Locked until the end, so that no other copy begins meanwhile.
+        let mut all = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = all.entry(place).or_default();
+        *count += 1;
+        if *count > 1 {
+            return InUse(place);
         }
         let flags = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
         for number in 0..100 {
@@ -308,7 +311,7 @@ impl MacFolder {
                 let _ = rustix::fs::unlinkat(&self.0, &*name, AtFlags::empty());
             }
         }
-        in_use
+        InUse(place)
     }
 
     /// The names of what could be unfinished copies of this original.
@@ -648,16 +651,6 @@ impl Source {
 pub(crate) struct InUse(u64);
 
 static IN_USE: Mutex<BTreeMap<u64, usize>> = Mutex::new(BTreeMap::new());
-
-impl InUse {
-    /// Also returns whether no other copy of it is running.
-    fn new(place: u64) -> (Self, bool) {
-        let mut all = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = all.entry(place).or_default();
-        *count += 1;
-        (Self(place), *count == 1)
-    }
-}
 
 impl Drop for InUse {
     fn drop(&mut self) {

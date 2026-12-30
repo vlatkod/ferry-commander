@@ -46,7 +46,7 @@ pub struct Session {
     ///
     /// The device can delete, rename and renumber items at any time, so this is
     /// only a hint. [`locate`](Self::locate) checks it before it is used.
-    seen: Mutex<HashMap<Folder, Arc<Names>>>,
+    seen: Mutex<SeenFolders>,
     /// Held while something is changed, so that two changes can't both find
     /// the same name free.
     pub(crate) changing: futures_util::lock::Mutex<()>,
@@ -58,9 +58,6 @@ pub struct Session {
     /// The temporary names of files that are being sent to the device right now.
     pub(crate) sending: Mutex<HashSet<String>>,
 }
-
-/// So many names are remembered at most, unless a single folder has more.
-const MAX_SEEN: usize = 100_000;
 
 /// The items of one folder by name.
 pub(crate) type Names = HashMap<String, Seen>;
@@ -74,6 +71,51 @@ pub(crate) struct Seen {
     pub(crate) modified: Option<DateTime>,
     /// Another item in the folder has the same name.
     pub(crate) is_duplicate: bool,
+}
+
+/// The folders that were read to the end.
+#[derive(Default)]
+struct SeenFolders {
+    folders: HashMap<Folder, (Arc<Names>, u64)>,
+    /// Goes up whenever a folder is used.
+    clock: u64,
+}
+
+/// With more names, folders that weren't used for a while are forgotten and read again if
+/// necessary.
+const MAX_SEEN: usize = 100_000;
+/// So many folders always stay, however many names they have.
+const MIN_FOLDERS: usize = 32;
+
+impl SeenFolders {
+    fn get(&mut self, folder: &Folder) -> Option<&Arc<Names>> {
+        self.clock += 1;
+        let (names, used) = self.folders.get_mut(folder)?;
+        *used = self.clock;
+        Some(names)
+    }
+
+    fn insert(&mut self, folder: Folder, names: Arc<Names>) {
+        self.clock += 1;
+        self.folders.insert(folder, (names, self.clock));
+        self.make_room(MAX_SEEN, MIN_FOLDERS);
+    }
+
+    fn make_room(&mut self, most: usize, folders: usize) {
+        let mut count: usize = self.folders.values().map(|(names, _)| names.len()).sum();
+        while count > most && self.folders.len() > folders {
+            let oldest = self.folders.iter().min_by_key(|(_, (_, used))| *used);
+            let Some((&oldest, (names, _))) = oldest else {
+                return;
+            };
+            count -= names.len();
+            self.folders.remove(&oldest);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.folders.clear();
+    }
 }
 
 impl Session {
@@ -199,7 +241,7 @@ impl Session {
 
     /// Whether this folder was read to the end.
     pub(crate) fn knows(&self, folder: Folder) -> bool {
-        lock(&self.seen).contains_key(&folder)
+        lock(&self.seen).get(&folder).is_some()
     }
 
     pub(crate) async fn close(&self) {
@@ -514,11 +556,6 @@ impl Listing {
                 }
                 Ok(None) => {
                     let mut seen = lock(&self.session.seen);
-                    let names: usize = seen.values().map(|names| names.len()).sum();
-                    if names + self.names.len() > MAX_SEEN {
-                        // Whatever is needed again is read again.
-                        seen.clear();
-                    }
                     seen.insert(self.folder, Arc::clone(&self.names));
                     return State::Complete;
                 }
@@ -586,6 +623,37 @@ mod tests {
             }
             Ok(names)
         })
+    }
+
+    #[test]
+    fn folders_that_were_not_used_for_a_while_are_read_again() {
+        let mut seen = SeenFolders::default();
+        let folder = |id| (STORAGE, Some(ObjectId(id)));
+        let names = |count: u64| {
+            let seen = Seen {
+                object: ObjectId(1),
+                is_folder: false,
+                size: 0,
+                modified: None,
+                is_duplicate: false,
+            };
+            Arc::new((0..count).map(|n| (n.to_string(), seen)).collect::<Names>())
+        };
+        for id in 0..4 {
+            seen.insert(folder(id), names(10));
+        }
+        assert!(seen.get(&folder(0)).is_some());
+        seen.insert(folder(4), names(100));
+        seen.make_room(120, 2);
+        let mut is_known = |id| seen.folders.contains_key(&folder(id));
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(&mut is_known),
+            [true, false, false, true, true]
+        );
+        // A folder and the one above it stay, however large they are.
+        seen.make_room(0, 2);
+        let mut is_known = |id| seen.folders.contains_key(&folder(id));
+        assert_eq!([0, 3, 4].map(&mut is_known), [false, true, true]);
     }
 
     #[test]

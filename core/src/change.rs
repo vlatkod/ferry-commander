@@ -72,13 +72,14 @@ pub(crate) trait Modify {
     }
 
     /// Deletes a folder that was empty a moment ago. A device that can do that in one step
-    /// refuses with [`Error::Changed`] if something is in it by now. Others delete that too.
+    /// returns `false` if something is in it by now, and leaves it. Others delete that too.
     fn delete_empty(
         &self,
         storage: StorageId,
         folder: ObjectId,
-    ) -> BoxFuture<'_, Result<Answer, Error>> {
-        self.delete(storage, folder)
+    ) -> BoxFuture<'_, Result<Result<bool, Error>, Error>> {
+        let deleted = self.delete(storage, folder);
+        Box::pin(async { Ok(deleted.await?.map(|()| true)) })
     }
 }
 
@@ -144,9 +145,9 @@ pub enum ChangeError {
 }
 
 /// Turns the device's answer into the result of a change.
-pub(crate) fn outcome(answer: Result<Answer, Error>) -> Result<(), ChangeError> {
+pub(crate) fn outcome<T>(answer: Result<Result<T, Error>, Error>) -> Result<T, ChangeError> {
     match answer {
-        Ok(Ok(())) => Ok(()),
+        Ok(Ok(done)) => Ok(done),
         Ok(Err(error)) => Err(ChangeError::Refused(error)),
         Err(error) => Err(ChangeError::Unknown(error)),
     }

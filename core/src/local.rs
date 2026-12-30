@@ -18,7 +18,7 @@
 //!
 //! Requests block the thread until the storage has answered.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{CString, OsStr};
 use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -74,16 +74,17 @@ pub struct LocalStorage {
 }
 
 impl LocalStorage {
-    /// The number for a storage that Android calls by this UUID. The internal one has none.
+    /// The number for a storage: 1 for the internal one, and otherwise from its UUID. If
+    /// Android doesn't know that, its path has to do.
     #[must_use]
-    pub fn id_of(uuid: Option<&str>) -> u64 {
+    pub fn id_of(is_internal: bool, uuid: Option<&str>, path: &str) -> u64 {
+        if is_internal {
+            return 1;
+        }
         // FNV-1a, because it has to stay the same for ever.
-        let start = 0xcbf2_9ce4_8422_2325;
-        uuid.map_or(1, |uuid| {
-            let bytes = uuid.bytes().map(|byte| byte.to_ascii_lowercase());
-            bytes.fold(start, |hash, byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-            })
+        let bytes = uuid.unwrap_or(path).bytes();
+        bytes.fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(byte.to_ascii_lowercase())).wrapping_mul(0x0100_0000_01b3)
         })
     }
 }
@@ -111,8 +112,18 @@ struct Root {
 struct Known {
     items: HashMap<u64, Named>,
     ids: HashMap<Named, u64>,
+    folders: HashMap<(StorageId, Option<ObjectId>), Inside>,
     /// How many IDs there were. None is used twice.
     last: u64,
+    /// Goes up whenever a folder is used.
+    clock: u64,
+}
+
+/// What is known of the items in one folder.
+#[derive(Default)]
+struct Inside {
+    items: HashSet<u64>,
+    used: u64,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -122,9 +133,11 @@ struct Named {
     name: String,
 }
 
-/// More are forgotten when the next folder is read. Whoever still has an old ID gets
-/// [`Error::Changed`] and looks the path up again.
+/// If there are more, folders that weren't used for a while are forgotten. Whoever still has an
+/// old ID gets [`Error::Changed`] and looks the path up again.
 const MAX_KNOWN: usize = 100_000;
+/// So many folders are never forgotten, however much is in them.
+const MIN_FOLDERS: usize = 32;
 
 impl Known {
     fn id(&mut self, storage: StorageId, parent: Option<ObjectId>, name: &str) -> ObjectId {
@@ -137,84 +150,107 @@ impl Known {
             return ObjectId(*id);
         }
         self.last += 1;
-        self.items.insert(self.last, named.clone());
-        self.ids.insert(named, self.last);
+        self.add(self.last, named);
         ObjectId(self.last)
+    }
+
+    fn add(&mut self, id: u64, named: Named) {
+        let folder = self.folders.entry((named.storage, named.parent));
+        folder.or_default().items.insert(id);
+        self.items.insert(id, named.clone());
+        if let Some(replaced) = self.ids.insert(named, id) {
+            self.remove(ObjectId(replaced));
+        }
+    }
+
+    fn remove(&mut self, object: ObjectId) -> Option<Named> {
+        let old = self.items.remove(&object.0)?;
+        // Something else can have the name already.
+        if self.ids.get(&old) == Some(&object.0) {
+            self.ids.remove(&old);
+        }
+        if let Some(folder) = self.folders.get_mut(&(old.storage, old.parent)) {
+            folder.items.remove(&object.0);
+        }
+        Some(old)
     }
 
     fn get(&self, object: ObjectId) -> Option<&Named> {
         self.items.get(&object.0)
     }
 
-    /// The IDs that lead to an item from the top of its storage, the item last.
-    fn steps(&self, storage: StorageId, object: ObjectId) -> Option<Vec<ObjectId>> {
-        let mut steps = Vec::new();
+    /// The names that lead to an item from the top of its storage.
+    fn path(&self, storage: StorageId, object: ObjectId) -> Option<Vec<String>> {
+        let mut path = Vec::new();
         let mut next = Some(object);
         while let Some(object) = next {
             let item = self.get(object).filter(|item| item.storage == storage)?;
             // Moving folders around at the same moment could make a circle.
-            if steps.len() > 2 * MAX_DEPTH {
+            if path.len() > 2 * MAX_DEPTH {
                 return None;
             }
-            steps.push(object);
+            path.push(item.name.clone());
             next = item.parent;
         }
-        steps.reverse();
-        Some(steps)
+        path.reverse();
+        Some(path)
     }
 
-    /// The names that lead to an item from the top of its storage.
-    fn path(&self, storage: StorageId, object: ObjectId) -> Option<Vec<String>> {
-        let steps = self.steps(storage, object)?;
-        let names = steps
-            .into_iter()
-            .map(|step| Some(self.get(step)?.name.clone()));
-        names.collect()
+    /// Notes that a folder is being used.
+    fn touch(&mut self, storage: StorageId, folder: Option<ObjectId>) {
+        self.clock += 1;
+        self.folders.entry((storage, folder)).or_default().used = self.clock;
     }
 
-    /// Before a folder is read: forgets everything but the way to it if there is too much.
-    fn make_room(&mut self, storage: StorageId, folder: Option<ObjectId>, most: usize) {
-        if self.items.len() <= most {
-            return;
+    /// Forgets folders that weren't used for a while, if there are more than `most` items. A
+    /// folder stays as long as something in it is known, because its ID is a part of the way.
+    fn make_room(&mut self, most: usize, folders: usize) {
+        while self.items.len() > most && self.folders.len() > folders {
+            let is_last = |inside: &Inside, storage| {
+                let mut items = inside.items.iter();
+                !items.any(|id| self.folders.contains_key(&(storage, Some(ObjectId(*id)))))
+            };
+            let used = self.folders.iter();
+            let used = used.filter(|(folder, inside)| is_last(inside, folder.0));
+            let Some((&oldest, _)) = used.min_by_key(|(_, inside)| inside.used) else {
+                return;
+            };
+            for id in self.folders.remove(&oldest).unwrap_or_default().items {
+                if let Some(old) = self.items.remove(&id) {
+                    self.ids.remove(&old);
+                }
+            }
         }
-        let steps = folder.and_then(|folder| self.steps(storage, folder));
-        let kept = steps.unwrap_or_default().into_iter();
-        let kept: HashMap<_, _> = kept
-            .filter_map(|step| Some((step.0, self.items.remove(&step.0)?)))
-            .collect();
-        self.ids = kept.iter().map(|(id, item)| (item.clone(), *id)).collect();
-        self.items = kept;
     }
 
     /// The item is somewhere else now.
     fn set(&mut self, object: ObjectId, parent: Option<ObjectId>, name: &str) {
-        let Some(old) = self.items.remove(&object.0) else {
-            return;
-        };
-        self.ids.remove(&old);
-        let new = Named {
-            parent,
-            name: name.to_owned(),
-            ..old
-        };
-        if let Some(replaced) = self.ids.insert(new.clone(), object.0) {
-            self.items.remove(&replaced);
+        if let Some(old) = self.remove(object) {
+            let new = Named {
+                parent,
+                name: name.to_owned(),
+                ..old
+            };
+            self.add(object.0, new);
         }
-        self.items.insert(object.0, new);
     }
 
     /// The item is gone.
     fn forget(&mut self, object: ObjectId) {
-        if let Some(old) = self.items.remove(&object.0) {
-            self.ids.remove(&old);
+        if let Some(old) = self.remove(object) {
+            self.folders.remove(&(old.storage, Some(object)));
         }
     }
 }
 
 impl Local {
-    /// Leaves out storages that aren't there.
+    /// Leaves out storages that aren't there, and those with a number that another one has.
     pub(crate) fn new(storages: Vec<LocalStorage>) -> Self {
+        let mut ids = HashSet::new();
         let roots = storages.into_iter().filter_map(|storage| {
+            if !ids.insert(storage.id) {
+                return None;
+            }
             let stat = rustix::fs::stat(&storage.path).ok()?;
             Some(Root {
                 storage,
@@ -267,6 +303,7 @@ impl Shared {
     }
 
     fn open_folder(&self, storage: StorageId, folder: Option<ObjectId>) -> Result<OwnedFd, Error> {
+        self.known().touch(storage, folder);
         let mut open = self.open_root(storage)?;
         let Some(folder) = folder else {
             return Ok(open);
@@ -308,7 +345,7 @@ impl Shared {
 }
 
 /// Makes a change that affects one item, and says whether it was made.
-fn change(change: impl FnOnce() -> Result<(), Error>) -> Result<Answer, Error> {
+fn change<T>(change: impl FnOnce() -> Result<T, Error>) -> Result<Result<T, Error>, Error> {
     match change() {
         Err(Error::Disconnected) => Err(Error::Disconnected),
         answer => Ok(answer),
@@ -473,7 +510,7 @@ impl Connection for Local {
         folder: Option<ObjectId>,
     ) -> BoxFuture<'_, Result<Box<dyn Items>, Error>> {
         Box::pin(async move {
-            self.0.known().make_room(storage, folder, MAX_KNOWN);
+            self.0.known().make_room(MAX_KNOWN, MIN_FOLDERS);
             let open = self.0.open_folder(storage, folder)?;
             let mut names = Vec::new();
             for found in Dir::read_from(&open).map_err(from_errno)? {
@@ -762,6 +799,8 @@ impl Upload for LocalUpload {
     fn write(&mut self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), SendError>> {
         Box::pin(async move {
             self.shared.check_open()?;
+            // Its folder is still needed at the end.
+            self.shared.known().touch(self.storage, self.folder);
             self.sent = self.sent.saturating_add(bytes.len() as u64);
             if self.sent > self.size {
                 return Err(wrong_size());
@@ -892,7 +931,13 @@ impl Modify for Local {
         Box::pin(async move {
             change(|| {
                 let (parent, name) = self.0.open_parent(storage, object)?;
-                check_tree(&parent, OsStr::new(&name), 0, None).map_err(from_errno)?;
+                let above = rustix::fs::fstat(&parent).map_err(from_errno)?;
+                let checked = check_tree(&parent, OsStr::new(&name), 0, drive(&above));
+                checked.map_err(|error| match from_errno(error) {
+                    Error::Changed => Error::Changed,
+                    // Any other error would mean that something is gone already.
+                    _ => Error::AccessDenied,
+                })?;
                 let mut has_deleted = false;
                 delete(&parent, OsStr::new(&name), 0, &mut has_deleted).map_err(|error| {
                     if has_deleted {
@@ -939,17 +984,17 @@ impl Modify for Local {
         &self,
         storage: StorageId,
         folder: ObjectId,
-    ) -> BoxFuture<'_, Result<Answer, Error>> {
+    ) -> BoxFuture<'_, Result<Result<bool, Error>, Error>> {
         Box::pin(async move {
             change(|| {
                 let (parent, name) = self.0.open_parent(storage, folder)?;
                 match rustix::fs::unlinkat(&parent, &*name, AtFlags::REMOVEDIR) {
                     // Linux has the one, and other systems may have the other.
-                    Err(Errno::NOTEMPTY | Errno::EXIST) => return Err(Error::Changed),
+                    Err(Errno::NOTEMPTY | Errno::EXIST) => return Ok(false),
                     deleted => deleted.map_err(from_errno)?,
                 }
                 self.0.known().forget(folder);
-                Ok(())
+                Ok(true)
             })
         })
     }
@@ -1020,12 +1065,7 @@ fn is_same_item(a: &Stat, b: &Stat) -> bool {
 
 /// Looks through everything that would be deleted, so that nothing is gone yet if it can't all
 /// be deleted: folders that are too deep, that can't be read, or that belong to another storage.
-fn check_tree(
-    parent: &OwnedFd,
-    name: &OsStr,
-    depth: usize,
-    drive_above: Option<u64>,
-) -> Result<(), Errno> {
+fn check_tree(parent: &OwnedFd, name: &OsStr, depth: usize, drive_above: u64) -> Result<(), Errno> {
     let Some(stat) = stat_at(parent, name)? else {
         // The first one has to be there. Others can go at any time.
         return if depth == 0 {
@@ -1037,11 +1077,10 @@ fn check_tree(
     if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
         return Ok(());
     }
-    let own_drive = drive(&stat);
     if depth == MAX_DEPTH {
         return Err(Errno::MLINK);
     }
-    if drive_above.is_some_and(|above| above != own_drive) {
+    if drive(&stat) != drive_above {
         return Err(Errno::XDEV);
     }
     let folder = rustix::fs::openat(parent, name, FOLDER, Mode::empty())?;
@@ -1051,7 +1090,7 @@ fn check_tree(
             && matches!(found.file_type(), FileType::Directory | FileType::Unknown);
         if is_folder {
             let name = OsStr::from_bytes(found.file_name().to_bytes());
-            check_tree(&folder, name, depth + 1, Some(own_drive))?;
+            check_tree(&folder, name, depth + 1, drive_above)?;
         }
     }
     Ok(())
@@ -1101,22 +1140,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_so_many_items_are_remembered() {
+    fn folders_that_were_not_used_for_a_while_are_forgotten() {
         let storage = StorageId(1);
         let mut known = Known::default();
-        let folder = known.id(storage, None, "folder");
-        let inside = known.id(storage, Some(folder), "inside");
-        let other = known.id(storage, None, "other");
-        known.make_room(storage, Some(inside), 3);
-        assert!(known.get(other).is_some());
-        known.make_room(storage, Some(inside), 2);
-        assert_eq!(known.path(storage, inside).unwrap(), ["folder", "inside"]);
-        assert_eq!(known.path(storage, other), None);
+        let [a, b, big] = ["a", "b", "big"].map(|name| known.id(storage, None, name));
+        known.touch(storage, None);
+        let inside = |known: &mut Known, folder, count: u64| {
+            known.touch(storage, Some(folder));
+            let mut ids = (0..count).map(|n| known.id(storage, Some(folder), &n.to_string()));
+            let first = ids.next().unwrap();
+            ids.for_each(drop);
+            first
+        };
+        let in_a = inside(&mut known, a, 5);
+        let in_b = inside(&mut known, b, 5);
+        known.touch(storage, Some(a));
+        let in_big = inside(&mut known, big, 50);
+        known.make_room(58, 2);
+        // The oldest one is enough.
+        assert_eq!(known.path(storage, in_b), None);
+        assert_eq!(known.path(storage, in_a).unwrap(), ["a", "0"]);
+        // The one in use and the way to it stay, however large it is.
+        known.touch(storage, None);
+        known.make_room(10, 2);
+        assert_eq!(known.path(storage, in_a), None);
+        assert_eq!(known.path(storage, in_big).unwrap(), ["big", "0"]);
         // Nothing gets an old number.
-        assert!(known.id(storage, None, "other").0 > other.0);
-        assert_eq!(known.id(storage, None, "folder"), folder);
-        known.forget(folder);
-        assert_eq!(known.path(storage, inside), None);
+        assert!(known.id(storage, Some(b), "0").0 > in_big.0);
+        assert_eq!(known.id(storage, None, "b"), b);
+        known.forget(big);
+        assert_eq!(known.path(storage, in_big), None);
     }
 
     #[test]

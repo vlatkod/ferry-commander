@@ -177,11 +177,8 @@ impl Session {
             return Err(KeptReason::NotEmpty);
         }
         let delete = self.connection().delete_empty(storage, object);
-        match crate::change::outcome(self.request(delete).await) {
-            // Something is in it by now.
-            Err(ChangeError::Refused(Error::Changed)) => Err(KeptReason::NotEmpty),
-            deleted => Ok(deleted?),
-        }
+        let is_deleted = crate::change::outcome(self.request(delete).await)?;
+        is_deleted.then_some(()).ok_or(KeptReason::NotEmpty)
     }
 }
 

@@ -586,13 +586,10 @@ fn a_file_that_appears_in_an_empty_folder_is_not_deleted_with_it() {
     let local = &phone.files.local;
     let id = object(&phone, INTERNAL, "folder");
     // Something was saved in it after it was found to be empty.
-    assert_eq!(
-        block_on(local.delete_empty(INTERNAL, id)),
-        Ok(Err(Error::Changed))
-    );
+    assert_eq!(block_on(local.delete_empty(INTERNAL, id)), Ok(Ok(false)));
     assert_eq!(phone.names("internal/folder"), ["a.txt"]);
     fs::remove_file(phone.path("internal/folder/a.txt")).unwrap();
-    assert_eq!(block_on(local.delete_empty(INTERNAL, id)), Ok(Ok(())));
+    assert_eq!(block_on(local.delete_empty(INTERNAL, id)), Ok(Ok(true)));
     assert_eq!(phone.names("internal"), Vec::<String>::new());
 }
 
@@ -769,9 +766,22 @@ fn what_ended_copies_have_left_is_removed() {
 #[test]
 fn a_storage_keeps_its_number() {
     // A changed number would leave files behind after an update.
-    assert_eq!(LocalStorage::id_of(None), 1);
-    assert_eq!(LocalStorage::id_of(Some("1234-ABCD")), CARD_NUMBER);
-    assert_eq!(LocalStorage::id_of(Some("1234-abcd")), CARD_NUMBER);
+    let id = |uuid| LocalStorage::id_of(false, uuid, "/storage/x");
+    assert_eq!(LocalStorage::id_of(true, None, "/storage/x"), 1);
+    assert_eq!(id(Some("1234-ABCD")), CARD_NUMBER);
+    assert_eq!(id(Some("1234-abcd")), CARD_NUMBER);
+    // Android may not know the UUID of a card.
+    assert!(id(None) != 1 && id(None) != CARD_NUMBER);
+
+    let phone = Phone::new();
+    let storage = LocalStorage {
+        id: 1,
+        name: "x".into(),
+        removable: true,
+        path: phone.path("card"),
+    };
+    let files = PhoneFiles::new(vec![storage.clone(), storage]);
+    assert_eq!(block_on(files.session().storages()).unwrap().len(), 1);
 }
 
 const CARD_NUMBER: u64 = 0xbd84_3d14_b01a_299c;
@@ -812,6 +822,6 @@ fn a_tree_that_is_too_deep_is_not_deleted_in_part() {
     fs::create_dir_all(phone.path("internal/folder").join(deep)).unwrap();
     phone.write("internal/folder/a.txt", "a");
     let deleted = block_on(phone.files.session().delete(INTERNAL, &at("/folder")));
-    assert!(deleted.is_err());
+    assert_eq!(deleted, Err(ChangeError::Refused(Error::AccessDenied)));
     assert_eq!(phone.names("internal/folder"), ["a.txt", "d"]);
 }
