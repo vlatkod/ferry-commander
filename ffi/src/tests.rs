@@ -17,10 +17,11 @@ use futures_util::{FutureExt, join};
 use crate::requests::Lost;
 use crate::{
     Answer, CoreCancellation, CoreDevices, CoreImportPlan, CoreImportStop, CorePreviews, CoreQueue,
-    CoreQueueUpdates, CoreSession, CoreUpdates, Device, DeviceError, DeviceId, DevicePath,
-    DeviceStatus, EntryKind, ImportFindError, MacFolders, NewTransfer, NewTransfers,
-    PreviewContent, PreviewSource, PreviewState, PreviewWanted, QueueAddError, QueueOpenError,
-    SamePhone, StorageId, Transfer, TransferError, TransferState, VirtualPhone,
+    CoreQueueUpdates, CoreSession, CoreUpdates, CoreUsage, Device, DeviceError, DeviceId,
+    DevicePath, DeviceStatus, EntryKind, FileType, ImportFindError, MacFolders, NewTransfer,
+    NewTransfers, PreviewContent, PreviewSource, PreviewState, PreviewWanted, QueueAddError,
+    QueueOpenError, SamePhone, StorageId, Transfer, TransferError, TransferState, UsageFilter,
+    UsageState, VirtualPhone,
 };
 
 /// Every manager opens all phones, so there can be only one at a time.
@@ -753,5 +754,47 @@ fn quitting_ends_previews() {
         );
         assert!(previews.clear().await.is_err());
         assert_eq!(delete.now_or_never(), Some(Ok(())));
+    });
+}
+
+#[test]
+fn a_storage_is_read_and_can_be_let_go_at_any_time() {
+    let files = ["DCIM/a.jpg", "Download/b.pdf", "Download/c.apk"];
+    with_phone("usage", &files, 0, async |phone| {
+        std::fs::write(phone.folder.join("Download/b.pdf"), [0; 500]).unwrap();
+        let usage = CoreUsage::new(Arc::clone(&phone.storage));
+        // The first one comes at once.
+        let first = usage.next().now_or_never().flatten().unwrap();
+        assert_eq!((first.state, first.size), (UsageState::Paused, 0));
+        assert!(usage.next().now_or_never().is_none());
+
+        let session = phone.devices.open(Arc::clone(&phone.device)).await;
+        usage.read(Arc::new(session.unwrap()));
+        let read = loop {
+            let snapshot = usage.next().await.unwrap();
+            if snapshot.state == UsageState::Complete {
+                break snapshot;
+            }
+        };
+        assert_eq!((read.size, read.unreadable), (500, 0));
+        let filter = |file_type| UsageFilter {
+            file_type,
+            at_least: 0,
+            unchanged_since: None,
+            place: None,
+            name: String::new(),
+        };
+        let documents = usage.files(filter(Some(FileType::Document)), 10);
+        assert_eq!((documents.count, documents.size), (1, 500));
+        assert_eq!(documents.files[0].path, path("/Download/b.pdf"));
+        let largest = usage.files(filter(None), 1);
+        assert_eq!((largest.files.len(), largest.count), (1, 3));
+
+        usage.forget(vec![path("/Download/b.pdf")]);
+        assert_eq!(usage.next().await.unwrap().size, 0);
+        // Whoever waits is let go.
+        let (end, ()) = join!(usage.next(), async { usage.cancel() });
+        assert_eq!(end, None);
+        assert_eq!(usage.next().await, None);
     });
 }

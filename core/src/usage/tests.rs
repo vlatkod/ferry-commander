@@ -203,6 +203,23 @@ fn the_largest_files_that_fit_come_first() {
 
 /// A copy has the phone for itself, and afterwards the reading goes on.
 #[test]
+fn files_are_found_by_their_name() {
+    let (usage, _) = read(&phone());
+    let named = |name: &str| {
+        let filter = UsageFilter {
+            name: name.into(),
+            ..UsageFilter::default()
+        };
+        names(&usage.files(&filter, 100))
+    };
+    assert_eq!(named("SONG"), ["/download/song.mp3"]);
+    assert_eq!(named(".jpg"), ["/DCIM/a.JPG"]);
+    // The folder is not a part of the name.
+    assert_eq!(named("dcim"), [] as [&str; 0]);
+    assert_eq!(named("").len(), 7);
+}
+
+#[test]
 fn copies_go_first() {
     let phone = phone();
     let session = connect(&phone);
