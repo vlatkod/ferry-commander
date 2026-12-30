@@ -399,3 +399,34 @@ fn nothing_is_left_of_a_copy_that_went_on_from_a_storage_with_another_number() {
         queue.end();
     }
 }
+
+#[test]
+fn nothing_is_left_of_a_copy_that_was_cut_off_and_then_skipped() {
+    for new_number in [false, true] {
+        let world = World::new();
+        world.put(10, "a.jpg", &long());
+        world.state().on_read = Some(Box::new(|state, position| {
+            state.broken |= position == 30 * PIECE;
+        }));
+        let queue = world.open();
+        queue
+            .add(copy_all(vec![world.file_to_mac("a.jpg")]))
+            .unwrap();
+        queue.wait_for_all(TransferState::Interrupted);
+        assert_eq!(world.mac_files().len(), 1);
+        world.write("a.jpg", b"another one");
+        world.state().on_read = None;
+        if new_number {
+            world.state().storage = Some(crate::StorageId(77));
+        }
+        world.connect(0);
+        let transfer = queue.wait_for_answer(queue.wait_for(|_| true).transfers[0].id);
+        assert_eq!(transfer.state, TransferState::Asking);
+        queue.answer(transfer.id, OnConflict::Skip);
+        queue.wait_for(|s| s.transfers[0].state.is_finished());
+        queue.wait_until_idle();
+        let files: Vec<_> = world.mac_files().into_iter().collect();
+        assert_eq!(files, [("a.jpg".to_owned(), b"another one".to_vec())]);
+        queue.end();
+    }
+}

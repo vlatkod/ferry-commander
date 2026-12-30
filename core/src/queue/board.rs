@@ -1574,6 +1574,18 @@ impl Board {
         }
     }
 
+    /// None of the unfinished copies of this original has got its final name. A mark that
+    /// stayed could match a file of the user, because some disks use a number again.
+    pub(super) fn forget_marks(&mut self, id: u64, path: &str) {
+        if let Some(entry) = self.entry(id) {
+            let copies = entry.saved.unfinished.iter_mut();
+            for copy in copies.filter(|copy| copy.original.path == path) {
+                copy.mark = None;
+            }
+            self.save_entries(&[id]);
+        }
+    }
+
     /// There can be another unfinished copy of this original, with the replaced file in it.
     pub(super) fn keep_unfinished(&mut self, id: u64, path: &str) {
         if let Some(entry) = self.entry(id) {
