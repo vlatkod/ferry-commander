@@ -55,6 +55,16 @@ pub enum DeviceError {
     NotReady,
     /// Another app, or macOS itself, is using the device.
     InUse,
+    /// A paired phone that isn't connected over Wi-Fi.
+    Away,
+    /// The connection over Wi-Fi was lost a moment ago and may come back by itself.
+    Reconnecting,
+    /// The phone doesn't know this Mac any more.
+    NotPaired,
+    /// The network keeps the phone and this Mac apart.
+    NetworkBlocked,
+    /// The app on the phone may not use any files.
+    NotAllowed,
     /// The storage or path doesn't exist on the device.
     NotFound,
     /// The path leads to a file, or through one, where a folder is needed.
@@ -189,14 +199,11 @@ impl From<ferry_core::Error> for DeviceError {
             Error::Device { detail: text } => Self::Device {
                 detail: detail(text),
             },
-            // The Mac app gets words of its own for these together with Wi-Fi.
-            Error::Away
-            | Error::Reconnecting
-            | Error::NotPaired
-            | Error::NetworkBlocked
-            | Error::NotAllowed => Self::Device {
-                detail: detail(error.to_string()),
-            },
+            Error::Away => Self::Away,
+            Error::Reconnecting => Self::Reconnecting,
+            Error::NotPaired => Self::NotPaired,
+            Error::NetworkBlocked => Self::NetworkBlocked,
+            Error::NotAllowed => Self::NotAllowed,
         }
     }
 }

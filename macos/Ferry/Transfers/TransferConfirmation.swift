@@ -25,14 +25,18 @@ enum TransferConfirmation {
         )
     }
 
-    static func eject(_ device: String, _ count: Int) -> NSAlert {
+    static func eject(_ device: String, _ count: Int, isOverWifi: Bool) -> NSAlert {
         alert(
-            title: String(localized: "Eject \(SafeText.quoted(device)) during a transfer?", bundle: #bundle, comment: "Title of a message. The variable is the name of a phone."),
+            title: isOverWifi
+                ? String(localized: "Disconnect \(SafeText.quoted(device)) during a transfer?", bundle: #bundle, comment: "Title of a message. The variable is the name of a phone that is connected over Wi-Fi.")
+                : String(localized: "Eject \(SafeText.quoted(device)) during a transfer?", bundle: #bundle, comment: "Title of a message. The variable is the name of a phone."),
             text: String(
                 localized: "Unfinished transfers will be canceled (\(count)). The originals stay where they are.",
                 bundle: #bundle, comment: "Text of a message before a phone is ejected. The variable is the number of transfers."
             ),
-            action: String(localized: "Eject Anyway", bundle: #bundle, comment: "Button that ejects a phone and cancels its transfers.")
+            action: isOverWifi
+                ? String(localized: "Disconnect Anyway", bundle: #bundle, comment: "Button that disconnects a phone over Wi-Fi and cancels its transfers.")
+                : String(localized: "Eject Anyway", bundle: #bundle, comment: "Button that ejects a phone and cancels its transfers.")
         )
     }
 

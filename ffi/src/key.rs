@@ -52,8 +52,7 @@ pub trait MacKey: Send + Sync {
 /// A [`MacKey`] that has proved that it works.
 #[derive(uniffi::Object)]
 pub struct CoreKey {
-    #[expect(dead_code, reason = "the connections to phones will use it")]
-    key: Arc<dyn PrivateKey>,
+    pub(crate) key: Arc<dyn PrivateKey>,
 }
 
 #[uniffi::export]
@@ -104,7 +103,7 @@ fn problem(error: &KeyError) -> KeyProblem {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Mutex;
 
     use ferry_link::{KeyStore, SoftwareKey};
@@ -144,8 +143,14 @@ mod tests {
         }
     }
 
-    fn make() -> Arc<SoftwareKey> {
+    pub(crate) fn make() -> Arc<SoftwareKey> {
         SoftwareKey::load_or_make(&Store::default()).unwrap()
+    }
+
+    pub(crate) fn core_key() -> CoreKey {
+        let shown = make();
+        let used = Ok(Arc::clone(&shown));
+        CoreKey::new(Arc::new(Key { shown, used })).unwrap()
     }
 
     #[test]

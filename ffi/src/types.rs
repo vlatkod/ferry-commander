@@ -127,6 +127,16 @@ pub enum DeviceStatus {
     NotReady,
     /// Another app, or macOS itself, is using the device.
     InUse,
+    /// A paired phone that isn't connected. Its owner has to connect it in the app on the phone.
+    Away,
+    /// The connection over Wi-Fi was lost a moment ago and may come back by itself.
+    Reconnecting,
+    /// The phone doesn't know this Mac any more. They have to be paired again.
+    NotPaired,
+    /// The network keeps the phone and this Mac apart.
+    NetworkBlocked,
+    /// The app on the phone may not use any files. Its owner has to allow it on the phone.
+    NotAllowed,
     /// The device couldn't be opened for another reason.
     Unavailable {
         /// What the device or the system said.

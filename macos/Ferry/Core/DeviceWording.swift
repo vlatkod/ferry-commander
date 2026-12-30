@@ -50,6 +50,16 @@ enum DeviceWording {
             String(localized: "In use by another app", bundle: #bundle, comment: "State of a phone, below its name in the sidebar.")
         case .unavailable:
             String(localized: "Can’t be opened", bundle: #bundle, comment: "State of a phone, below its name in the sidebar.")
+        case .away:
+            WifiText.openToConnect
+        case .reconnecting:
+            String(localized: "Reconnecting over Wi‑Fi…", bundle: #bundle, comment: "State of a phone, below its name in the sidebar.")
+        case .notPaired:
+            String(localized: "Has to be added again", bundle: #bundle, comment: "State of a phone that was removed from the app on the phone, below its name in the sidebar.")
+        case .networkBlocked:
+            String(localized: "Can’t be reached in this network", bundle: #bundle, comment: "State of a phone, below its name in the sidebar.")
+        case .notAllowed:
+            String(localized: "Shares no files", bundle: #bundle, comment: "State of a phone, below its name in the sidebar. The user of the phone hasn’t allowed the app to use files.")
         case .closed:
             String(localized: "Ejected", bundle: #bundle, comment: "State of a phone that can be unplugged now, below its name in the sidebar.")
         }
@@ -109,6 +119,41 @@ enum DeviceWording {
         )
     }
 
+    static func away(_ name: String) -> String {
+        String(
+            localized: "\(SafeText.quoted(name)) isn’t connected", bundle: #bundle,
+            comment: "Title in place of the file list. The variable is the name of a phone that was added over Wi-Fi."
+        )
+    }
+
+    static func reconnecting(_ name: String) -> String {
+        String(
+            localized: "Reconnecting to \(SafeText.quoted(name))…", bundle: #bundle,
+            comment: "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
+        )
+    }
+
+    static func notPaired(_ name: String) -> String {
+        String(
+            localized: "\(SafeText.quoted(name)) has to be added again", bundle: #bundle,
+            comment: "Title in place of the file list, also spoken by VoiceOver. This Mac was removed in the app on the phone. The variable is the name of the phone."
+        )
+    }
+
+    static func networkBlocked(_ name: String) -> String {
+        String(
+            localized: "This network keeps your Mac and \(SafeText.quoted(name)) apart", bundle: #bundle,
+            comment: "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
+        )
+    }
+
+    static func notAllowed(_ name: String) -> String {
+        String(
+            localized: "\(SafeText.quoted(name)) shares no files", bundle: #bundle,
+            comment: "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone."
+        )
+    }
+
     private static func announcement(_ status: DeviceStatus, name: String) -> String? {
         switch status {
         case .connecting:
@@ -122,6 +167,11 @@ enum DeviceWording {
         case .inUse: inUse(name)
         case .unavailable: cannotOpen(name)
         case .closed: ejected(name)
+        case .away: away(name)
+        case .reconnecting: reconnecting(name)
+        case .notPaired: notPaired(name)
+        case .networkBlocked: networkBlocked(name)
+        case .notAllowed: notAllowed(name)
         }
     }
 

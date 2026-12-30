@@ -146,12 +146,14 @@ struct BrowserView: View {
         #if HOMEBREW
             PaneView(
                 pane: browser.pane(side), devices: browser.devices, preferences: browser.preferences,
-                copies: browser.copies, changes: browser.changes, fix: browser.fix, neighbor: neighbor(of: side), focus: browser.focus(of: side)
+                copies: browser.copies, changes: browser.changes, fix: browser.fix, neighbor: neighbor(of: side), focus: browser.focus(of: side),
+                addPhone: browser.showAddPhone
             )
         #else
             PaneView(
                 pane: browser.pane(side), devices: browser.devices, preferences: browser.preferences,
-                copies: browser.copies, changes: browser.changes, neighbor: neighbor(of: side), focus: browser.focus(of: side)
+                copies: browser.copies, changes: browser.changes, neighbor: neighbor(of: side), focus: browser.focus(of: side),
+                addPhone: browser.showAddPhone
             )
         #endif
     }

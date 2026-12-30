@@ -32,6 +32,8 @@ struct PaneView: View {
     /// `nil` if this is the only pane.
     var neighbor: PaneNeighbor?
     var focus = ListFocus()
+    /// Opens the window for adding a phone over Wi-Fi.
+    var addPhone: () -> Void = {}
 
     var body: some View {
         let screen = pane.screen
@@ -102,7 +104,7 @@ struct PaneView: View {
 
     private var waitingTexts: some View {
         VStack(spacing: 0) {
-            WaitingView()
+            WaitingView(addPhone: addPhone)
             if devices.hasProblem {
                 DiscoveryProblem(tryAgain: devices.tryAgain)
                     .padding(.bottom, 24)
@@ -177,6 +179,8 @@ struct PaneView: View {
             Task { await pane.chooseFolder(replacing: true) }
         case .clearSearch:
             pane.query = ""
+        case .addPhone:
+            addPhone()
         #if HOMEBREW
             case .fixConnection:
                 if let device = pane.device { Task { await fix.fix(device) } }

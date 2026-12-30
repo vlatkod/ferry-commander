@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use ferry_core::{DeviceManager, DeviceWatch, Previews, Session};
+use ferry_core::{DeviceManager, DeviceWatch, Farewell, Previews, Session, WifiPhones};
 use futures_util::stream::{self, AbortHandle, Abortable, BoxStream};
 use futures_util::{StreamExt, lock};
 
@@ -20,6 +20,8 @@ use crate::types::{DeviceId, DeviceSnapshot};
 #[derive(uniffi::Object)]
 pub struct CoreDevices {
     manager: DropElsewhere<Arc<DeviceManager>>,
+    /// Phones over Wi-Fi. There are none before the app names some, see `CoreWifi`.
+    pub(crate) wifi: WifiPhones,
     pub(crate) requests: Arc<Requests>,
     /// Shared by all windows. Starts when the first one asks.
     watch: Mutex<Option<Arc<DeviceWatch>>>,
@@ -89,8 +91,11 @@ impl CoreDevices {
         // A test must never open a phone that somebody is using with this Mac.
         #[cfg(any(test, feature = "virtual-phone"))]
         let manager = DeviceManager::for_virtual_phones();
+        let wifi = WifiPhones::default();
+        let manager = manager.with_wifi(wifi.clone());
         Self {
             manager: DropElsewhere::new(Arc::new(manager)),
+            wifi,
             requests: Arc::default(),
             watch: Mutex::default(),
             queue: Arc::default(),
@@ -208,8 +213,13 @@ impl CoreDevices {
     /// `Disconnected` while the app quits.
     pub async fn close(&self, id: Arc<DeviceId>) -> Result<(), DeviceError> {
         let manager = Arc::clone(&self.manager);
+        let wifi = self.wifi.clone();
         self.requests
-            .run(async move { manager.close(&id.0).await })
+            .run(async move {
+                manager.close(&id.0).await;
+                // Nobody unplugs a phone without a cable. So it is told, and is away then.
+                wifi.disconnect(&id.0, Farewell::Stopped);
+            })
             .await?;
         Ok(())
     }

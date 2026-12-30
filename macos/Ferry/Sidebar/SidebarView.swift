@@ -16,13 +16,16 @@ struct SidebarView: View {
             set: { if let place = $0 { browser.go(to: place) } }
         )) {
             Section {
-                if devices.isEmpty {
+                if devices.isEmpty, browser.devices.away.isEmpty {
                     Text("Looking for devices…", bundle: #bundle, comment: "In the sidebar while no phone is connected.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(devices, id: \.id) { device in
                     DeviceRows(device: device, browser: browser)
                 }
+                ForEach(browser.devices.away, id: \.id) { AwayRow(name: browser.devices.name(of: $0)).tag(BrowserModel.Place.device($0.id)) }
+                Button(action: browser.showAddPhone) { WifiText.add }
+                    .buttonStyle(.borderless)
             } header: {
                 Text("Devices", bundle: #bundle, comment: "Heading in the sidebar above the connected phones.")
             }
@@ -107,11 +110,11 @@ private struct DeviceRows: View {
                 Button {
                     browser.eject(device.id)
                 } label: {
-                    Image(systemName: "eject.fill")
+                    Image(systemName: device.isOverWifi ? "xmark.circle.fill" : "eject.fill")
                 }
                 .buttonStyle(.borderless)
-                .help(EjectText.text(name))
-                .accessibilityLabel(EjectText.text(name))
+                .help(EjectText.text(name, isOverWifi: device.isOverWifi))
+                .accessibilityLabel(EjectText.text(name, isOverWifi: device.isOverWifi))
             }
         }
         .tag(BrowserModel.Place.device(device.id))
@@ -127,8 +130,8 @@ private struct DeviceRows: View {
 
     private var status: String? {
         browser.devices.isEjecting(device.id)
-            ? EjectText.ejecting
-            : DeviceWording.shortStatus(device.status)
+            ? EjectText.ejecting(isOverWifi: device.isOverWifi)
+            : DeviceWording.shortStatus(device.status) ?? (device.isOverWifi ? WifiText.viaWifi : nil)
     }
 
     private func place(_ storage: DeviceStorage) -> BrowserModel.Place {
@@ -137,13 +140,38 @@ private struct DeviceRows: View {
     }
 }
 
+/// A phone that was added over Wi-Fi and isn't connected.
+private struct AwayRow: View {
+    let name: String
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: name).lineLimit(1).truncationMode(.middle).help(Text(verbatim: name))
+                Text(verbatim: WifiText.openToConnect).font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
+        } icon: {
+            Image(systemName: "smartphone")
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 enum EjectText {
-    static var ejecting: String {
-        String(localized: "Ejecting…", bundle: #bundle, comment: "State of a phone, below its name in the sidebar.")
+    /// Nothing can be unplugged without a cable, so a phone over Wi-Fi is only disconnected.
+    static func ejecting(isOverWifi: Bool) -> String {
+        if isOverWifi {
+            return String(localized: "Disconnecting…", bundle: #bundle, comment: "State of a phone over Wi-Fi, below its name in the sidebar.")
+        }
+        return String(localized: "Ejecting…", bundle: #bundle, comment: "State of a phone, below its name in the sidebar.")
     }
 
-    static func text(_ name: String) -> Text {
-        Text(
+    static func text(_ name: String, isOverWifi: Bool) -> Text {
+        isOverWifi ? Text(
+            "Disconnect \(SafeText.quoted(name))", bundle: #bundle,
+            comment: "Button and menu command that end the connection over Wi-Fi. The variable is the name of the phone."
+        ) : Text(
             "Eject \(SafeText.quoted(name))", bundle: #bundle,
             comment: "Button and menu command. Afterwards, the phone can be unplugged. The variable is its name."
         )

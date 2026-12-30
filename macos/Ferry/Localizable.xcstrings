@@ -48,6 +48,53 @@
         }
       }
     },
+    "%@ has to be added again" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. This Mac was removed in the app on the phone. The variable is the name of the phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يجب إضافة %@ من جديد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ muss neu hinzugefügt werden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay que volver a añadir %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » doit être ajouté à nouveau"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ をもう一度追加してください"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "É preciso adicionar %@ novamente"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要重新添加“%@”"
+          }
+        }
+      }
+    },
     "%@ is connected" : {
       "comment" : "Spoken by VoiceOver when a phone can be used. The variable is its name.",
       "localizations" : {
@@ -138,6 +185,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”正被其他 App 使用"
+          }
+        }
+      }
+    },
+    "%@ isn’t connected" : {
+      "comment" : "Title in place of the file list. The variable is the name of a phone that was added over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏%@ غير متصل"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist nicht verbunden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no está conectado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » n’est pas connecté"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は接続されていません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ não está conectado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”未连接"
+          }
+        }
+      }
+    },
+    "%@ may come back" : {
+      "comment" : "Title of a message after a phone couldn’t be removed for good. The variable is its name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قد يظهر %@ مرة أخرى"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ kann wieder auftauchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es posible que %@ vuelva a aparecer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » pourrait réapparaître"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ が再び表示される可能性があります"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ pode voltar a aparecer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”可能会再次出现"
           }
         }
       }
@@ -301,6 +442,100 @@
         }
       }
     },
+    "%@ shares no files" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يشارك %@ أي ملفات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ gibt keine Dateien frei"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no comparte archivos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ne partage aucun fichier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ はファイルを共有していません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ não compartilha arquivos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”未共享文件"
+          }
+        }
+      }
+    },
+    "%@ was added" : {
+      "comment" : "After a phone was connected over Wi-Fi for the first time. The variable is its name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تمت إضافة %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wurde hinzugefügt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha añadido %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » a été ajouté"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を追加しました"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ foi adicionado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”已添加"
+          }
+        }
+      }
+    },
     "%@ was disconnected" : {
       "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone.",
       "localizations" : {
@@ -391,6 +626,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”已推出"
+          }
+        }
+      }
+    },
+    "%@ was removed" : {
+      "comment" : "Spoken by VoiceOver after a phone was taken off the list in Settings. The variable is its name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تمت إزالة %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wurde entfernt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha quitado %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » a été retiré"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を取り除きました"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ foi removido"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”已移除"
           }
         }
       }
@@ -3548,6 +3830,53 @@
         }
       }
     },
+    "A second device used the same code. Make sure that nobody else can see your screen, then try a new code." : {
+      "comment" : "Below “The phone wasn’t added”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدم جهاز آخر الرمز نفسه. تأكد من أن لا أحد غيرك يرى شاشتك، ثم جرّب رمزًا جديدًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein zweites Gerät hat denselben Code verwendet. Achte darauf, dass niemand sonst deinen Bildschirm sehen kann, und versuche es mit einem neuen Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un segundo dispositivo ha usado el mismo código. Asegúrate de que nadie más pueda ver tu pantalla y prueba con un código nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un deuxième appareil a utilisé le même code. Vérifiez que personne d’autre ne peut voir votre écran, puis essayez avec un nouveau code."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のデバイスが同じコードを使用しました。ほかの人に画面が見えないことを確認してから、新しいコードをお試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um segundo dispositivo usou o mesmo código. Verifique se ninguém mais consegue ver sua tela e tente com um novo código."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一台设备使用了相同的代码。请确保没有其他人能看到你的屏幕，然后使用新代码重试。"
+          }
+        }
+      }
+    },
     "About Freight Commander" : {
       "comment" : "Menu command and title of the window with the version and the licences. “Freight Commander” is the app’s name.",
       "localizations" : {
@@ -3595,6 +3924,147 @@
         }
       }
     },
+    "Add over Wi‑Fi…" : {
+      "comment" : "Button and menu command that open the window for connecting a phone over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إضافة عبر Wi‑Fi…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per WLAN hinzufügen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir por Wi‑Fi…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter en Wi‑Fi…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi で追加…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicionar por Wi‑Fi…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 Wi‑Fi 添加…"
+          }
+        }
+      }
+    },
+    "Added on %@" : {
+      "comment" : "Below the name of a phone in Settings. The variable is a date.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أُضيف في %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hinzugefügt am %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadido el %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouté le %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に追加"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicionado em %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加于 %@"
+          }
+        }
+      }
+    },
+    "Allow" : {
+      "comment" : "Button that lets a phone connect to this Mac.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السماح"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlauben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "許可"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许"
+          }
+        }
+      }
+    },
     "Allow Freight Commander under Login Items in System Settings." : {
       "comment" : "Below a setting that macOS has to allow. “Login Items” is a page there: use Apple’s wording.",
       "localizations" : {
@@ -3638,6 +4108,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请在“系统设置”的“登录项”中允许 Freight Commander。"
+          }
+        }
+      }
+    },
+    "Allow this phone to connect to this Mac?" : {
+      "comment" : "Question after a phone has scanned the code. The buttons are Don’t Allow and Allow.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تسمح لهذا الهاتف بالاتصال بهذا الـ Mac؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Darf sich dieses Telefon mit diesem Mac verbinden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Permitir que este teléfono se conecte a este Mac?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser ce téléphone à se connecter à ce Mac ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このスマートフォンをこの Mac に接続することを許可しますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir que este telefone se conecte a este Mac?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许这部手机连接到此 Mac 吗？"
           }
         }
       }
@@ -4743,6 +5260,53 @@
         }
       }
     },
+    "Can’t Scan?" : {
+      "comment" : "Button below a code for the camera of the phone. It shows an address to type instead.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر المسح؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scannen geht nicht?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿No puedes escanear?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de scanner ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキャンできない場合"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não consegue escanear?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法扫描？"
+          }
+        }
+      }
+    },
     "Can’t be opened" : {
       "comment" : "State of a phone, below its name in the sidebar.",
       "localizations" : {
@@ -4786,6 +5350,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法打开"
+          }
+        }
+      }
+    },
+    "Can’t be reached in this network" : {
+      "comment" : "State of a phone, below its name in the sidebar.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتعذّر الوصول إليه في هذه الشبكة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In diesem Netzwerk nicht erreichbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede acceder en esta red"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Injoignable sur ce réseau"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このネットワークでは接続できません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inacessível nesta rede"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此网络中无法连接"
           }
         }
       }
@@ -5401,6 +6012,100 @@
         }
       }
     },
+    "Connect over Wi‑Fi…" : {
+      "comment" : "Button that opens the window for connecting a phone over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الاتصال عبر Wi‑Fi…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per WLAN verbinden …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar por Wi‑Fi…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecter en Wi‑Fi…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi で接続…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar por Wi‑Fi…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 Wi‑Fi 连接…"
+          }
+        }
+      }
+    },
+    "Connect without a cable" : {
+      "comment" : "Title of the window for connecting a phone over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الاتصال دون كابل"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne Kabel verbinden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar sin cable"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecter sans câble"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ケーブルなしで接続"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar sem cabo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无线连接"
+          }
+        }
+      }
+    },
     "Connect your Android device" : {
       "comment" : "Title of the screen shown while no phone is connected.",
       "localizations" : {
@@ -5444,6 +6149,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接你的 Android 设备"
+          }
+        }
+      }
+    },
+    "Connected over Wi‑Fi" : {
+      "comment" : "Below the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "متصل عبر Wi‑Fi"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per WLAN verbunden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectado por Wi‑Fi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecté en Wi‑Fi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi で接続中"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectado por Wi‑Fi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已通过 Wi‑Fi 连接"
           }
         }
       }
@@ -7179,6 +7931,194 @@
         }
       }
     },
+    "Disconnect %@" : {
+      "comment" : "Button and menu command that end the connection over Wi-Fi. The variable is the name of the phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قطع اتصال %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ trennen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconectar %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déconnecter « %@ »"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”の接続を解除"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconectar %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断开与“%@”的连接"
+          }
+        }
+      }
+    },
+    "Disconnect %@ during a transfer?" : {
+      "comment" : "Title of a message. The variable is the name of a phone that is connected over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قطع اتصال %@ أثناء النقل؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ während einer Übertragung trennen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Desconectar %@ durante una transferencia?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déconnecter « %@ » pendant un transfert ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "転送中に %@ の接続を解除しますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconectar %@ durante uma transferência?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要在传输过程中断开与“%@”的连接吗？"
+          }
+        }
+      }
+    },
+    "Disconnect Anyway" : {
+      "comment" : "Button that disconnects a phone over Wi-Fi and cancels its transfers.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قطع الاتصال على أي حال"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem trennen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconectar igualmente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déconnecter quand même"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続を解除"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconectar Mesmo Assim"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍要断开"
+          }
+        }
+      }
+    },
+    "Disconnecting…" : {
+      "comment" : "State of a phone over Wi-Fi, below its name in the sidebar.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ قطع الاتصال…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird getrennt …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconectando…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déconnexion…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続を解除中…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconectando…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在断开连接…"
+          }
+        }
+      }
+    },
     "Do you want to replace it with the one you’re copying?" : {
       "comment" : "Text of the conflict dialog.",
       "localizations" : {
@@ -7273,6 +8213,100 @@
         }
       }
     },
+    "Does your phone show the same number?" : {
+      "comment" : "Question above a six-digit number. The buttons are They’re Different and They Match.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل يعرض هاتفك الرقم نفسه؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt dein Telefon dieselbe Zahl?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Tu teléfono muestra el mismo número?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre téléphone affiche-t-il le même nombre ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンに同じ番号が表示されていますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu telefone mostra o mesmo número?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的手机显示的数字相同吗？"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "comment" : "Button that closes a window.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Concluído"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
+          }
+        }
+      }
+    },
     "Done — %@" : {
       "comment" : "State of a transfer. The variable is a size.",
       "localizations" : {
@@ -7316,6 +8350,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完成 — %@"
+          }
+        }
+      }
+    },
+    "Don’t Allow" : {
+      "comment" : "Button that refuses a phone that wants to connect.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عدم السماح"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht erlauben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No permitir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne pas autoriser"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "許可しない"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não Permitir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不允许"
           }
         }
       }
@@ -7884,6 +8965,53 @@
         }
       }
     },
+    "Every phone you added over Wi‑Fi has to be added again. Your files stay as they are." : {
+      "comment" : "Below the question whether to start over with the phones over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يجب إضافة كل الهواتف التي أضفتها عبر Wi‑Fi من جديد. تبقى ملفاتك كما هي."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Telefon, das du per WLAN hinzugefügt hast, muss neu hinzugefügt werden. Deine Dateien bleiben unverändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tendrás que volver a añadir todos los teléfonos que añadiste por Wi‑Fi. Tus archivos no cambian."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque téléphone ajouté en Wi‑Fi devra être ajouté à nouveau. Vos fichiers restent inchangés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi で追加したすべてのスマートフォンを、もう一度追加する必要があります。ファイルはそのまま残ります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Será preciso adicionar novamente todos os telefones que você adicionou por Wi‑Fi. Seus arquivos não mudam."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有通过 Wi‑Fi 添加的手机都需要重新添加。你的文件不受影响。"
+          }
+        }
+      }
+    },
     "Everything on this device is already imported." : {
       "comment" : "In the import dialog, when there is nothing new.",
       "localizations" : {
@@ -7974,6 +9102,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已展开"
+          }
+        }
+      }
+    },
+    "Expires in %@" : {
+      "comment" : "Below the code or address for connecting a phone. The variable is a time such as “1:30”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تنتهي الصلاحية خلال %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läuft ab in %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caduca en %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expire dans %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効期限 残り %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expira em %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 后过期"
           }
         }
       }
@@ -8209,6 +9384,623 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”上的个人收藏"
+          }
+        }
+      }
+    },
+    "File" : {
+      "comment" : "Kind of a file in the file list if nothing more is known about it.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fichier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイル"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arquivo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件"
+          }
+        }
+      }
+    },
+    "Files can’t be saved there, only read." : {
+      "comment" : "Why something wasn’t copied.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن حفظ الملفات هناك، بل قراءتها فقط."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien können dort nur gelesen und nicht gesichert werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahí no se pueden guardar archivos, solo leerlos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À cet endroit, les fichiers peuvent seulement être lus, pas enregistrés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この場所のファイルは読み込みのみ可能で、保存はできません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não é possível salvar arquivos ali, apenas ler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此处的文件只能读取，不能存储。"
+          }
+        }
+      }
+    },
+    "Files deleted from “%@” on %@ can’t be recovered." : {
+      "comment" : "Warning before files on a phone are deleted. The first variable is the name of its storage, such as “Internal storage” or “SD card”, the second the name of the phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن استعادة الملفات المحذوفة من «%1$@» على %2$@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus „%1$@“ auf „%2$@“ gelöschte Dateien können nicht wiederhergestellt werden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Files deleted from “%1$@” on %2$@ can’t be recovered."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los archivos eliminados de «%1$@» en %2$@ no se pueden recuperar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les fichiers supprimés de « %1$@ » sur « %2$@ » ne peuvent pas être récupérés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ の“%1$@”から削除したファイルは復元できません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os arquivos apagados de “%1$@” em %2$@ não podem ser recuperados."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从%2$@的“%1$@”中删除的文件无法恢复。"
+          }
+        }
+      }
+    },
+    "Files go straight between your phone and your Mac. Nothing is uploaded." : {
+      "comment" : "In the welcome window.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تنتقل الملفات مباشرة بين هاتفك وجهاز Mac، ولا يُرفع أي شيء."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien gehen direkt zwischen Telefon und Mac. Nichts wird hochgeladen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los archivos van directos entre tu teléfono y tu Mac. No se sube nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les fichiers passent directement entre votre téléphone et votre Mac. Rien n’est mis en ligne."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルはスマートフォンと Mac の間で直接転送され、アップロードされません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os arquivos vão direto entre seu telefone e seu Mac. Nada é enviado para a internet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件直接在手机与 Mac 之间传输，不会上传到任何地方。"
+          }
+        }
+      }
+    },
+    "Files over %@ aren’t loaded by themselves." : {
+      "comment" : "In the inspector, above the button “Load Preview”. The variable is a size such as “25 MB”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا تُحمَّل الملفات التي يزيد حجمها على %@ تلقائيًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien über %@ werden nicht von selbst geladen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los archivos de más de %@ no se cargan solos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les fichiers de plus de %@ ne se chargent pas d’eux-mêmes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を超えるファイルは自動では読み込まれません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arquivos com mais de %@ não são carregados automaticamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大于 %@ 的文件不会自动载入。"
+          }
+        }
+      }
+    },
+    "Finish on your phone." : {
+      "comment" : "After the user has agreed on the Mac. The phone asks too.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أكمل العملية على هاتفك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mach auf deinem Telefon weiter."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Termina en el teléfono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminez sur votre téléphone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンで操作を完了してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conclua no telefone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在手机上完成操作。"
+          }
+        }
+      }
+    },
+    "Finishing work on your device…" : {
+      "comment" : "Title of a message while the app waits for a phone before it quits.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ إنهاء العمل على جهازك…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arbeiten auf deinem Gerät werden abgeschlossen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminando el trabajo en tu dispositivo…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fin des opérations sur votre appareil…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デバイスでの処理を終了中…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Concluindo o trabalho no seu dispositivo…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在完成设备上的操作…"
+          }
+        }
+      }
+    },
+    "First pane" : {
+      "comment" : "Spoken by VoiceOver for one of the two halves of the window.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الجزء الأول"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erster Bereich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primer panel"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premier volet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 番目のペイン"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primeiro painel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第一个面板"
+          }
+        }
+      }
+    },
+    "First pane, active" : {
+      "comment" : "Spoken by VoiceOver for one of the two halves of the window. Commands are about the active one.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الجزء الأول، نشط"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erster Bereich, aktiv"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primer panel, activo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premier volet, actif"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 番目のペイン、アクティブ"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primeiro painel, ativo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第一个面板，活跃"
+          }
+        }
+      }
+    },
+    "Folder" : {
+      "comment" : "Kind of an item in the file list.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مجلد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carpeta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dossier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダ"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹"
+          }
+        }
+      }
+    },
+    "Folder access" : {
+      "comment" : "Heading in Settings above the folders that Freight Commander may use.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الوصول إلى المجلدات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordnerzugriff"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acceso a carpetas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accès aux dossiers"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダへのアクセス"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acesso a pastas"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹访问权限"
+          }
+        }
+      }
+    },
+    "Forward" : {
+      "comment" : "Button and menu command that undoes “Back”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تقدّم"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorwärts"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adelante"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進む"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avançar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前进"
+          }
+        }
+      }
+    },
+    "Free, and staying that way" : {
+      "comment" : "Heading in the welcome window. It is about the price.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مجاني، وسيبقى كذلك"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kostenlos, und das bleibt so"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gratis, y lo seguirá siendo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gratuit, et cela ne changera pas"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無料です。これからもずっと"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grátis, e vai continuar assim"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费，且永远免费"
           }
         }
       }
@@ -8636,49 +10428,49 @@
         }
       }
     },
-    "Freight Commander connects over USB." : {
-      "comment" : "Note below the steps for connecting a phone. “Freight Commander” is the app’s name.",
+    "Freight Commander couldn’t read its key from the Keychain. If macOS asks, allow it. If that doesn’t help, restart your Mac." : {
+      "comment" : "Below “Phones can’t connect over Wi‑Fi right now”. “Freight Commander” is the app’s name. Use Apple’s wording for “Keychain”.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يتصل Freight Commander عبر USB."
+            "value" : "تعذّر على Freight Commander قراءة مفتاحه من سلسلة المفاتيح. إذا سألك macOS فاسمح بذلك. وإذا لم يساعد ذلك، فأعد تشغيل جهاز Mac."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Freight Commander verbindet sich per USB."
+            "value" : "Freight Commander konnte seinen Schlüssel nicht aus dem Schlüsselbund lesen. Erlaube es, falls macOS danach fragt. Hilft das nicht, starte den Mac neu."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Freight Commander se conecta por USB."
+            "value" : "Freight Commander no ha podido leer su clave del llavero. Si macOS lo pregunta, permítelo. Si eso no ayuda, reinicia el Mac."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Freight Commander se connecte par USB."
+            "value" : "Freight Commander n’a pas pu lire sa clé dans le trousseau. Si macOS le demande, autorisez-le. Si cela ne suffit pas, redémarrez votre Mac."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Freight Commander は USB で接続します。"
+            "value" : "Freight Commander はキーチェーンから鍵を読み込めませんでした。macOS に確認されたら許可してください。それでも解決しない場合は、Mac を再起動してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Freight Commander se conecta por USB."
+            "value" : "O Freight Commander não conseguiu ler sua chave nas Chaves do macOS. Se o macOS perguntar, permita. Se isso não ajudar, reinicie o Mac."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Freight Commander 通过 USB 连接。"
+            "value" : "Freight Commander 无法从钥匙串读取其密钥。如果 macOS 询问，请允许。如果仍无法解决，请重新启动 Mac。"
           }
         }
       }
@@ -8965,576 +10757,6 @@
         }
       }
     },
-    "File" : {
-      "comment" : "Kind of a file in the file list if nothing more is known about it.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ملف"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Datei"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Archivo"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fichier"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファイル"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arquivo"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件"
-          }
-        }
-      }
-    },
-    "Files can’t be saved there, only read." : {
-      "comment" : "Why something wasn’t copied.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكن حفظ الملفات هناك، بل قراءتها فقط."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dateien können dort nur gelesen und nicht gesichert werden."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ahí no se pueden guardar archivos, solo leerlos."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "À cet endroit, les fichiers peuvent seulement être lus, pas enregistrés."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この場所のファイルは読み込みのみ可能で、保存はできません。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Não é possível salvar arquivos ali, apenas ler."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此处的文件只能读取，不能存储。"
-          }
-        }
-      }
-    },
-    "Files deleted from “%@” on %@ can’t be recovered." : {
-      "comment" : "Warning before files on a phone are deleted. The first variable is the name of its storage, such as “Internal storage” or “SD card”, the second the name of the phone.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكن استعادة الملفات المحذوفة من «%1$@» على %2$@."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aus „%1$@“ auf „%2$@“ gelöschte Dateien können nicht wiederhergestellt werden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Files deleted from “%1$@” on %2$@ can’t be recovered."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los archivos eliminados de «%1$@» en %2$@ no se pueden recuperar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les fichiers supprimés de « %1$@ » sur « %2$@ » ne peuvent pas être récupérés."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%2$@ の“%1$@”から削除したファイルは復元できません。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os arquivos apagados de “%1$@” em %2$@ não podem ser recuperados."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从%2$@的“%1$@”中删除的文件无法恢复。"
-          }
-        }
-      }
-    },
-    "Files go straight over the cable — nothing is uploaded." : {
-      "comment" : "In the welcome window.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تنتقل الملفات مباشرة عبر الكابل — لا يُرفع أي شيء."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dateien gehen direkt über das Kabel – nichts wird hochgeladen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los archivos van directos por el cable: no se sube nada."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les fichiers passent directement par le câble : rien n’est envoyé en ligne."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファイルはケーブルで直接転送され、アップロードされません。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os arquivos vão direto pelo cabo — nada é enviado para a internet."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件直接通过线缆传输，不会上传任何内容。"
-          }
-        }
-      }
-    },
-    "Files over %@ aren’t loaded by themselves." : {
-      "comment" : "In the inspector, above the button “Load Preview”. The variable is a size such as “25 MB”.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا تُحمَّل الملفات التي يزيد حجمها على %@ تلقائيًا."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dateien über %@ werden nicht von selbst geladen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los archivos de más de %@ no se cargan solos."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les fichiers de plus de %@ ne se chargent pas d’eux-mêmes."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ を超えるファイルは自動では読み込まれません。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arquivos com mais de %@ não são carregados automaticamente."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "大于 %@ 的文件不会自动载入。"
-          }
-        }
-      }
-    },
-    "Finishing work on your device…" : {
-      "comment" : "Title of a message while the app waits for a phone before it quits.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "جارٍ إنهاء العمل على جهازك…"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arbeiten auf deinem Gerät werden abgeschlossen …"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Terminando el trabajo en tu dispositivo…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fin des opérations sur votre appareil…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "デバイスでの処理を終了中…"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Concluindo o trabalho no seu dispositivo…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在完成设备上的操作…"
-          }
-        }
-      }
-    },
-    "First pane" : {
-      "comment" : "Spoken by VoiceOver for one of the two halves of the window.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الجزء الأول"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erster Bereich"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primer panel"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Premier volet"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 番目のペイン"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primeiro painel"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "第一个面板"
-          }
-        }
-      }
-    },
-    "First pane, active" : {
-      "comment" : "Spoken by VoiceOver for one of the two halves of the window. Commands are about the active one.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الجزء الأول، نشط"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erster Bereich, aktiv"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primer panel, activo"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Premier volet, actif"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 番目のペイン、アクティブ"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primeiro painel, ativo"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "第一个面板，活跃"
-          }
-        }
-      }
-    },
-    "Folder" : {
-      "comment" : "Kind of an item in the file list.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مجلد"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ordner"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Carpeta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dossier"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フォルダ"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pasta"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件夹"
-          }
-        }
-      }
-    },
-    "Folder access" : {
-      "comment" : "Heading in Settings above the folders that Freight Commander may use.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الوصول إلى المجلدات"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ordnerzugriff"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Acceso a carpetas"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Accès aux dossiers"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フォルダへのアクセス"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Acesso a pastas"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件夹访问权限"
-          }
-        }
-      }
-    },
-    "Forward" : {
-      "comment" : "Button and menu command that undoes “Back”.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تقدّم"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vorwärts"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adelante"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suivant"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "進む"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avançar"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "前进"
-          }
-        }
-      }
-    },
-    "Free, and staying that way" : {
-      "comment" : "Heading in the welcome window. It is about the price.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مجاني، وسيبقى كذلك"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kostenlos, und das bleibt so"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gratis, y lo seguirá siendo"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gratuit, et cela ne changera pas"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無料です。これからもずっと"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grátis, e vai continuar assim"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "免费，且永远免费"
-          }
-        }
-      }
-    },
     "From %@" : {
       "comment" : "Below the title of the import dialog. The variable is the name of a phone.",
       "localizations" : {
@@ -9676,6 +10898,53 @@
         }
       }
     },
+    "Get the free Freight Commander app on your phone." : {
+      "comment" : "Step 1 of 3 for connecting a phone over Wi-Fi. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ثبّت تطبيق Freight Commander المجاني على هاتفك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lade die kostenlose Freight-Commander-App auf dein Telefon."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instala la app gratuita de Freight Commander en tu teléfono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installez l’app gratuite Freight Commander sur votre téléphone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンに無料の Freight Commander アプリを入れます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instale o app gratuito Freight Commander no telefone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在手机上安装免费的 Freight Commander App。"
+          }
+        }
+      }
+    },
     "Go" : {
       "comment" : "Title of a menu with the commands Back, Forward and Enclosing Folder.",
       "localizations" : {
@@ -9723,6 +10992,53 @@
         }
       }
     },
+    "Has to be added again" : {
+      "comment" : "State of a phone that was removed from the app on the phone, below its name in the sidebar.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يجب إضافته من جديد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muss neu hinzugefügt werden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay que volver a añadirlo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À ajouter à nouveau"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一度追加してください"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "É preciso adicionar novamente"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要重新添加"
+          }
+        }
+      }
+    },
     "Icon view" : {
       "comment" : "Button in the toolbar.",
       "localizations" : {
@@ -9766,6 +11082,194 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "图标视图"
+          }
+        }
+      }
+    },
+    "If the first address doesn’t work, try the next one." : {
+      "comment" : "Below several addresses of this Mac in the network.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إذا لم يعمل العنوان الأول، فجرّب التالي."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klappt die erste Adresse nicht, versuche die nächste."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si la primera dirección no funciona, prueba la siguiente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si la première adresse ne fonctionne pas, essayez la suivante."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初のアドレスでうまくいかない場合は、次のアドレスをお試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se o primeiro endereço não funcionar, tente o seguinte."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果第一个地址无效，请尝试下一个。"
+          }
+        }
+      }
+    },
+    "If the numbers are different, another device may be trying to connect." : {
+      "comment" : "Below a six-digit number and above the buttons They’re Different and They Match.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إذا اختلف الرقمان، فقد يكون جهاز آخر يحاول الاتصال."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sind die Zahlen verschieden, versucht vielleicht ein anderes Gerät, sich zu verbinden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si los números son distintos, puede que otro dispositivo intente conectarse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si les nombres sont différents, un autre appareil essaie peut-être de se connecter."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "番号が違う場合、別のデバイスが接続しようとしている可能性があります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se os números forem diferentes, outro dispositivo pode estar tentando se conectar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果数字不同，可能是其他设备正在尝试连接。"
+          }
+        }
+      }
+    },
+    "If you use a VPN or the Mac’s firewall, check that Freight Commander is allowed." : {
+      "comment" : "Tip if a phone can’t be connected over Wi-Fi. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إذا كنت تستخدم VPN أو جدار حماية Mac، فتأكد من السماح لـ Freight Commander."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutzt du ein VPN oder die Mac-Firewall, prüfe, ob Freight Commander erlaubt ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si usas una VPN o el firewall del Mac, comprueba que Freight Commander esté permitido."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si vous utilisez un VPN ou le coupe-feu du Mac, vérifiez que Freight Commander est autorisé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN や Mac のファイアウォールを使っている場合は、Freight Commander が許可されているか確認します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se você usa uma VPN ou o firewall do Mac, verifique se o Freight Commander está permitido."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果你使用 VPN 或 Mac 防火墙，请检查是否允许 Freight Commander。"
+          }
+        }
+      }
+    },
+    "If your phone can’t reach this Mac:" : {
+      "comment" : "Heading above some tips, while a phone is being connected over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إذا تعذّر على هاتفك الوصول إلى هذا الـ Mac:"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn dein Telefon diesen Mac nicht erreicht:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si tu teléfono no puede conectarse a este Mac:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si votre téléphone ne parvient pas à joindre ce Mac :"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンがこの Mac に接続できない場合："
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se o telefone não conseguir acessar este Mac:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果手机无法连接到此 Mac："
           }
         }
       }
@@ -10119,6 +11623,53 @@
         }
       }
     },
+    "In Freight Commander for Android, tap Scan a Mac, then Can’t scan?" : {
+      "comment" : "How to get to the page of the phone where the address is typed. “Scan a Mac” and “Can’t scan?” are buttons there.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "في Freight Commander لأندرويد، اضغط على «مسح رمز Mac» ثم «تعذّر المسح؟»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe in Freight Commander für Android auf „Mac scannen“ und dann auf „Scannen geht nicht?“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Freight Commander para Android, toca «Escanear un Mac» y luego «¿No puedes escanear?»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans Freight Commander pour Android, touchez « Scanner un Mac », puis « Impossible de scanner ? »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Android 版 Freight Commander で「Mac をスキャン」、続けて「スキャンできない場合」をタップします。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Freight Commander para Android, toque em “Escanear um Mac” e depois em “Não consegue escanear?”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Android 版 Freight Commander 中，轻点“扫描 Mac”，然后轻点“无法扫描？”。"
+          }
+        }
+      }
+    },
     "In use by another app" : {
       "comment" : "State of a phone, below its name in the sidebar.",
       "localizations" : {
@@ -10407,6 +11958,53 @@
         }
       }
     },
+    "It can’t connect over Wi‑Fi until you scan a new code. Files and import history stay as they are." : {
+      "comment" : "Below the question whether to remove a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لن يتمكن من الاتصال عبر Wi‑Fi حتى تمسح رمزًا جديدًا. تبقى الملفات وسجل الاستيراد كما هي."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es kann sich erst wieder per WLAN verbinden, wenn du einen neuen Code scannst. Dateien und Importverlauf bleiben unverändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No podrá conectarse por Wi‑Fi hasta que escanees un código nuevo. Los archivos y el historial de importación no cambian."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il ne pourra plus se connecter en Wi‑Fi tant que vous n’aurez pas scanné un nouveau code. Les fichiers et l’historique d’importation restent inchangés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいコードをスキャンするまで Wi‑Fi で接続できません。ファイルと読み込み履歴はそのまま残ります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ele não poderá se conectar por Wi‑Fi até você escanear um novo código. Os arquivos e o histórico de importação não mudam."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你扫描新代码之前，它无法通过 Wi‑Fi 连接。文件和导入历史记录保持不变。"
+          }
+        }
+      }
+    },
     "It has hidden files. To see them, choose “Show Hidden Files” in the View menu." : {
       "comment" : "Below “This folder is empty”. Use the same words as the menu command.",
       "localizations" : {
@@ -10497,6 +12095,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "该项目已不在此处。"
+          }
+        }
+      }
+    },
+    "It took too long. Try a new code." : {
+      "comment" : "Below “The phone wasn’t added”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استغرق الأمر وقتًا طويلًا. جرّب رمزًا جديدًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es hat zu lange gedauert. Versuche es mit einem neuen Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha tardado demasiado. Prueba con un código nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela a pris trop de temps. Essayez avec un nouveau code."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "時間がかかりすぎました。新しいコードをお試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demorou demais. Tente com um novo código."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "耗时过长。请使用新代码重试。"
+          }
+        }
+      }
+    },
+    "It was refused on the phone." : {
+      "comment" : "Below “The phone wasn’t added”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم الرفض على الهاتف."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde auf dem Telefon abgelehnt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha rechazado en el teléfono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion a été refusée sur le téléphone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォン側で拒否されました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conexão foi recusada no telefone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在手机上拒绝。"
           }
         }
       }
@@ -12635,6 +14327,53 @@
         }
       }
     },
+    "New Code" : {
+      "comment" : "Button that shows a new code for connecting a phone over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رمز جديد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Code"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código nuevo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouveau code"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいコード"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Novo Código"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新代码"
+          }
+        }
+      }
+    },
     "New Folder" : {
       "comment" : "Name of a new folder at first, title of the dialog for it, and command that opens it.",
       "localizations" : {
@@ -12678,6 +14417,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建文件夹"
+          }
+        }
+      }
+    },
+    "Next time, open Freight Commander on the phone and tap this Mac’s name." : {
+      "comment" : "After a phone was added over Wi-Fi. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "في المرة القادمة، افتح Freight Commander على الهاتف واضغط على اسم هذا الـ Mac."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne beim nächsten Mal Freight Commander auf dem Telefon und tippe auf den Namen dieses Macs."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La próxima vez, abre Freight Commander en el teléfono y toca el nombre de este Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La prochaine fois, ouvrez Freight Commander sur le téléphone et touchez le nom de ce Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次回は、スマートフォンで Freight Commander を開き、この Mac の名前をタップしてください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Da próxima vez, abra o Freight Commander no telefone e toque no nome deste Mac."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次请在手机上打开 Freight Commander，然后轻点此 Mac 的名称。"
           }
         }
       }
@@ -12913,6 +14699,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在可读取的文件夹中没有新照片或视频。"
+          }
+        }
+      }
+    },
+    "No phones added yet" : {
+      "comment" : "Shown in Settings instead of the list of phones that may connect over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم تُضف أي هواتف بعد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Telefone hinzugefügt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay teléfonos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun téléphone ajouté pour le moment"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まだスマートフォンが追加されていません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum telefone adicionado ainda"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未添加手机"
           }
         }
       }
@@ -13769,6 +15602,147 @@
         }
       }
     },
+    "Open Freight Commander on %@." : {
+      "comment" : "Step 1 of 2 for connecting a known phone over Wi-Fi. “Freight Commander” is the app’s name. The variable is the name of the phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افتح Freight Commander على %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne Freight Commander auf „%@“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Freight Commander en %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez Freight Commander sur « %@ »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ で Freight Commander を開きます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o Freight Commander em %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“%@”上打开 Freight Commander。"
+          }
+        }
+      }
+    },
+    "Open Freight Commander on it to connect" : {
+      "comment" : "Below the name of a phone that isn’t connected. “It” is the phone, and “Freight Commander” the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افتح Freight Commander عليه للاتصال"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Verbinden dort Freight Commander öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Freight Commander en él para conectar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez-y Freight Commander pour le connecter"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続するにはデバイスで Freight Commander を開く"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o Freight Commander nele para conectar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在手机上打开 Freight Commander 以连接"
+          }
+        }
+      }
+    },
+    "Open Freight Commander on the phone and give it access to your files." : {
+      "comment" : "Below “… shares no files”. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افتح Freight Commander على الهاتف واسمح له بالوصول إلى ملفاتك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne Freight Commander auf dem Telefon und erlaube dort den Zugriff auf deine Dateien."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Freight Commander en el teléfono y dale acceso a tus archivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez Freight Commander sur le téléphone et donnez-lui accès à vos fichiers."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンで Freight Commander を開き、ファイルへのアクセスを許可してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o Freight Commander no telefone e dê a ele acesso aos seus arquivos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在手机上打开 Freight Commander，并允许它访问你的文件。"
+          }
+        }
+      }
+    },
     "Open Freight Commander when an Android device is connected" : {
       "comment" : "Setting. “Freight Commander” is the app’s name.",
       "localizations" : {
@@ -13859,6 +15833,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开“系统设置”…"
+          }
+        }
+      }
+    },
+    "Open it and tap Scan a Mac." : {
+      "comment" : "Step 2 of 3 for connecting a phone over Wi-Fi. “It” is the app on the phone, and “Scan a Mac” a button there.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افتحه واضغط على «مسح رمز Mac»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne sie und tippe auf „Mac scannen“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ábrela y toca «Escanear un Mac»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez-la et touchez « Scanner un Mac »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリを開き、「Mac をスキャン」をタップします。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o app e toque em “Escanear um Mac”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 App，然后轻点“扫描 Mac”。"
+          }
+        }
+      }
+    },
+    "Or connect both to another Wi‑Fi network. Guest, hotel and some office networks keep devices apart on purpose." : {
+      "comment" : "Tip if a phone can’t be connected over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أو صِل الجهازين بشبكة Wi‑Fi أخرى. تعزل شبكات الضيوف والفنادق وبعض المكاتب الأجهزة عن بعضها عمدًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oder verbinde beide mit einem anderen WLAN. Gäste-, Hotel- und manche Büronetze trennen Geräte absichtlich voneinander."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O conecta ambos a otra red Wi‑Fi. Las redes de invitados, de hoteles y de algunas oficinas separan los dispositivos a propósito."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ou connectez les deux à un autre réseau Wi‑Fi. Les réseaux d’invités, d’hôtels et de certains bureaux isolent volontairement les appareils."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "または、両方を別の Wi‑Fi に接続します。ゲスト用やホテル、一部のオフィスのネットワークでは、デバイス同士の通信が意図的に遮断されています。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ou conecte os dois a outra rede Wi‑Fi. Redes de convidados, de hotéis e de alguns escritórios isolam os dispositivos de propósito."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或者将两者连接到另一个 Wi‑Fi 网络。访客网络、酒店网络和部分办公网络会特意隔离设备。"
           }
         }
       }
@@ -14000,6 +16068,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "总进度"
+          }
+        }
+      }
+    },
+    "Pairing code for this Mac" : {
+      "comment" : "Spoken by VoiceOver for the code that the phone scans.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رمز إقران هذا الـ Mac"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopplungscode für diesen Mac"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código para enlazar este Mac"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code de jumelage de ce Mac"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Mac のペアリングコード"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código de emparelhamento deste Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 的配对代码"
           }
         }
       }
@@ -14292,6 +16407,53 @@
         }
       }
     },
+    "Phones can’t connect over Wi‑Fi right now" : {
+      "comment" : "Title of a message.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن للهواتف الاتصال عبر Wi‑Fi حاليًا"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefone können sich gerade nicht per WLAN verbinden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los teléfonos no pueden conectarse por Wi‑Fi en este momento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les téléphones ne peuvent pas se connecter en Wi‑Fi pour le moment"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、スマートフォンは Wi‑Fi で接続できません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os telefones não conseguem se conectar por Wi‑Fi no momento"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机目前无法通过 Wi‑Fi 连接"
+          }
+        }
+      }
+    },
     "Play" : {
       "comment" : "Button that plays a video.",
       "localizations" : {
@@ -14335,6 +16497,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放"
+          }
+        }
+      }
+    },
+    "Point the camera at this code." : {
+      "comment" : "Step 3 of 3 for connecting a phone over Wi-Fi. The code is below.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وجّه الكاميرا إلى هذا الرمز."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richte die Kamera auf diesen Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apunta la cámara a este código."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dirigez l’appareil photo vers ce code."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カメラをこのコードに向けます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aponte a câmera para este código."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将摄像头对准此代码。"
+          }
+        }
+      }
+    },
+    "Prefer no cable? Use the free Freight Commander app for Android." : {
+      "comment" : "Note below the steps for connecting a phone. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تفضّل دون كابل؟ استخدم تطبيق Freight Commander المجاني لأندرويد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lieber ohne Kabel? Nutze die kostenlose Freight-Commander-App für Android."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Prefieres sin cable? Usa la app gratuita de Freight Commander para Android."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous préférez sans câble ? Utilisez l’app gratuite Freight Commander pour Android."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ケーブルなしで使うには、無料の Android 用 Freight Commander アプリをご利用ください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prefere sem cabo? Use o app gratuito Freight Commander para Android."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不想用线缆？请使用免费的 Android 版 Freight Commander App。"
           }
         }
       }
@@ -14621,6 +16877,53 @@
         }
       }
     },
+    "Quit Freight Commander, open it again, and try once more." : {
+      "comment" : "Below “Phones can’t connect over Wi‑Fi right now”. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنهِ Freight Commander وافتحه من جديد، ثم حاول مرة أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beende Freight Commander, öffne es wieder und versuche es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cierra Freight Commander, vuelve a abrirlo e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quittez Freight Commander, rouvrez-le, puis réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freight Commander を終了し、開き直してからもう一度お試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encerre o Freight Commander, abra-o de novo e tente mais uma vez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请退出 Freight Commander，重新打开，然后再试一次。"
+          }
+        }
+      }
+    },
     "Quit Photos, Image Capture, and Freight Commander in your terminal." : {
       "comment" : "Step 1 of 3 for a phone that another app uses. Photos and Image Capture are Apple’s apps.",
       "localizations" : {
@@ -14715,6 +17018,100 @@
         }
       }
     },
+    "Reconnecting over Wi‑Fi…" : {
+      "comment" : "State of a phone, below its name in the sidebar.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة الاتصال عبر Wi‑Fi…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WLAN wird neu verbunden …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconectando por Wi‑Fi…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnexion en Wi‑Fi…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi に再接続中…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconectando por Wi‑Fi…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在通过 Wi‑Fi 重新连接…"
+          }
+        }
+      }
+    },
+    "Reconnecting to %@…" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ إعادة الاتصال بـ %@…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung zu „%@“ wird wiederhergestellt …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconectando con %@…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnexion à « %@ »…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に再接続しています…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconectando a %@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重新连接“%@”…"
+          }
+        }
+      }
+    },
     "Refresh" : {
       "comment" : "Command in the View menu that reads the folders in the window again.",
       "localizations" : {
@@ -14805,6 +17202,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除"
+          }
+        }
+      }
+    },
+    "Remove %@" : {
+      "comment" : "Spoken by VoiceOver for the button “Remove”. The variable is the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إزالة %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer « %@ »"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”を取り除く"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除“%@”"
+          }
+        }
+      }
+    },
+    "Remove %@?" : {
+      "comment" : "Title of a question. The variable is the name of a phone that was added over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إزالة %@؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ entfernen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer « %@ » ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を取り除きますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要移除“%@”吗？"
           }
         }
       }
@@ -15796,6 +18287,53 @@
         }
       }
     },
+    "Shares no files" : {
+      "comment" : "State of a phone, below its name in the sidebar. The user of the phone hasn’t allowed the app to use files.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يشارك أي ملفات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gibt keine Dateien frei"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No comparte archivos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne partage aucun fichier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルを共有していません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não compartilha arquivos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未共享文件"
+          }
+        }
+      }
+    },
     "Show All Transfers" : {
       "comment" : "Command of the menu bar item.",
       "localizations" : {
@@ -15839,6 +18377,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示所有传输"
+          }
+        }
+      }
+    },
+    "Show Code" : {
+      "comment" : "Button that shows the code for connecting a phone over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عرض الرمز"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar código"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher le code"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コードを表示"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar Código"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示代码"
+          }
+        }
+      }
+    },
+    "Show Files" : {
+      "comment" : "Button after a phone was added over Wi-Fi. It shows the files of the phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عرض الملفات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar archivos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les fichiers"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルを表示"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar Arquivos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示文件"
           }
         }
       }
@@ -16595,6 +19227,100 @@
         }
       }
     },
+    "Start Over…" : {
+      "comment" : "Button that forgets every phone that was added over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البدء من جديد…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neu beginnen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar de nuevo…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recommencer…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初からやり直す…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recomeçar…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新开始…"
+          }
+        }
+      }
+    },
+    "Start over with Wi‑Fi phones?" : {
+      "comment" : "Title of a question. Every phone that was added over Wi-Fi is forgotten then.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد البدء من جديد مع هواتف Wi‑Fi؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit WLAN-Telefonen neu beginnen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Empezar de nuevo con los teléfonos por Wi‑Fi?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recommencer avec les téléphones Wi‑Fi ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi 接続のスマートフォンを最初から設定し直しますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recomeçar com os telefones por Wi‑Fi?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要重新设置 Wi‑Fi 手机吗？"
+          }
+        }
+      }
+    },
     "Step %lld of %lld" : {
       "comment" : "At the bottom of the welcome window. The variables are numbers.",
       "localizations" : {
@@ -16930,6 +19656,100 @@
         }
       }
     },
+    "Tap the name of this Mac." : {
+      "comment" : "Step 2 of 2 for connecting a known phone over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على اسم هذا الـ Mac."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe auf den Namen dieses Macs."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca el nombre de este Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez le nom de ce Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Mac の名前をタップします。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque no nome deste Mac."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点此 Mac 的名称。"
+          }
+        }
+      }
+    },
+    "The Mac or the phone couldn’t save the other one. Check that both have free space." : {
+      "comment" : "Below “The phone wasn’t added”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر على الـ Mac أو الهاتف حفظ الجهاز الآخر. تأكد من توفر مساحة خالية على كليهما."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Mac oder das Telefon konnte das andere Gerät nicht speichern. Prüfe, ob auf beiden Platz frei ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Mac o el teléfono no ha podido guardar el otro. Comprueba que ambos tengan espacio libre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le Mac ou le téléphone n’a pas pu enregistrer l’autre appareil. Vérifiez qu’il reste de l’espace libre sur les deux."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac またはスマートフォンが相手を保存できませんでした。両方に空き容量があるか確認してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Mac ou o telefone não conseguiu salvar o outro. Verifique se há espaço livre em ambos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 或手机无法保存对方。请检查两者是否都有可用空间。"
+          }
+        }
+      }
+    },
     "The Mac reported a problem: %@" : {
       "comment" : "Why something wasn’t copied. The variable is a technical text.",
       "localizations" : {
@@ -16977,6 +19797,194 @@
         }
       }
     },
+    "The Wi‑Fi connection dropped. Keep Freight Commander open on the phone. A cable works too." : {
+      "comment" : "Below “Reconnecting to …”. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انقطع اتصال Wi‑Fi. أبقِ Freight Commander مفتوحًا على الهاتف. يمكنك أيضًا استخدام كابل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die WLAN-Verbindung ist abgebrochen. Lass Freight Commander auf dem Telefon geöffnet. Ein Kabel geht auch."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha perdido la conexión Wi‑Fi. Mantén Freight Commander abierto en el teléfono. También sirve un cable."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion Wi‑Fi a été interrompue. Gardez Freight Commander ouvert sur le téléphone. Un câble fonctionne aussi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi の接続が切れました。スマートフォンで Freight Commander を開いたままにしてください。ケーブルも使えます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conexão Wi‑Fi caiu. Mantenha o Freight Commander aberto no telefone. Um cabo também funciona."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi 连接已断开。请在手机上保持 Freight Commander 打开。也可以使用线缆。"
+          }
+        }
+      }
+    },
+    "The Wi‑Fi connection dropped. Try again in a moment." : {
+      "comment" : "Why something on a phone couldn’t be changed.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انقطع اتصال Wi‑Fi. حاول مرة أخرى بعد لحظات."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die WLAN-Verbindung ist abgebrochen. Versuche es gleich noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha perdido la conexión Wi‑Fi. Inténtalo de nuevo en un momento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion Wi‑Fi a été interrompue. Réessayez dans un instant."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi の接続が切れました。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conexão Wi‑Fi caiu. Tente novamente em instantes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi 连接已断开。请稍后再试。"
+          }
+        }
+      }
+    },
+    "The app on the phone has no access to the files. Allow it there, and try again." : {
+      "comment" : "Why something on a phone couldn’t be changed.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يملك التطبيق على الهاتف حق الوصول إلى الملفات. اسمح له بذلك هناك، ثم حاول مرة أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die App auf dem Telefon hat keinen Zugriff auf die Dateien. Erlaube ihn dort und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La app del teléfono no tiene acceso a los archivos. Permítelo allí e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’app du téléphone n’a pas accès aux fichiers. Autorisez-la sur le téléphone, puis réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンのアプリにファイルへのアクセス権がありません。スマートフォンで許可してから、もう一度お試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O app no telefone não tem acesso aos arquivos. Permita o acesso no telefone e tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机上的 App 无权访问文件。请在手机上允许访问，然后再试一次。"
+          }
+        }
+      }
+    },
+    "The connection didn’t look safe, so it was ended. Try again, or use a network that you trust." : {
+      "comment" : "Below “The phone wasn’t added”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يبدُ الاتصال آمنًا، لذلك تم إنهاؤه. حاول مرة أخرى أو استخدم شبكة تثق بها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verbindung wirkte nicht sicher und wurde deshalb beendet. Versuche es erneut oder nutze ein Netzwerk, dem du vertraust."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La conexión no parecía segura, así que se ha cerrado. Inténtalo de nuevo o usa una red de confianza."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion ne semblait pas sûre et a été interrompue. Réessayez ou utilisez un réseau de confiance."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続の安全性を確認できなかったため、切断しました。もう一度試すか、信頼できるネットワークを使ってください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conexão não parecia segura e foi encerrada. Tente novamente ou use uma rede em que você confia."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接似乎不安全，因此已断开。请重试，或使用你信任的网络。"
+          }
+        }
+      }
+    },
     "The connection to the phone ended each time. Try another cable or USB port." : {
       "comment" : "Why something wasn’t copied.",
       "localizations" : {
@@ -17020,6 +20028,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "与手机的连接每次都会中断。请尝试其他线缆或 USB 端口。"
+          }
+        }
+      }
+    },
+    "The connection to the phone was lost." : {
+      "comment" : "Below “The phone wasn’t added”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انقطع الاتصال بالهاتف."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verbindung zum Telefon ist abgebrochen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha perdido la conexión con el teléfono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion au téléphone a été perdue."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンとの接続が切れました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conexão com o telefone foi perdida."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与手机的连接已断开。"
           }
         }
       }
@@ -17543,6 +20598,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未创建文件夹"
+          }
+        }
+      }
+    },
+    "The key by which your phones recognize this Mac can’t be used, for example because everything was moved from another Mac. Restart your Mac first. If that doesn’t help, start over." : {
+      "comment" : "Below “Phones can’t connect over Wi‑Fi right now”. “Start over” is a button.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن استخدام المفتاح الذي تتعرف به هواتفك على هذا الـ Mac، مثلًا لأن كل شيء نُقل من جهاز Mac آخر. أعد تشغيل جهاز Mac أولًا. وإذا لم يساعد ذلك، فابدأ من جديد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Schlüssel, an dem deine Telefone diesen Mac erkennen, lässt sich nicht verwenden, zum Beispiel weil alles von einem anderen Mac übertragen wurde. Starte zuerst den Mac neu. Hilft das nicht, beginne neu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede usar la clave con la que tus teléfonos reconocen este Mac, por ejemplo porque todo se transfirió desde otro Mac. Primero reinicia el Mac. Si eso no ayuda, empieza de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé qui permet à vos téléphones de reconnaître ce Mac est inutilisable, par exemple parce que tout a été transféré depuis un autre Mac. Redémarrez d’abord votre Mac. Si cela ne suffit pas, recommencez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンがこの Mac を認識するための鍵を使用できません。別の Mac からデータを移行した場合などに起こります。まず Mac を再起動してください。解決しない場合は、最初からやり直してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A chave pela qual seus telefones reconhecem este Mac não pode ser usada, por exemplo porque tudo foi transferido de outro Mac. Primeiro reinicie o Mac. Se isso não ajudar, recomece."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机用于识别此 Mac 的密钥无法使用，例如因为所有内容是从另一台 Mac 迁移而来的。请先重新启动 Mac。如果仍无法解决，请重新开始。"
           }
         }
       }
@@ -18252,6 +21354,53 @@
         }
       }
     },
+    "The phone isn’t connected. Open Freight Commander on it, tap the name of this Mac, and try again." : {
+      "comment" : "Why something on a phone couldn’t be changed. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الهاتف غير متصل. افتح Freight Commander عليه واضغط على اسم هذا الـ Mac، ثم حاول مرة أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Telefon ist nicht verbunden. Öffne dort Freight Commander, tippe auf den Namen dieses Macs und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El teléfono no está conectado. Abre Freight Commander en él, toca el nombre de este Mac e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le téléphone n’est pas connecté. Ouvrez-y Freight Commander, touchez le nom de ce Mac, puis réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンが接続されていません。スマートフォンで Freight Commander を開き、この Mac の名前をタップしてから、もう一度お試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O telefone não está conectado. Abra o Freight Commander nele, toque no nome deste Mac e tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机未连接。请在手机上打开 Freight Commander，轻点此 Mac 的名称，然后再试一次。"
+          }
+        }
+      }
+    },
     "The phone or its card isn’t there like before, so Freight Commander stopped." : {
       "comment" : "Why some files on a phone weren’t deleted. “Freight Commander” is the app’s name.",
       "localizations" : {
@@ -18440,6 +21589,53 @@
         }
       }
     },
+    "The phone was disconnected, but the change couldn’t be saved. Check that your Mac has free space, then open Freight Commander again and remove the phone once more." : {
+      "comment" : "Below “… may come back”. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم قطع اتصال الهاتف، لكن تعذّر حفظ التغيير. تأكد من توفر مساحة خالية على جهاز Mac، ثم افتح Freight Commander من جديد وأزل الهاتف مرة أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Telefon wurde getrennt, aber die Änderung konnte nicht gesichert werden. Prüfe, ob auf dem Mac Platz frei ist. Öffne dann Freight Commander erneut und entferne das Telefon noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El teléfono se ha desconectado, pero no se ha podido guardar el cambio. Comprueba que el Mac tenga espacio libre, vuelve a abrir Freight Commander y quita el teléfono otra vez."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le téléphone a été déconnecté, mais la modification n’a pas pu être enregistrée. Vérifiez qu’il reste de l’espace libre sur votre Mac, puis rouvrez Freight Commander et retirez à nouveau le téléphone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンの接続は解除されましたが、変更を保存できませんでした。Mac に空き容量があることを確認し、Freight Commander を開き直して、もう一度スマートフォンを取り除いてください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O telefone foi desconectado, mas a alteração não pôde ser salva. Verifique se há espaço livre no Mac, abra o Freight Commander de novo e remova o telefone mais uma vez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机已断开连接，但无法保存更改。请检查 Mac 是否有可用空间，然后重新打开 Freight Commander 并再次移除手机。"
+          }
+        }
+      }
+    },
     "The phone was disconnected. Connect it and try again." : {
       "comment" : "Why something on a phone couldn’t be changed.",
       "localizations" : {
@@ -18483,6 +21679,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手机已断开连接。请连接手机，然后再试一次。"
+          }
+        }
+      }
+    },
+    "The phone wasn’t added" : {
+      "comment" : "Title of a message after a phone couldn’t be connected over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم تتم إضافة الهاتف"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Telefon wurde nicht hinzugefügt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha añadido el teléfono"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le téléphone n’a pas été ajouté"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンは追加されませんでした"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O telefone não foi adicionado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机未添加"
           }
         }
       }
@@ -19051,6 +22294,147 @@
         }
       }
     },
+    "These phones can connect to this Mac when they are in the same network. Everything is encrypted, and nothing is uploaded." : {
+      "comment" : "Note in Settings below the phones that may connect over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمكن لهذه الهواتف الاتصال بهذا الـ Mac عندما تكون على الشبكة نفسها. كل شيء مشفّر، ولا يُرفع أي شيء."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Telefone können sich mit diesem Mac verbinden, wenn sie im selben Netzwerk sind. Alles ist verschlüsselt, und nichts wird hochgeladen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estos teléfonos pueden conectarse a este Mac cuando están en la misma red. Todo va cifrado y no se sube nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces téléphones peuvent se connecter à ce Mac lorsqu’ils sont sur le même réseau. Tout est chiffré et rien n’est mis en ligne."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのスマートフォンは、同じネットワーク内でこの Mac に接続できます。通信はすべて暗号化され、何もアップロードされません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estes telefones podem se conectar a este Mac quando estão na mesma rede. Tudo é criptografado e nada é enviado para a internet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些手机与此 Mac 处于同一网络时可以连接。所有内容均已加密，不会上传到任何地方。"
+          }
+        }
+      }
+    },
+    "They Match" : {
+      "comment" : "Button that lets a phone connect, because it shows the same number as the Mac.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "متطابقان"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie stimmen überein"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coinciden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ils sont identiques"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致します"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "São Iguais"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数字一致"
+          }
+        }
+      }
+    },
+    "They’re Different" : {
+      "comment" : "Button that refuses a phone, because it shows another number than the Mac.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مختلفان"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie sind verschieden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son distintos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ils sont différents"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "違います"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "São Diferentes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数字不同"
+          }
+        }
+      }
+    },
     "This Mac" : {
       "comment" : "Heading in the sidebar above the folders that the user chose. Also below the name of such a folder in the title of the window.",
       "localizations" : {
@@ -19094,6 +22478,194 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台 Mac"
+          }
+        }
+      }
+    },
+    "This Mac isn’t connected to a network" : {
+      "comment" : "Why a phone can’t be connected over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذا الـ Mac غير متصل بشبكة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Mac ist mit keinem Netzwerk verbunden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac no está conectado a ninguna red"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce Mac n’est connecté à aucun réseau"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Mac はネットワークに接続されていません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac não está conectado a uma rede"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 未连接到网络"
+          }
+        }
+      }
+    },
+    "This Mac was removed on the phone. Add the phone again." : {
+      "comment" : "Why something on a phone couldn’t be changed.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تمت إزالة هذا الـ Mac من الهاتف. أضف الهاتف من جديد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Mac wurde auf dem Telefon entfernt. Füge das Telefon neu hinzu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac se ha quitado en el teléfono. Vuelve a añadir el teléfono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce Mac a été retiré sur le téléphone. Ajoutez à nouveau le téléphone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Mac はスマートフォン側で削除されました。スマートフォンをもう一度追加してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac foi removido no telefone. Adicione o telefone novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 已在手机上移除。请重新添加手机。"
+          }
+        }
+      }
+    },
+    "This Mac was removed on the phone. Show a new code and scan it there." : {
+      "comment" : "Below “… has to be added again”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تمت إزالة هذا الـ Mac من الهاتف. اعرض رمزًا جديدًا وامسحه بالهاتف."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Mac wurde auf dem Telefon entfernt. Zeige einen neuen Code an und scanne ihn dort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac se ha quitado en el teléfono. Muestra un código nuevo y escanéalo allí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce Mac a été retiré sur le téléphone. Affichez un nouveau code et scannez-le avec celui-ci."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Mac はスマートフォン側で削除されました。新しいコードを表示して、スマートフォンでスキャンしてください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac foi removido no telefone. Mostre um novo código e escaneie-o com o telefone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 已在手机上移除。请显示新代码并用手机扫描。"
+          }
+        }
+      }
+    },
+    "This code has expired" : {
+      "comment" : "In the window for connecting a phone over Wi-Fi, after two minutes.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انتهت صلاحية هذا الرمز"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Code ist abgelaufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este código ha caducado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce code a expiré"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコードは期限切れです"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este código expirou"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此代码已过期"
           }
         }
       }
@@ -19846,6 +23418,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此名称太长。请选取较短的名称。"
+          }
+        }
+      }
+    },
+    "This network keeps your Mac and %@ apart" : {
+      "comment" : "Title in place of the file list, also spoken by VoiceOver. The variable is the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعزل هذه الشبكة جهاز Mac عن %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Netzwerk trennt deinen Mac und „%@“ voneinander"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta red mantiene separados tu Mac y %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce réseau isole votre Mac et « %@ » l’un de l’autre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このネットワークでは Mac と %@ が通信できません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta rede mantém seu Mac e %@ isolados"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此网络将你的 Mac 与“%@”隔离"
+          }
+        }
+      }
+    },
+    "This network keeps your Mac and the phone apart. Use a cable, or another Wi‑Fi network." : {
+      "comment" : "Why something on a phone couldn’t be changed.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعزل هذه الشبكة جهاز Mac عن الهاتف. استخدم كابلًا أو شبكة Wi‑Fi أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Netzwerk trennt deinen Mac und das Telefon voneinander. Nimm ein Kabel oder ein anderes WLAN."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta red mantiene separados tu Mac y el teléfono. Usa un cable u otra red Wi‑Fi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce réseau isole votre Mac et le téléphone l’un de l’autre. Utilisez un câble ou un autre réseau Wi‑Fi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このネットワークでは Mac とスマートフォンが通信できません。ケーブルか別の Wi‑Fi を使ってください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta rede mantém seu Mac e o telefone isolados. Use um cabo ou outra rede Wi‑Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此网络将你的 Mac 与手机隔离。请使用线缆或其他 Wi‑Fi 网络。"
           }
         }
       }
@@ -20649,6 +24315,53 @@
         }
       }
     },
+    "Turn on Wi‑Fi, or connect a network cable. Your phone needs to be in the same network." : {
+      "comment" : "Below “This Mac isn’t connected to a network”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "شغّل Wi‑Fi أو صِل كابل شبكة. يجب أن يكون هاتفك على الشبكة نفسها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schalte WLAN ein oder schließe ein Netzwerkkabel an. Dein Telefon muss im selben Netzwerk sein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa el Wi‑Fi o conecta un cable de red. Tu teléfono debe estar en la misma red."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez le Wi‑Fi ou branchez un câble réseau. Votre téléphone doit être sur le même réseau."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi をオンにするか、ネットワークケーブルを接続してください。スマートフォンも同じネットワークに接続する必要があります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ative o Wi‑Fi ou conecte um cabo de rede. Seu telefone precisa estar na mesma rede."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请打开 Wi‑Fi 或连接网线。你的手机需要处于同一网络。"
+          }
+        }
+      }
+    },
     "Two Panes" : {
       "comment" : "Command in the View menu that shows two folders side by side, or only one.",
       "localizations" : {
@@ -20739,6 +24452,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "两个面板"
+          }
+        }
+      }
+    },
+    "Type this address on your phone" : {
+      "comment" : "Title of a page for connecting a phone over Wi-Fi. The address is below.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اكتب هذا العنوان على هاتفك"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib diese Adresse auf dem Telefon ein"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe esta dirección en el teléfono"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez cette adresse sur votre téléphone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアドレスをスマートフォンに入力"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digite este endereço no telefone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在手机上输入此地址"
           }
         }
       }
@@ -21072,6 +24832,100 @@
         }
       }
     },
+    "Use a cable, or connect both to another Wi‑Fi network." : {
+      "comment" : "Below “This network keeps your Mac and … apart”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدم كابلًا أو صِل الجهازين بشبكة Wi‑Fi أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimm ein Kabel oder verbinde beide mit einem anderen WLAN."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa un cable o conecta ambos a otra red Wi‑Fi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez un câble ou connectez les deux à un autre réseau Wi‑Fi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ケーブルを使うか、両方を別の Wi‑Fi に接続してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use um cabo ou conecte os dois a outra rede Wi‑Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使用线缆，或将两者连接到另一个 Wi‑Fi 网络。"
+          }
+        }
+      }
+    },
+    "Use a cable. It always works." : {
+      "comment" : "Tip if a phone can’t be connected over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدم كابلًا، فهو يعمل دائمًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimm ein Kabel. Das klappt immer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa un cable. Funciona siempre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez un câble. Cela fonctionne toujours."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ケーブルを使えば、いつでも接続できます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use um cabo. Sempre funciona."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用线缆，始终有效。"
+          }
+        }
+      }
+    },
     "Version %@ (%@)" : {
       "comment" : "In the About window. The variables are the version and the build number.",
       "localizations" : {
@@ -21262,6 +25116,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待你的答复"
+          }
+        }
+      }
+    },
+    "Waiting for your phone…" : {
+      "comment" : "While the user types the address of this Mac on the phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بانتظار هاتفك…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warten auf dein Telefon …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando a tu teléfono…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente de votre téléphone…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンを待っています…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aguardando seu telefone…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待手机…"
           }
         }
       }
@@ -21642,6 +25543,53 @@
         }
       }
     },
+    "Wi‑Fi phones" : {
+      "comment" : "Heading in Settings above the phones that may connect over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هواتف Wi‑Fi"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WLAN-Telefone"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teléfonos por Wi‑Fi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléphones Wi‑Fi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi 接続のスマートフォン"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefones por Wi‑Fi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi 手机"
+          }
+        }
+      }
+    },
     "You can change this anytime in Settings." : {
       "comment" : "In the welcome window, below the choice of the language.",
       "localizations" : {
@@ -21873,6 +25821,147 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你选取了其他文件夹。这些文件需要“%@”。若要使用其他文件夹，请开始新的拷贝。"
+          }
+        }
+      }
+    },
+    "Your Mac can’t wake the phone, so start the connection there." : {
+      "comment" : "Below “… isn’t connected”, for a phone that was added over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يستطيع الـ Mac إيقاظ الهاتف، لذا ابدأ الاتصال من الهاتف."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Mac kann das Telefon nicht aufwecken. Starte die Verbindung deshalb dort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Mac no puede activar el teléfono, así que inicia la conexión desde él."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre Mac ne peut pas réveiller le téléphone. Lancez donc la connexion depuis celui-ci."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac からスマートフォンを起動することはできません。接続はスマートフォン側から始めてください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Mac não consegue ativar o telefone, então inicie a conexão por ele."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 无法唤醒手机，因此请从手机上发起连接。"
+          }
+        }
+      }
+    },
+    "Your phone and this Mac need to be on the same Wi‑Fi. If macOS asks about devices on your local network, choose Allow." : {
+      "comment" : "Below the code or address for connecting a phone. Use Apple’s wording for “local network” and “Allow”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يجب أن يكون هاتفك وهذا الـ Mac على شبكة Wi‑Fi نفسها. إذا سألك macOS عن الأجهزة على شبكتك المحلية، فاختر «السماح»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefon und Mac müssen im selben WLAN sein. Fragt macOS nach Geräten im lokalen Netzwerk, wähle „Erlauben“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El teléfono y este Mac deben estar en la misma red Wi‑Fi. Si macOS pregunta por dispositivos de la red local, elige Permitir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre téléphone et ce Mac doivent être sur le même réseau Wi‑Fi. Si macOS vous interroge sur les appareils du réseau local, choisissez Autoriser."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンとこの Mac を同じ Wi‑Fi に接続してください。ローカルネットワーク上のデバイスについて macOS に確認されたら、「許可」を選んでください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O telefone e este Mac precisam estar na mesma rede Wi‑Fi. Se o macOS perguntar sobre dispositivos na rede local, escolha Permitir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机和此 Mac 需要连接到同一 Wi‑Fi。如果 macOS 询问本地网络上的设备，请选择“允许”。"
+          }
+        }
+      }
+    },
+    "Your phone shows this number too. Freight Commander will remember the phone. You can remove it anytime in Settings." : {
+      "comment" : "Below a six-digit number and above the buttons Don’t Allow and Allow. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعرض هاتفك هذا الرقم أيضًا. سيتذكر Freight Commander الهاتف. يمكنك إزالته في أي وقت من الإعدادات."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Telefon zeigt diese Zahl auch. Freight Commander merkt sich das Telefon. Du kannst es jederzeit in den Einstellungen entfernen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu teléfono también muestra este número. Freight Commander recordará el teléfono. Puedes quitarlo cuando quieras en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre téléphone affiche aussi ce nombre. Freight Commander se souviendra du téléphone. Vous pouvez le retirer à tout moment dans les réglages."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンにもこの番号が表示されます。Freight Commander はこのスマートフォンを記憶します。設定からいつでも取り除けます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu telefone também mostra este número. O Freight Commander vai se lembrar do telefone. Você pode removê-lo a qualquer momento nos Ajustes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的手机也会显示此数字。Freight Commander 会记住这部手机。你可以随时在设置中将其移除。"
           }
         }
       }
@@ -22249,6 +26338,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "macOS 不允许 Freight Commander 打开此文件夹。请重新选取，或选取其他文件夹。"
+          }
+        }
+      }
+    },
+    "macOS keeps Freight Commander out of your local network, so phones can’t find this Mac. Turn it on under Local Network in System Settings." : {
+      "comment" : "“Local Network” is a page under Privacy & Security in the System Settings: use Apple’s wording. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمنع macOS وصول Freight Commander إلى شبكتك المحلية، لذلك لا تجد الهواتف هذا الـ Mac. فعّله ضمن «الشبكة المحلية» في إعدادات النظام."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS lässt Freight Commander nicht ins lokale Netzwerk, deshalb finden Telefone diesen Mac nicht. Schalte es in den Systemeinstellungen unter „Lokales Netzwerk“ ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS no deja que Freight Commander acceda a la red local, así que los teléfonos no encuentran este Mac. Actívalo en Red local, en Ajustes del Sistema."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS empêche Freight Commander d’accéder à votre réseau local, donc les téléphones ne trouvent pas ce Mac. Activez-le sous Réseau local dans Réglages Système."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS が Freight Commander のローカルネットワークへのアクセスを制限しているため、スマートフォンはこの Mac を見つけられません。システム設定の「ローカルネットワーク」でオンにしてください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O macOS impede o Freight Commander de acessar sua rede local, então os telefones não encontram este Mac. Ative-o em Rede Local nos Ajustes do Sistema."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 不允许 Freight Commander 访问本地网络，因此手机找不到此 Mac。请在“系统设置”的“本地网络”中将其打开。"
           }
         }
       }

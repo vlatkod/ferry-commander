@@ -105,6 +105,11 @@ enum ImportWording {
         case .inUse: DeviceWording.inUse(name)
         case .closed: DeviceWording.ejected(name)
         case .unavailable: DeviceWording.cannotOpen(name)
+        case .away: DeviceWording.away(name)
+        case .reconnecting: DeviceWording.reconnecting(name)
+        case .notPaired: DeviceWording.notPaired(name)
+        case .networkBlocked: DeviceWording.networkBlocked(name)
+        case .notAllowed: DeviceWording.notAllowed(name)
         case .connecting?, .ready?: DeviceWording.shortStatus(.connecting) ?? name
         }
     }
@@ -157,6 +162,11 @@ enum ImportWording {
         case .NotReady: DeviceWording.unlock(name)
         case .Disconnected: DeviceWording.disconnected(name)
         case .InUse: DeviceWording.inUse(name)
+        case .Away: DeviceWording.away(name)
+        case .Reconnecting: DeviceWording.reconnecting(name)
+        case .NotPaired: DeviceWording.notPaired(name)
+        case .NetworkBlocked: DeviceWording.networkBlocked(name)
+        case .NotAllowed: DeviceWording.notAllowed(name)
         case .Device(let detail): TransferWording().text(TransferError.device(detail: detail))
         case .Discovery, .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .Changed, .Internal:
             String(

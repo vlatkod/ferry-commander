@@ -98,12 +98,18 @@ struct DeviceListTests {
     }
 
     @Test("Every state that has no files has a message", arguments: [
-        DeviceStatus.connecting, .notReady, .inUse, .closed, .unavailable(detail: standInDetail(text: "test")),
+        DeviceStatus.connecting, .notReady, .inUse, .closed, .unavailable(detail: standInDetail(text: "test")), .away, .reconnecting,
+        .notPaired, .networkBlocked, .notAllowed,
     ])
     func messages(status: DeviceStatus) throws {
         let message = try #require(PaneMessage(.device(status), device: "Pixel"))
         #expect(message.title.contains("Pixel"))
-        #expect((message.action == .tryAgain) == (status != .connecting && status != .closed))
+        let action: PaneMessage.Action? = switch status {
+        case .connecting, .closed, .away, .reconnecting: nil
+        case .notPaired: .addPhone
+        default: .tryAgain
+        }
+        #expect(message.action == action)
         #expect(PaneMessage(.device(.inUse), device: "Pixel", stillFails: true)?.result != nil)
     }
 

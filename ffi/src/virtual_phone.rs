@@ -38,6 +38,17 @@ pub fn stand_in_question(transfer: u64, number: u64) -> Arc<TransferQuestion> {
     Arc::new(TransferQuestion(transfer, question))
 }
 
+/// A code as the window for adding a phone shows it. Nobody listens at its address.
+#[uniffi::export]
+#[must_use]
+pub fn stand_in_code() -> Option<Arc<crate::PairingCode>> {
+    let mac = ferry_link::Fingerprint::new([7; 32]);
+    let pairing = ferry_link::MacPairing::new(ferry_link::Devices::default(), mac, "");
+    let address = std::net::Ipv4Addr::new(192, 168, 1, 20).into();
+    let offer = pairing.open(Some((&[address], 50_123))).ok()?;
+    Some(Arc::new(crate::PairingCode(offer.code?)))
+}
+
 /// What a phone says about a problem.
 #[uniffi::export]
 #[must_use]

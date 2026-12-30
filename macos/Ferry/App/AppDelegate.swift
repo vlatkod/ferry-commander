@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // In the App Store version, macOS puts this into the container of the app.
         let folder = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "Ferry")
         browser = BrowserModel(
-            core: core, access: access, chooser: panel, defaults: .standard,
+            core: core, wifi: WifiConnection(devices: core, folder: folder), access: access, chooser: panel, defaults: .standard,
             queueFolder: folder.path(percentEncoded: false), notifications: notifications,
             language: language, loginItem: MacLoginItem()
         ) { text in

@@ -1,0 +1,72 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import SwiftUI
+
+/// Lists the phones that were added over Wi-Fi. Each can be removed (SEC-4).
+struct WifiPhoneSection: View {
+    @Bindable var list: WifiPhoneList
+    let add: () -> Void
+    @State private var asked: SavedPhone?
+
+    var body: some View {
+        Section {
+            if list.phones.isEmpty {
+                Text("No phones added yet", bundle: #bundle, comment: "Shown in Settings instead of the list of phones that may connect over Wi-Fi.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(list.phones) { phone in
+                HStack(spacing: 12) {
+                    Image(systemName: "smartphone").foregroundStyle(.secondary).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: list.name(of: phone)).lineLimit(1).truncationMode(.middle)
+                        Text("Added on \(phone.added.formatted(date: .long, time: .omitted))", bundle: #bundle, comment: "Below the name of a phone in Settings. The variable is a date.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer()
+                    Button { asked = phone } label: {
+                        Text("Remove", bundle: #bundle, comment: "Button that takes a folder off the list. The folder itself stays.")
+                    }
+                    .accessibilityLabel(Text("Remove \(SafeText.quoted(list.name(of: phone)))", bundle: #bundle, comment: "Spoken by VoiceOver for the button “Remove”. The variable is the name of a phone."))
+                }
+            }
+            Button(action: add) { WifiText.add }
+            if list.isDenied, !list.phones.isEmpty { LocalNetworkDenied() }
+            if let problem = list.problem, !list.phones.isEmpty {
+                let message = WifiText.message(problem)
+                Label {
+                    Text(verbatim: message.title)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                }
+                .help(Text(verbatim: message.text ?? message.title))
+            }
+        } header: {
+            Text("Wi‑Fi phones", bundle: #bundle, comment: "Heading in Settings above the phones that may connect over Wi-Fi.")
+        } footer: {
+            Text("These phones can connect to this Mac when they are in the same network. Everything is encrypted, and nothing is uploaded.", bundle: #bundle, comment: "Note in Settings below the phones that may connect over Wi-Fi.")
+                .foregroundStyle(.secondary)
+        }
+        .confirmationDialog(
+            Text("Remove \(SafeText.quoted(asked.map(list.name) ?? ""))?", bundle: #bundle, comment: "Title of a question. The variable is the name of a phone that was added over Wi-Fi."),
+            isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), presenting: asked
+        ) { phone in
+            Button(role: .destructive) { Task { await list.remove(phone) } } label: {
+                Text("Remove", bundle: #bundle, comment: "Button that takes a folder off the list. The folder itself stays.")
+            }
+        } message: { _ in
+            Text("It can’t connect over Wi‑Fi until you scan a new code. Files and import history stay as they are.", bundle: #bundle, comment: "Below the question whether to remove a phone.")
+        }
+        .alert(
+            Text("\(SafeText.quoted(list.notRemoved ?? "")) may come back", bundle: #bundle, comment: "Title of a message after a phone couldn’t be removed for good. The variable is its name."),
+            isPresented: Binding(get: { list.notRemoved != nil }, set: { if !$0 { list.notRemoved = nil } })
+        ) {
+            // The system adds “OK”.
+        } message: {
+            Text("The phone was disconnected, but the change couldn’t be saved. Check that your Mac has free space, then open Freight Commander again and remove the phone once more.", bundle: #bundle, comment: "Below “… may come back”. “Freight Commander” is the app’s name.")
+        }
+    }
+}

@@ -65,6 +65,8 @@ final class BrowserModel {
     let welcomeWindow = ExtraWindow(NSSize(width: 560, height: 520))
     let aboutWindow = ExtraWindow(NSSize(width: 560, height: 560), least: NSSize(width: 480, height: 420))
     let diagnosticsWindow = ExtraWindow(NSSize(width: 560, height: 420), least: NSSize(width: 480, height: 360))
+    let addPhoneWindow = ExtraWindow(AddPhoneView.size)
+    let wifi: WifiPhoneList
     let language: AppLanguage
     let openOnConnect: OpenOnConnect
     @ObservationIgnored private(set) var quickLook: QuickLook!
@@ -82,7 +84,7 @@ final class BrowserModel {
 
     /// `confirm` shows a question and returns its answer.
     init(
-        core: any PhoneCore, access: FolderAccess, chooser: any FolderChooser, defaults: UserDefaults,
+        core: any PhoneCore, wifi wifiCore: any WifiCore, access: FolderAccess, chooser: any FolderChooser, defaults: UserDefaults,
         queueFolder: String, deliveries: Deliveries = Deliveries(), notifications: (any NotificationSystem)? = nil,
         language: AppLanguage? = nil, loginItem: any LoginItem,
         patience: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(5)) },
@@ -90,6 +92,7 @@ final class BrowserModel {
         announce: @escaping @MainActor (String) -> Void
     ) {
         devices = DeviceList(core: core)
+        wifi = WifiPhoneList(core: wifiCore, announce: announce)
         preview = FilePreview(core: core, announce: announce)
         video = VideoPlayer(core: core, announce: announce)
         self.access = access
@@ -109,6 +112,8 @@ final class BrowserModel {
             // At the same time: a slow drive must not keep the phone from being told to stop.
             async let ended: Void = deliveries.end()
             try await core.shutDown()
+            // Last, because the phones are still told until then what to stop.
+            await wifiCore.shutDown()
             await ended
         }
         preferences = BrowsePreferences(defaults: defaults)
@@ -182,6 +187,7 @@ final class BrowserModel {
 
     func start() {
         devices.start()
+        wifi.start()
         transfers.start()
         if preferences.showsTwoPanes { pane(active.other).show() }
     }
@@ -281,6 +287,35 @@ final class BrowserModel {
         welcomeWindow.open(WelcomeView.title, WelcomeView(
             access: access, language: language, openOnConnect: openOnConnect, close: { [welcomeWindow] in welcomeWindow.close() }
         ))
+    }
+
+    // MARK: Phones over Wi-Fi
+
+    /// Shows a code, unless the window is open already.
+    func showAddPhone() {
+        let adding = wifi.adding
+        if !addPhoneWindow.isOpen {
+            adding.needsLook = { NSApp?.requestUserAttention(.informationalRequest) }
+            adding.begin()
+        }
+        // Nobody can be added without the window.
+        addPhoneWindow.closed = { adding.close() }
+        addPhoneWindow.open(WifiText.title, AddPhoneView(
+            list: wifi,
+            showFiles: { [weak self] in self?.showFiles(of: $0) },
+            close: { [addPhoneWindow] in addPhoneWindow.close() }
+        ))
+    }
+
+    func showAddPhoneFromMenuBar() {
+        NSApp?.activate()
+        showAddPhone()
+    }
+
+    private func showFiles(of device: DeviceId) {
+        addPhoneWindow.close()
+        showWindow()
+        go(to: .device(device))
     }
 
     // MARK: About
@@ -573,7 +608,9 @@ final class BrowserModel {
     private func endTransfers(on device: DeviceId) async -> Bool {
         let count = transfers.unfinished(on: device).count
         if count > 0 {
-            let alert = TransferConfirmation.eject(devices.lastName(of: device), count)
+            let alert = TransferConfirmation.eject(
+                devices.lastName(of: device), count, isOverWifi: devices[device]?.isOverWifi ?? false
+            )
             guard TransferConfirmation.isConfirmed(confirm(alert)) else { return false }
         }
         await changes.letGo(of: device)
@@ -632,7 +669,7 @@ final class BrowserModel {
     /// The place in the sidebar that the pane shows, if there is one.
     var place: Place? {
         if let folder = pane.contents?.place.mac { return .mac(folder) }
-        guard let device = pane.device, devices[device] != nil else { return nil }
+        guard let device = pane.device, devices[device] != nil || devices.isAway(device) else { return nil }
         guard devices.isReady(device), let folder = pane.contents?.folder else { return .device(device) }
         let hasRowsForStorages = devices.storages(of: device).count > 1
         return folder.isTop && !hasRowsForStorages ? .device(device) : .folder(folder)

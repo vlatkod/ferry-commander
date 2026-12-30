@@ -55,6 +55,7 @@ struct MenuBarView: View {
             VStack(alignment: .leading, spacing: 2) {
                 command(BrowserText.importPhotos, act: browser.showImportInWindow)
                     .disabled(browser.importSource == nil)
+                command(WifiText.add, act: browser.showAddPhoneFromMenuBar)
                 command(Text("Show All Transfers", bundle: #bundle, comment: "Command of the menu bar item."), act: browser.showTransfers)
                 command(Text("Open Freight Commander Window", bundle: #bundle, comment: "Command of the menu bar item. “Freight Commander” is the app’s name."), act: browser.showWindow)
                 command(Text("Settings…", bundle: #bundle, comment: "Command of the menu bar item.")) {
@@ -72,11 +73,11 @@ struct MenuBarView: View {
     @ViewBuilder
     private var devices: some View {
         let list = browser.devices
-        if list.devices.isEmpty {
+        if list.devices.isEmpty, list.away.isEmpty {
             Text("No device connected", bundle: #bundle, comment: "In the menu bar item, in place of the names of phones.")
                 .foregroundStyle(.secondary)
         }
-        ForEach(list.devices, id: \.id) { device in
+        ForEach(list.devices + list.away, id: \.id) { device in
             let name = list.name(of: device)
             HStack(spacing: 8) {
                 Image(systemName: "smartphone")
@@ -95,19 +96,21 @@ struct MenuBarView: View {
                         dismiss()
                         browser.ejectFromMenuBar(device.id)
                     } label: {
-                        Image(systemName: "eject.fill")
+                        Image(systemName: device.isOverWifi ? "xmark.circle.fill" : "eject.fill")
                     }
                     .buttonStyle(.borderless)
-                    .help(EjectText.text(name))
-                    .accessibilityLabel(EjectText.text(name))
+                    .help(EjectText.text(name, isOverWifi: device.isOverWifi))
+                    .accessibilityLabel(EjectText.text(name, isOverWifi: device.isOverWifi))
                 }
             }
         }
     }
 
     static func lines(_ device: Device, isEjecting: Bool) -> [String] {
-        if isEjecting { return [EjectText.ejecting] }
-        if case .ready(let storages) = device.status { return storages.map { DeviceWording.freeSpace($0) } }
+        if isEjecting { return [EjectText.ejecting(isOverWifi: device.isOverWifi)] }
+        if case .ready(let storages) = device.status {
+            return (device.isOverWifi ? [WifiText.viaWifi] : []) + storages.map { DeviceWording.freeSpace($0) }
+        }
         return DeviceWording.shortStatus(device.status).map { [$0] } ?? []
     }
 
