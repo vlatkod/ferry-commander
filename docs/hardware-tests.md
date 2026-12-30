@@ -253,3 +253,66 @@ If `adb` is running, quit Android Studio and similar apps, and end it with `kill
 | Does the second app say "in use"? | At every try | It connected, or said something else | It couldn't be started |
 | Does the first app's copy go on undisturbed? | No error, and every byte was right | An error, or a wrong byte | There was no second app |
 | Can the second app name the first? | At every try | Not at every try | It never said "in use" |
+
+## Measurements over Wi-Fi
+
+These are for version 1.1. They show how fast the connection is, and what a phone does during a
+long copy. Nothing in a release measures anything.
+
+| Phone | Android | Wi-Fi | Plain, MB/s | Encrypted, MB/s | Photos, MB/s | 4.5 GB, MB/s | 20 GB, screen off, battery | The same with a charger |
+|---|---|---|---|---|---|---|---|---|
+| (none yet) | | | | | | | | |
+
+At least three makers are needed. Write down the model, the Android version and the kind of Wi-Fi
+(such as "Wi-Fi 6, 5 GHz, same room"). Leave out serial numbers and names of networks, phones and
+Macs, and addresses.
+
+### The network, and the encryption on top
+
+`scripts/measure-connection.sh` compares the plain network with the encrypted connection. The
+phone needs USB debugging, and Rust and the Android NDK have to be on the Mac. The result also
+says how long a question and its answer take, and whether several files at a time are faster than
+one (WIFI-7).
+
+**What it decides:** version 1.1 uses TCP. If the encrypted connection reaches at least 80% of the
+plain one, that stays. If it is much slower, or if short interruptions stop it for long, compare it
+with QUIC before anything else is changed. The limit is an assumption.
+
+### Copies with the real apps
+
+Add the phone over Wi-Fi, connect it in its app, and unplug the cable, because the cable is
+preferred. Then:
+
+```sh
+scripts/measure-copies.sh "Pixel 9 Pro" photos
+scripts/measure-copies.sh "Pixel 9 Pro" large
+scripts/measure-copies.sh "Pixel 9 Pro" small
+```
+
+The files are made for this, with random content. Each run copies them to the phone and back, and
+compares them. In the end, delete the folder that it names on the phone.
+
+### Long copies (needs your hands)
+
+`scripts/measure-copies.sh "Pixel 9 Pro" long` copies 20 GB in each direction. Run it four times:
+
+1. On battery, with the screen on.
+2. On battery, and turn the screen off after the copy has begun. Don't touch the phone.
+3. As in 2, with a charger.
+4. As in 2, with battery saver on.
+
+Each time, write down the battery level before and after, whether the phone became hot, and
+whether the copy ended by itself, became slow or stopped.
+
+**What it decides:** whether the hint about the charger stays (AND-9), and whether the screen has
+to stay on.
+
+### Changing networks (needs your hands)
+
+Copy a large file from the phone with the Mac app. In the middle of the copy:
+
+- turn Wi-Fi off on the phone, wait 20 seconds, and turn it on again
+- walk to another access point of the same network
+- close the Mac for a minute, and open it again
+
+The copy has to wait and go on by itself, and the file has to be complete.
