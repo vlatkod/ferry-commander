@@ -244,7 +244,7 @@ private struct StorageMeter: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if storage.isLow {
-                Label { Text(verbatim: StorageText.almostFull) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                Label { Text(verbatim: StorageText.almostFull) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true) }
                     .font(.caption)
             }
         }

@@ -152,7 +152,7 @@ struct MenuBarView: View {
             Label {
                 Text(verbatim: Self.failed(totals.failed))
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
             }
             .font(.callout)
         }
