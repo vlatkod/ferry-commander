@@ -28,6 +28,20 @@ private struct ImportSheet: ViewModifier {
     }
 }
 
+private struct SharingSheet: ViewModifier {
+    let browser: BrowserModel
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: Binding(get: { browser.sharingHelp != nil }, set: { if !$0 { browser.closeSharingHelp() } })) {
+            if let help = browser.sharingHelp {
+                SharingView(
+                    name: browser.devices.lastName(of: help.device), shares: help.shares, close: browser.closeSharingHelp
+                )
+            }
+        }
+    }
+}
+
 /// Says which window a view is in.
 private struct WindowReader: NSViewRepresentable {
     let found: @MainActor (NSWindow) -> Void
@@ -107,6 +121,7 @@ struct BrowserView: View {
         }
         .modifier(ConflictSheet(transfers: browser.transfers))
         .modifier(ImportSheet(browser: browser))
+        .modifier(SharingSheet(browser: browser))
         .modifier(ChangeSheet(changes: browser.changes))
         .overlay(alignment: .topTrailing) { NoticeBanners(notices: browser.notices, showTransfers: browser.showTransfers) }
         .background(WindowReader { browser.found($0) })
@@ -147,13 +162,15 @@ struct BrowserView: View {
             PaneView(
                 pane: browser.pane(side), devices: browser.devices, preferences: browser.preferences,
                 copies: browser.copies, changes: browser.changes, fix: browser.fix, neighbor: neighbor(of: side), focus: browser.focus(of: side),
-                addPhone: browser.showAddPhone
+                addPhone: browser.showAddPhone, showAllFiles: { browser.showSharingHelp(side) },
+                hideStrip: browser.hidesStrip(browser.pane(side)) ? nil : { browser.hideStrip(browser.pane(side)) }
             )
         #else
             PaneView(
                 pane: browser.pane(side), devices: browser.devices, preferences: browser.preferences,
                 copies: browser.copies, changes: browser.changes, neighbor: neighbor(of: side), focus: browser.focus(of: side),
-                addPhone: browser.showAddPhone
+                addPhone: browser.showAddPhone, showAllFiles: { browser.showSharingHelp(side) },
+                hideStrip: browser.hidesStrip(browser.pane(side)) ? nil : { browser.hideStrip(browser.pane(side)) }
             )
         #endif
     }
@@ -163,6 +180,7 @@ struct BrowserView: View {
         return PaneNeighbor(
             isActive: browser.active == side, isFirst: side == .leading, canCopy: browser.canCopyToOther(from: side),
             canReceive: browser.canCopyToOther(from: side.other),
+            whyNotCopy: browser.whyNotToOther(from: side, moves: false), whyNotMove: browser.whyNotToOther(from: side, moves: true),
             copy: { browser.copyToOther($0, from: side, moves: $1) }, activate: { _ = browser.focus(of: side).take() }
         )
     }
@@ -183,22 +201,19 @@ struct FunctionBar: View {
             button("F5", Text("Copy", bundle: #bundle, comment: "Short button below two panes. It copies the selected files to the other pane.")) {
                 browser.copySelectionToOther(moves: false)
             }
-            .disabled(!browser.canCopySelectionToOther)
-            .help(Text(verbatim: CopyText.copyToOther))
+            .dimmed(!browser.canCopySelectionToOther, because: browser.whyNotToOther(from: browser.active, moves: false), help: CopyText.copyToOther)
             button("F6", Text("Move", bundle: #bundle, comment: "Short button below two panes. It moves the selected files to the other pane.")) {
                 browser.copySelectionToOther(moves: true)
             }
-            .disabled(!browser.canCopySelectionToOther)
-            .help(Text(verbatim: CopyText.moveToOther))
+            .dimmed(!browser.canCopySelectionToOther, because: browser.whyNotToOther(from: browser.active, moves: true), help: CopyText.moveToOther)
             button("F7", Text("New Folder", bundle: #bundle, comment: "Name of a new folder at first, title of the dialog for it, and command that opens it.")) {
                 browser.makeFolder()
             }
-            .disabled(!browser.canMakeFolder)
+            .dimmed(!browser.canMakeFolder, because: browser.pane.whyReadOnly)
             button("F8", Text("Delete", bundle: #bundle, comment: "Button that deletes files on a phone. They can’t be recovered.")) {
                 browser.deleteSelection()
             }
-            .disabled(!browser.canDeleteSelection)
-            .help(Text(verbatim: ChangeText.delete(onMac: browser.pane.isOnMac)))
+            .dimmed(!browser.canDeleteSelection, because: browser.pane.whyReadOnly, help: ChangeText.delete(onMac: browser.pane.isOnMac))
             button("⇥", BrowserText.switchPane) { browser.switchPane() }
         }
         .padding(.horizontal, 8)

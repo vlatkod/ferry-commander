@@ -14,6 +14,9 @@ struct PaneNeighbor {
     let canCopy: Bool
     /// Items can be copied from the other pane to this one.
     let canReceive: Bool
+    /// Why items can't be copied to the other pane, or not moved, if a phone shares too little.
+    var whyNotCopy: String?
+    var whyNotMove: String?
     let copy: (_ items: [FileItem], _ moves: Bool) -> Void
     /// Makes this pane the active one.
     let activate: () -> Void
@@ -34,6 +37,10 @@ struct PaneView: View {
     var focus = ListFocus()
     /// Opens the window for adding a phone over Wi-Fi.
     var addPhone: () -> Void = {}
+    /// Explains how to share all files.
+    var showAllFiles: () -> Void = {}
+    /// `nil` if the user has closed the strip.
+    var hideStrip: (() -> Void)?
 
     var body: some View {
         let screen = pane.screen
@@ -52,6 +59,10 @@ struct PaneView: View {
             }
             if let notice = pane.notice {
                 NoticeBar(notice: notice, tryAgain: pane.tryAgain)
+                Divider()
+            }
+            if pane.shares != .allFiles, let hideStrip, let name = pane.deviceName {
+                SharingStrip(name: name, shares: pane.shares, showAll: showAllFiles, hide: hideStrip)
                 Divider()
             }
             content(screen)
@@ -118,8 +129,15 @@ struct PaneView: View {
         // Only what can be seen can be copied, and only a folder that was read gets files.
         guard let contents = pane.contents, let place = pane.placeForCopies else { return actions }
         func target(_ item: FileItem?) -> FolderPlace? { item.map { place.folder($0) } ?? place }
-        if let neighbor, neighbor.canCopy { actions.copyToOther = neighbor.copy }
-        actions.accepts = { CopyStarter.canCopy(from: $0, to: place) }
+        let whyReadOnly = pane.whyReadOnly
+        if whyReadOnly != nil { actions.showAllFiles = showAllFiles }
+        actions.whyReadOnly = whyReadOnly
+        if let neighbor, neighbor.canCopy || neighbor.whyNotCopy != nil {
+            actions.copyToOther = neighbor.copy
+            actions.whyNotCopy = neighbor.whyNotCopy
+            actions.whyNotMove = neighbor.whyNotMove
+        }
+        actions.accepts = { whyReadOnly == nil && CopyStarter.canCopy(from: $0, to: place) }
         actions.copyItemsHere = { items, source, item in
             guard let target = target(item) else { return }
             Task { await copies.copy(items, from: source, to: target, moves: false) }
@@ -131,9 +149,11 @@ struct PaneView: View {
         switch place {
         case .phone(let folder):
             actions.copyToMac = { items, moves in Task { await copies.copyToMac(items, from: folder, moves: moves) } }
-            actions.copyHere = { files, item in
-                guard let target = target(item)?.phone else { return }
-                Task { await copies.copy(files, into: target) }
+            if whyReadOnly == nil {
+                actions.copyHere = { files, item in
+                    guard let target = target(item)?.phone else { return }
+                    Task { await copies.copy(files, into: target) }
+                }
             }
             actions.deliver = { item, place in try await copies.deliver(item, from: folder, to: place) }
         case .mac:
@@ -151,7 +171,7 @@ struct PaneView: View {
                 return message
             }
         #endif
-        return PaneMessage(screen, device: name, stillFails: stillFails, filling: filling)
+        return PaneMessage(screen, device: name, stillFails: stillFails, filling: filling, shares: pane.shares)
     }
 
     /// How files get into this folder. Nothing can be dropped on a folder on the Mac but the
@@ -181,6 +201,8 @@ struct PaneView: View {
             pane.query = ""
         case .addPhone:
             addPhone()
+        case .showAllFiles:
+            showAllFiles()
         #if HOMEBREW
             case .fixConnection:
                 if let device = pane.device { Task { await fix.fix(device) } }

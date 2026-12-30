@@ -60,6 +60,9 @@ final class DeviceList {
         }
     }
 
+    /// `nil` if its files can't be used.
+    func shares(of id: DeviceId) -> Shares? { self[id]?.status.shares }
+
     /// Calls this after every change, in the order in which it was asked for.
     func onChange(_ listener: @escaping @MainActor () -> Void) {
         listeners.append(listener)

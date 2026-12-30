@@ -65,15 +65,27 @@ enum DeviceWording {
         }
     }
 
-    /// What VoiceOver says when the devices change (A11Y-2).
-    static func news(from old: [Device], to new: [Device], name: (Device) -> String) -> [String] {
+    /// What VoiceOver says when the devices change (A11Y-2). `shared` is what each phone has shared
+    /// when it was ready last.
+    static func news(
+        from old: [Device], to new: [Device], shared: [DeviceId: Shares] = [:], name: (Device) -> String
+    ) -> [String] {
         let gone = old.filter { device in !new.contains { $0.id == device.id } }
             // Whoever ejected it knows, and unplugs it now.
             .filter { $0.status != .closed }
             .map { disconnected(name($0)) }
-        return gone + new.compactMap { device in
+        return gone + new.flatMap { device in
             let before = old.first { $0.id == device.id }?.status
-            return isSameState(before, device.status) ? nil : announcement(device.status, name: name(device))
+            var news: [String] = []
+            if !isSameState(before, device.status) {
+                news = [announcement(device.status, name: name(device))].compactMap(\.self)
+            }
+            // A phone that is back and shares as little as before says that again.
+            let was = before?.shares ?? shared[device.id] ?? .allFiles
+            if let shares = device.status.shares, was != shares || before?.shares == nil && shares != .allFiles {
+                news.append(SharingText.title(name(device), shares))
+            }
+            return news
         }
     }
 
@@ -184,5 +196,14 @@ enum DeviceWording {
 
     private static func isReadable(_ name: String) -> Bool {
         name.unicodeScalars.contains { !$0.properties.isWhitespace && !$0.properties.isDefaultIgnorableCodePoint }
+    }
+}
+
+extension DeviceStatus {
+    /// Which files a phone shares that can be used.
+    var shares: Shares? {
+        guard case .ready(let storages) = self else { return nil }
+        // They are the same for every storage.
+        return storages.first?.shares
     }
 }

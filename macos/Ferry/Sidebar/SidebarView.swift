@@ -119,6 +119,17 @@ private struct DeviceRows: View {
         }
         .tag(BrowserModel.Place.device(device.id))
 
+        if let shares = browser.devices.shares(of: device.id), shares != .allFiles {
+            Button { browser.showSharingHelp(device.id) } label: {
+                Label { Text(verbatim: SharingText.short(shares)) } icon: { Image(systemName: "lock") }
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .help(Text(verbatim: SharingText.title(name, shares)))
+            .accessibilityHint(Text(verbatim: SharingText.showAll))
+            .padding(.leading, 16)
+        }
+
         if storages.count > 1 {
             ForEach(storages, id: \.id) { storage in
                 StorageRow(storage: storage)

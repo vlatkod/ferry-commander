@@ -209,10 +209,12 @@ func directory(_ name: String) -> FolderEntry {
     FolderEntry(name: name, kind: .folder, modified: nil)
 }
 
-func storage(_ number: UInt64 = 1, name: String = "Internal storage", isRemovable: Bool = false) -> DeviceStorage {
+func storage(
+    _ number: UInt64 = 1, name: String = "Internal storage", isRemovable: Bool = false, shares: Shares = .allFiles
+) -> DeviceStorage {
     DeviceStorage(
         id: standInStorage(number: number), name: name, isRemovable: isRemovable,
-        capacity: 256_000_000_000, free: 143_000_000_000, shares: .allFiles
+        capacity: 256_000_000_000, free: 143_000_000_000, shares: shares
     )
 }
 
