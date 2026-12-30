@@ -5,6 +5,7 @@
 //! The Mac's side, with a phone that works, and with one that sends whatever a test wants.
 
 use std::fs::{self, File};
+use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -585,23 +586,26 @@ fn a_folder_that_changes_meanwhile_is_read_again() {
 
 #[test]
 fn a_list_that_nobody_reads_to_its_end_is_closed() {
-    let script = |mut phone: Script| {
+    let (asked, is_asked) = mpsc::channel();
+    let (closed, is_closed) = mpsc::channel();
+    let script = move |mut phone: Script| {
         phone.answers(&[page(vec![item(1, "a")], Some(4), false)]);
         assert_eq!(phone.next(), Some(Request::CloseList { list: 4 }));
         // This one was dropped before the answer came.
         phone.next();
-        thread::sleep(Duration::from_millis(100));
+        asked.send(()).unwrap();
+        thread::sleep(Duration::from_millis(20));
         phone.say(&page(vec![item(1, "a")], Some(5), false));
         assert_eq!(phone.next(), Some(Request::CloseList { list: 5 }));
+        closed.send(()).unwrap();
     };
     play(QUICK, script, |_, connection| {
         drop(block_on(connection.list(STORAGE, None)).unwrap());
-        // Long enough for the request to be on its way.
         let mut list = connection.list(STORAGE, None);
         assert!((&mut list).now_or_never().is_none());
-        thread::sleep(Duration::from_millis(50));
+        is_asked.recv().unwrap();
         drop(list);
-        thread::sleep(Duration::from_millis(200));
+        is_closed.recv().unwrap();
     });
 }
 
