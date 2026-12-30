@@ -361,6 +361,7 @@ class MacList(
     fun remove(mac: MacRow) {
         scope.launch {
             val isGone = withContext(connections) { core.remove(mac.id) }
+            if (isGone && memory.lastMac == mac.id) memory.lastMac = null
             news = if (isGone) MacNews.Removed(mac.name) else MacNews.NotRemoved(mac.name)
             reload()
         }

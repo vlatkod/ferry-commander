@@ -11,7 +11,6 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.compose.runtime.snapshotFlow
 import freight.commander.R
-import freight.core.ConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -73,8 +72,7 @@ class ConnectionTile : TileService() {
         tile.state = if (mac == null) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
         tile.subtitle = when {
             macs == null -> null
-            // Everybody can see a locked phone, so no names there.
-            mac != null && !isLocked && mac.state == ConnectionState.Connected -> mac.shownName(this)
+            // No name: Android shows the last text on a locked phone before it asks for a new one.
             mac != null -> getString(status(mac))
             access == FileAccess.Nothing -> getString(R.string.tile_no_access)
             macs.isEmpty() -> getString(R.string.tile_no_mac)

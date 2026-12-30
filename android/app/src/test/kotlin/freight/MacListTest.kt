@@ -331,9 +331,11 @@ class MacListTest {
         until { list.macs!!.none { it.isWanted } }
         assertEquals(TileStep.Connect("1"), tileStep(list, FileAccess.Photos))
         assertEquals(TileStep.Open(Wish.Access), tileStep(list, FileAccess.Nothing))
+        assertEquals("1", memory.lastMac)
         list.remove(list.last()!!)
         until { list.macs?.size == 1 }
         assertEquals(TileStep.Connect("2"), tileStep(list, FileAccess.AllFiles))
+        until { memory.lastMac == null }
         list.remove(list.last()!!)
         until { list.macs?.isEmpty() == true }
         assertEquals(TileStep.Open(Wish.Add), tileStep(list, FileAccess.AllFiles))

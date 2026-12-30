@@ -54,6 +54,8 @@ class ConnectionTileTest {
 
     @After
     fun remove() {
+        // This runs even after a test that was skipped.
+        if (!::access.isInitialized) return
         shell("cmd statusbar remove-tile ${tile.flattenToString()}")
         shell("cmd statusbar collapse")
         tests.runOnMainSync {
