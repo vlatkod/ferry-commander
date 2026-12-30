@@ -178,9 +178,9 @@ mod tests {
         (name.into(), 1, 1)
     }
 
-    fn slow() -> Option<Vec<u8>> {
+    fn slow() -> Vec<u8> {
         thread::sleep(Duration::from_millis(60));
-        Some(vec![1])
+        vec![1]
     }
 
     #[test]
@@ -189,7 +189,8 @@ mod tests {
         let mut missing = vec![key("a"), key("b")];
         let start = Instant::now();
         while !missing.is_empty() {
-            missing.retain(|key| matches!(pictures.get(key, PATIENCE, slow), Made::NotYet));
+            missing
+                .retain(|key| matches!(pictures.get(key, PATIENCE, || Some(slow())), Made::NotYet));
             assert!(start.elapsed() < Duration::from_secs(5));
         }
         // They are still there.

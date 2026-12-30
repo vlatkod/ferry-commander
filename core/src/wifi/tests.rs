@@ -727,12 +727,6 @@ fn with_less_access_nothing_else_is_shown_or_changed() {
         };
         assert_eq!(mac.ask(&child(secret)), hidden);
         assert_eq!(mac.ask(&child(unknown)), hidden);
-        // Also when asked for in a folder where it isn't.
-        let elsewhere = Request::Child {
-            folder: inside(unknown),
-            object: secret.object,
-        };
-        assert_eq!(mac.ask(&elsewhere), hidden);
         if is_nothing {
             assert_eq!(mac.ask(&read(photo, 0, 5)), hidden);
             assert_eq!(mac.ask(&thumbnail(photo, 9)), hidden);
@@ -1088,7 +1082,12 @@ fn the_reason_for_the_end_arrives() {
         let server = Arc::clone(&phone.server);
         let stopping = thread::spawn(move || server.stop(Farewell::Removed));
         let reason = Farewell::Removed;
-        assert_eq!(mac.hear(), Ok(Answer::Goodbye { reason }));
+        let mut answer = mac.hear();
+        if answer == Ok(Answer::Done) {
+            // The part was complete before.
+            answer = mac.hear();
+        }
+        assert_eq!(answer, Ok(Answer::Goodbye { reason }));
         sending.join().unwrap();
         assert_eq!(mac.hangs_up(), ServeEnd::ByPhone);
         stopping.join().unwrap();
@@ -1451,6 +1450,28 @@ fn slow_pictures_do_not_pile_up() {
         mac.link.sender.close();
     }
     assert_eq!(phone.app.pictures.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_hidden_file_is_not_betrayed_by_its_folder() {
+    let phone = Phone::new();
+    phone.write("Trip/secret.pdf", "x");
+    phone.write("Trip/a.jpg", "x");
+    let mut mac = phone.connects();
+    let (trip, _) = mac.find(TOP, "Trip");
+    let secret = mac.find(inside(trip), "secret.pdf").0.object;
+    let photo = mac.find(inside(trip), "a.jpg").0.object;
+    phone.allow(Access::Photos);
+    // In the right folder, in a wrong one, and a number that nobody has.
+    for (folder, object) in [(inside(trip), secret), (TOP, secret), (TOP, 999)] {
+        let child = Request::Child { folder, object };
+        assert_eq!(mac.ask(&child), failed(Problem::NotShared));
+    }
+    for object in [photo, trip.object] {
+        let (folder, is_there) = (TOP, object == trip.object);
+        let answer = mac.ask(&Request::Child { folder, object });
+        assert!(matches!(answer, Answer::Child { item } if item.is_some() == is_there));
+    }
 }
 
 #[test]
