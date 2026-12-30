@@ -140,7 +140,7 @@ versions keep working.
    gh run download 1234567890 --repo vlatkod/freight-commander --name symbols --dir symbols-1.2.3
    ```
 
-For the first release in the App Store, also add its address to `site/config.js`.
+For the first release in the App Store or in Google Play, also add its address to `site/config.js`.
 
 The build number of the Mac app is the number of commits, so it grows by itself.
 

@@ -18,6 +18,16 @@
   const download = document.querySelector("#download");
   if (download && c.download) download.classList.add("is-live");
 
+  const android = document.querySelector("#android");
+  if (android && c.android) android.classList.add("is-live");
+
+  const play = document.querySelector("#play");
+  if (play && c.playStore) {
+    play.querySelector("a").href = c.playStore;
+    play.classList.add("is-live");
+    play.hidden = false;
+  }
+
   if (c.appStore || c.homebrew || c.terminal || c.download) {
     all("[data-status]").forEach(el => { el.hidden = true; });
     all("[data-main]").forEach(a => { a.hidden = false; });
