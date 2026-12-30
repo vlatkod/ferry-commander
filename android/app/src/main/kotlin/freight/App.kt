@@ -24,6 +24,8 @@ fun App(access: AccessState, memory: Memory, requests: AccessRequests) {
     fun change() {
         before = access.current
         requests.refusal = Refusal.None
+        // The answer can have come after the page was left.
+        requests.isAccepted = false
         page = Page.Access
     }
     when (page) {
