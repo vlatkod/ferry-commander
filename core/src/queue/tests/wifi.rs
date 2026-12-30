@@ -18,6 +18,9 @@ use crate::{Direction, MacProgress, PairedPhone, Shares, WifiPhones};
 
 /// So large that a copy can be cut off before it is done.
 const LARGE: usize = 96 * 1024 * 1024;
+/// Bytes in a second. Without a limit, a busy computer can finish the copy before the test gets
+/// its turn again.
+const SPEED: u32 = 60_000_000;
 
 struct Air {
     phone: Phone,
@@ -75,7 +78,7 @@ impl Air {
     }
 
     fn connect(&self) {
-        let (link, _) = self.phone.links_to(self.owner.clone());
+        let link = self.phone.slow_link_to(self.owner.clone(), SPEED);
         assert!(self.phones.connected(link));
         self.report();
     }
