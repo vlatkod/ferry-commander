@@ -14,6 +14,8 @@ import android.media.ThumbnailUtils
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Size
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -99,8 +101,8 @@ class SmallPictures(private val context: Context) {
         val scale = if (longest > edge) edge.toFloat() / longest else 1f
         val size = Size(max((width * scale).roundToInt(), 1), max((height * scale).roundToInt(), 1))
         // JPEG has nothing to see through, and Android would make that black.
-        val flat = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
-        val small = if (scale < 1f) Bitmap.createScaledBitmap(this, size.width, size.height, true) else this
+        val flat = createBitmap(size.width, size.height)
+        val small = if (scale < 1f) scale(size.width, size.height) else this
         Canvas(flat).apply {
             drawColor(Color.WHITE)
             drawBitmap(small, 0f, 0f, null)
