@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferry_link::{PhonePairing, PrivateKey, Question, SoftwareKey, Way, connect};
+use ferry_link::{Link, PhonePairing, PrivateKey, Question, SoftwareKey, Way, connect};
 
 use super::*;
 use crate::key::tests::{core_key, make};
@@ -156,9 +156,13 @@ impl Phone {
         question.wait(|_| true, |_| {})
     }
 
+    /// The connection lasts until the link is dropped.
+    fn link(&self, port: u16) -> Option<Link> {
+        connect(Self::socket(port), self.key.clone(), &self.macs, TIME).ok()
+    }
+
     fn connects(&self, port: u16) -> bool {
-        let link = connect(Self::socket(port), self.key.clone(), &self.macs, TIME);
-        link.is_ok()
+        self.link(port).is_some()
     }
 }
 
@@ -200,14 +204,16 @@ fn a_phone_is_added_and_removed() {
         // It can connect now, also after the screen was closed.
         mac.wifi.close();
         let port = mac.port().unwrap();
-        assert!(phone.connects(port));
+        let link = phone.link(port);
+        assert!(link.is_some());
         until(|| mac.wifi.0.devices.is_connected(&fingerprint));
         assert!(mac.wifi.remove(saved.number));
         assert!(!mac.wifi.0.devices.is_known(&fingerprint));
         assert!(!mac.wifi.0.devices.is_connected(&fingerprint));
         // Nobody else could want to connect.
         assert_eq!(mac.port(), None);
-        assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
+        // The thread that accepts closes the port a moment later, and lets nobody in until then.
+        until(|| TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
         let last = mac.told.try_iter().last();
         assert!(matches!(last, Some(Told::Announced(entries)) if entries.is_empty()));
     }
