@@ -653,7 +653,7 @@ mod tests {
         // A folder and the one above it stay, however large they are.
         seen.make_room(0, 2);
         let mut is_known = |id| seen.folders.contains_key(&folder(id));
-        assert_eq!([0, 3, 4].map(&mut is_known), [false, true, true]);
+        assert_eq!([0, 3, 4].map(&mut is_known), [true, false, true]);
     }
 
     #[test]

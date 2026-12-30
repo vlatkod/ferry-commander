@@ -21,7 +21,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{CString, OsStr};
 use std::fs::File;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
@@ -81,12 +80,15 @@ impl LocalStorage {
         if is_internal {
             return 1;
         }
-        // FNV-1a, because it has to stay the same for ever.
-        let bytes = uuid.unwrap_or(path).bytes();
-        bytes.fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-            (hash ^ u64::from(byte.to_ascii_lowercase())).wrapping_mul(0x0100_0000_01b3)
-        })
+        lasting_hash(uuid.unwrap_or(path).to_ascii_lowercase().as_bytes())
     }
+}
+
+/// FNV-1a. Unlike the hashes of the standard library, it stays the same after an update.
+fn lasting_hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 #[derive(Clone)]
@@ -425,10 +427,11 @@ fn zone() -> TimeZone {
 /// A number that is another one after every change of the file. The number of the file itself
 /// isn't in it: some cards give a file a new one at any time.
 fn revision(stat: &Stat) -> u64 {
-    let mut hash = DefaultHasher::new();
-    let changed = (stat.st_ctime, stat.st_ctime_nsec);
-    (stat.st_size, stat.st_mtime, stat.st_mtime_nsec, changed).hash(&mut hash);
-    hash.finish()
+    let parts = format!(
+        "{} {} {} {} {}",
+        stat.st_size, stat.st_mtime, stat.st_mtime_nsec, stat.st_ctime, stat.st_ctime_nsec
+    );
+    lasting_hash(parts.as_bytes())
 }
 
 /// Whether a second change would be noticed: nothing has touched the file for a while.
@@ -606,6 +609,10 @@ impl Connection for Local {
                 }
             }
             bytes.truncate(done);
+            let now = rustix::fs::fstat(&file).map_err(from_errno)?;
+            if revision(&now) != revision(&stat) {
+                return Err(Error::Changed);
+            }
             Ok(Some(Part {
                 bytes,
                 size,
