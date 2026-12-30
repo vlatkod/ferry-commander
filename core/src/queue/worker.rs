@@ -863,7 +863,7 @@ impl Worker<'_> {
                     size: seen.size,
                     modified: seen.modified,
                 };
-                ledger.add_on_device(&place, copied);
+                ledger.add_on_device(&place, &copied);
                 self.add_settled(job, copy, path, (None, seen.modified));
             }
         } else if can_go_on {

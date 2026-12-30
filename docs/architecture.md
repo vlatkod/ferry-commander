@@ -1149,6 +1149,14 @@ can be taken back, and version 1.0, which skips such lines, still reads the file
 code of 1.0 for that. The last answer about a phone counts. If the app is installed again on the
 phone, it has a new ID, and the question comes back.
 
+Taking an answer back never costs a file:
+
+- Copies on a phone stay protected under every ID that it had, also those that are made while the
+  answer changes. At worst, a name is taken that could have been replaced.
+- If a transfer was added while both connections counted as one phone and none was open, nobody
+  knows which phone was meant. It is paused. If it is asking something or has failed, that
+  happens as soon as it could go on, and an answer about files of the other phone doesn't count.
+
 The terminal app shares the history of the Homebrew version, so it follows the answers. It can't ask
 or change them yet.
 

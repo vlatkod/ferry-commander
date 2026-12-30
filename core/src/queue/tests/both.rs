@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::fake::Wireless;
+use crate::guard::StorageKey;
 use crate::import::SamePhone;
 use crate::{Stop, StorageId};
 
@@ -630,4 +631,140 @@ fn a_waiting_copy_stays_with_the_connection_it_was_added_for() {
     };
     assert_eq!(devices(), [paired(), id(0)]);
     queue.end();
+}
+
+/// Added while no connection was open, asked about a name over Wi-Fi, and then the answer is taken
+/// back. The pause is not possible while it asks.
+#[test]
+fn an_answer_does_not_send_a_move_to_a_phone_that_nobody_chose() {
+    let both = Both::new();
+    both.wifi
+        .state()
+        .put(CAMERA, 101, "a.jpg", Some(over_wifi(DATE)), &contents(1));
+    both.world
+        .state()
+        .put(CAMERA, 101, "a.jpg", Some(DATE), &contents(4));
+    both.world
+        .state()
+        .put(CAMERA, 102, "b.jpg", Some(DATE), &contents(7));
+    let queue = both.world.open();
+    queue.set_same_phone(&paired(), &same()).unwrap();
+    both.world.write("Camera/a.jpg", b"in the way");
+    let mut operation = copy_all(vec![both.world.camera_to_mac()]);
+    operation.moves = true;
+    operation.on_conflict = None;
+    queue.add(operation).unwrap();
+    both.pull_out();
+    let snapshot = queue.wait_for(|s| s.transfers[0].state == TransferState::Asking);
+    queue.set_same_phone(&paired(), &SamePhone::No).unwrap();
+    both.world.source.remove(&id(0));
+    block_on(both.world.manager.close(&id(0)));
+    both.plug_in();
+    let one = &snapshot.transfers[0];
+    queue.decide(&[(one.id, one.question.unwrap())], OnConflict::KeepBoth);
+    thread::sleep(Duration::from_secs(1));
+    let state = queue.wait_for(|_| true).transfers[0].state;
+    let left = both.world.phone_files().len();
+    queue.end();
+    assert_eq!(left, 2, "the other phone has lost files, {state:?}");
+}
+
+/// Like `replace_after_taking_back`, but the first one was added before the phone was there.
+fn replace_after_moving(restarts: bool) {
+    let both = Both::new();
+    both.world.write("one/a.jpg", &contents(1));
+    both.world.write("two/a.jpg", &contents(2));
+    both.world.write("later.jpg", &contents(3));
+    let mut queue = both.world.open();
+    queue.set_same_phone(&paired(), &same()).unwrap();
+    let mut waits = copy_all(vec![both.world.to_device("later.jpg")]);
+    waits.device = other_cable();
+    queue.add(waits).unwrap();
+    let mut first = copy_all(vec![both.world.to_device("one/a.jpg")]);
+    first.moves = true;
+    queue.add(first).unwrap();
+    both.pull_out();
+    queue.wait_for(|s| s.transfers.iter().any(|t| t.state == TransferState::Done));
+    assert!(!both.world.mac("one/a.jpg").exists());
+    queue.set_same_phone(&paired(), &SamePhone::No).unwrap();
+    both.world.source.remove(&id(0));
+    both.connect(&paired());
+    if restarts {
+        queue.end();
+        queue = both.world.open();
+    }
+    let mut second = copy_all(vec![both.world.to_device("two/a.jpg")]);
+    second.device = paired();
+    second.storage = over_wifi_storage();
+    second.on_conflict = Some(OnConflict::Replace);
+    queue.add(second).unwrap();
+    let s = queue.wait_for(|s| {
+        s.transfers.len() == 3
+            && (s.transfers[2].state.is_finished() || s.transfers[2].state.wants_answer())
+    });
+    let files = phone_files(&both.wifi.state());
+    let state = s.transfers[2].state;
+    queue.end();
+    assert!(
+        files.values().any(|c| *c == contents(1)),
+        "the only copy of one/a.jpg is gone, {state:?}"
+    );
+}
+
+#[test]
+fn a_moved_file_added_without_a_connection_is_protected() {
+    replace_after_moving(false);
+}
+
+#[test]
+fn a_moved_file_added_without_a_connection_is_protected_after_a_restart() {
+    replace_after_moving(true);
+}
+
+/// A copy runs under the ID of the pairing when the owner says that it is the same phone. What it
+/// copies from then on has to be known to the thread of the cable, which begins at once.
+#[test]
+fn a_running_copy_protects_its_files_under_both_ids() {
+    let both = Both::new();
+    for number in 1..=6 {
+        both.world
+            .write(&format!("all/{number}.jpg"), &vec![number; 40 * PIECE]);
+    }
+    let queue = both.world.open();
+    both.connect(&paired());
+    let mut operation = copy_all(vec![both.world.to_device("all")]);
+    operation.device = paired();
+    operation.storage = over_wifi_storage();
+    operation.moves = true;
+    queue.add(operation).unwrap();
+    queue.wait_for(|s| s.transfers[0].state.is_running());
+    queue.set_same_phone(&paired(), &same()).unwrap();
+    let newest = queue.0.board().last();
+    let at_answer = queue.copies(newest).len();
+    let start = Instant::now();
+    let mut missing = None;
+    while start.elapsed() < LIMIT {
+        let state = queue.0.board().state(1);
+        let is_running = state.is_some_and(TransferState::is_running);
+        let files: Vec<_> = phone_files(&both.wifi.state()).into_keys().collect();
+        let ledger = Arc::clone(&queue.0.board().ledger);
+        let cable = StorageKey::new(&id(0), &storage());
+        let wifi = StorageKey::new(&paired(), &storage());
+        let copied = files
+            .iter()
+            .map(|f| format!("/{}", f.trim_start_matches('/')));
+        let lost: Vec<_> = copied
+            .filter(|f| ledger.has_on_device(&wifi, f) && !ledger.has_on_device(&cable, f))
+            .collect();
+        if is_running && !lost.is_empty() {
+            missing = Some(lost);
+            break;
+        }
+        if !is_running {
+            break;
+        }
+        thread::yield_now();
+    }
+    queue.end();
+    assert_eq!(missing, None, "copied at the answer: {at_answer}");
 }
