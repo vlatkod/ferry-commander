@@ -23,14 +23,18 @@ required-features = ["bindgen"]
 
 [dependencies]
 ferry-core.workspace = true
+ferry-link.workspace = true
 futures-executor.workspace = true
 jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
 uniffi.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

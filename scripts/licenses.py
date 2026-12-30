@@ -37,15 +37,29 @@ PRODUCTS = [
         ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"], ROOT / "android/app/libraries.txt",
     ),
 ]  # fmt: skip
-# Whose libraries Gradle may add, with where their source code is. All are under the Apache License 2.0.
-# JNA lets people choose between that and the LGPL.
+# Whose libraries Gradle may add, with where their source code is. All but the ones in GRADLE_MIT are
+# under the Apache License 2.0. JNA lets people choose between that and the LGPL.
 GRADLE = {
     "androidx.": ("Android Jetpack", "Copyright The Android Open Source Project", "https://github.com/androidx/androidx"),
     "org.jetbrains": ("Kotlin and its libraries", "Copyright JetBrains s.r.o. and Kotlin contributors", "https://github.com/JetBrains/kotlin"),
     "org.jspecify": ("JSpecify", "Copyright The JSpecify Authors", "https://github.com/jspecify/jspecify"),
+    "com.google.auto.value": ("AutoValue", "Copyright Google LLC", "https://github.com/google/auto"),
+    "com.google.code.findbugs": ("JSR 305 annotations", "Copyright The FindBugs project", "https://code.google.com/archive/p/jsr-305"),
+    "com.google.dagger": ("Dagger", "Copyright The Dagger Authors", "https://github.com/google/dagger"),
+    "com.google.errorprone": ("Error Prone annotations", "Copyright The Error Prone Authors", "https://github.com/google/error-prone"),
+    "com.google.zxing": ("ZXing", "Copyright ZXing authors", "https://github.com/zxing/zxing"),
+    "jakarta.inject": ("Jakarta Dependency Injection", "Copyright The Jakarta Dependency Injection authors", "https://github.com/jakartaee/inject"),
+    "javax.inject": ("JSR 330", "Copyright The JSR-330 Expert Group", "https://github.com/javax-inject/javax-inject"),
+    "org.checkerframework": (
+        "Checker Framework qualifiers", "Copyright 2004-present by the Checker Framework developers",
+        "https://github.com/typetools/checker-framework",
+    ),
     "com.google.guava": ("Guava", "Copyright The Guava Authors", "https://github.com/google/guava"),
     "net.java.dev.jna": ("Java Native Access (JNA)", "Copyright Timothy Wall and others", "https://github.com/java-native-access/jna"),
 }  # fmt: skip
+GRADLE_MIT = ["org.checkerframework"]
+# CameraX contains it, but its files don't have the notice.
+LIBYUV = ROOT / "scripts/libyuv-license.txt"
 LIBFFI = "libffi, in JNA\nhttps://github.com/libffi/libffi\n\nMIT License\n\nCopyright (c) 1996-2025 Anthony Green, Red Hat, Inc and others."
 # With a choice, the first one of these is used.
 PREFERRED = ["MIT", "Apache-2.0", "MPL-2.0", "Unicode-3.0", "Zlib", "ISC", "BSD-3-Clause"]
@@ -189,7 +203,11 @@ def gradle(file, packages):
     parts = []
     for start, libraries in found.items():
         title, copyright, address = GRADLE[start]
-        parts.append("\n".join([title, address, *libraries]) + f"\n\n{copyright}\n\nApache License 2.0, see below.")
+        licence = f"MIT License\n\n{copyright}\n\n{MIT}" if start in GRADLE_MIT else f"{copyright}\n\nApache License 2.0, see below."
+        parts.append("\n".join([title, address, *libraries]) + f"\n\n{licence}")
+        if any(library.startswith("androidx.camera:") for library in libraries):
+            notice = LIBYUV.read_text(encoding="utf-8").strip()
+            parts.append(f"libyuv, in CameraX\nhttps://chromium.googlesource.com/libyuv/libyuv\n\n{notice}")
         if start == "net.java.dev.jna":
             parts.append(f"{LIBFFI}\n\n{MIT}")
     return [*parts, apache]

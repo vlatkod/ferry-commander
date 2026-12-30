@@ -133,6 +133,25 @@ impl Default for Times {
     }
 }
 
+/// Whether an address can be in the same network as this phone. The phone never connects to others,
+/// also not if a code or a person says so.
+#[must_use]
+pub fn is_near(address: SocketAddrV4) -> bool {
+    let ip = *address.ip();
+    let is_nobody = ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast();
+    if address.port() == 0 || is_nobody || ip.is_loopback() {
+        return false;
+    }
+    let own = own_address(address);
+    if own == Some(ip) {
+        return false;
+    }
+    // Some universities and companies give public addresses to everybody in their Wi-Fi.
+    ip.is_private()
+        || ip.is_link_local()
+        || own.is_some_and(|own| own.octets()[..2] == ip.octets()[..2])
+}
+
 /// Looks for known Macs while the app needs it, and keeps the connections that the person asked
 /// for. Cuts them without a word when it is dropped, so call
 /// [`disconnect_all`](Self::disconnect_all) before.
@@ -615,21 +634,10 @@ impl Inside {
     /// Whether an address can be in the same network. Anybody can announce one, and the phone
     /// must not contact computers in the internet or other apps on the phone because of that.
     fn is_near(&self, address: SocketAddrV4) -> bool {
-        let ip = *address.ip();
-        if address.port() == 0 || ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() {
-            return false;
+        if address.ip().is_loopback() {
+            return self.times.is_test && address.port() != 0;
         }
-        if ip.is_loopback() {
-            return self.times.is_test;
-        }
-        let own = own_address(address);
-        if own == Some(ip) {
-            return false;
-        }
-        // Some universities and companies give public addresses to everybody in their Wi-Fi.
-        ip.is_private()
-            || ip.is_link_local()
-            || own.is_some_and(|own| own.octets()[..2] == ip.octets()[..2])
+        is_near(address)
     }
 
     /// Something has changed.

@@ -18,8 +18,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            FreightTheme { App(app.access, app.memory, rememberAccessRequests(app.access, app.memory), files) }
+            FreightTheme {
+                App(app.access, app.memory, rememberAccessRequests(app.access, app.memory), files, app.macs, rememberCameraAccess())
+            }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.macs.inFront(true)
+    }
+
+    override fun onStop() {
+        // Turning the phone also stops the screen.
+        if (!isChangingConfigurations) app.macs.inFront(false)
+        super.onStop()
     }
 
     override fun onResume() {

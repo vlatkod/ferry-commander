@@ -21,6 +21,14 @@
     <!-- Without it, Android takes the place out of every photo that is read, without a word. A
          copy has to be the same as the original. -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <!-- For the connection to a Mac in the same network. Nothing goes to the internet. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To notice when the phone is in another network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Only for the code on the screen of a Mac. The address can be typed instead. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Nothing goes into a backup: later there are keys and paired Macs that belong to this
          device only. -->

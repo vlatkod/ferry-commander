@@ -90,6 +90,10 @@ kotlin { compilerOptions { allWarningsAsErrors = true } }
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.compose)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.zxing.core)
     implementation(libs.compose.material3)
     implementation(libs.jna) { artifact { type = "aar" } }
 

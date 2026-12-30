@@ -30,4 +30,4 @@ pub use listen::{Announcement, Listener, Reception, SERVICE};
 #[cfg(not(target_os = "android"))]
 pub use mac::{PairedPhone, WifiPhones};
 pub use phone::{PhoneApp, PhoneServer, ServeEnd};
-pub use search::{Ending, MacSearch, MacState, SearchApp, Trouble};
+pub use search::{Ending, MacSearch, MacState, SearchApp, Trouble, is_near};

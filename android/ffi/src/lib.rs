@@ -14,11 +14,18 @@ compile_error!("a panic must not end the app, so this crate needs panic = \"unwi
 
 mod changes;
 mod files;
+mod macs;
 
 pub use changes::{ChangeProblem, FileJob, FilePlace, FileTask, JobProgress, JobReport};
 pub use files::{
     FileItem, FileProblem, FileSearch, Files, FolderReader, FoundItem, StoragePlace, StorageSpace,
     storage_id,
+};
+
+pub use macs::{
+    AnsweredQuestion, ConnectionEnd, ConnectionState, ConnectionTrouble, KeyProblem, KnownMac,
+    MacAddress, MacCode, Macs, MacsApp, PairingProblem, PairingQuestion, PhoneInfo, PhoneKey,
+    SharedFiles, read_mac_address, read_mac_code,
 };
 
 uniffi::setup_scaffolding!();

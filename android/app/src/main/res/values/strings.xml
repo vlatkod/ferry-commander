@@ -179,4 +179,119 @@
     <string name="interrupted_copy">Android closed the app before everything was copied. Look at what is there, and copy the rest again.</string>
     <string name="interrupted_move">Android closed the app before everything was moved. What is missing at the new place is still at the old one.</string>
     <string name="interrupted_delete">Android closed the app before everything was deleted. The rest is still there.</string>
+
+    <!-- The Macs that the person has added. -->
+    <string name="macs">Macs</string>
+    <string name="macs_title">Your Macs</string>
+    <string name="macs_none">No Mac added yet</string>
+    <string name="macs_none_body">Open Freight Commander on your Mac and choose Add over Wi‑Fi. Then scan the code it shows.</string>
+    <string name="macs_scan">Scan a Mac</string>
+    <string name="macs_no_access">Your Macs can’t see any files.</string>
+    <!-- If a Mac has no name. -->
+    <string name="mac_unnamed">Mac</string>
+    <string name="mac_nearby">Nearby</string>
+    <string name="mac_away">Not found on this network</string>
+    <string name="mac_connect">Connect</string>
+    <string name="mac_disconnect">Disconnect</string>
+    <!-- For screen readers. %1$s is Connect, Disconnect or Cancel, %2$s is the name of a Mac. -->
+    <string name="mac_action">%1$s: %2$s</string>
+    <string name="mac_connected">Connected</string>
+    <string name="mac_connecting">Connecting…</string>
+    <string name="mac_reconnecting">Reconnecting…</string>
+    <string name="mac_ended">Disconnected on your Mac</string>
+    <string name="mac_forgotten">This Mac doesn’t know your phone any more. Scan its code again.</string>
+    <string name="mac_update_phone">Update this app to connect</string>
+    <string name="mac_update_mac">Update Freight Commander on your Mac to connect</string>
+    <string name="mac_no_key">Your phone’s key can’t be used now. Restart the phone, then try again. If that doesn’t help, install the app again and add your Macs again.</string>
+    <string name="mac_remove">Remove</string>
+    <!-- %1$s is the name of a Mac. -->
+    <string name="mac_remove_title">Remove %1$s?</string>
+    <string name="mac_remove_body">To connect again, you’ll need to scan a new code.</string>
+    <string name="mac_removed">%1$s was removed</string>
+    <string name="mac_not_removed">%1$s can’t connect now, but it couldn’t be deleted from the list. Check that the phone has free space, then remove it again.</string>
+    <string name="mac_added">%1$s was added</string>
+    <!-- For screen readers. %1$s is the name of a Mac. -->
+    <string name="mac_more">More for %1$s</string>
+
+    <!-- Why a Mac isn’t found or can’t be reached. A cable is always the first tip. -->
+    <string name="blocked_title">This network keeps devices apart</string>
+    <string name="blocked_body">Guest, hotel and some office networks do this on purpose. Your phone can’t reach the Mac here.</string>
+    <string name="blocked_cable">Use a cable. It works on any network.</string>
+    <string name="blocked_other">Connect both devices to another Wi‑Fi network.</string>
+    <string name="blocked_vpn">Turn off your VPN, if you use one. Also check the Mac’s firewall.</string>
+    <!-- %1$s is the name of a Mac. -->
+    <string name="missing_title">Can’t find %1$s</string>
+    <string name="missing_awake">Is the Mac awake, with Freight Commander open?</string>
+    <string name="missing_network">Are both on the same Wi‑Fi? Guest and hotel networks can keep them apart.</string>
+    <string name="missing_scan">Still nothing? Use a cable, or scan the code on the Mac again.</string>
+    <string name="offline_title">Your phone isn’t on a network</string>
+    <string name="offline_body">Connect it to the same Wi‑Fi as your Mac.</string>
+
+    <!-- Scanning the code of a Mac. -->
+    <string name="scan_title">Scan the code on your Mac</string>
+    <string name="scan_hint">Hold the phone so the code fits in the frame.</string>
+    <string name="scan_cant">Can’t scan?</string>
+    <string name="scan_off">The camera is off for Freight Commander. Type the Mac’s address instead, or allow the camera.</string>
+    <string name="scan_none">Freight Commander can’t use the camera now. Type the Mac’s address instead.</string>
+    <string name="scan_allow">Allow camera</string>
+    <string name="scan_type">Type the address</string>
+    <string name="scan_again">Scan again</string>
+    <string name="address_title">Type the Mac’s address</string>
+    <string name="address_body">On your Mac, choose Can’t Scan? to see it.</string>
+    <string name="address_label">Address</string>
+    <string name="address_help">For example 192.168.1.20:50123</string>
+    <string name="address_wrong">Enter the whole address with the colon and the number after it, such as 192.168.1.20:50123.</string>
+    <string name="next">Continue</string>
+
+    <!-- What a new Mac may do. -->
+    <string name="agree_all">Give this Mac access to all files?</string>
+    <string name="agree_photos">Let this Mac see your photos and videos?</string>
+    <string name="agree_chosen">Let this Mac see the photos and videos you chose?</string>
+    <string name="agree_nothing">Add this Mac?</string>
+    <string name="agree_all_body">While it’s connected, it can see, copy, change and delete your files.</string>
+    <string name="agree_photos_body">While it’s connected, it can see and copy them. It can’t change or delete anything.</string>
+    <string name="agree_nothing_body">You don’t share any files yet, so it won’t see any. You can change that later.</string>
+    <string name="agree_own">Continue only if the code or address is from your own Mac. You can remove it at any time.</string>
+    <string name="agree_yes">Give access</string>
+
+    <string name="asking">Connecting to your Mac…</string>
+    <string name="compare_title">Does your Mac show the same number?</string>
+    <string name="compare_body">If the numbers are different, stop. You may be connecting to another device.</string>
+    <string name="compare_yes">They match</string>
+    <string name="compare_no">They’re different</string>
+    <string name="allow_title">Choose Allow on your Mac</string>
+    <string name="allow_body">Your Mac shows this number too, and asks whether this phone may connect.</string>
+
+    <!-- Why a Mac wasn’t added. "New Code" is a button in the Mac app. -->
+    <string name="expired_title">This code has expired</string>
+    <string name="expired_body">Codes work for two minutes. Choose New Code on your Mac, then scan again.</string>
+    <string name="closed_title">Your Mac isn’t waiting for a phone</string>
+    <string name="closed_body">Open the address on your Mac again. It can be a new one.</string>
+    <string name="other_way_title">Your Mac shows something else now</string>
+    <string name="other_way_body">Look at your Mac. Scan if it shows a code, or type the address if it shows one.</string>
+    <string name="busy_title">Your Mac is busy</string>
+    <string name="busy_body">It’s adding another phone right now. Wait a moment, then try again.</string>
+    <string name="denied_title">The Mac didn’t allow it</string>
+    <string name="denied_body">Someone chose Don’t Allow on the Mac.</string>
+    <string name="cancelled_title">No Mac was added</string>
+    <string name="cancelled_body">It was stopped before it was done.</string>
+    <string name="seen_title">Someone else used this code</string>
+    <string name="seen_body">No Mac was added. Make sure nobody else can see the Mac’s screen. Then choose New Code there, and scan again.</string>
+    <string name="unsafe_title">This connection may not be private</string>
+    <string name="unsafe_body">Another device could be in between, so no Mac was added. Use a cable, or try again on a network you trust.</string>
+    <string name="many_title">Too many attempts</string>
+    <string name="many_body">Choose New Code on your Mac, then start again.</string>
+    <string name="unsaved_title">The Mac couldn’t be added</string>
+    <string name="unsaved_body">Check that both the phone and the Mac have free space, then try again.</string>
+    <string name="elsewhere_title">This Mac is on another network</string>
+    <string name="elsewhere_body">Connect your phone to the same Wi‑Fi as your Mac, then try again.</string>
+    <string name="other_title">Another device answered</string>
+    <string name="other_body">Your Mac probably has a new address. Choose New Code there, then try again.</string>
+    <string name="update_phone_title">Update this app</string>
+    <string name="update_phone_body">The app on your Mac is newer and can’t connect to this version.</string>
+    <string name="update_mac_title">Update your Mac</string>
+    <string name="update_mac_body">Freight Commander on your Mac is too old for this version. Update it, then try again.</string>
+    <string name="lost_title">The connection was lost</string>
+    <string name="lost_body">Stay near your Wi‑Fi, choose New Code on your Mac, then try again.</string>
+    <string name="key_title">Your phone’s key can’t be used</string>
 </resources>

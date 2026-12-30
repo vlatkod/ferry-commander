@@ -17,6 +17,14 @@ uses-permission android.permission.READ_EXTERNAL_STORAGE
 # So that copied photos keep the place where they were taken.
 uses-permission android.permission.ACCESS_MEDIA_LOCATION
 
+# For the connection to a Mac in the same network. Android has no permission for that alone, as
+# long as the app is made for Android 16.
+uses-permission android.permission.INTERNET
+# To notice when the phone is in another network, and to use the Wi-Fi even without internet.
+uses-permission android.permission.ACCESS_NETWORK_STATE
+# For the code on the screen of a Mac. Pictures are never kept.
+uses-permission android.permission.CAMERA
+
 # From androidx.core: keeps other apps from sending to receivers that are registered while the
 # app runs. Only the app itself can have it.
 permission ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION signature
