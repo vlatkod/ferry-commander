@@ -1010,8 +1010,8 @@ impl Follow<PushedFile> for Follower<'_> {
         self.there.get(&original.path).copied().unwrap_or(0)
     }
 
-    fn is_noted(&self, name: &str) -> bool {
-        self.shared.board().is_noted(name)
+    fn is_noted(&self, folder: &DevicePath, name: &str) -> bool {
+        self.shared.board().is_noted(folder, name)
     }
 
     fn doubt(&mut self, name: &str) -> bool {
@@ -1071,8 +1071,8 @@ impl Follow<PushedFile> for Follower<'_> {
             // attempt can go on, that is true for everything.
             let is_noted = goes_on && self.shared.board().has_unfinished(self.job.id, &path);
             let is_known = |left: &Leftover| {
-                let name = left.path.split().map(|(_, name)| name.to_string());
-                name.is_some_and(|name| self.shared.board().is_noted(&name))
+                let place = left.path.split();
+                place.is_some_and(|(folder, name)| self.shared.board().is_noted(&folder, name))
             };
             let others: Vec<_> = file
                 .leftovers

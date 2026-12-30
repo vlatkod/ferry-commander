@@ -10,9 +10,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::DateTime;
 use crate::mac_folder::MacFolder;
 use crate::transport::BoxFuture;
+use crate::{DateTime, DevicePath};
 
 /// One state of an original, to recognise it later.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +93,7 @@ pub(crate) trait Follow<File>: Send + Sync {
     }
 
     /// Whether somebody takes care of the file with this temporary name.
-    fn is_noted(&self, _: &str) -> bool {
+    fn is_noted(&self, _: &DevicePath, _: &str) -> bool {
         false
     }
 

@@ -1939,7 +1939,7 @@ impl Run<'_> {
                 // Only a few names say something, and only for those is it worth to ask.
                 if let Some(kind) = recognise(name)
                     && !sending.contains(name)
-                    && !self.follow.is_noted(name)
+                    && !self.follow.is_noted(into, name)
                 {
                     self.found.extend(leftover(into, name, kind));
                 }

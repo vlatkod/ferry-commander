@@ -473,6 +473,31 @@ fn a_part_of_a_later_file_is_not_forgotten() {
     queue.end();
 }
 
+/// The queue finds the part no longer where it has noted it, so at least the person hears of it.
+#[test]
+fn a_part_in_a_folder_with_a_new_name_is_reported() {
+    let air = Air::new();
+    air.write("Out/b.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let items = vec![air.to_phone("Out")];
+    queue.add(air.operation(false, items)).unwrap();
+    let start = Instant::now();
+    let folder = air.phone.path("DCIM/Camera/Out");
+    let is_there = || fs::read_dir(&folder).is_ok_and(|mut files| files.next().is_some());
+    while !is_there() {
+        assert!(start.elapsed() < LIMIT);
+        thread::yield_now();
+    }
+    queue.pause(&queue.ids());
+    queue.wait_for_all(TransferState::Paused);
+    fs::rename(&folder, air.phone.path("DCIM/Camera/out")).unwrap();
+    queue.resume(&queue.ids());
+    queue.wait_for_all(TransferState::Done);
+    assert_eq!(air.on_phone().len(), 2);
+    assert_eq!(queue.leftovers().len(), 1);
+    queue.end();
+}
+
 /// The space that is free on the phone, once a part has arrived, is enough only for the rest.
 #[test]
 fn only_the_rest_of_a_file_has_to_fit() {

@@ -25,8 +25,8 @@ use crate::guard::{Answer, DeviceCopy, Findings, Ledger, MacCopy, StorageKey};
 use crate::import::{Photo, Place};
 use crate::name::fold;
 use crate::{
-    DateTime, DeviceId, DeviceSnapshot, DeviceStatus, EntryKind, ImportItem, ImportPlan,
-    KeptReason, LeftoverKind, OnConflict, Progress, Stop, Storage, StorageId,
+    DateTime, DeviceId, DevicePath, DeviceSnapshot, DeviceStatus, EntryKind, ImportItem,
+    ImportPlan, KeptReason, LeftoverKind, OnConflict, Progress, Stop, Storage, StorageId,
 };
 
 /// So many transfers are prepared at once.
@@ -1606,14 +1606,18 @@ impl Board {
         })
     }
 
-    /// Whether a transfer goes on with the file that has this temporary name, or removes it.
-    pub(super) fn is_noted(&self, wanted: &str) -> bool {
+    /// Whether a transfer goes on with the file that has this temporary name in this folder, or
+    /// removes it.
+    pub(super) fn is_noted(&self, wanted: &DevicePath, file: &str) -> bool {
+        let wanted = wanted.to_string();
         let mut copies = self
             .entries
             .values()
             .flat_map(|entry| &entry.saved.unfinished);
-        copies
-            .any(|copy| matches!(&copy.temporary, Temporary::Device { name, .. } if name == wanted))
+        copies.any(|copy| {
+            matches!(&copy.temporary, Temporary::Device { folder, name }
+                if name == file && *folder == wanted)
+        })
     }
 
     /// A device goes on with a file after so many bytes. Only if that is more than the last time
