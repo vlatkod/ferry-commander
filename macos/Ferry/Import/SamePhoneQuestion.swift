@@ -97,6 +97,7 @@ struct SamePhoneSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             SamePhoneQuestion(name: name, phones: phones, picked: $picked, isSaving: isSaving, cancel: close) { answer in
                 isSaving = true
+                problem = nil
                 Task {
                     defer { isSaving = false }
                     do {
@@ -118,6 +119,8 @@ struct SamePhoneSheet: View {
         .padding(20)
         .frame(width: 500)
         .interactiveDismissDisabled(isSaving)
+        // It appears below the buttons, where VoiceOver isn't.
+        .onChange(of: problem) { if let problem { AccessibilityNotification.Announcement(problem).post() } }
     }
 }
 
