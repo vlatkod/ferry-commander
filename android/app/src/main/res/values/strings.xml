@@ -4,8 +4,36 @@
      file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
 <resources>
     <string name="app_name" translatable="false">Freight</string>
-    <string name="full_name" translatable="false">Freight Commander</string>
     <string name="early">This app is being built. It can\'t do anything yet.</string>
+    <string name="back">Back</string>
+    <string name="change">Change</string>
+    <string name="files">Files</string>
+
+    <!-- The first screen. -->
+    <string name="welcome_title">Your phone’s files, on your Mac</string>
+    <string name="welcome_body">Browse and copy files from your Mac over Wi‑Fi. They go straight from one to the other.</string>
+    <string name="welcome_free">Free. No account, no ads.</string>
+    <string name="welcome_start">Get started</string>
+
+    <!-- Before Android asks for access to files. "Turn on" means the switch in Android\'s settings. -->
+    <string name="access_title">Let your Mac see your files</string>
+    <string name="access_body">Freight Commander needs access to all files to show your folders on the Mac. Only Macs you add can see them, and only while you’re connected.</string>
+    <string name="access_point_folders">Folders, documents and downloads</string>
+    <string name="access_point_media">Photos, videos and music, with the places where they were taken</string>
+    <string name="access_point_private">Not the private data of other apps</string>
+    <string name="access_open">Open settings</string>
+    <string name="access_photos">Only photos and videos</string>
+    <string name="access_other_photos">Choose other photos and videos</string>
+    <string name="access_app_settings">Open the app’s permissions</string>
+
+    <string name="no_access_title">Freight Commander can’t show any files yet</string>
+    <string name="no_access_body">Access is still off. Turn it on, or share only photos and videos.</string>
+    <!-- Android does not show its question again after two refusals. -->
+    <string name="no_access_for_good">Access is still off, and Android doesn’t ask about photos again. Turn on all files, or open the app’s permissions and allow photos and videos there.</string>
+    <string name="no_access_fix">Turn on</string>
+    <string name="only_photos">Freight Commander can see only photos and videos. Allow all files to manage them here.</string>
+    <!-- The person has picked some photos in Android\'s question. -->
+    <string name="only_chosen">Freight Commander can see only the photos and videos you chose. Allow all files to manage them here.</string>
     <!-- %1$s is a version number, such as 1.1.0. -->
     <string name="version">Version %1$s</string>
 </resources>

@@ -7,6 +7,16 @@ usesCleartextTraffic false
 networkSecurityConfig none
 exported activity freight.MainActivity
 
+# To show and change files. The person turns on the first one in Android's settings, or allows
+# only photos and videos instead.
+uses-permission android.permission.MANAGE_EXTERNAL_STORAGE
+uses-permission android.permission.READ_MEDIA_IMAGES
+uses-permission android.permission.READ_MEDIA_VIDEO
+uses-permission android.permission.READ_MEDIA_VISUAL_USER_SELECTED
+uses-permission android.permission.READ_EXTERNAL_STORAGE
+# So that copied photos keep the place where they were taken.
+uses-permission android.permission.ACCESS_MEDIA_LOCATION
+
 # From androidx.core: keeps other apps from sending to receivers that are registered while the
 # app runs. Only the app itself can have it.
 permission ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION signature

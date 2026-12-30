@@ -129,7 +129,16 @@ fn names(folder: &Path) -> Vec<String> {
 
 /// The number that the phone gave an item in the top folder.
 fn object(phone: &Phone, storage: StorageId, name: &str) -> crate::transport::ObjectId {
-    let mut items = block_on(phone.files.local.list(storage, None)).unwrap();
+    object_in(phone, storage, None, name)
+}
+
+fn object_in(
+    phone: &Phone,
+    storage: StorageId,
+    folder: Option<crate::transport::ObjectId>,
+    name: &str,
+) -> crate::transport::ObjectId {
+    let mut items = block_on(phone.files.local.list(storage, folder)).unwrap();
     loop {
         match block_on(items.next()).unwrap().unwrap() {
             crate::transport::Item::Known(id, entry) if entry.name == name => return id,
@@ -178,6 +187,74 @@ fn links_pipes_and_odd_names_are_counted_and_never_followed() {
     let report = phone.copy((INTERNAL, "/folder"), (CARD, "/")).unwrap();
     assert_eq!(phone.names("card/folder"), ["b.txt"]);
     assert!(!report.is_complete());
+}
+
+#[test]
+fn the_folders_of_other_apps_are_closed_and_not_empty() {
+    let phone = Phone::new();
+    for path in ["Android/media/a", "Trip/Android/data/b", "data/c"] {
+        phone.write(&format!("internal/{path}"), "x");
+    }
+    for folder in ["data", "OBB"] {
+        fs::create_dir(phone.path("internal/Android").join(folder)).unwrap();
+    }
+    // They are there, and only what is in them is closed.
+    let (entries, _) = phone.list(INTERNAL, "/Android").unwrap();
+    assert_eq!(entries.len(), 3);
+    for folder in ["/Android/data", "/Android/OBB"] {
+        let list = phone.list(INTERNAL, folder);
+        assert_eq!(list.unwrap_err(), Error::AccessDenied);
+        let folder = at(folder);
+        let made = phone.files.session().create_folder(INTERNAL, &folder, "x");
+        let denied = crate::ChangeError::Failed(Error::AccessDenied);
+        assert_eq!(block_on(made), Err(denied));
+    }
+    for folder in ["/Android/media", "/Trip/Android/data", "/data"] {
+        assert_eq!(phone.list(INTERNAL, folder).unwrap().0.len(), 1);
+    }
+}
+
+/// Under another name, their contents would be open.
+#[test]
+fn the_folders_of_other_apps_keep_their_names_and_places() {
+    let phone = Phone::new();
+    for path in [
+        "Android/data",
+        "Android/obb",
+        "Android/media/a",
+        "Trip/data",
+    ] {
+        fs::create_dir_all(phone.path("internal").join(path)).unwrap();
+    }
+    let local = &phone.files.local;
+    let android = object(&phone, INTERNAL, "Android");
+    let trip = object(&phone, INTERNAL, "Trip");
+    let own = ["data", "obb"].map(|name| object_in(&phone, INTERNAL, Some(android), name));
+    let media = object_in(&phone, INTERNAL, Some(android), "media");
+    for folder in [own[0], own[1], android] {
+        let answers = [
+            block_on(local.rename(INTERNAL, folder, "x")),
+            block_on(local.move_object(INTERNAL, folder, Some(trip))),
+            block_on(local.delete(INTERNAL, folder)),
+            block_on(local.delete_empty(INTERNAL, folder)).map(|answer| answer.map(drop)),
+        ];
+        for answer in answers {
+            assert_eq!(answer, Ok(Err(Error::AccessDenied)));
+        }
+    }
+    // Nothing else may take their places either, however it is written.
+    let denied = Ok(Err(Error::AccessDenied));
+    assert_eq!(block_on(local.rename(INTERNAL, trip, "ANDROID")), denied);
+    assert_eq!(block_on(local.rename(INTERNAL, media, "Data")), denied);
+    let other = object_in(&phone, INTERNAL, Some(trip), "data");
+    let moved = block_on(local.move_object(INTERNAL, other, Some(android)));
+    assert_eq!(moved, denied);
+    // Everything around them can be changed.
+    assert_eq!(block_on(local.rename(INTERNAL, media, "x")), Ok(Ok(())));
+    assert_eq!(block_on(local.rename(INTERNAL, other, "obb")), Ok(Ok(())));
+    assert_eq!(block_on(local.delete(INTERNAL, trip)), Ok(Ok(())));
+    assert!(phone.path("internal/Android/data").exists());
+    assert!(phone.path("internal/Android/obb").exists());
 }
 
 #[test]

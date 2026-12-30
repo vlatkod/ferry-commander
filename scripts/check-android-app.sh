@@ -14,7 +14,22 @@ set -euo pipefail
 cd "$(dirname "$0")/../android"
 
 if [[ ${1:-} == emulator ]]; then
-  exec ./gradlew :app:connectedDebugAndroidTest
+  results=app/build/outputs/androidTest-results/connected/debug
+  rm -rf "$results"
+  ./gradlew :app:connectedDebugAndroidTest && exit
+  # Gradle says only that something failed.
+  python3 -I - "$results" <<'END'
+import sys
+from pathlib import Path
+from xml.etree import ElementTree
+
+for file in sorted(Path(sys.argv[1]).glob("*.xml")):
+    for test in ElementTree.parse(file).iter("testcase"):
+        for failure in test.findall("failure"):
+            print(f"\n{test.get('classname')}.{test.get('name')}")
+            print("\n".join((failure.text or "").splitlines()[:15]))
+END
+  exit 1
 fi
 
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
