@@ -21,8 +21,12 @@ interface FileChanger {
 
     fun createFolder(parent: Place, name: String)
 
-    /** @param into the folder to copy or move into. Nothing for deleting. */
-    fun work(task: Task, items: List<Place>, into: Place?): FileWork
+    fun copy(items: List<Place>, into: Place): FileWork
+
+    fun move(items: List<Place>, into: Place): FileWork
+
+    /** Deletes only files that still are what the person has seen in the list. */
+    fun delete(rows: List<Entry>): FileWork
 
     /** Why the name can't be used. Answers at once. */
     fun nameProblem(name: String, others: List<String>): NameProblem?
@@ -84,6 +88,8 @@ class Changes(
             return browser.listed.rows.filter { it.place in now.places }
         }
 
+    val isAllSelected: Boolean get() = selected.size == browser.listed.rows.size
+
     /** Whether there is a folder to put something into. */
     val isInFolder: Boolean get() = browser.place != null
 
@@ -97,7 +103,7 @@ class Changes(
     /** Selects everything in the list, or nothing if that is so already. */
     fun toggleAll() {
         val rows = browser.listed.rows
-        select(if (selected.size == rows.size) emptySet() else rows.mapTo(HashSet()) { it.place })
+        select(if (isAllSelected) emptySet() else rows.mapTo(HashSet()) { it.place })
     }
 
     private fun select(places: Set<Place>) {
@@ -133,7 +139,9 @@ class Changes(
             clip.items.any { it.contains(into) } -> browser.event = Event.IntoItself
             clip.task == Task.Move && clip.items.all { it.parent == into } -> browser.event = Event.SameFolder
             else -> {
-                worker.start(clip.task) { changer.work(clip.task, clip.items, into) }
+                worker.start(clip.task) {
+                    if (clip.task == Task.Move) changer.move(clip.items, into) else changer.copy(clip.items, into)
+                }
                 keep(null)
             }
         }
@@ -148,8 +156,8 @@ class Changes(
         val rows = toDelete ?: return
         toDelete = null
         if (!isAgreed || isBusy()) return
-        val places = outermost(rows.map { it.place })
-        worker.start(Task.Delete) { changer.work(Task.Delete, places, into = null) }
+        val places = outermost(rows.map { it.place }).toSet()
+        worker.start(Task.Delete) { changer.delete(rows.filter { it.place in places }) }
         endSelection()
     }
 
@@ -182,7 +190,7 @@ class Changes(
         val name = text.trim()
         val item = asked.item
         if (name == item?.item?.name) return endNaming()
-        val others = browser.folder.rows.filter { it.folder == asked.folder && it != item }.map { it.item.name }
+        val others = browser.folder.rows.filter { it.folder == asked.folder && it.place != item?.place }.map { it.item.name }
         val issue = changer.nameProblem(name, others)?.let(NameIssue::Wrong)
             ?: NameIssue.Hidden.takeIf { name.startsWith('.') }
         naming = asked.copy(issue = issue, isBusy = issue == null)

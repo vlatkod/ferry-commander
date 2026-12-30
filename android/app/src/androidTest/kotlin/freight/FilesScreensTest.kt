@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -38,6 +39,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import freight.commander.R
 import freight.core.ChangeProblem
 import freight.core.FileItem
+import freight.core.JobReport
 import java.util.concurrent.Semaphore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -234,6 +236,7 @@ class FilesScreensTest {
         text(string(R.string.rename)).assertIsNotEnabled()
         button(string(R.string.select_all)).performClick()
         waitFor(plural(R.plurals.selected, 4))
+        button(string(R.string.select_none)).assertIsDisplayed()
         // One step back ends only the selection.
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onAllNodesWithText(plural(R.plurals.selected, 4)).assertCountEquals(0)
@@ -336,6 +339,11 @@ class FilesScreensTest {
         tap(R.string.copy)
         tap(R.string.copy_here)
         waitFor(string(R.string.copying))
+        // It is where the other button was, so somebody could tap it twice.
+        val cancel = compose.onNode(hasClickAction().and(hasText(string(R.string.cancel))))
+        cancel.performClick()
+        cancel.assertIsNotEnabled()
+        compose.waitUntil(5_000) { runCatching { cancel.assertIsEnabled() }.isSuccess }
         // The files can still be looked at.
         row("DCIM").performClick()
         waitFor("Camera")
@@ -359,6 +367,19 @@ class FilesScreensTest {
         text(string(R.string.space_body, sizes[0], sizes[1])).assertIsDisplayed()
         tap(R.string.close)
         compose.onAllNodesWithText(string(R.string.space_title)).assertCountEquals(0)
+    }
+
+    /** Something else can fill the storage while the job runs. */
+    @Test
+    fun aJobThatWasDoneInPartNeverSaysThatNothingChanged() {
+        files.report = JobReport(1u, 1u, 1u, ChangeProblem.NoSpace(2uL, 1uL), emptyList())
+        openTop()
+        row("IMG_9.txt").performTouchInput { longClick() }
+        tap(R.string.copy)
+        tap(R.string.copy_here)
+        waitFor(string(R.string.not_copied))
+        val parts = listOf(plural(R.plurals.left_copy, 1), string(R.string.why_full), plural(R.plurals.kept, 1))
+        text(parts.joinToString("\n\n")).assertIsDisplayed()
     }
 
     @Test

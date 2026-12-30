@@ -9,9 +9,9 @@
 use ferry_messages::{Date, Folder, Item as Entry, ItemKind, Name, Object, Problem};
 
 use super::{
-    Arc, AtFlags, CString, Errno, Error, File, FileExt, FileType, Item, Local, LocalItems,
-    LocalUpload, Look, Mode, OFlags, ObjectId, OsStr, OwnedFd, PathBuf, Seek, SeekFrom, Stat,
-    StorageId, SystemTime, TimeZone, Timestamp, check_tree, delete, drive, flush, from_errno,
+    Arc, AtFlags, CString, Deleting, Errno, Error, File, FileExt, FileType, Item, Local,
+    LocalItems, LocalUpload, Look, Mode, OFlags, ObjectId, OsStr, OwnedFd, PathBuf, Seek, SeekFrom,
+    Stat, Stop, StorageId, SystemTime, TimeZone, Timestamp, check_tree, drive, flush, from_errno,
     from_io, is_settled, lasting_hash, offset, rename, revision, size, stat_at, zone,
 };
 
@@ -468,13 +468,20 @@ impl Local {
             rustix::fs::unlinkat(&parent, name, AtFlags::empty()).map_err(refusal)?;
         } else {
             let above = rustix::fs::fstat(&parent).map_err(refusal)?;
-            check_tree(&parent, name, 0, drive(&above)).map_err(|error| match refusal(error) {
-                Problem::Changed => Problem::Changed,
-                _ => Problem::Denied,
+            // The Mac waits for the answer and can't stop it.
+            let stop = Stop::new();
+            check_tree(&parent, name, 0, drive(&above), &stop).map_err(|error| {
+                match refusal(error) {
+                    Problem::Changed => Problem::Changed,
+                    _ => Problem::Denied,
+                }
             })?;
-            let mut has_deleted = false;
-            delete(&parent, name, 0, &mut has_deleted).map_err(|error| {
-                if has_deleted {
+            let mut deleting = Deleting {
+                stop: &stop,
+                has_begun: false,
+            };
+            deleting.delete(&parent, name, 0).map_err(|error| {
+                if deleting.has_begun {
                     Problem::PartlyDeleted
                 } else {
                     refusal(error)

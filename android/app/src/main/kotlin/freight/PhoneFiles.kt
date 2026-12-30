@@ -19,9 +19,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import freight.commander.R
 import freight.core.FileItem
+import freight.core.FileJob
 import freight.core.FilePlace
 import freight.core.FileTask
 import freight.core.Files
+import freight.core.JobReport
+import freight.core.ListedFile
 import freight.core.StoragePlace
 import freight.core.storageId
 import java.io.File
@@ -80,23 +83,20 @@ class PhoneFiles(private val context: Context) : FileSource, FileChanger {
 
     override fun createFolder(parent: Place, name: String) = opened.files.createFolder(parent.forCore(), name)
 
-    override fun work(task: Task, items: List<Place>, into: Place?): FileWork {
-        val job = opened.files.job(
-            when (task) {
-                Task.Copy -> FileTask.Copy(checkNotNull(into).forCore())
-                Task.Move -> FileTask.Move(checkNotNull(into).forCore())
-                Task.Delete -> FileTask.Delete
-            },
-            items.map { it.forCore() },
-        )
-        return object : FileWork, AutoCloseable by job {
-            override fun run() = job.run().also { report ->
-                if (into != null) tellGallery(report.arrived.map(into::child))
-            }
+    override fun copy(items: List<Place>, into: Place) = transfer(FileTask.Copy(into.forCore()), items, into)
 
-            override fun progress() = job.progress()
-            override fun stop() = job.stop()
-        }
+    override fun move(items: List<Place>, into: Place) = transfer(FileTask.Move(into.forCore()), items, into)
+
+    private fun transfer(task: FileTask, items: List<Place>, into: Place): FileWork =
+        Job(opened.files.job(task, items.map { it.forCore() })) { report -> tellGallery(report.arrived.map(into::child)) }
+
+    override fun delete(rows: List<Entry>): FileWork =
+        Job(opened.files.deletion(rows.map { ListedFile(it.place.forCore(), it.item.size, it.item.modified) }))
+
+    private class Job(private val job: FileJob, private val after: (JobReport) -> Unit = {}) : FileWork, AutoCloseable by job {
+        override fun run() = job.run().also(after)
+        override fun progress() = job.progress()
+        override fun stop() = job.stop()
     }
 
     /** Android notices by itself what is moved, renamed or deleted, but not what is copied. */

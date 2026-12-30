@@ -63,6 +63,7 @@ import freight.commander.R
 import freight.core.ChangeProblem
 import freight.core.FileProblem
 import freight.core.NameProblem
+import kotlinx.coroutines.delay
 
 /** Instead of the title, while something is selected. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,7 +81,7 @@ fun SelectionBar(changes: Changes, count: Int) {
         },
         actions = {
             IconButton(changes::toggleAll) {
-                Icon(painterResource(R.drawable.ic_select_all), stringResource(R.string.select_all))
+                Icon(painterResource(R.drawable.ic_select_all), stringResource(if (changes.isAllSelected) R.string.select_none else R.string.select_all))
             }
         },
     )
@@ -114,6 +115,12 @@ private fun JobBar(task: Task, worker: Worker) {
             Task.Delete -> R.string.deleting
         },
     )
+    // It appears where "Copy here" was, so the second tap of a double one would cancel the job.
+    var canStop by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(DOUBLE_TAP)
+        canStop = true
+    }
     Row(
         // Android would slow the app down with the screen off.
         Modifier.fillMaxWidth().keepScreenOn().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
@@ -130,9 +137,11 @@ private fun JobBar(task: Task, worker: Worker) {
                 LinearProgressIndicator({ progress }, modifier)
             }
         }
-        TextButton(worker::stop) { Text(stringResource(R.string.cancel)) }
+        TextButton(worker::stop, enabled = canStop) { Text(stringResource(R.string.cancel)) }
     }
 }
+
+private const val DOUBLE_TAP = 500L
 
 private class Action(@DrawableRes val icon: Int, @StringRes val text: Int, val isEnabled: Boolean = true, val act: () -> Unit)
 
@@ -291,8 +300,9 @@ fun shortText(outcome: Outcome): Int? = when (outcome) {
     is Outcome.Interrupted -> null
     is Outcome.Failed -> R.string.stopped.takeIf { outcome.problem is ChangeProblem.Stopped }
     is Outcome.Done -> when {
+        outcome.report.kept > 0u -> null
         outcome.report.problem is ChangeProblem.Stopped -> R.string.stopped
-        outcome.report.failed > 0u || outcome.report.kept > 0u -> null
+        outcome.report.failed > 0u -> null
         else -> when (outcome.task) {
             Task.Copy -> R.string.copied
             Task.Move -> R.string.moved
@@ -328,8 +338,10 @@ private fun explanation(outcome: Outcome): String = when (outcome) {
             Task.Delete -> R.plurals.left_delete
         }
         listOfNotNull(
-            counted(left, report.failed),
-            report.problem?.let { reason(it) },
+            // Whoever has stopped it knows that.
+            if (report.problem is ChangeProblem.Stopped) null else counted(left, report.failed),
+            // Something else has filled the storage meanwhile, and a part is copied already.
+            report.problem?.let { if (it is ChangeProblem.NoSpace) stringResource(R.string.why_full) else reason(it) },
             counted(R.plurals.kept, report.kept),
         ).joinToString("\n\n")
     }

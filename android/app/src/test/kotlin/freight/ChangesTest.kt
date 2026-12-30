@@ -4,6 +4,7 @@
 
 package freight
 
+import freight.commander.R
 import freight.core.ChangeProblem
 import freight.core.FileItem
 import freight.core.FileProblem
@@ -54,7 +55,11 @@ class ChangesTest {
             done += "create ${parent.path} $name"
         }
 
-        override fun work(task: Task, items: List<Place>, into: Place?) = object : FileWork {
+        override fun copy(items: List<Place>, into: Place) = work("Copy", items, into)
+        override fun move(items: List<Place>, into: Place) = work("Move", items, into)
+        override fun delete(rows: List<Entry>) = work("Delete", rows.map { it.place }, null)
+
+        fun work(task: String, items: List<Place>, into: Place?) = object : FileWork {
             override fun run(): JobReport {
                 gate?.acquire()
                 problem?.let { throw it }
@@ -96,8 +101,12 @@ class ChangesTest {
 
         override fun isFolder(place: Place) = place in folders
 
+        /** The date of all files. */
+        @Volatile var changed = 0L
+
         override fun read(place: Place, page: (List<FileItem>) -> Unit): ULong {
-            page(folders[place] ?: throw FileProblem.Gone())
+            val items = folders[place] ?: throw FileProblem.Gone()
+            page(items.map { it.copy(modified = changed) })
             return 0uL
         }
 
@@ -244,7 +253,7 @@ class ChangesTest {
         changer.gate = Semaphore(0)
         worker.start(Task.Copy) {
             Thread.sleep(50)
-            changer.work(Task.Copy, emptyList(), top)
+            changer.copy(emptyList(), top)
         }
         worker.stop()
         until { worker.task == null }
@@ -318,6 +327,11 @@ class ChangesTest {
         until { changes.naming?.isBusy == false }
         assertEquals(NameIssue.Wrong(NameProblem.Taken), changes.naming?.issue)
         changer.problem = null
+        // The file was written to meanwhile, and is still the same one.
+        Items.changed = 5
+        browser.changed()
+        until { row("a.txt").item.modified == 5L }
+        Items.changed = 0
         // Its own name in other letters is fine.
         changes.name(" A.txt ")
         until { changes.naming == null }
@@ -352,6 +366,23 @@ class ChangesTest {
         assertTrue(changes.selected.isEmpty())
         assertNull(changes.clip)
         assertNull(changes.naming)
+    }
+
+    /** Whatever isn't complete is explained. */
+    @Test
+    fun aShortTextIsOnlyForWhatWentWell() {
+        val stopped = ChangeProblem.Stopped()
+        val other = ChangeProblem.Full()
+        fun done(finished: Int, failed: Int, kept: Int, problem: ChangeProblem?) =
+            shortText(Outcome.Done(Task.Move, JobReport(finished.toUInt(), failed.toUInt(), kept.toUInt(), problem, emptyList())))
+        assertEquals(R.string.moved, done(3, 0, 0, null))
+        assertEquals(R.string.stopped, done(3, 2, 0, stopped))
+        assertNull(done(3, 1, 0, other))
+        assertNull(done(3, 0, 1, null))
+        assertNull(done(3, 1, 1, stopped))
+        assertEquals(R.string.stopped, shortText(Outcome.Failed(Task.Copy, stopped)))
+        assertNull(shortText(Outcome.Failed(Task.Copy, other)))
+        assertNull(shortText(Outcome.Interrupted(Task.Copy)))
     }
 
     private companion object {

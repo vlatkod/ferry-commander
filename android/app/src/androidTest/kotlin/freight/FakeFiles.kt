@@ -70,15 +70,22 @@ class FakeFiles(private val sorter: PhoneFiles) : FilesOnScreen, FileSource, Fil
         folders[parent] = folders.getValue(parent) + item.copy(name = name)
     }
 
-    override fun work(task: Task, items: List<Place>, into: Place?) = object : FileWork {
+    override fun copy(items: List<Place>, into: Place) = work(items, into, keeps = true)
+    override fun move(items: List<Place>, into: Place) = work(items, into, keeps = false)
+    override fun delete(rows: List<Entry>) = work(rows.map { it.place }, into = null, keeps = false)
+
+    @Volatile var report: JobReport? = null
+
+    private fun work(items: List<Place>, into: Place?, keeps: Boolean) = object : FileWork {
         @Volatile private var isStopped = false
 
         override fun run(): JobReport {
             gate?.acquire()
             problem?.let { throw it }
             if (isStopped) return JobReport(0u, items.size.toUInt(), 0u, ChangeProblem.Stopped(), emptyList())
+            report?.let { return it }
             for (item in items) {
-                val file = if (task == Task.Copy) folders.getValue(item.parent!!).first { it.name == item.names.last() } else take(item)
+                val file = if (keeps) folders.getValue(item.parent!!).first { it.name == item.names.last() } else take(item)
                 if (into != null) put(into, file.name, file)
             }
             return JobReport(items.size.toUInt(), 0u, 0u, null, emptyList())

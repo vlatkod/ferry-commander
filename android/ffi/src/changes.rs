@@ -4,11 +4,12 @@
 
 //! Changes to the files of the phone. The core does the work, one item after the other.
 
+use std::collections::HashSet;
 use std::sync::Mutex;
 
 use ferry_core::{
-    ChangeError, DevicePath, Error, FileResult, PhoneCopyError, PhoneFiles, Progress, PullError,
-    PullReport, Stop, StorageId,
+    ChangeError, DevicePath, EntryKind, Error, FileResult, LocalStorage, PhoneCopyError,
+    PhoneFiles, Progress, PullError, PullReport, Stop, StorageId,
 };
 use futures_executor::block_on;
 
@@ -114,6 +115,17 @@ pub struct FilePlace {
     pub path: String,
 }
 
+/// Something as the person has seen it in a list.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ListedFile {
+    /// Where it is.
+    pub place: FilePlace,
+    /// The bytes of a file. Nothing for a folder.
+    pub size: Option<u64>,
+    /// When it was changed, in seconds since 1970.
+    pub modified: Option<i64>,
+}
+
 /// What a job does with its items.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum FileTask {
@@ -127,8 +139,6 @@ pub enum FileTask {
         /// The folder.
         into: FilePlace,
     },
-    /// Deletes them for good.
-    Delete,
 }
 
 /// How far a job is.
@@ -136,7 +146,7 @@ pub enum FileTask {
 pub struct JobProgress {
     /// How much is done. These are bytes for copies, and items otherwise.
     pub done: u64,
-    /// How much there is. Nothing as long as that isn't known.
+    /// How much there is. Nothing as long as that isn't known, or if a single item is deleted.
     pub total: u64,
 }
 
@@ -200,22 +210,19 @@ impl Files {
     /// Prepares a job. Nothing happens before [`FileJob::run`].
     #[must_use]
     pub fn job(&self, task: FileTask, items: Vec<FilePlace>) -> FileJob {
-        let find = |place: &FilePlace| self.find(place);
-        let items = items.iter().map(find).collect();
-        let (work, into) = match task {
-            FileTask::Copy { into } => (Work::Copy, Some(into)),
-            FileTask::Move { into } => (Work::Move, Some(into)),
-            FileTask::Delete => (Work::Delete, None),
-        };
-        FileJob {
-            // Its session forgets everything with the job.
-            phone: self.aside(),
-            work,
-            items,
-            into: into.map(|into| self.find(&into)),
-            stop: Stop::new(),
-            progress: Mutex::default(),
-        }
+        let items = items.iter().map(|place| self.find(place)).collect();
+        self.prepare(match task {
+            FileTask::Copy { into } => Work::Copy(items, self.find(&into)),
+            FileTask::Move { into } => Work::Move(items, self.find(&into)),
+        })
+    }
+
+    /// Prepares a job that deletes items for good. A file that isn't what the person has seen any
+    /// more is left alone. Of a folder, only the name is known.
+    #[must_use]
+    pub fn deletion(&self, items: Vec<ListedFile>) -> FileJob {
+        let find = |item: ListedFile| (self.find(&item.place), item);
+        self.prepare(Work::Delete(items.into_iter().map(find).collect()))
     }
 }
 
@@ -223,28 +230,36 @@ impl Files {
     fn find(&self, place: &FilePlace) -> Result<(StorageId, DevicePath), FileProblem> {
         Ok((self.storage(place.storage)?, DevicePath::new(&place.path)?))
     }
+
+    fn prepare(&self, work: Work) -> FileJob {
+        FileJob {
+            // Its session forgets everything with the job.
+            phone: self.aside(),
+            work,
+            stop: Stop::new(),
+            progress: Mutex::default(),
+        }
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Work {
-    Copy,
-    Move,
-    Delete,
+    Copy(Vec<Found>, Found),
+    Move(Vec<Found>, Found),
+    Delete(Vec<(Found, ListedFile)>),
 }
 
-type Found = Result<(StorageId, DevicePath), FileProblem>;
+type Place = (StorageId, DevicePath);
+type Found = Result<Place, FileProblem>;
 
 /// Copies, moves or deletes several items, one after the other. A problem with one doesn't stop
 /// the others.
 ///
-/// If the app is ended in the middle, no original is lost, and what was being copied has no name
-/// that looks complete.
+/// If the app is ended in the middle, no original is lost, and no file is there with its final name
+/// unless it is complete. But a folder has its name from the start, so it can be there in part.
 #[derive(uniffi::Object)]
 pub struct FileJob {
     phone: PhoneFiles,
     work: Work,
-    items: Vec<Found>,
-    into: Option<Found>,
     stop: Stop,
     progress: Mutex<JobProgress>,
 }
@@ -274,56 +289,75 @@ impl FileJob {
 
 impl FileJob {
     async fn work(&self) -> Result<JobReport, ChangeProblem> {
-        let items: Vec<_> = self.items.iter().cloned().collect::<Result<_, _>>()?;
-        let into = self.into.clone().transpose()?;
-        let sizes = self.sizes(&items, into.as_ref()).await?;
+        match &self.work {
+            Work::Copy(items, into) => self.transfer(items, into.as_ref(), false).await,
+            Work::Move(items, into) => self.transfer(items, into.as_ref(), true).await,
+            Work::Delete(items) => Ok(self.delete_all(items).await),
+        }
+    }
+
+    async fn transfer(
+        &self,
+        items: &[Found],
+        into: Result<&Place, &FileProblem>,
+        is_move: bool,
+    ) -> Result<JobReport, ChangeProblem> {
+        let into = into.map_err(Clone::clone)?;
+        let sizes = self.sizes(items, into, is_move).await?;
         let mut report = JobReport::default();
         let mut before = 0;
-        for (number, item) in items.iter().enumerate() {
+        for (number, (item, size)) in items.iter().zip(&sizes).enumerate() {
             if self.stop.is_stopped() {
                 report.fail(items.len() - number, ChangeProblem::Stopped);
                 break;
             }
-            let result = match (self.work, &into) {
-                (Work::Copy, Some(into)) => self.copy(item, into, before, &mut report).await,
-                (Work::Move, Some(into)) => self.move_one(item, into, before, &mut report).await,
-                _ => self.delete(item).await.map(|()| true),
+            let result = match (item, size) {
+                (Err(problem), _) => Err(problem.clone().into()),
+                (_, Err(problem)) => Err(problem.clone()),
+                (Ok(item), _) if is_move => self.move_one(item, into, before, &mut report).await,
+                (Ok(item), _) => self.copy(item, into, before, &mut report).await,
             };
             match result {
                 Ok(true) => report.finished += 1,
                 Ok(false) => {}
                 Err(problem) => report.fail(1, problem),
             }
-            before += sizes.get(number).copied().unwrap_or(1);
+            before += size.as_ref().unwrap_or(&1);
             lock(&self.progress).done = before;
         }
         Ok(report)
     }
 
-    /// Checks everything that can be checked before, and returns how much work each item is.
+    /// Checks everything that can be checked before, and returns how much work each item is, or
+    /// what is wrong with it.
     async fn sizes(
         &self,
-        items: &[(StorageId, DevicePath)],
-        into: Option<&(StorageId, DevicePath)>,
-    ) -> Result<Vec<u64>, ChangeProblem> {
+        items: &[Found],
+        (to, into): &Place,
+        is_move: bool,
+    ) -> Result<Vec<Result<u64, ChangeProblem>>, ChangeProblem> {
         let mut sizes = Vec::new();
         let mut needed = 0_u64;
-        for (storage, path) in items {
-            let Some((to, into)) = into else {
-                sizes.push(1);
+        for item in items {
+            let Ok((storage, path)) = item else {
+                // Reported when it is its turn.
+                sizes.push(Ok(1));
                 continue;
             };
             PhoneFiles::check(*storage, path, *to, into)?;
-            if self.work == Work::Move && storage == to {
-                sizes.push(1);
+            if is_move && storage == to {
+                sizes.push(Ok(1));
                 continue;
             }
-            let size = self.phone.size(*storage, path, &self.stop).await?;
-            needed = needed.saturating_add(size);
+            let size = match self.phone.size(*storage, path, &self.stop).await {
+                Err(PullError::Stopped) => return Err(ChangeProblem::Stopped),
+                size => size.map_err(ChangeProblem::from),
+            };
+            needed = needed.saturating_add(*size.as_ref().unwrap_or(&0));
             // Empty files are work too.
-            sizes.push(size.max(1));
+            sizes.push(size.map(|size| size.max(1)));
         }
-        if let Some((to, _)) = into.filter(|_| needed > 0) {
+        if needed > 0 {
             let storages = self.phone.session().storages().await?;
             let target = storages.iter().find(|storage| storage.id == *to);
             let free = target.ok_or(FileProblem::Gone)?.free;
@@ -331,7 +365,8 @@ impl FileJob {
                 return Err(ChangeProblem::NoSpace { needed, free });
             }
         }
-        lock(&self.progress).total = sizes.iter().fold(0, |all, size| all.saturating_add(*size));
+        let work = sizes.iter().map(|size| size.as_ref().unwrap_or(&1));
+        lock(&self.progress).total = work.fold(0, |all, size| all.saturating_add(*size));
         Ok(sizes)
     }
 
@@ -342,8 +377,8 @@ impl FileJob {
     /// Returns whether everything of it was copied.
     async fn copy(
         &self,
-        (storage, path): &(StorageId, DevicePath),
-        (to, into): &(StorageId, DevicePath),
+        (storage, path): &Place,
+        (to, into): &Place,
         before: u64,
         report: &mut JobReport,
     ) -> Result<bool, ChangeProblem> {
@@ -357,8 +392,8 @@ impl FileJob {
 
     async fn move_one(
         &self,
-        (storage, path): &(StorageId, DevicePath),
-        (to, into): &(StorageId, DevicePath),
+        (storage, path): &Place,
+        (to, into): &Place,
         before: u64,
         report: &mut JobReport,
     ) -> Result<bool, ChangeProblem> {
@@ -367,33 +402,82 @@ impl FileJob {
             .phone
             .move_item((*storage, path), (*to, into), &self.stop, &mut follow)
             .await?;
-        let kept = u32::try_from(moved.kept.len()).unwrap_or(u32::MAX);
-        let is_copied = moved
-            .copies
-            .as_ref()
-            .is_none_or(|copies| note(copies, report));
-        // If files are missing, the folders around them stay on purpose.
-        if is_copied {
-            report.kept = report.kept.saturating_add(kept);
-        }
-        Ok(is_copied && kept == 0)
+        let Some(copies) = &moved.copies else {
+            return Ok(moved.is_complete());
+        };
+        let is_copied = note(copies, report);
+        let files: HashSet<_> = copies
+            .files()
+            .iter()
+            .filter_map(|file| file.folder.child(&file.name).ok())
+            .collect();
+        let files = moved.kept.iter().filter(|(path, _)| files.contains(path));
+        // The folders around a file that stayed are there because of it. They count only if there
+        // is no other reason.
+        let kept = match files.count() {
+            0 if is_copied => moved.kept.len(),
+            files => files,
+        };
+        report.kept = report
+            .kept
+            .saturating_add(u32::try_from(kept).unwrap_or(u32::MAX));
+        Ok(moved.is_complete())
     }
 
-    async fn delete(&self, (storage, path): &(StorageId, DevicePath)) -> Result<(), ChangeProblem> {
-        Ok(self.phone.session().delete(*storage, path).await?)
+    async fn delete_all(&self, items: &[(Found, ListedFile)]) -> JobReport {
+        // How much is in a folder isn't known, so the only one says nothing about its progress.
+        if let 2.. = items.len() {
+            lock(&self.progress).total = items.len() as u64;
+        }
+        let mut report = JobReport::default();
+        for (number, (place, item)) in items.iter().enumerate() {
+            let result = self.delete(place, item).await;
+            // It says itself that it was stopped, also in the middle of a folder.
+            if result.is_err() && self.stop.is_stopped() {
+                report.fail(items.len() - number, ChangeProblem::Stopped);
+                break;
+            }
+            match result {
+                Ok(()) => report.finished += 1,
+                Err(problem) => report.fail(1, problem),
+            }
+            lock(&self.progress).done += 1;
+        }
+        report
+    }
+
+    async fn delete(&self, place: &Found, item: &ListedFile) -> Result<(), ChangeProblem> {
+        let (storage, path) = place.as_ref().map_err(Clone::clone)?;
+        let kind = item
+            .size
+            .map_or(EntryKind::Folder, |size| EntryKind::File { size });
+        let looks = (kind, item.modified.and_then(LocalStorage::date));
+        let session = self.phone.session();
+        Ok(session
+            .delete_listed(*storage, path, looks, &self.stop)
+            .await?)
     }
 }
 
 /// Notes the files that weren't copied. Returns whether there are none.
 fn note(copies: &PullReport, report: &mut JobReport) -> bool {
     report.arrived.extend(copies.arrived().map(str::to_owned));
-    for file in copies.files() {
-        if let FileResult::NotCopied(error) = &file.result {
+    let mut is_stopped = false;
+    let files = copies.files().iter().filter_map(|file| match &file.result {
+        FileResult::NotCopied(error) => Some(error),
+        _ => None,
+    });
+    let folders = copies.incomplete_folders().iter();
+    for error in files.chain(folders.map(|folder| &folder.reason)) {
+        // Nothing is wrong with those that had no turn, however many they are.
+        if matches!(error, PullError::Stopped) {
+            is_stopped = true;
+        } else {
             report.fail(1, error.clone().into());
         }
     }
-    for folder in copies.incomplete_folders() {
-        report.fail(1, folder.reason.clone().into());
+    if is_stopped {
+        report.fail(1, ChangeProblem::Stopped);
     }
     copies.is_complete()
 }

@@ -3,7 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tempfile::TempDir;
 
@@ -37,6 +39,17 @@ fn at(storage: u64, path: &str) -> FilePlace {
 fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
+}
+
+/// What a list says about it now.
+fn listed(top: &Path, storage: u64, path: &str) -> ListedFile {
+    let about = fs::metadata(top.join(&path[1..])).unwrap();
+    let modified = about.modified().unwrap().duration_since(UNIX_EPOCH);
+    ListedFile {
+        place: at(storage, path),
+        size: about.is_file().then_some(about.len()),
+        modified: Some(modified.unwrap().as_secs().try_into().unwrap()),
+    }
 }
 
 /// Everything below a folder, also what the app hides.
@@ -126,7 +139,7 @@ fn moving_leaves_nothing_behind() {
     assert_eq!(job.run(), Ok(finished(2, &[])));
     assert_eq!(job.progress(), JobProgress { done: 2, total: 2 });
     // To the other one. An original that was touched just now would stay.
-    std::thread::sleep(std::time::Duration::from_millis(3_200));
+    std::thread::sleep(Duration::from_millis(3_200));
     let into = at(2, "/");
     let job = files.job(FileTask::Move { into }, vec![at(1, "/Target")]);
     assert_eq!(job.run(), Ok(finished(1, &["Target"])));
@@ -170,8 +183,22 @@ fn a_problem_with_one_does_not_stop_the_others() {
     write(&top.join("a.txt"), "a");
     write(&top.join("Trip/one.jpg"), "one");
     write(&top.join("stays.txt"), "s");
-    let items = vec![at(1, "/gone"), at(1, "/a.txt"), at(1, "/Trip")];
-    let report = files.job(FileTask::Delete, items).run().unwrap();
+    let (a, trip) = (listed(&top, 1, "/a.txt"), listed(&top, 1, "/Trip"));
+    let mut gone = a.clone();
+    gone.place = at(1, "/gone");
+    let copy = files.job(
+        FileTask::Copy { into: at(2, "/") },
+        vec![at(1, "/gone"), at(3, "/a.txt"), at(1, "/a.txt")],
+    );
+    let report = copy.run().unwrap();
+    assert_eq!((report.finished, report.failed), (1, 2));
+    assert_eq!(report.problem, Some(FileProblem::Gone.into()));
+    assert_eq!(all(&folder.path().join("card")), ["a.txt"]);
+    assert_eq!(copy.progress(), JobProgress { done: 3, total: 3 });
+
+    let job = files.deletion(vec![gone, a, trip]);
+    let report = job.run().unwrap();
+    assert_eq!(job.progress(), JobProgress { done: 3, total: 3 });
     assert_eq!((report.finished, report.failed), (2, 1));
     assert_eq!(report.problem, Some(FileProblem::Gone.into()));
     assert_eq!(all(&top), ["stays.txt"]);
@@ -182,7 +209,7 @@ fn a_whole_storage_is_never_changed() {
     let (folder, files) = phone();
     let top = folder.path().join("phone");
     write(&top.join("a.txt"), "a");
-    let report = files.job(FileTask::Delete, vec![at(1, "/")]).run().unwrap();
+    let report = files.deletion(vec![listed(&top, 1, "/")]).run().unwrap();
     assert_eq!((report.finished, report.failed), (0, 1));
     assert!(files.rename(at(1, "/"), "x".into()).is_err());
     let into = at(2, "/");
@@ -198,7 +225,8 @@ fn a_stopped_job_changes_nothing_more() {
     write(&top.join("a.txt"), "a");
     write(&top.join("b.txt"), "b");
     let items = || vec![at(1, "/a.txt"), at(1, "/b.txt")];
-    let job = files.job(FileTask::Delete, items());
+    let seen = ["/a.txt", "/b.txt"].map(|path| listed(&top, 1, path));
+    let job = files.deletion(seen.into());
     job.stop();
     let report = job.run().unwrap();
     assert_eq!((report.finished, report.failed), (0, 2));
@@ -221,8 +249,9 @@ fn a_file_that_was_just_changed_is_copied_and_kept() {
     let into = at(2, "/");
     let job = files.job(FileTask::Move { into }, vec![at(1, "/Trip")]);
     let report = job.run().unwrap();
-    assert_eq!((report.finished, report.failed), (0, 0));
-    assert!(report.kept > 0);
+    // The folder is there only because of the file.
+    let numbers = (report.finished, report.failed, report.kept);
+    assert_eq!(numbers, (0, 0, 1));
     assert_eq!(all(&top), ["Trip", "Trip/new.txt"]);
     assert_eq!(all(&card), ["Trip", "Trip/new.txt"]);
 }
@@ -245,4 +274,121 @@ fn the_space_is_checked_for_everything_together() {
     let result = files.job(FileTask::Copy { into }, items).run();
     assert!(matches!(result, Err(ChangeProblem::NoSpace { needed, free }) if needed > free));
     assert_eq!(all(&folder.path().join("card")), Vec::<String>::new());
+}
+
+#[test]
+fn deleting_stops_in_the_middle_of_a_folder() {
+    const COUNT: usize = 5_000;
+    let (folder, files) = phone();
+    let trip = folder.path().join("phone/Trip");
+    fs::create_dir(&trip).unwrap();
+    for number in 0..COUNT {
+        fs::write(trip.join(number.to_string()), "").unwrap();
+    }
+    fs::write(folder.path().join("phone/a.txt"), "").unwrap();
+    let seen = ["/Trip", "/a.txt"].map(|path| listed(&folder.path().join("phone"), 1, path));
+    let job = files.deletion(seen.into());
+    let left = || fs::read_dir(&trip).unwrap().count();
+    let report = std::thread::scope(|scope| {
+        let work = scope.spawn(|| job.run());
+        let end = Instant::now() + Duration::from_secs(10);
+        while left() == COUNT && Instant::now() < end {}
+        job.stop();
+        work.join().unwrap().unwrap()
+    });
+    assert!((1..COUNT).contains(&left()));
+    assert_eq!((report.finished, report.failed), (0, 2));
+    assert_eq!(report.problem, Some(ChangeProblem::Stopped));
+    assert!(folder.path().join("phone/a.txt").exists());
+}
+
+/// Another app can replace it while the person reads the question.
+#[test]
+fn only_what_the_person_has_seen_is_deleted() {
+    let (folder, files) = phone();
+    let top = folder.path().join("phone");
+    let old = SystemTime::now() - Duration::from_hours(1);
+    let set = |path: &str, date| {
+        let file = fs::File::open(top.join(path)).unwrap();
+        file.set_modified(date).unwrap();
+    };
+    for name in ["date.txt", "size.txt", "same.txt", "kind"] {
+        write(&top.join(name), "old");
+        set(name, old);
+    }
+    write(&top.join("Trip/a.txt"), "a");
+    set("Trip", old);
+    let names = ["/date.txt", "/size.txt", "/same.txt", "/kind", "/Trip"];
+    let seen = names.map(|path| listed(&top, 1, path));
+    write(&top.join("date.txt"), "new");
+    write(&top.join("size.txt"), "newer");
+    set("size.txt", old);
+    fs::remove_file(top.join("kind")).unwrap();
+    fs::create_dir(top.join("kind")).unwrap();
+    set("kind", old);
+    // A folder has another date after every change in it.
+    write(&top.join("Trip/b.txt"), "b");
+    let report = files.deletion(seen.into()).run().unwrap();
+    assert_eq!((report.finished, report.failed), (2, 3));
+    assert_eq!(report.problem, Some(FileProblem::Changed.into()));
+    assert_eq!(all(&top), ["date.txt", "kind", "size.txt"]);
+}
+
+/// A file and a folder that can't be read. Nothing may look complete then.
+#[test]
+fn what_is_missing_in_a_folder_is_counted() {
+    for hidden in ["Trip/hidden.txt", "Trip/Hidden"] {
+        for is_move in [false, true] {
+            let (folder, files) = phone();
+            let (top, card) = (folder.path().join("phone"), folder.path().join("card"));
+            write(&top.join("Trip/one.txt"), "one");
+            write(&top.join("Trip/Hidden/two.txt"), "two");
+            write(&top.join("Trip/hidden.txt"), "three");
+            std::thread::sleep(Duration::from_millis(3_200));
+            write(&top.join("Trip/new.txt"), "new");
+            let allow = |mode| {
+                let mode = fs::Permissions::from_mode(mode);
+                fs::set_permissions(top.join(hidden), mode).unwrap();
+            };
+            allow(0o000);
+            let into = at(2, "/");
+            let task = if is_move {
+                FileTask::Move { into }
+            } else {
+                FileTask::Copy { into }
+            };
+            let report = files.job(task, vec![at(1, "/Trip")]).run().unwrap();
+            allow(0o755);
+            // The one that was just changed is at both places.
+            let numbers = (report.finished, report.failed, report.kept);
+            assert_eq!(numbers, (0, 1, u32::from(is_move)), "{hidden}");
+            assert!(report.problem.is_some());
+            assert_eq!(report.arrived, ["Trip"]);
+            assert!(top.join(hidden).exists());
+            assert_eq!(top.join("Trip/one.txt").exists(), !is_move);
+            assert!(card.join("Trip/one.txt").exists());
+        }
+    }
+}
+
+/// Those that had no turn aren't errors.
+#[test]
+fn a_stopped_folder_is_one_stop() {
+    const COUNT: usize = 3_000;
+    let (folder, files) = phone();
+    let trip = folder.path().join("phone/Trip");
+    for number in 0..COUNT {
+        write(&trip.join(number.to_string()), "x");
+    }
+    let into = at(2, "/");
+    let job = files.job(FileTask::Copy { into }, vec![at(1, "/Trip")]);
+    let report = std::thread::scope(|scope| {
+        let work = scope.spawn(|| job.run());
+        let end = Instant::now() + Duration::from_secs(10);
+        while job.progress().done == 0 && Instant::now() < end {}
+        job.stop();
+        work.join().unwrap().unwrap()
+    });
+    assert_eq!((report.finished, report.failed), (0, 1));
+    assert_eq!(report.problem, Some(ChangeProblem::Stopped));
 }
