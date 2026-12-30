@@ -14,15 +14,23 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferry_link::{Devices, Fingerprint, KeyError, Link, LinkError, PrivateKey, connect, look};
+use ferry_link::{
+    Devices, Fingerprint, KeyError, Link, LinkError, PrivateKey, Sender, connect, look,
+};
 use ferry_messages::Farewell;
 
 use super::phone::{PhoneServer, ServeEnd};
 
 /// More addresses aren't remembered, whoever announces them.
 const MAX_PLACES: usize = 16;
-/// So many are asked at the same time.
+/// So many are asked at the same time. Where a Mac was before doesn't have to wait for others.
 const MAX_CHECKS: usize = 6;
+/// Under so many names an address is known at most.
+const MAX_NAMES: usize = 8;
+/// For so many addresses it is remembered when they were asked, also if they are forgotten.
+const MAX_LOOKS: usize = 64;
+/// So many times an address is asked quickly.
+const QUICK_LOOKS: usize = 5;
 
 /// What the search tells the app. Called from any thread, but only one call at a time. Return
 /// quickly, and don't call the search from here.
@@ -92,8 +100,14 @@ struct Times {
     /// Until it has to prove who it is.
     handshake: Duration,
     /// Until addresses that didn't help are tried again. It doubles each time, up to the second.
-    /// The Mac refuses an address after 20 failures in a minute.
     pause: [Duration; 2],
+    /// At least this between two questions at the same address, and after a few of them within
+    /// `memory` the second one. The Mac refuses a phone after 20 failures in a minute, and counts
+    /// each question as one.
+    gap: [Duration; 2],
+    memory: Duration,
+    /// Until the phone asks again whether a Mac is still there.
+    again: Duration,
     /// Until the person is told what is probably wrong.
     trouble: Duration,
     /// A connection that lasted so long was a good one.
@@ -108,6 +122,9 @@ impl Default for Times {
             connect: Duration::from_secs(4),
             handshake: Duration::from_secs(5),
             pause: [Duration::from_secs(1), Duration::from_secs(15)],
+            gap: [Duration::from_secs(1), Duration::from_secs(12)],
+            memory: Duration::from_mins(1),
+            again: Duration::from_secs(30),
             trouble: Duration::from_secs(8),
             good: Duration::from_secs(10),
             is_test: false,
@@ -116,7 +133,7 @@ impl Default for Times {
 }
 
 /// Looks for known Macs while the app needs it, and keeps the connections that the person asked
-/// for. Ends them without a word when it is dropped, so call
+/// for. Cuts them without a word when it is dropped, so call
 /// [`disconnect_all`](Self::disconnect_all) before.
 pub struct MacSearch(Arc<Inside>);
 
@@ -136,23 +153,43 @@ struct Inside {
 #[derive(Default)]
 struct State {
     places: Vec<Place>,
+    looks: Looks,
     checks: usize,
-    /// The connections that the person has asked for, each with a number of its own.
-    wanted: HashMap<Fingerprint, u64>,
+    /// The connections that the person has asked for.
+    wanted: HashMap<Fingerprint, Wish>,
     count: u64,
+    has_ended: bool,
+}
+
+/// A connection that the person has asked for.
+struct Wish {
+    /// Every wish has another one.
+    number: u64,
+    /// When this search began.
+    since: Instant,
+    /// There was a connection, and it was lost.
+    again: bool,
+    /// What the app was told is probably wrong.
+    told: Option<Trouble>,
+    /// While there is a connection.
+    link: Option<Sender>,
 }
 
 /// An address at which a Mac could be.
 struct Place {
     number: u64,
     address: SocketAddrV4,
-    /// Under which it is announced now, if it is.
-    name: Option<String>,
-    /// A Mac was here before, so it is worth trying without an announcement.
+    /// Under which it is announced now. Anybody can announce it too, so there can be several.
+    names: HashSet<String>,
+    /// Which Mac was here the last time.
+    was: Option<Fingerprint>,
+    /// That Mac is worth trying here also without an announcement.
     is_old: bool,
     is_checked: bool,
-    is_due: bool,
-    since: Option<Instant>,
+    /// The network has changed since the check began, so its answer doesn't count.
+    is_outdated: bool,
+    /// When to ask next who is there.
+    due: Option<Instant>,
     seen: Seen,
 }
 
@@ -167,9 +204,48 @@ enum Seen {
     NoNetwork,
 }
 
+/// When which address was asked, so that nobody can make the phone ask all the time.
+#[derive(Default)]
+struct Looks(HashMap<SocketAddrV4, Vec<Instant>>);
+
+impl Looks {
+    /// From when an address may be asked again. Nothing if there is no reason to wait.
+    fn next(&self, address: SocketAddrV4, now: Instant, times: &Times) -> Option<Instant> {
+        let looks = self.0.get(&address)?;
+        let is_recent = |look: &&Instant| now.saturating_duration_since(**look) < times.memory;
+        let is_often = looks.iter().filter(is_recent).count() >= QUICK_LOOKS;
+        Some(*looks.last()? + times.gap[usize::from(is_often)])
+    }
+
+    fn add(&mut self, address: SocketAddrV4, now: Instant) {
+        let looks = self.0.entry(address).or_default();
+        looks.push(now);
+        if looks.len() > QUICK_LOOKS {
+            looks.remove(0);
+        }
+        if self.0.len() > MAX_LOOKS {
+            let last = |(_, looks): &(&SocketAddrV4, &Vec<Instant>)| looks.last().copied();
+            let oldest = self.0.iter().min_by_key(last).map(|(address, _)| *address);
+            oldest.and_then(|oldest| self.0.remove(&oldest));
+        }
+    }
+}
+
 impl State {
+    fn wish(&mut self, mac: &Fingerprint, number: u64) -> Option<&mut Wish> {
+        self.wanted
+            .get_mut(mac)
+            .filter(|wish| wish.number == number)
+    }
+
     fn is_current(&self, mac: &Fingerprint, number: u64) -> bool {
-        self.wanted.get(mac) == Some(&number)
+        self.wanted
+            .get(mac)
+            .is_some_and(|wish| wish.number == number)
+    }
+
+    fn is_connected(&self, mac: &Fingerprint) -> bool {
+        self.wanted.get(mac).is_some_and(|wish| wish.link.is_some())
     }
 
     fn number(&mut self) -> u64 {
@@ -177,40 +253,92 @@ impl State {
         self.count
     }
 
-    /// Notes an address. Returns whether there was room for it.
-    fn place(&mut self, address: SocketAddrV4) -> Option<&mut Place> {
+    /// Notes an address. If there is no room, the oldest that is needed least goes. An address
+    /// that is only announced can't push out one where a Mac is or was.
+    fn place(&mut self, address: SocketAddrV4, is_needed: bool) -> Option<&mut Place> {
         if let Some(place) = self.places.iter().position(|p| p.address == address) {
             return self.places.get_mut(place);
         }
         if self.places.len() >= MAX_PLACES {
-            // The oldest that nobody needs.
-            let is_useless =
-                |p: &Place| !p.is_checked && !p.is_old && !matches!(p.seen, Seen::Mac(_));
-            let useless = self.places.iter().position(is_useless)?;
-            self.places.remove(useless);
+            let is_mac = |p: &Place| matches!(p.seen, Seen::Mac(_));
+            // Somebody can pass connections on to the same Mac from many addresses.
+            let is_double = |p: &Place| {
+                is_mac(p) && self.places.iter().filter(|one| one.seen == p.seen).count() > 1
+            };
+            let can_go =
+                |p: &Place| is_needed || !p.is_old && !p.is_checked && (!is_mac(p) || is_double(p));
+            let places = self.places.iter().enumerate().filter(|(_, p)| can_go(p));
+            let least = places.min_by_key(|(_, p)| (p.is_old, is_mac(p), p.is_checked));
+            let least = least.map(|(index, _)| index)?;
+            self.places.remove(least);
         }
         let number = self.number();
         self.places.push(Place {
             number,
             address,
-            name: None,
+            names: HashSet::new(),
+            was: None,
             is_old: false,
             is_checked: false,
-            is_due: true,
-            since: None,
+            is_outdated: false,
+            due: Some(Instant::now()),
             seen: Seen::Nothing,
         });
         self.places.last_mut()
     }
 
-    fn trouble(&self) -> Trouble {
-        let has = |seen: Seen| self.places.iter().any(|place| place.seen == seen);
-        let is_blocked = |place: &Place| place.name.is_some() && place.seen == Seen::NoAnswer;
-        if has(Seen::NoNetwork) {
+    /// Notes where a Mac was the last time. Only one such address is kept for each, because the
+    /// port is another one whenever the app on the Mac is opened.
+    fn keep(&mut self, mac: Fingerprint, address: SocketAddrV4) -> Option<&mut Place> {
+        for place in &mut self.places {
+            place.is_old &= place.was != Some(mac) || place.address == address;
+        }
+        self.forget_useless();
+        let place = self.place(address, true)?;
+        place.is_old = true;
+        place.was = Some(mac);
+        Some(place)
+    }
+
+    /// When a place can be asked. Never while the Mac there is connected.
+    fn ready(&self, place: &Place, now: Instant, times: &Times) -> Option<Instant> {
+        let due = place.due?;
+        let is_connected = matches!(place.seen, Seen::Mac(mac) if self.is_connected(&mac));
+        let has_turn = place.is_old || self.checks < MAX_CHECKS;
+        if place.is_checked || is_connected || !has_turn {
+            return None;
+        }
+        Some(due.max(self.looks.next(place.address, now, times).unwrap_or(due)))
+    }
+
+    /// When something has to be done, if nothing happens before.
+    fn next(&self, now: Instant, times: &Times) -> Option<Instant> {
+        let places = self.places.iter();
+        let places = places.filter_map(|place| self.ready(place, now, times));
+        let wishes = self.wanted.values();
+        let hints = wishes
+            .filter(|wish| wish.link.is_none() && wish.told.is_none())
+            .map(|wish| wish.since + times.trouble);
+        places.chain(hints).min()
+    }
+
+    /// What probably keeps the phone from this Mac.
+    fn trouble(&self, mac: &Fingerprint) -> Trouble {
+        let is_possible = |place: &&Place| match place.seen {
+            Seen::Mac(found) => found == *mac,
+            _ => place.was.is_none_or(|was| was == *mac),
+        };
+        // If the Mac was seen, and there is still no connection, it doesn't answer any more.
+        let is_silent = |seen: Seen| matches!(seen, Seen::NoAnswer | Seen::Mac(_));
+        let mut places = self.places.iter().filter(is_possible);
+        if self.places.iter().any(|p| p.seen == Seen::NoNetwork) {
             Trouble::NoNetwork
-        } else if self.places.iter().any(is_blocked) {
+        } else if places
+            .clone()
+            .any(|place| !place.names.is_empty() && is_silent(place.seen))
+        {
             Trouble::Blocked
-        } else if has(Seen::Closed) {
+        } else if places.any(|place| place.seen == Seen::Closed) {
             Trouble::NotOpen
         } else {
             Trouble::NotFound
@@ -220,13 +348,16 @@ impl State {
 
 impl MacSearch {
     /// `server` answers the Macs, and `macs` are those that were paired.
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the system has no thread left.
     pub fn new(
         server: Arc<PhoneServer>,
         key: Arc<dyn PrivateKey>,
         macs: Devices,
         app: Arc<dyn SearchApp>,
-    ) -> Self {
+    ) -> io::Result<Self> {
         Self::with_times(server, key, macs, app, Times::default())
     }
 
@@ -236,9 +367,8 @@ impl MacSearch {
         macs: Devices,
         app: Arc<dyn SearchApp>,
         times: Times,
-    ) -> Self {
-        server.start();
-        Self(Arc::new(Inside {
+    ) -> io::Result<Self> {
+        let inside = Arc::new(Inside {
             server,
             key,
             macs,
@@ -247,7 +377,13 @@ impl MacSearch {
             state: Mutex::default(),
             news: Condvar::new(),
             showing: Mutex::default(),
-        }))
+        });
+        let for_clock = Arc::clone(&inside);
+        thread::Builder::new()
+            .name("search".into())
+            .spawn(move || for_clock.watch())?;
+        inside.server.start();
+        Ok(Self(inside))
     }
 
     /// Something in the network is announced as a Mac, under this name.
@@ -258,22 +394,23 @@ impl MacSearch {
         {
             let mut state = self.0.state();
             for place in &mut state.places {
-                if place.address != address && place.name.as_deref() == Some(name) {
-                    place.name = None;
+                // Somebody else can use the name of a Mac.
+                if place.address != address && !matches!(place.seen, Seen::Mac(_)) {
+                    place.names.remove(name);
                 }
             }
-            let Some(place) = state.place(address) else {
+            let Some(place) = state.place(address, false) else {
                 return;
             };
-            place.name = Some(name.to_owned());
-            // Android reports the same thing several times.
-            let is_recent = |since: Instant| since.elapsed() < Duration::from_secs(2);
-            let is_known = matches!(place.seen, Seen::Mac(_));
-            place.is_due |= !is_known && !place.since.is_some_and(is_recent);
+            if place.names.len() < MAX_NAMES {
+                place.names.insert(name.to_owned());
+            }
+            if !matches!(place.seen, Seen::Mac(_)) {
+                place.due = Some(Instant::now());
+            }
             state.forget_useless();
         }
-        self.0.check();
-        self.0.settle();
+        self.0.news();
     }
 
     /// Something isn't announced any more.
@@ -281,26 +418,26 @@ impl MacSearch {
         {
             let mut state = self.0.state();
             for place in &mut state.places {
-                if place.name.as_deref() == Some(name) {
-                    place.name = None;
+                if place.names.remove(name) && place.names.is_empty() {
                     place.seen = Seen::Nothing;
                 }
             }
             state.forget_useless();
         }
-        self.0.settle();
+        self.0.news();
     }
 
     /// Tries where a Mac was the last time, see [`SearchApp::remember`].
-    pub fn try_address(&self, address: SocketAddrV4) {
+    pub fn try_address(&self, mac: Fingerprint, address: SocketAddrV4) {
         if !self.0.is_near(address) {
             return;
         }
-        if let Some(place) = self.0.state().place(address) {
-            place.is_old = true;
-            place.is_due |= !matches!(place.seen, Seen::Mac(_));
+        if let Some(place) = self.0.state().keep(mac, address)
+            && !matches!(place.seen, Seen::Mac(_))
+        {
+            place.due = Some(Instant::now());
         }
-        self.0.check();
+        self.0.news();
     }
 
     /// The phone is in another network, or in none. What was announced doesn't count any more, so
@@ -309,17 +446,14 @@ impl MacSearch {
         {
             let mut state = self.0.state();
             for place in &mut state.places {
-                place.name = None;
+                place.names.clear();
                 place.seen = Seen::Nothing;
-                place.is_due = true;
-                // The answer to a check that is still going on is from the old network.
-                place.since = None;
+                place.due = Some(Instant::now());
+                place.is_outdated = place.is_checked;
             }
             state.forget_useless();
         }
-        self.0.check();
-        self.0.settle();
-        self.0.news.notify_all();
+        self.0.news();
     }
 
     /// The person wants to connect to a Mac. This goes on until [`disconnect`](Self::disconnect),
@@ -335,7 +469,14 @@ impl MacSearch {
                 return Ok(());
             }
             let number = state.number();
-            state.wanted.insert(mac, number);
+            let wish = Wish {
+                number,
+                since: Instant::now(),
+                again: false,
+                told: None,
+                link: None,
+            };
+            state.wanted.insert(mac, wish);
             state.all_are_due();
             number
         };
@@ -344,8 +485,6 @@ impl MacSearch {
             mac,
             number,
             pause: self.0.times.pause[0],
-            since: Instant::now(),
-            again: false,
         };
         let started = thread::Builder::new()
             .name("connection".into())
@@ -354,7 +493,7 @@ impl MacSearch {
             self.0.state().wanted.remove(&mac);
             return Err(error);
         }
-        self.0.check();
+        self.0.news.notify_all();
         Ok(())
     }
 
@@ -363,6 +502,7 @@ impl MacSearch {
     pub fn disconnect(&self, mac: &Fingerprint, why: Farewell) {
         self.0.give_up(|one| one == mac);
         self.0.server.stop_one(mac, why);
+        self.0.settle();
     }
 
     /// Ends all connections and the search for them. Can take as long as
@@ -370,29 +510,38 @@ impl MacSearch {
     pub fn disconnect_all(&self, why: Farewell) {
         self.0.give_up(|_| true);
         self.0.server.end_all(why);
+        self.0.settle();
     }
 }
 
 impl Drop for MacSearch {
     fn drop(&mut self) {
-        let mut state = self.0.state();
-        state.wanted.clear();
-        state.places.clear();
-        drop(state);
+        let wanted = {
+            let mut state = self.0.state();
+            state.has_ended = true;
+            state.places.clear();
+            std::mem::take(&mut state.wanted)
+        };
         self.0.news.notify_all();
+        for link in wanted.into_values().filter_map(|wish| wish.link) {
+            link.close();
+        }
     }
 }
 
 impl State {
     fn all_are_due(&mut self) {
+        let now = Instant::now();
         for place in &mut self.places {
-            place.is_due |= !matches!(place.seen, Seen::Mac(_));
+            if !matches!(place.seen, Seen::Mac(_)) {
+                place.due = Some(now);
+            }
         }
     }
 
     fn forget_useless(&mut self) {
         self.places
-            .retain(|place| place.name.is_some() || place.is_old);
+            .retain(|place| !place.names.is_empty() || place.is_old);
     }
 }
 
@@ -415,10 +564,69 @@ impl Inside {
         if ip.is_loopback() {
             return self.times.is_test;
         }
+        let own = own_address(address);
+        if own == Some(ip) {
+            return false;
+        }
         // Some universities and companies give public addresses to everybody in their Wi-Fi.
         ip.is_private()
             || ip.is_link_local()
-            || own_address(address).is_some_and(|own| own.octets()[..2] == ip.octets()[..2])
+            || own.is_some_and(|own| own.octets()[..2] == ip.octets()[..2])
+    }
+
+    /// Something has changed.
+    fn news(&self) {
+        self.settle();
+        self.news.notify_all();
+    }
+
+    /// Does everything that has its time, until the search is over. Attempts to connect take
+    /// long, so nothing here may wait for them.
+    fn watch(self: &Arc<Self>) {
+        loop {
+            self.check();
+            self.hint();
+            let state = self.state();
+            if state.has_ended {
+                return;
+            }
+            let now = Instant::now();
+            match state.next(now, &self.times) {
+                Some(next) if next <= now => {}
+                Some(next) => drop(self.news.wait_timeout(state, next - now)),
+                None => drop(self.news.wait(state)),
+            }
+        }
+    }
+
+    /// Tells the person what is probably wrong, if it is time or has changed.
+    fn hint(&self) {
+        let _showing = self.showing();
+        let hints: Vec<_> = {
+            let mut state = self.state();
+            let now = Instant::now();
+            let is_due =
+                |wish: &Wish| wish.link.is_none() && now >= wish.since + self.times.trouble;
+            let due = state.wanted.iter().filter(|(_, wish)| is_due(wish));
+            let hints = due.filter_map(|(mac, wish)| {
+                let has_come = state.places.iter().any(|p| p.seen == Seen::Mac(*mac));
+                let trouble = state.trouble(mac);
+                // The connection is probably just being made.
+                let is_new = wish.told != Some(trouble) && !(wish.told.is_some() && has_come);
+                is_new.then_some((*mac, wish.again, trouble))
+            });
+            let hints: Vec<_> = hints.collect();
+            for (mac, _, trouble) in &hints {
+                if let Some(wish) = state.wanted.get_mut(mac) {
+                    wish.told = Some(*trouble);
+                }
+            }
+            hints
+        };
+        for (mac, again, trouble) in hints {
+            let trouble = Some(trouble);
+            self.app.show(mac, &MacState::Looking { again, trouble });
+        }
     }
 
     /// Asks at all addresses that are due who is there, a few at a time.
@@ -426,17 +634,23 @@ impl Inside {
         loop {
             let (number, address) = {
                 let mut state = self.state();
-                if state.checks >= MAX_CHECKS {
-                    return;
-                }
-                let is_due = |place: &&mut Place| place.is_due && !place.is_checked;
-                let Some(place) = state.places.iter_mut().find(is_due) else {
+                let now = Instant::now();
+                let is_ready = |place: &Place| {
+                    let ready = state.ready(place, now, &self.times);
+                    ready.is_some_and(|ready| ready <= now)
+                };
+                let places = state.places.iter().enumerate();
+                let first = places
+                    .filter(|(_, place)| is_ready(place))
+                    .min_by_key(|(_, place)| !place.is_old);
+                let Some(index) = first.map(|(index, _)| index) else {
                     return;
                 };
-                place.is_due = false;
+                let place = &mut state.places[index];
+                place.due = None;
                 place.is_checked = true;
-                place.since = Some(Instant::now());
                 let next = (place.number, place.address);
+                state.looks.add(next.1, now);
                 state.checks += 1;
                 next
             };
@@ -456,9 +670,7 @@ impl Inside {
 
     fn checked(self: &Arc<Self>, number: u64, seen: Seen) {
         self.note(number, seen);
-        self.settle();
-        self.news.notify_all();
-        self.check();
+        self.news();
     }
 
     fn note(&self, number: u64, seen: Seen) {
@@ -466,14 +678,25 @@ impl Inside {
         state.checks -= 1;
         if let Some(place) = state.places.iter_mut().find(|p| p.number == number) {
             place.is_checked = false;
-            // Otherwise the network has changed meanwhile.
-            if place.since.is_some() {
-                place.seen = seen;
+            if std::mem::take(&mut place.is_outdated) {
+                return;
+            }
+            place.seen = seen;
+            if let Seen::Mac(mac) = seen {
+                place.was = Some(mac);
+            }
+            // A Mac can go without a word, and come back.
+            if place.was.is_some() {
+                place.due.get_or_insert(Instant::now() + self.times.again);
             }
         }
     }
 
     fn ask(&self, address: SocketAddrV4) -> Seen {
+        // The phone can have another address by now.
+        if !self.is_near(address) {
+            return Seen::NoAnswer;
+        }
         let socket = match TcpStream::connect_timeout(&address.into(), self.times.connect) {
             Ok(socket) => socket,
             Err(error) => {
@@ -502,7 +725,8 @@ impl Inside {
                 Seen::Mac(mac) => Some(mac),
                 _ => None,
             });
-            macs.collect()
+            let connected = state.wanted.iter().filter(|(_, wish)| wish.link.is_some());
+            macs.chain(connected.map(|(mac, _)| *mac)).collect()
         };
         for gone in shown.difference(&now) {
             self.app.nearby(*gone, false);
@@ -547,14 +771,11 @@ struct Keeper {
     number: u64,
     /// Until the addresses are tried again.
     pause: Duration,
-    /// When this search began.
-    since: Instant,
-    again: bool,
 }
 
 impl Keeper {
     fn run(&mut self) {
-        self.tell(None);
+        self.search(false);
         while let Some((place, address)) = self.wait_for_place() {
             let link = match self.connect(address) {
                 Ok(link) => link,
@@ -567,7 +788,7 @@ impl Keeper {
                 }
             };
             let start = Instant::now();
-            if !self.show(&MacState::Connected, Some(address)) {
+            if !self.arrived(address, &link.sender) {
                 link.sender.close();
                 return;
             }
@@ -582,15 +803,13 @@ impl Keeper {
                 ServeEnd::ByMac(Farewell::Removed) => return self.end(Ending::Removed),
                 ServeEnd::ByMac(Farewell::Ended) | ServeEnd::Lost(_) => {}
             }
-            self.again = true;
-            self.since = Instant::now();
             if start.elapsed() >= self.inside.times.good {
                 // The Mac is probably still there, so the first attempt is right now.
                 self.pause = self.inside.times.pause[0];
             } else {
                 self.try_later(place, Seen::Nothing);
             }
-            self.tell(None);
+            self.search(true);
         }
     }
 
@@ -611,7 +830,6 @@ impl Keeper {
     /// doesn't want the connection any more.
     fn wait_for_place(&mut self) -> Option<(u64, SocketAddrV4)> {
         let inside = Arc::clone(&self.inside);
-        let mut told = None;
         let mut next = Instant::now() + self.pause;
         let mut state = inside.state();
         loop {
@@ -625,28 +843,11 @@ impl Keeper {
             let now = Instant::now();
             if now >= next {
                 state.all_are_due();
-                drop(state);
-                inside.check();
+                inside.news.notify_all();
                 self.pause = (self.pause * 2).min(inside.times.pause[1]);
                 next = now + self.pause;
-                state = inside.state();
-                continue;
             }
-            let tells = self.since + inside.times.trouble;
-            let trouble = (now >= tells).then(|| state.trouble());
-            if trouble != told {
-                told = trouble;
-                drop(state);
-                self.tell(trouble);
-                state = inside.state();
-                continue;
-            }
-            let until = if trouble.is_none() {
-                next.min(tells)
-            } else {
-                next
-            };
-            let waited = inside.news.wait_timeout(state, until - now);
+            let waited = inside.news.wait_timeout(state, next - now);
             state = waited.unwrap_or_else(PoisonError::into_inner).0;
         }
     }
@@ -662,44 +863,63 @@ impl Keeper {
         self.inside.settle();
     }
 
-    fn tell(&self, trouble: Option<Trouble>) {
-        let again = self.again;
-        self.show(&MacState::Looking { again, trouble }, None);
+    /// The search begins, or begins again.
+    fn search(&self, again: bool) {
+        let inside = &self.inside;
+        {
+            let _showing = inside.showing();
+            {
+                let mut state = inside.state();
+                let Some(wish) = state.wish(&self.mac, self.number) else {
+                    return;
+                };
+                wish.since = Instant::now();
+                wish.again = again;
+                wish.told = None;
+                wish.link = None;
+            }
+            let trouble = None;
+            let looking = MacState::Looking { again, trouble };
+            inside.app.show(self.mac, &looking);
+        }
+        inside.news();
     }
 
-    /// Returns whether the connection is still wanted. Otherwise the app has got the end already,
-    /// and nothing may come after that.
-    fn show(&self, state: &MacState, address: Option<SocketAddrV4>) -> bool {
+    /// There is a connection. Returns whether it is still wanted. Otherwise the app has got the
+    /// end already, and nothing may come after that.
+    fn arrived(&self, address: SocketAddrV4, link: &Sender) -> bool {
         let inside = &self.inside;
-        let _showing = inside.showing();
         {
-            let mut state = inside.state();
-            if !state.is_current(&self.mac, self.number) {
-                return false;
+            let _showing = inside.showing();
+            {
+                let mut state = inside.state();
+                let Some(wish) = state.wish(&self.mac, self.number) else {
+                    return false;
+                };
+                wish.link = Some(link.clone());
+                state.keep(self.mac, address);
             }
-            let place = state.places.iter_mut().find(|p| Some(p.address) == address);
-            if let Some(place) = place {
-                place.is_old = true;
-            }
-        }
-        if let Some(address) = address {
             inside.app.remember(self.mac, address);
+            inside.app.show(self.mac, &MacState::Connected);
         }
-        inside.app.show(self.mac, state);
+        inside.settle();
         true
     }
 
     fn end(&self, ending: Ending) {
         let inside = &self.inside;
-        let _showing = inside.showing();
         {
-            let mut state = inside.state();
-            if !state.is_current(&self.mac, self.number) {
-                return;
+            let _showing = inside.showing();
+            {
+                let mut state = inside.state();
+                if !state.is_current(&self.mac, self.number) {
+                    return;
+                }
+                state.wanted.remove(&self.mac);
             }
-            state.wanted.remove(&self.mac);
+            inside.app.show(self.mac, &MacState::Ended(ending));
         }
-        inside.app.show(self.mac, &MacState::Ended(ending));
+        inside.settle();
     }
 }
 

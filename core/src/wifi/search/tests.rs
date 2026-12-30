@@ -15,6 +15,9 @@ const QUICK: Times = Times {
     connect: Duration::from_secs(2),
     handshake: Duration::from_millis(700),
     pause: [Duration::from_millis(50), Duration::from_millis(400)],
+    gap: [Duration::from_millis(20), Duration::from_millis(200)],
+    memory: Duration::from_secs(1),
+    again: Duration::from_mins(10),
     trouble: Duration::from_millis(1_500),
     good: Duration::from_millis(200),
     is_test: true,
@@ -136,7 +139,7 @@ impl Search {
         let macs = Devices::new(macs.iter().map(|mac| mac.id()));
         let app = Arc::new(App(Mutex::new(sender)));
         let (server, key) = (Arc::clone(&phone.server), phone.key.clone());
-        let search = MacSearch::with_times(server, key, macs, app, times);
+        let search = MacSearch::with_times(server, key, macs, app, times).unwrap();
         Self { search, told }
     }
 
@@ -210,7 +213,7 @@ fn a_mac_with_a_new_address_is_found_again() {
     let search = Search::new(&phone, &[&mac]);
     let old = mac.address();
     // Without any announcement.
-    search.search.try_address(old);
+    search.search.try_address(mac.id(), old);
     search.search.connect(mac.id()).unwrap();
     search.until(&mac, &MacState::Connected);
     until(|| mac.is_connected());
@@ -280,14 +283,14 @@ fn the_phone_says_what_is_probably_wrong() {
     let search = Search::new(&phone, &[&mac]);
     let (listener, closed) = silent();
     drop(listener);
-    search.search.try_address(closed);
+    search.search.try_address(mac.id(), closed);
     search.search.connect(mac.id()).unwrap();
     search.until(&mac, &trouble(Trouble::NotOpen));
 
     // It is asleep: there is no announcement, and nothing answers.
     let search = Search::new(&phone, &[&mac]);
     let (_asleep, address) = silent();
-    search.search.try_address(address);
+    search.search.try_address(mac.id(), address);
     search.search.connect(mac.id()).unwrap();
     search.until(&mac, &trouble(Trouble::NotFound));
 
@@ -312,14 +315,34 @@ fn the_hint_comes_in_time() {
     let times = Times::default();
     assert!(times.trouble < Duration::from_secs(10));
     assert!(times.connect < times.trouble);
-    // The Mac refuses an address after so many failures within a minute.
-    let (mut attempts, mut pause, mut time) = (1, times.pause[0], Duration::ZERO);
-    while time < Duration::from_mins(1) {
-        attempts += 1;
-        time += pause;
-        pause = (pause * 2).min(times.pause[1]);
+}
+
+/// The Mac refuses a phone after so many failures within a minute, and each question is one. A
+/// connection that is refused after it is another one.
+#[test]
+fn an_address_is_not_asked_too_often() {
+    let times = Times::default();
+    let address = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 2), 1);
+    let start = Instant::now();
+    let mut looks = Looks::default();
+    let mut asked = Vec::new();
+    let mut now = start;
+    while now < start + Duration::from_mins(5) {
+        looks.add(address, now);
+        asked.push(now);
+        now = looks.next(address, now, &times).unwrap();
     }
-    assert!(attempts * 2 < Limits::default().failures);
+    for first in &asked {
+        let minute = asked.iter().filter(|look| *look >= first);
+        let minute = minute.filter(|look| **look < *first + Duration::from_mins(1));
+        let minute = u32::try_from(minute.count()).unwrap();
+        assert!(minute * 2 < Limits::default().failures);
+    }
+    // It doesn't remember every address for ever.
+    for port in 0..200 {
+        looks.add(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), now);
+    }
+    assert_eq!(looks.0.len(), MAX_LOOKS);
 }
 
 #[test]
@@ -424,7 +447,7 @@ fn a_flood_of_announcements_changes_little() {
     let phone = Phone::new();
     let mac = Mac::new(&phone);
     let search = Search::new(&phone, &[&mac]);
-    search.search.try_address(mac.address());
+    search.search.try_address(mac.id(), mac.address());
     // The Mac doesn't answer at the moment.
     until(|| search.search.0.state().places[0].seen == Seen::Mac(mac.id()));
     search.search.0.state().places[0].seen = Seen::NoAnswer;
@@ -459,7 +482,182 @@ fn only_addresses_nearby_are_tried() {
     assert!(!is_near(203, 0, 113, 5, 1));
     let far = SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, 5), 1);
     search.search.found("a", far);
-    search.search.try_address(far);
+    search
+        .search
+        .try_address(key().public_key().fingerprint(), far);
     assert!(search.search.0.state().places.is_empty());
     assert!(!is_near(192, 168, 1, 2, 0));
+    // Not to other apps on the phone itself either.
+    if let Some(own) = own_address(far) {
+        let [a, b, c, d] = own.octets();
+        assert!(!is_near(a, b, c, d, 1), "{own}");
+    }
+}
+
+/// The app on the Mac has another port whenever it is opened.
+#[test]
+fn a_mac_is_found_after_any_number_of_restarts() {
+    let phone = Phone::new();
+    let mut mac = Mac::new(&phone);
+    let search = Search::new(&phone, &[&mac]);
+    for round in 0..MAX_PLACES + 4 {
+        let name = round.to_string();
+        search.search.found(&name, mac.address());
+        search.search.connect(mac.id()).unwrap();
+        search.until(&mac, &MacState::Connected);
+        until(|| mac.is_connected());
+        search.search.disconnect(&mac.id(), Farewell::Stopped);
+        search.search.lost(&name);
+        mac.open();
+        assert!(search.search.0.state().places.len() <= 2);
+    }
+}
+
+#[test]
+fn dropping_the_search_cuts_its_connections() {
+    let phone = Phone::new();
+    let mac = Mac::new(&phone);
+    let search = Search::new(&phone, &[&mac]);
+    search.search.found("a", mac.address());
+    search.search.connect(mac.id()).unwrap();
+    search.until(&mac, &MacState::Connected);
+    until(|| mac.is_connected() && phone.server.is_connected());
+    let inside = Arc::downgrade(&search.search.0);
+    drop(search);
+    until(|| !mac.is_connected() && !phone.server.is_connected());
+    // No thread goes on either.
+    until(|| inside.strong_count() == 0);
+}
+
+/// Several addresses of a Mac that hangs: each attempt takes its time, but the hint doesn't.
+#[test]
+fn the_hint_does_not_wait_for_attempts() {
+    let phone = Phone::new();
+    let mac = Mac::new(&phone);
+    let search = Search::new(&phone, &[&mac]);
+    let silent: Vec<_> = (0..6).map(|_| silent()).collect();
+    for (number, (_, address)) in silent.iter().enumerate() {
+        search.search.found(&number.to_string(), *address);
+    }
+    until(|| search.search.0.state().checks == 0);
+    for place in &mut search.search.0.state().places {
+        place.seen = Seen::Mac(mac.id());
+    }
+    let start = Instant::now();
+    search.search.connect(mac.id()).unwrap();
+    search.until(&mac, &trouble(Trouble::Blocked));
+    let time = start.elapsed();
+    assert!(time >= QUICK.trouble, "{time:?}");
+    // Six attempts would take more than four seconds.
+    assert!(time < QUICK.trouble + Duration::from_secs(1), "{time:?}");
+}
+
+/// Somebody announces the address of the Mac too, and takes that back.
+#[test]
+fn nobody_else_can_take_an_announcement_back() {
+    let phone = Phone::new();
+    let mac = Mac::new(&phone);
+    let search = Search::new(&phone, &[&mac]);
+    search.search.found("real", mac.address());
+    search.search.found("evil", mac.address());
+    search.search.lost("evil");
+    assert_eq!(search.next(), Told::Nearby(mac.id(), true));
+    // Or uses its name for another address.
+    let (_silent, other) = silent();
+    search.search.found("real", other);
+    search.search.connect(mac.id()).unwrap();
+    search.until(&mac, &MacState::Connected);
+}
+
+/// Announced and taken back again and again, which would make the Mac refuse the phone.
+#[test]
+fn announcing_again_and_again_does_not_make_the_phone_ask() {
+    let phone = Phone::new();
+    let mac = Mac::new(&phone);
+    let times = Times {
+        gap: Times::default().gap,
+        memory: Times::default().memory,
+        ..QUICK
+    };
+    let search = Search::with_times(&phone, &[&mac], times);
+    for _ in 0..50 {
+        search.search.found("a", mac.address());
+        thread::sleep(Duration::from_millis(20));
+        search.search.lost("a");
+    }
+    let looks = search.search.0.state().looks.0[&mac.address()].len();
+    assert!((1..=2).contains(&looks), "{looks}");
+    search.search.found("a", mac.address());
+    search.search.connect(mac.id()).unwrap();
+    search.until(&mac, &MacState::Connected);
+}
+
+/// The places are full before the phone gets to know where the Mac was.
+#[test]
+fn where_the_mac_was_comes_before_what_others_announce() {
+    let phone = Phone::new();
+    let mac = Mac::new(&phone);
+    let search = Search::new(&phone, &[&mac]);
+    let silent: Vec<_> = (0..MAX_PLACES).map(|_| silent()).collect();
+    for (number, (_, address)) in silent.iter().enumerate() {
+        search.search.found(&number.to_string(), *address);
+    }
+    until(|| search.search.0.state().checks == MAX_CHECKS);
+    let start = Instant::now();
+    search.search.try_address(mac.id(), mac.address());
+    search.search.connect(mac.id()).unwrap();
+    search.until(&mac, &MacState::Connected);
+    assert!(start.elapsed() < QUICK.handshake);
+    assert!(search.search.0.state().places.len() <= MAX_PLACES);
+
+    // Also if each of them passes the connection on to the Mac.
+    let search = Search::new(&phone, &[&mac]);
+    for (number, (_, address)) in silent.iter().enumerate() {
+        search.search.found(&number.to_string(), *address);
+        for place in &mut search.search.0.state().places {
+            place.seen = Seen::Mac(mac.id());
+        }
+    }
+    search.search.try_address(mac.id(), mac.address());
+    let state = search.search.0.state();
+    assert!(state.places.iter().any(|p| p.address == mac.address()));
+}
+
+#[test]
+fn a_mac_that_goes_without_a_word_is_not_nearby_any_more() {
+    let phone = Phone::new();
+    let mut mac = Mac::new(&phone);
+    let times = Times {
+        again: Duration::from_millis(300),
+        ..QUICK
+    };
+    let search = Search::with_times(&phone, &[&mac], times);
+    search.search.found("a", mac.address());
+    assert_eq!(search.next(), Told::Nearby(mac.id(), true));
+    mac.listener = None;
+    assert_eq!(search.next(), Told::Nearby(mac.id(), false));
+    // While it is connected, it isn't asked.
+    let address = mac.open();
+    search.search.found("b", address);
+    assert_eq!(search.next(), Told::Nearby(mac.id(), true));
+    search.search.connect(mac.id()).unwrap();
+    search.until(&mac, &MacState::Connected);
+    let before = search.search.0.state().looks.0[&address].len();
+    thread::sleep(times.again * 3);
+    assert_eq!(search.search.0.state().looks.0[&address].len(), before);
+}
+
+/// What is wrong with one Mac says nothing about another.
+#[test]
+fn the_hint_is_about_the_wanted_mac() {
+    let phone = Phone::new();
+    let (one, two) = (Mac::new(&phone), Mac::new(&phone));
+    let search = Search::new(&phone, &[&one, &two]);
+    let (listener, closed) = silent();
+    drop(listener);
+    search.search.try_address(one.id(), closed);
+    search.search.connect(two.id()).unwrap();
+    search.until(&two, &trouble(Trouble::NotFound));
+    search.search.connect(one.id()).unwrap();
+    search.until(&one, &trouble(Trouble::NotOpen));
 }
