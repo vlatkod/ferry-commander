@@ -1180,22 +1180,29 @@ fn stops_reading(mac: &Mac, file: Object) {
 
 #[test]
 fn a_mac_that_does_not_react_makes_nobody_wait_twice() {
-    let phone = Phone::new();
-    phone.write("video.mp4", vec![1; MAX_PART as usize]);
-    let mut macs = [phone.connects(), phone.connects(), phone.connects()];
-    for mac in &mut macs {
-        let (video, _) = mac.find(TOP, "video.mp4");
-        stops_reading(mac, video);
+    // How long it takes until the phone can't send any more depends on the system.
+    for more in [0, 500, 2000, 5000] {
+        let phone = Phone::new();
+        phone.write("video.mp4", vec![1; MAX_PART as usize]);
+        let mut macs = [phone.connects(), phone.connects(), phone.connects()];
+        for mac in &mut macs {
+            let (video, _) = mac.find(TOP, "video.mp4");
+            stops_reading(mac, video);
+        }
+        thread::sleep(Duration::from_millis(more));
+        let start = Instant::now();
+        phone.server.stop(Farewell::Stopped);
+        let time = start.elapsed();
+        for mac in macs {
+            assert_eq!(mac.phone.join().unwrap(), ServeEnd::ByPhone);
+        }
+        assert!(time < Duration::from_millis(3_900), "{time:?}");
+        // Otherwise they were not stuck, and this shows nothing.
+        if time > Duration::from_millis(1_500) {
+            return;
+        }
     }
-    let start = Instant::now();
-    phone.server.stop(Farewell::Stopped);
-    let time = start.elapsed();
-    assert!(time < Duration::from_millis(3_900), "{time:?}");
-    // Otherwise this test shows nothing.
-    assert!(time > Duration::from_millis(1_500), "{time:?}");
-    for mac in macs {
-        assert_eq!(mac.phone.join().unwrap(), ServeEnd::ByPhone);
-    }
+    panic!("the phone could always send");
 }
 
 #[test]
@@ -1278,7 +1285,7 @@ fn after_stop_nothing_is_done_any_more() {
 fn items_that_wait_for_the_next_page_are_checked_again() {
     let phone = Phone::new();
     // So long that not all of them fit into one message.
-    let long = "写".repeat(if cfg!(target_os = "android") { 80 } else { 230 });
+    let long = "写".repeat(if cfg!(target_os = "macos") { 230 } else { 80 });
     for number in 0..1_000 {
         fs::write(phone.path(&format!("{long}{number}.pdf")), "").unwrap();
     }
