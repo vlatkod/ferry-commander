@@ -35,11 +35,28 @@ impl fmt::Debug for Code {
     }
 }
 
+/// Whether a phone could reach a Mac there.
+pub(super) fn is_useful(address: &IpAddr) -> bool {
+    let is_local = match address {
+        IpAddr::V4(address) => address.is_broadcast(),
+        // It works only together with the name of a network interface, which each device calls
+        // differently.
+        IpAddr::V6(address) => address.is_unicast_link_local(),
+    };
+    // An IPv4 address has only one form here.
+    *address == address.to_canonical()
+        && !is_local
+        && !address.is_unspecified()
+        && !address.is_multicast()
+        && !address.is_loopback()
+}
+
 impl Code {
-    /// Leaves out addresses that don't fit, so put the best one first.
+    /// Leaves out addresses that don't fit or aren't useful, so put the best one first.
     pub(super) fn new(addresses: &[IpAddr], port: u16, key: [u8; 16], mac: [u8; 16]) -> Self {
         let mut bytes = 0;
-        let fitting = addresses.iter().filter(|address| {
+        let useful = addresses.iter().filter(|address| is_useful(address));
+        let fitting = useful.filter(|address| {
             let size = if address.is_ipv4() { 5 } else { 17 };
             let fits = bytes + size <= MAX_ADDRESS_BYTES;
             bytes += if fits { size } else { 0 };
@@ -129,7 +146,7 @@ impl Code {
                 }
                 _ => return None,
             };
-            if address.is_unspecified() || address.is_multicast() || address.is_loopback() {
+            if !is_useful(&address) {
                 return None;
             }
             addresses.push(SocketAddr::new(address, port));

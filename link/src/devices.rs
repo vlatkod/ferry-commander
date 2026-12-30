@@ -7,6 +7,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use std::time::Duration;
+
+use crate::clock::now;
 use crate::link::Wire;
 use crate::{Fingerprint, LinkError};
 
@@ -24,7 +27,14 @@ pub struct Devices(Arc<Mutex<State>>);
 struct State {
     known: HashSet<Fingerprint>,
     open: HashMap<Fingerprint, Arc<Wire>>,
-    lets_strangers_in: bool,
+    /// Until when strangers are let in, by [`now`].
+    strangers_until: Option<Duration>,
+}
+
+impl State {
+    fn lets_strangers_in(&self) -> bool {
+        self.strangers_until.is_some_and(|until| now() < until)
+    }
 }
 
 impl Devices {
@@ -59,7 +69,10 @@ impl Devices {
         self.state().known.insert(device);
     }
 
-    /// Removes a device and closes its connection at once.
+    /// Removes a device and closes its connection at once. While pairing is possible, use
+    /// [`MacPairing::remove`](crate::MacPairing::remove) or
+    /// [`PhonePairing::remove`](crate::PhonePairing::remove) instead, which also cancel an attempt
+    /// of this device.
     pub fn remove(&self, device: &Fingerprint) {
         let mut state = self.state();
         state.known.remove(device);
@@ -68,16 +81,23 @@ impl Devices {
         }
     }
 
-    /// Whether the Mac lets devices in that it doesn't know. Only while it shows the screen for
-    /// pairing, and never by default. This changes nothing for connections that a phone makes.
-    pub fn let_strangers_in(&self, lets_in: bool) {
-        self.state().lets_strangers_in = lets_in;
+    /// For so long, the Mac lets devices in that it doesn't know. Only [`MacPairing`] needs this,
+    /// while the screen for pairing is open. It changes nothing for connections that a phone
+    /// makes.
+    ///
+    /// [`MacPairing`]: crate::MacPairing
+    pub(crate) fn let_strangers_in(&self, time: Duration) {
+        self.state().strangers_until = Some(now() + time);
+    }
+
+    pub(crate) fn keep_strangers_out(&self) {
+        self.state().strangers_until = None;
     }
 
     /// Whether the handshake with this device may go on.
     pub(crate) fn admits(&self, device: &Fingerprint) -> bool {
         let state = self.state();
-        state.lets_strangers_in || state.known.contains(device)
+        state.lets_strangers_in() || state.known.contains(device)
     }
 
     /// Notes the connection of a device. Returns `false` if the device isn't known.
@@ -97,7 +117,7 @@ impl Devices {
 
     /// The connection of a stranger is only possible while strangers are let in.
     pub(crate) fn check_stranger(&self) -> Result<(), LinkError> {
-        let is_possible = self.state().lets_strangers_in;
+        let is_possible = self.state().lets_strangers_in();
         is_possible.then_some(()).ok_or(LinkError::NotRecognised)
     }
 

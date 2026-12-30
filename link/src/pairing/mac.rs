@@ -5,23 +5,23 @@
 //! The Mac's side: it shows the code or the address, and decides who may try.
 
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use aws_lc_rs::constant_time::verify_slices_are_equal;
 use zeroize::Zeroizing;
 
+use super::code::is_useful;
 use super::words::{Side, Word};
 use super::{
-    Answers, Attempt, Code, Kind, MAX_FAILURES, PairingError, Question, Referee, Refusal, SOON,
-    Said, exchange_on_mac, hear, lock, no, random,
+    Answers, Attempt, Clock, Code, Kind, LONGEST, MAX_FAILURES, PairingError, Question, Referee,
+    Refusal, SOON, Said, exchange_on_mac, hear, lock, no, random,
 };
+use crate::clock::now;
 use crate::{Devices, Fingerprint, Sender, Stranger};
 
 /// How long a code or address can be used.
 const OPEN: Duration = Duration::from_mins(2);
-
-type Clock = Arc<dyn Fn() -> Duration + Send + Sync>;
 
 /// Pairing on the Mac. Keep one of these for the whole app.
 #[derive(Clone)]
@@ -54,8 +54,11 @@ struct Screen {
 
 struct Active {
     number: u64,
+    device: Fingerprint,
     connection: Sender,
-    has_ended: Option<PairingError>,
+    until: Duration,
+    /// Why this Mac has ended the attempt. The attempt knows it too.
+    why: Arc<OnceLock<PairingError>>,
 }
 
 /// What the Mac shows now.
@@ -65,20 +68,6 @@ pub struct Offer {
     pub code: Option<Code>,
     /// How long it can be used.
     pub time: Duration,
-}
-
-/// A clock that also goes on while the computer sleeps.
-fn now() -> Duration {
-    #[cfg(any(target_os = "android", target_os = "linux"))]
-    let clock = rustix::time::ClockId::Boottime;
-    // On a Mac, this one goes on during sleep. `Instant` doesn't.
-    #[cfg(not(any(target_os = "android", target_os = "linux")))]
-    let clock = rustix::time::ClockId::Monotonic;
-    let time = rustix::time::clock_gettime(clock);
-    Duration::new(
-        time.tv_sec.try_into().unwrap_or(0),
-        time.tv_nsec.try_into().unwrap_or(0),
-    )
 }
 
 impl MacPairing {
@@ -108,8 +97,10 @@ impl MacPairing {
     /// Returns an error if there are no random numbers.
     pub fn open(&self, code: Option<(&[IpAddr], u16)>) -> Result<Offer, PairingError> {
         self.close();
-        lock(&self.0.state).failures = 0;
-        self.offer(code)
+        self.offer(code, |state| {
+            state.failures = 0;
+            Ok(())
+        })
     }
 
     /// Shows something new after a failed attempt or when the time is over, without the person
@@ -117,18 +108,30 @@ impl MacPairing {
     ///
     /// # Errors
     ///
-    /// Returns [`PairingError::TooMany`] if the person has to do something first.
+    /// Returns [`PairingError::Running`] if somebody is pairing right now. Nothing changes then,
+    /// so call it again after the attempt has ended. Returns [`PairingError::TooMany`] if the
+    /// person has to do something first.
     pub fn renew(&self, code: Option<(&[IpAddr], u16)>) -> Result<Offer, PairingError> {
-        self.close();
-        if lock(&self.0.state).failures >= MAX_FAILURES {
-            return Err(PairingError::TooMany);
-        }
-        self.offer(code)
+        self.offer(code, |state| {
+            if state.active.is_some() {
+                return Err(PairingError::Running);
+            }
+            if state.failures >= MAX_FAILURES {
+                return Err(PairingError::TooMany);
+            }
+            Ok(())
+        })
     }
 
-    fn offer(&self, code: Option<(&[IpAddr], u16)>) -> Result<Offer, PairingError> {
+    fn offer(
+        &self,
+        code: Option<(&[IpAddr], u16)>,
+        check: impl FnOnce(&mut State) -> Result<(), PairingError>,
+    ) -> Result<Offer, PairingError> {
         let key = random()?;
+        let code = code.filter(|(addresses, _)| addresses.iter().any(is_useful));
         let mut state = lock(&self.0.state);
+        check(&mut state)?;
         state.screen = Some(Screen {
             key: code.map(|_| Zeroizing::new(key)),
             kind: if code.is_some() {
@@ -139,7 +142,7 @@ impl MacPairing {
             until: (self.0.clock)() + OPEN,
             is_used: false,
         });
-        self.0.devices.let_strangers_in(true);
+        self.0.devices.let_strangers_in(OPEN);
         let mut mac = [0; 16];
         mac.copy_from_slice(&self.0.mac.as_bytes()[..16]);
         Ok(Offer {
@@ -148,13 +151,31 @@ impl MacPairing {
         })
     }
 
-    /// The screen was closed, or the Mac goes to sleep. Ends an attempt that is running.
+    /// The screen was closed, or the Mac goes to sleep. Ends an attempt that is running, and
+    /// tells the phone.
     pub fn close(&self) {
-        let mut state = lock(&self.0.state);
-        self.0.shut(&mut state);
-        if let Some(active) = &mut state.active {
-            active.end(PairingError::Declined(Refusal::Declined));
-        }
+        let ended = {
+            let mut state = lock(&self.0.state);
+            self.0.shut(&mut state);
+            state.end(PairingError::Declined(Refusal::Declined))
+        };
+        tell(ended, Refusal::Declined);
+    }
+
+    /// Removes a phone, also if it is pairing again right now. Delete it from the storage first.
+    pub fn remove(&self, phone: &Fingerprint) {
+        let ended = {
+            let mut state = lock(&self.0.state);
+            let is_this = state
+                .active
+                .as_ref()
+                .is_some_and(|one| one.device == *phone);
+            let why = PairingError::Declined(Refusal::Declined);
+            let ended = is_this.then(|| state.end(why)).flatten();
+            self.0.devices.remove(phone);
+            ended
+        };
+        tell(ended, Refusal::Declined);
     }
 
     /// Talks to a phone that wants to pair. Give it a thread.
@@ -205,7 +226,7 @@ impl MacPairing {
             Word::StartWithAddress => (Kind::Address, None),
             _ => return Err(super::out_of_order()),
         };
-        let mut running = self.0.admit(kind, key.as_ref(), &stranger.sender())?;
+        let running = self.0.admit(kind, key.as_ref(), stranger)?;
         let attempt = Attempt {
             version: stranger.version,
             kind,
@@ -218,10 +239,24 @@ impl MacPairing {
     }
 }
 
-impl Active {
-    fn end(&mut self, why: PairingError) {
-        self.has_ended.get_or_insert(why);
-        self.connection.close();
+impl State {
+    /// Ends the attempt that is running, if there is one. It has failed, and from now on it has no
+    /// influence any more, even if its thread notices that much later.
+    ///
+    /// Call [`tell`] with the result, after the lock is free.
+    #[must_use]
+    fn end(&mut self, why: PairingError) -> Option<Sender> {
+        let active = self.active.take()?;
+        let _ = active.why.set(why);
+        self.failures = self.failures.saturating_add(1);
+        Some(active.connection)
+    }
+}
+
+/// Says to the phone why its attempt has ended, and ends the connection.
+fn tell(ended: Option<Sender>, why: Refusal) {
+    if let Some(connection) = ended {
+        no(&connection, Side::Mac, why);
     }
 }
 
@@ -229,7 +264,7 @@ impl Desk {
     /// Nobody can begin any more.
     fn shut(&self, state: &mut State) {
         state.screen = None;
-        self.devices.let_strangers_in(false);
+        self.devices.keep_strangers_out();
     }
 
     /// Decides whether this phone may try, and takes the key away from everybody else.
@@ -237,11 +272,11 @@ impl Desk {
         self: &Arc<Self>,
         kind: Kind,
         key: Option<&[u8; 16]>,
-        connection: &Sender,
+        stranger: &Stranger,
     ) -> Result<Running, PairingError> {
         let refused = |why| Err(PairingError::Declined(why));
-        let mut state = lock(&self.state);
-        let state = &mut *state;
+        let mut guard = lock(&self.state);
+        let state = &mut *guard;
         let Some(screen) = &mut state.screen else {
             return refused(Refusal::NotOpen);
         };
@@ -257,10 +292,16 @@ impl Desk {
             return refused(Refusal::WrongKey);
         }
         if screen.is_used && kind == Kind::Code {
-            // Two devices have seen the code, and nobody knows which one is the right one.
-            if let Some(active) = &mut state.active {
-                active.end(PairingError::CodeSeen);
+            let device = state.active.as_ref().map(|active| active.device);
+            if device == Some(stranger.device) {
+                // The same phone tries again, because it has lost its first connection.
+                return refused(Refusal::Busy);
             }
+            // Two devices have seen the code, and nobody knows which one is the right one.
+            self.shut(state);
+            let ended = state.end(PairingError::CodeSeen);
+            drop(guard);
+            tell(ended, Refusal::WrongKey);
             return refused(Refusal::WrongKey);
         }
         if (self.clock)() >= screen.until {
@@ -272,15 +313,18 @@ impl Desk {
         }
         screen.is_used = true;
         state.count += 1;
+        let why = Arc::default();
         state.active = Some(Active {
             number: state.count,
-            connection: connection.clone(),
-            has_ended: None,
+            device: stranger.device,
+            connection: stranger.sender(),
+            until: (self.clock)() + LONGEST,
+            why: Arc::clone(&why),
         });
         Ok(Running {
             desk: Arc::clone(self),
             number: state.count,
-            has_succeeded: false,
+            why,
         })
     }
 }
@@ -289,48 +333,47 @@ impl Desk {
 struct Running {
     desk: Arc<Desk>,
     number: u64,
-    has_succeeded: bool,
+    why: Arc<OnceLock<PairingError>>,
 }
 
 impl Running {
-    /// If this Mac has ended the attempt itself, that is the reason.
-    fn why(&mut self, error: PairingError) -> PairingError {
-        let state = lock(&self.desk.state);
-        let active = state.active.as_ref();
-        let active = active.filter(|active| active.number == self.number);
-        active
-            .and_then(|active| active.has_ended.clone())
-            .unwrap_or(error)
+    /// Whether this attempt still counts. If so, it doesn't any more after this.
+    fn take(&self, state: &mut State) -> bool {
+        let is_this = |active: &mut Active| active.number == self.number;
+        state.active.take_if(is_this).is_some()
     }
 }
 
 impl Referee for Running {
     fn decide(&mut self) -> Result<(), PairingError> {
         let mut state = lock(&self.desk.state);
-        if let Some(why) = state.active.as_ref().and_then(|one| one.has_ended.clone()) {
-            return Err(why);
+        let active = state.active.as_ref();
+        let active = active.filter(|active| active.number == self.number);
+        if active.is_some_and(|active| (self.desk.clock)() >= active.until) {
+            // The Mac has slept meanwhile. Dropping this counts the attempt.
+            return Err(PairingError::Declined(Refusal::NotOpen));
         }
-        state.active = None;
+        if !self.take(&mut state) {
+            let ended = PairingError::Declined(Refusal::Declined);
+            return Err(self.why(ended));
+        }
         state.failures = 0;
-        self.has_succeeded = true;
         self.desk.shut(&mut state);
         Ok(())
     }
 
-    fn why(&mut self, error: PairingError) -> PairingError {
-        Self::why(self, error)
+    fn why(&self, error: PairingError) -> PairingError {
+        self.why.get().cloned().unwrap_or(error)
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if self.has_succeeded {
-            return;
-        }
         let mut state = lock(&self.desk.state);
-        state.active = None;
-        state.failures = state.failures.saturating_add(1);
-        // The key was used, and an address needs a new start by the screen too.
-        self.desk.shut(&mut state);
+        if self.take(&mut state) {
+            state.failures = state.failures.saturating_add(1);
+            // The key was used, and an address needs a new start by the screen too.
+            self.desk.shut(&mut state);
+        }
     }
 }

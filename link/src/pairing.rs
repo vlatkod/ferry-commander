@@ -41,6 +41,10 @@ const MAX_FAILURES: u8 = 3;
 const SOON: Duration = Duration::from_secs(10);
 /// How long the two persons have for comparing.
 const COMPARING: Duration = Duration::from_mins(2);
+/// The longest time of an attempt, also if a device sleeps meanwhile.
+const LONGEST: Duration = Duration::from_mins(3);
+
+type Clock = Arc<dyn Fn() -> Duration + Send + Sync>;
 
 /// Why the devices don't know each other now.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -54,6 +58,9 @@ pub enum PairingError {
     /// Somebody else has used the same code, so nobody gets in with it.
     #[error("the code was used by two devices")]
     CodeSeen,
+    /// An attempt is running, so nothing new is shown.
+    #[error("an attempt is running")]
+    Running,
     /// The random numbers don't fit together. Somebody may be in the middle.
     #[error("the connection may not be private")]
     NotPrivate,
@@ -152,8 +159,7 @@ pub(crate) fn refuse(stranger: &Stranger, why: Refusal) {
 
 fn no(sender: &Sender, side: Side, why: Refusal) {
     // The other side may be gone already.
-    let _ = sender.send(&Word::No(why).encode(side));
-    sender.end();
+    sender.end_with(&Word::No(why).encode(side));
 }
 
 fn hear(stranger: &mut Stranger, from: Side) -> Result<Word, PairingError> {
@@ -208,7 +214,7 @@ trait Referee: Send {
     fn decide(&mut self) -> Result<(), PairingError>;
 
     /// If this side has ended the attempt itself, that is the reason, and not what came of it.
-    fn why(&mut self, error: PairingError) -> PairingError;
+    fn why(&self, error: PairingError) -> PairingError;
 }
 
 /// Both sides have exchanged their numbers. Now the persons compare the digits.
@@ -257,6 +263,9 @@ pub struct Paired {
     /// How it calls itself, without characters that can't be seen. Empty if nothing is left. It
     /// can claim anything, so never use it to recognise a device.
     pub name: String,
+    /// Whether the other side has said that it saved this one too. If not, the connection was
+    /// lost at the last moment. Then the phone may have to pair again.
+    pub is_confirmed: bool,
 }
 
 impl Question {
@@ -276,23 +285,32 @@ impl Question {
     /// `save` stores the other device for ever and returns whether that worked. After that it is
     /// known, and can connect.
     ///
+    /// If the other side then says that it couldn't save this one, `undo` has to delete what
+    /// `save` has stored. That doesn't happen to a device that was known before.
+    ///
     /// # Errors
     ///
-    /// Returns an error if one of them said no, or the connection has ended. Then nothing was
-    /// saved, except if saving itself has failed in the middle.
-    pub fn wait(mut self, save: impl FnOnce(&Paired) -> bool) -> Result<Paired, PairingError> {
-        let result = self.decided(save);
+    /// Returns an error if one of them said no, or the connection has ended. Then the other
+    /// device isn't known, unless it was before.
+    pub fn wait(
+        mut self,
+        save: impl FnOnce(&Paired) -> bool,
+        undo: impl FnOnce(&Paired),
+    ) -> Result<Paired, PairingError> {
+        let result = self.decided(save, undo);
         let has_declined = lock(&self.said.answers).own == Some(false);
         match result {
-            Err(PairingError::Link(_)) if has_declined => {
-                Err(PairingError::Declined(Refusal::Declined))
-            }
+            Err(_) if has_declined => Err(PairingError::Declined(Refusal::Declined)),
             Err(error @ PairingError::Link(_)) => Err(self.referee.why(error)),
             result => result,
         }
     }
 
-    fn decided(&mut self, save: impl FnOnce(&Paired) -> bool) -> Result<Paired, PairingError> {
+    fn decided(
+        &mut self,
+        save: impl FnOnce(&Paired) -> bool,
+        undo: impl FnOnce(&Paired),
+    ) -> Result<Paired, PairingError> {
         let other_side = self.said.side.other();
         self.stranger.limit(COMPARING);
         let name = loop {
@@ -315,11 +333,18 @@ impl Question {
                 _ => return Err(out_of_order()),
             }
         };
-        self.referee.decide()?;
-        let paired = Paired {
+        if let Err(error) = self.referee.decide() {
+            if let PairingError::Declined(why) = &error {
+                no(&self.said.sender, self.said.side, *why);
+            }
+            return Err(error);
+        }
+        let mut paired = Paired {
             device: self.stranger.device,
             name: words::clean(&name),
+            is_confirmed: false,
         };
+        let was_known = self.devices.is_known(&paired.device);
         if !save(&paired) {
             no(&self.said.sender, self.said.side, Refusal::NotSaved);
             return Err(PairingError::Declined(Refusal::NotSaved));
@@ -327,12 +352,19 @@ impl Question {
         self.devices.add(paired.device);
         self.stranger.limit(SOON);
         let is_said = self.said.say(&Word::Saved);
-        // Both have confirmed, so this side is done, even if the other one is gone now. At worst
-        // the phone has to pair again.
+        // Both persons have confirmed, so this side is done, even if the other one is gone now.
+        // Only if it says that it hasn't saved this one, nothing should stay.
         match is_said.map(|()| hear(&mut self.stranger, other_side)) {
-            Ok(Err(PairingError::Refused(Refusal::NotSaved))) => {}
-            _ => self.said.sender.end(),
+            Ok(Err(PairingError::Refused(why))) => {
+                if !was_known {
+                    self.devices.remove(&paired.device);
+                    undo(&paired);
+                }
+                return Err(PairingError::Refused(why));
+            }
+            answer => paired.is_confirmed = answer == Ok(Ok(Word::Saved)),
         }
+        self.said.sender.end();
         Ok(paired)
     }
 }
@@ -369,7 +401,7 @@ impl Answerer {
             return;
         }
         answers.own = Some(false);
+        // `wait` returns once the other side has hung up.
         no(&self.0.sender, self.0.side, Refusal::Declined);
-        self.0.sender.close();
     }
 }

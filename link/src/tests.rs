@@ -227,7 +227,7 @@ fn somebody_unknown_is_refused_on_both_sides() {
     pair.phone = Arc::<Counting>::clone(&phone_key);
     pair.macs = Devices::new([key().public_key().fingerprint()]);
     // This is only for a Mac.
-    pair.macs.let_strangers_in(true);
+    pair.macs.let_strangers_in(TIME);
     let (mac, phone) = pair.meet();
     // Anybody could have sent this refusal, so the Mac doesn't believe it.
     assert_eq!(mac.unwrap_err(), LinkError::Lost);
@@ -265,7 +265,7 @@ fn somebody_in_the_middle_is_refused() {
     let pair = Pair::known();
     let middle: Arc<dyn PrivateKey> = key();
     let everybody = Devices::default();
-    everybody.let_strangers_in(true);
+    everybody.let_strangers_in(TIME);
     let to_phone = Door::new(Arc::clone(&middle), everybody, Limits::default()).unwrap();
 
     let (end, phone_end) = sockets();
@@ -287,7 +287,7 @@ fn somebody_in_the_middle_is_refused() {
 #[test]
 fn only_the_two_ends_of_one_connection_have_the_same_secret() {
     let pair = Pair::strangers();
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let (mac, phone) = pair.pair(WhichMac::AnyWithComparison);
     let (mac, phone) = (stranger(mac), phone.unwrap());
     assert_eq!(mac.binding, phone.binding);
@@ -303,7 +303,7 @@ fn strangers_come_in_only_for_pairing_and_with_short_messages() {
     assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
     assert_eq!(phone.unwrap_err(), LinkError::Refused);
 
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let (mac, phone) = pair.pair(WhichMac::AnyWithComparison);
     let (mut mac, mut phone) = (stranger(mac), phone.unwrap());
     let message = |length: u8| [&[0, 0, 0, length][..], &vec![7; length.into()]].concat();
@@ -322,7 +322,7 @@ fn strangers_come_in_only_for_pairing_and_with_short_messages() {
 #[test]
 fn a_code_belongs_to_one_mac() {
     let pair = Pair::strangers();
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let start = |key: &dyn PrivateKey| {
         let fingerprint = key.public_key().fingerprint();
         WhichMac::FromCode(*fingerprint.as_bytes().first_chunk().unwrap())
@@ -479,7 +479,7 @@ fn a_phone_without_a_key_is_refused() {
 
     // Even while everybody can pair.
     let pair = Pair::known();
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let (mac, phone) = pair.meet_with(|socket| connect_with(socket, |_| ()));
     stranger(mac);
     phone.unwrap();
@@ -661,7 +661,7 @@ fn an_answer_that_is_no_hello_ends_the_connection() {
 fn a_removed_phone_learns_it_while_pairing_is_open() {
     let pair = Pair::known();
     pair.phones.remove(&pair.phone.public_key().fingerprint());
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let (mac, phone) = pair.meet();
     assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
     let goodbye = Request::decode(&phone.unwrap().receiver.receive().unwrap());
@@ -763,7 +763,7 @@ fn only_so_many_strangers_stay() {
 
 fn only_two_stay(strangers: usize, from_one: usize) {
     let pair = Pair::strangers();
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let limits = Limits {
         strangers,
         strangers_from_one: from_one,

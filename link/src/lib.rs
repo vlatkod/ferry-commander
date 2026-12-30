@@ -9,6 +9,7 @@
 //! [`Link`] only if both sides know each other. Whoever isn't known is a [`Stranger`], which can
 //! exchange nothing but the short messages for pairing.
 
+mod clock;
 mod devices;
 mod door;
 mod key;

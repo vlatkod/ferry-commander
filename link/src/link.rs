@@ -43,12 +43,16 @@ pub(crate) struct Wire {
 struct Sending {
     /// Why nothing can be sent any more.
     ended: Option<LinkError>,
+    /// Since when this side has properly ended the connection.
+    since: Option<Instant>,
 }
 
 /// How often a send that is stuck looks whether the connection is lost.
 const LOOKS: Duration = Duration::from_secs(1);
 /// How long ending a connection properly can take.
 const ENDING: Duration = Duration::from_secs(2);
+/// How long the other side has to hang up after the end.
+const LINGERS: Duration = Duration::from_secs(1);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -135,6 +139,17 @@ impl Wire {
         Ok(())
     }
 
+    /// Whether the other side had enough time to hang up too.
+    fn is_over(&self) -> bool {
+        // If somebody is sending, it isn't over.
+        let since = self
+            .sending
+            .try_lock()
+            .ok()
+            .and_then(|sending| sending.since);
+        since.is_some_and(|since| since.elapsed() >= LINGERS)
+    }
+
     /// Says that nothing more comes, so that the other side can tell it from a lost connection.
     fn end(&self, last: Option<&[u8]>) {
         let end = Instant::now() + ENDING;
@@ -155,6 +170,7 @@ impl Wire {
             return;
         }
         sending.ended = Some(LinkError::Closed);
+        sending.since = Some(Instant::now());
         if let Some(last) = last
             && self.send_portions(last, end).is_err()
         {
@@ -231,7 +247,8 @@ impl fmt::Debug for Sender {
     }
 }
 
-/// Receives messages. When it is dropped, the connection is closed.
+/// Receives messages. When it is dropped, the connection is closed. After [`Sender::end`], that
+/// waits for the other side to hang up too, for a second at most.
 pub struct Receiver {
     wire: Arc<Wire>,
     frames: Frames,
@@ -279,11 +296,16 @@ impl Receiver {
                 });
             }
             if let Some(until) = self.until {
-                let left = left(until)?;
+                if self.wire.is_over() {
+                    return Err(LinkError::Lost);
+                }
+                let left = left(until)?.min(LINGERS);
                 self.wire.socket.set_read_timeout(Some(left))?;
             }
             let count = match (&self.wire.socket).read(&mut self.buffer) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                // Looks at the time again.
+                Err(error) if self.until.is_some() && is_timeout(&error) => continue,
                 count => count?,
             };
             if count == 0 {
@@ -301,7 +323,10 @@ impl Drop for Receiver {
         if let Some((devices, device)) = &self.registered {
             devices.unregister(device, &self.wire);
         }
-        // What was sent last still arrives, because the system sends it on.
+        if lock(&self.wire.sending).ended == Some(LinkError::Closed) && self.wire.check().is_ok() {
+            // Closing a socket with bytes that weren't read would throw away what was sent last.
+            read_the_rest(&self.wire.socket, Instant::now() + LINGERS);
+        }
         self.wire.close(LinkError::Closed);
     }
 }
@@ -491,14 +516,14 @@ fn shake_hands(
 /// the system could throw that away together with the bytes that weren't read.
 fn say_goodbye(socket: &TcpStream, end: Instant) {
     let _ = socket.shutdown(Shutdown::Write);
-    let end = end.min(Instant::now() + Duration::from_secs(1));
+    read_the_rest(socket, end.min(Instant::now() + LINGERS));
+}
+
+/// Until the other side hangs up too.
+fn read_the_rest(socket: &TcpStream, end: Instant) {
     let mut until = Until(socket, end);
     let mut buffer = [0; 4 * 1024];
-    for _ in 0..64 {
-        if !matches!(until.read(&mut buffer), Ok(1..)) {
-            break;
-        }
-    }
+    while let Ok(1..) = until.read(&mut buffer) {}
 }
 
 /// A connection between two devices that know each other.

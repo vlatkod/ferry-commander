@@ -28,6 +28,7 @@ struct Phone {
     key: Arc<SoftwareKey>,
     macs: Devices,
     pairing: PhonePairing,
+    seconds: Arc<AtomicU64>,
 }
 
 type Asked = Result<Question, PairingError>;
@@ -49,6 +50,10 @@ impl Mac {
         }
     }
 
+    fn id(&self) -> Fingerprint {
+        self.key.public_key().fingerprint()
+    }
+
     fn show_code(&self) -> Code {
         let offer = self.pairing.open(Some((&[ADDRESS], 5_000))).unwrap();
         offer.code.unwrap()
@@ -68,9 +73,20 @@ impl Mac {
 
 impl Phone {
     fn new() -> Self {
-        let (key, macs) = (key(), Devices::default());
-        let pairing = PhonePairing::new(macs.clone(), "Pixel\n");
-        Self { key, macs, pairing }
+        let (key, macs, seconds) = (key(), Devices::default(), Arc::<AtomicU64>::default());
+        let time = Arc::clone(&seconds);
+        let clock = Arc::new(move || Duration::from_secs(time.load(Ordering::SeqCst)));
+        let pairing = PhonePairing::with_clock(macs.clone(), "Pixel\n", clock);
+        Self {
+            key,
+            macs,
+            pairing,
+            seconds,
+        }
+    }
+
+    fn id(&self) -> Fingerprint {
+        self.key.public_key().fingerprint()
     }
 
     fn connect(&self, socket: TcpStream, way: Way<'_>) -> Asked {
@@ -91,7 +107,7 @@ fn decide(
     press: impl FnOnce(&Answerer, &Answerer),
 ) -> [Result<Paired, PairingError>; 2] {
     let answerers = [mac.answerer(), phone.answerer()];
-    let waits = [mac, phone].map(|question| thread::spawn(|| question.wait(|_| true)));
+    let waits = [mac, phone].map(|question| thread::spawn(|| question.wait(|_| true, |_| {})));
     press(&answerers[0], &answerers[1]);
     waits.map(|wait| wait.join().unwrap())
 }
@@ -287,7 +303,7 @@ fn after_three_failures_a_person_has_to_start_again() {
         let (on_mac, on_phone) = phone.asks(&mac, Way::Address);
         // One that just ends counts too, on both sides.
         drop(on_phone.unwrap());
-        assert!(on_mac.unwrap().wait(|_| true).is_err());
+        assert!(on_mac.unwrap().wait(|_| true, |_| {}).is_err());
         assert_eq!(mac.pairing.failures(), count);
         assert_eq!(phone.pairing.failures(), count);
         assert_eq!(mac.pairing.renew(None).is_ok(), count < 3);
@@ -324,18 +340,155 @@ fn closing_the_screen_ends_the_attempt() {
     }
 }
 
+/// The thread of an old attempt can take a while to notice that it is over.
 #[test]
-fn if_saving_fails_nobody_is_let_in() {
+fn an_old_attempt_has_no_influence_on_a_new_screen() {
     let (mac, phone) = (Mac::new(), Phone::new());
     mac.pairing.open(None).unwrap();
+    let (old_mac, old_phone) = phone.asks(&mac, Way::Address);
+    let (old_mac, old_phone) = (old_mac.unwrap(), old_phone.unwrap());
+    mac.pairing.open(None).unwrap();
+    phone.pairing.open();
     let (on_mac, on_phone) = phone.asks(&mac, Way::Address);
-    let (on_mac, on_phone) = (on_mac.unwrap(), on_phone.unwrap());
-    on_mac.answerer().equal();
-    on_phone.answerer().equal();
-    let waits = thread::spawn(|| on_phone.wait(|_| true));
-    assert_eq!(on_mac.wait(|_| false), declined(Refusal::NotSaved));
-    let _ = waits.join().unwrap();
-    assert!(!mac.phones.is_known(&phone.key.public_key().fingerprint()));
+    old_mac.answerer().equal();
+    old_phone.answerer().equal();
+    assert_eq!(old_mac.wait(|_| true, |_| {}), declined(Refusal::Declined));
+    drop(old_phone);
+    assert_eq!((mac.pairing.failures(), phone.pairing.failures()), (0, 0));
+    let results = decide(on_mac.unwrap(), on_phone.unwrap(), |mac, phone| {
+        mac.equal();
+        phone.equal();
+    });
+    assert!(results.iter().all(Result::is_ok));
+}
+
+/// Only one screen saying "paired" would be wrong.
+#[test]
+fn if_one_side_cannot_save_nobody_is_let_in() {
+    for on_the_mac in [true, false] {
+        for was_known in [false, true] {
+            let (mac, phone) = (Mac::new(), Phone::new());
+            if was_known {
+                mac.phones.add(phone.id());
+                phone.macs.add(mac.id());
+            }
+            mac.pairing.open(None).unwrap();
+            let (on_mac, on_phone) = phone.asks(&mac, Way::Address);
+            let (on_mac, on_phone) = (on_mac.unwrap(), on_phone.unwrap());
+            on_mac.answerer().equal();
+            on_phone.answerer().equal();
+            let (bad, good) = if on_the_mac {
+                (on_mac, on_phone)
+            } else {
+                (on_phone, on_mac)
+            };
+            let good = thread::spawn(move || {
+                let mut undone = false;
+                (good.wait(|_| true, |_| undone = true), undone)
+            });
+            let bad = bad.wait(|_| false, |_| panic!("nothing was saved"));
+            assert_eq!(bad, declined(Refusal::NotSaved));
+            // What was saved by an earlier pairing stays.
+            let good = good.join().unwrap();
+            assert_eq!(good, (refused(Refusal::NotSaved), !was_known));
+            assert_eq!(mac.phones.is_known(&phone.id()), was_known);
+            assert_eq!(phone.macs.is_known(&mac.id()), was_known);
+        }
+    }
+}
+
+/// The time for a code can be over while the persons still compare the digits.
+#[test]
+fn a_new_code_never_ends_an_attempt() {
+    let (mac, phone) = (Mac::new(), Phone::new());
+    let code = mac.show_code();
+    let (on_mac, on_phone) = phone.asks(&mac, Way::Code(&code));
+    mac.seconds.fetch_add(121, Ordering::SeqCst);
+    let renewed = mac.pairing.renew(Some((&[ADDRESS], 5_000)));
+    assert_eq!(renewed.unwrap_err(), PairingError::Running);
+    let results = decide(on_mac.unwrap(), on_phone.unwrap(), |mac, phone| {
+        mac.equal();
+        phone.equal();
+    });
+    assert!(results.iter().all(Result::is_ok));
+    assert_eq!(mac.pairing.failures(), 0);
+}
+
+#[test]
+fn sleep_ends_an_attempt() {
+    for on_the_mac in [true, false] {
+        let (mac, phone) = (Mac::new(), Phone::new());
+        mac.pairing.open(None).unwrap();
+        let (on_mac, on_phone) = phone.asks(&mac, Way::Address);
+        let sleeper = if on_the_mac {
+            &mac.seconds
+        } else {
+            &phone.seconds
+        };
+        sleeper.fetch_add(8 * 3600, Ordering::SeqCst);
+        let waits = [on_mac.unwrap(), on_phone.unwrap()].map(|question| {
+            question.answerer().equal();
+            // The other one has saved already, or hasn't yet.
+            thread::spawn(|| question.wait(|_| true, |_| {}))
+        });
+        let [mac_says, phone_says] = waits.map(|wait| wait.join().unwrap());
+        let (slept, other) = if on_the_mac {
+            (mac_says, phone_says)
+        } else {
+            (phone_says, mac_says)
+        };
+        assert_eq!(slept, declined(Refusal::NotOpen));
+        assert_eq!(other, refused(Refusal::NotOpen));
+        assert!(!mac.phones.is_known(&phone.id()));
+        assert!(!phone.macs.is_known(&mac.id()));
+    }
+}
+
+/// A phone that the Mac knows pairs again, and is removed at that moment.
+#[test]
+fn removing_a_device_ends_its_attempt() {
+    for on_the_mac in [true, false] {
+        let (mac, phone) = (Mac::new(), Phone::new());
+        mac.phones.add(phone.id());
+        phone.macs.add(mac.id());
+        mac.pairing.open(None).unwrap();
+        let (on_mac, on_phone) = phone.asks(&mac, Way::Address);
+        let results = decide(on_mac.unwrap(), on_phone.unwrap(), |on_mac, on_phone| {
+            // Another device doesn't matter.
+            mac.pairing.remove(&mac.id());
+            phone.pairing.remove(&phone.id());
+            if on_the_mac {
+                on_phone.equal();
+                mac.pairing.remove(&phone.id());
+            } else {
+                on_mac.equal();
+                phone.pairing.remove(&mac.id());
+            }
+            on_mac.equal();
+            on_phone.equal();
+        });
+        // The other side learns why.
+        let (removed, other) = if on_the_mac { (0, 1) } else { (1, 0) };
+        assert_eq!(results[removed], declined(Refusal::Declined));
+        assert_eq!(results[other], refused(Refusal::Declined));
+        assert_eq!(mac.phones.is_known(&phone.id()), !on_the_mac);
+        assert_eq!(phone.macs.is_known(&mac.id()), on_the_mac);
+    }
+}
+
+/// It got the digits, and then neither answers nor hangs up.
+#[test]
+fn declining_never_takes_long() {
+    let mac = Mac::new();
+    mac.pairing.open(None).unwrap();
+    let (rogue, question) = Rogue::with_question(&mac);
+    let answerer = question.answerer();
+    let start = std::time::Instant::now();
+    let wait = thread::spawn(|| question.wait(|_| true, |_| {}));
+    answerer.decline();
+    assert_eq!(wait.join().unwrap(), declined(Refusal::Declined));
+    assert!(start.elapsed() < Duration::from_secs(5));
+    drop(rogue);
 }
 
 /// A device that doesn't follow the rules of the app.
@@ -347,6 +500,16 @@ impl Rogue {
         let any = WhichMac::AnyWithComparison;
         let stranger = connect_to_pair(socket, key(), any, TIME).unwrap();
         (Self(stranger, Side::Phone), asked)
+    }
+
+    /// Exchanges the numbers, so the Mac asks its person.
+    fn with_question(mac: &Mac) -> (Self, Question) {
+        let (mut rogue, asked) = Self::on_phone(mac);
+        rogue.say(&Word::StartWithAddress);
+        assert!(matches!(rogue.hear(), Ok(Word::Commit(_))));
+        rogue.say(&Word::Number([7; 16]));
+        assert!(matches!(rogue.hear(), Ok(Word::Number(_))));
+        (rogue, asked.join().unwrap().unwrap())
     }
 
     fn say(&self, word: &Word) {
@@ -382,7 +545,7 @@ fn nothing_can_be_skipped() {
             let _ = rogue.0.send(&word.encode(Side::Phone));
         }
         let question = asked.join().unwrap().unwrap();
-        let result = question.wait(|_| panic!("must not be saved"));
+        let result = question.wait(|_| panic!("must not be saved"), |_| {});
         let error = PairingError::Link(LinkError::Format(FormatError::OutOfOrder));
         assert_eq!(result, Err(error), "{words:?}");
         assert_eq!(mac.pairing.failures(), 1);
@@ -408,7 +571,7 @@ fn a_phone_that_begins_wrongly_is_refused() {
 fn rogue_mac(phone: &Phone, acts: impl FnOnce(&mut Rogue) + Send + 'static) -> Asked {
     let (end, socket) = sockets();
     let everybody = Devices::default();
-    everybody.let_strangers_in(true);
+    everybody.let_strangers_in(TIME);
     let door = Door::new(key(), everybody, Limits::default()).unwrap();
     let visitor = door.enter(end).unwrap();
     let mac = thread::spawn(move || {
@@ -568,6 +731,12 @@ fn every_message_can_be_read_again() {
     assert!(Word::decode(Side::Mac, &[]).is_err());
     assert_eq!(words::shorten(&"ä".repeat(40)).len(), 60);
     assert_eq!(words::clean(" a\u{200b}\u{2067}b\u{7} "), "ab");
+    let unseen = "\u{34f}\u{115f}\u{1160} \u{2800}\u{3164}\u{ffa0}\u{fe0f}\u{e0101}";
+    assert_eq!(words::clean(unseen), "");
+    assert_eq!(
+        words::clean("Vera's Mac 📱 Ферибот 渡轮"),
+        "Vera's Mac 📱 Ферибот 渡轮"
+    );
 }
 
 #[test]
@@ -607,15 +776,30 @@ fn a_code_can_be_read_again_and_fits_into_a_terminal() {
         assert!(Code::read(&text.to_lowercase()).is_none());
         assert!(Code::read(&format!("{}A", *text)).is_none());
     }
-    for (address, port) in [
-        (IpAddr::V4(Ipv4Addr::LOCALHOST), 1),
-        (IpAddr::V4(Ipv4Addr::UNSPECIFIED), 1),
-        (IpAddr::V4(Ipv4Addr::new(224, 0, 0, 1)), 1),
-        (v4(1), 0),
+    for address in [
+        "127.0.0.1",
+        "0.0.0.0",
+        "224.0.0.1",
+        "255.255.255.255",
+        "::",
+        "::1",
+        "fe80::1",
+        "ff02::1",
+        "::ffff:127.0.0.1",
+        "::ffff:192.168.1.20",
     ] {
-        let text = Code::new(&[address], port, [0; 16], [0; 16]).text();
-        assert!(Code::read(&text).is_none());
+        let address: IpAddr = address.parse().unwrap();
+        // One that can't work doesn't take the place of others.
+        let code = Code::new(&[address, v4(1)], 1, [0; 16], [0; 16]);
+        assert_eq!(code.addresses, [(v4(1), 1).into()]);
+        // And from others it isn't accepted.
+        let code = Code {
+            addresses: vec![(address, 1).into()],
+            ..code
+        };
+        assert!(Code::read(&code.text()).is_none(), "{address}");
     }
+    assert!(Code::read(&Code::new(&[v4(1)], 0, [0; 16], [0; 16]).text()).is_none());
     assert!(Code::read(&Code::new(&[], 1, [0; 16], [0; 16]).text()).is_none());
     for other in [
         "",

@@ -114,10 +114,13 @@ silent:
   its user.
 - Only one pairing runs at a time. If the key of a code arrives a second time while the question
   is open, somebody else has seen the code, and the pairing is cancelled.
-- Sleep ends pairing. The two minutes are measured with a clock that goes on during sleep.
+- Sleep ends pairing. The two minutes of a code, and three minutes for the whole attempt, are
+  measured with a clock that goes on during sleep.
+- A side says that it has saved the other one only after it did. If the other one couldn't, both
+  forget what they have just saved, so neither screen says "paired" alone.
 
 The name that a phone gives itself is untrusted text. It has a largest length and is shown
-without control characters. The questions name the digits, and "Allow" is never the default
+without control characters and others that can't be seen. The questions name the digits, and "Allow" is never the default
 button.
 
 **Removing.** Checking the entry of a device and registering its connection happen under one

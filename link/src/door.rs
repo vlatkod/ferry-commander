@@ -107,7 +107,8 @@ pub struct TooMany;
 pub enum Met {
     /// A phone that the Mac knows.
     Known(Link),
-    /// A phone that wants to pair. Only possible while [`Devices::let_strangers_in`] is on.
+    /// A phone that wants to pair. Only possible while [`MacPairing`](crate::MacPairing) shows
+    /// something.
     Stranger(Stranger),
 }
 
