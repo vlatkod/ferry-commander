@@ -283,6 +283,53 @@
         }
       }
     },
+    "%@ now shares all files." : {
+      "comment" : "Spoken by VoiceOver when a phone shared only photos before. The variable is its name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يشارك %@ الآن كل الملفات."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ teilt jetzt alle Dateien."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ya comparte todos los archivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » partage désormais tous les fichiers."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ がすべてのファイルを共有するようになりました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ agora compartilha todos os arquivos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”现在共享所有文件。"
+          }
+        }
+      }
+    },
     "%@ of %@" : {
       "comment" : "Progress of a transfer. The variables are sizes.",
       "localizations" : {
@@ -485,6 +532,194 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”未共享文件"
+          }
+        }
+      }
+    },
+    "%@ shares only photos and videos." : {
+      "comment" : "Title of a strip above the files and of a dialog. The variable is the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يشارك %@ الصور والفيديو فقط."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ teilt nur Fotos und Videos."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ solo comparte fotos y vídeos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » partage uniquement les photos et les vidéos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は写真と動画だけを共有しています。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ compartilha apenas fotos e vídeos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”仅共享照片和视频。"
+          }
+        }
+      }
+    },
+    "%@ shares only photos and videos. Nothing can be changed on it." : {
+      "comment" : "Why a command such as “Delete” is dimmed, also spoken by VoiceOver. The variable is the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يشارك %@ الصور والفيديو فقط، ولا يمكن تغيير أي شيء عليه."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ teilt nur Fotos und Videos. Dort lässt sich nichts ändern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ solo comparte fotos y vídeos. No se puede cambiar nada en él."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » partage uniquement les photos et les vidéos. Rien ne peut y être modifié."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は写真と動画だけを共有しているため、変更できません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ compartilha apenas fotos e vídeos. Nada pode ser alterado nele."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”仅共享照片和视频，无法更改其中的任何内容。"
+          }
+        }
+      }
+    },
+    "%@ shares only photos and videos. This folder may contain other files." : {
+      "comment" : "Below “Nothing to show here”. The variable is the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يشارك %@ الصور والفيديو فقط. قد يحتوي هذا المجلد على ملفات أخرى."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ teilt nur Fotos und Videos. In diesem Ordner können andere Dateien liegen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ solo comparte fotos y vídeos. Puede que esta carpeta tenga otros archivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » partage uniquement les photos et les vidéos. Ce dossier contient peut-être d’autres fichiers."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は写真と動画だけを共有しています。このフォルダにはほかのファイルがある可能性があります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ compartilha apenas fotos e vídeos. Esta pasta pode conter outros arquivos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”仅共享照片和视频。此文件夹可能包含其他文件。"
+          }
+        }
+      }
+    },
+    "%@ shares only the photos and videos that were chosen on it." : {
+      "comment" : "Title of a strip above the files and of a dialog. Somebody has picked single photos on the phone. The variable is its name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يشارك %@ الصور والفيديوهات التي اختيرت عليه فقط."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ teilt nur die Fotos und Videos, die dort ausgewählt wurden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ solo comparte las fotos y los vídeos que se eligieron en él."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » partage uniquement les photos et les vidéos qui y ont été choisies."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は、そこで選択された写真と動画だけを共有しています。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ compartilha apenas as fotos e os vídeos que foram escolhidos nele."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”仅共享在手机上选取的照片和视频。"
           }
         }
       }
@@ -4112,6 +4347,53 @@
         }
       }
     },
+    "Allow access to all files there. This list updates by itself." : {
+      "comment" : "Step 3 of 3 for sharing all files. The list is the one in this window.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسمح هناك بالوصول إلى كل الملفات. تُحدَّث هذه القائمة تلقائيًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube dort den Zugriff auf alle Dateien. Diese Liste aktualisiert sich von selbst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite ahí el acceso a todos los archivos. Esta lista se actualiza sola."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez-y l’accès à tous les fichiers. Cette liste se met à jour toute seule."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そこで、すべてのファイルへのアクセスを許可します。この一覧は自動で更新されます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permita ali o acesso a todos os arquivos. Esta lista é atualizada sozinha."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在那里允许访问所有文件。此列表会自动更新。"
+          }
+        }
+      }
+    },
     "Allow it only if your phone shows the same number. You can remove the phone anytime in Settings." : {
       "comment" : "Below a six-digit number and above the buttons Don’t Allow and Allow.",
       "localizations" : {
@@ -5773,6 +6055,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选取你的 Mac 文件夹"
+          }
+        }
+      }
+    },
+    "Chosen photos and videos only" : {
+      "comment" : "Below the name of a phone in the sidebar: somebody has picked the photos on the phone that it shares.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الصور والفيديوهات المختارة فقط"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur ausgewählte Fotos und Videos"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo fotos y vídeos elegidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos et vidéos choisies uniquement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した写真と動画のみ"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apenas fotos e vídeos escolhidos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅选取的照片和视频"
           }
         }
       }
@@ -11086,6 +11415,53 @@
         }
       }
     },
+    "Hide" : {
+      "comment" : "Button that closes the strip about a phone that shares only photos.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إخفاء"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非表示"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏"
+          }
+        }
+      }
+    },
     "Icon view" : {
       "comment" : "Button in the toolbar.",
       "localizations" : {
@@ -15273,6 +15649,53 @@
         }
       }
     },
+    "Nothing to show here" : {
+      "comment" : "Title in place of the file list, for a folder on a phone that shares only photos.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا شيء لعرضه هنا"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier gibt es nichts anzuzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay nada que mostrar aquí"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien à afficher ici"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示できるものがありません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada para mostrar aqui"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此处没有可显示的内容"
+          }
+        }
+      }
+    },
     "Nothing was copied" : {
       "comment" : "Title of a message.",
       "localizations" : {
@@ -15555,6 +15978,53 @@
         }
       }
     },
+    "Only the photos and videos that were chosen on the phone are counted." : {
+      "comment" : "Note in the import dialog. Somebody has picked single photos on the phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُحسب فقط الصور والفيديوهات التي اختيرت على الهاتف."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es werden nur die Fotos und Videos gezählt, die auf dem Telefon ausgewählt wurden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo se cuentan las fotos y los vídeos que se eligieron en el teléfono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seules les photos et les vidéos choisies sur le téléphone sont comptées."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンで選択された写真と動画だけが数えられます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apenas as fotos e os vídeos escolhidos no telefone são contados."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅统计在手机上选取的照片和视频。"
+          }
+        }
+      }
+    },
     "Open" : {
       "comment" : "Command that opens a folder.",
       "localizations" : {
@@ -15790,6 +16260,53 @@
         }
       }
     },
+    "Open Freight Commander on the phone." : {
+      "comment" : "Step 1 of 3 for sharing all files. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افتح Freight Commander على الهاتف."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne Freight Commander auf dem Telefon."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Freight Commander en el teléfono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez Freight Commander sur le téléphone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンで Freight Commander を開きます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o Freight Commander no telefone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在手机上打开 Freight Commander。"
+          }
+        }
+      }
+    },
     "Open Freight Commander when an Android device is connected" : {
       "comment" : "Setting. “Freight Commander” is the app’s name.",
       "localizations" : {
@@ -15974,6 +16491,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "或者将两者连接到另一个 Wi‑Fi 网络。访客网络、酒店网络和部分办公网络会特意隔离设备。"
+          }
+        }
+      }
+    },
+    "Or connect the phone with a cable. Your Mac then sees all files." : {
+      "comment" : "Below the steps for sharing all files on a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أو وصّل الهاتف بكابل، وعندها يرى الـ Mac كل الملفات."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oder verbinde das Telefon per Kabel. Dann sieht dein Mac alle Dateien."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O conecta el teléfono con un cable. Así tu Mac verá todos los archivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ou connectez le téléphone avec un câble. Votre Mac voit alors tous les fichiers."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ケーブルで接続しても、Mac ですべてのファイルを表示できます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ou conecte o telefone com um cabo. O Mac então vê todos os arquivos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "或者用线缆连接手机，这样 Mac 就能看到所有文件。"
           }
         }
       }
@@ -16497,6 +17061,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手机目前无法通过 Wi‑Fi 连接"
+          }
+        }
+      }
+    },
+    "Photos and videos only" : {
+      "comment" : "Below the name of a phone in the sidebar: it shares nothing else.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الصور والفيديو فقط"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur Fotos und Videos"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo fotos y vídeos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos et vidéos uniquement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真と動画のみ"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apenas fotos e vídeos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅照片和视频"
           }
         }
       }
@@ -18377,6 +18988,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未共享文件"
+          }
+        }
+      }
+    },
+    "Show All Files…" : {
+      "comment" : "Button and menu command. It explains what to do on a phone that shares only photos.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عرض كل الملفات…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Dateien anzeigen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar todos los archivos…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher tous les fichiers…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのファイルを表示…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar Todos os Arquivos…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示所有文件…"
           }
         }
       }
@@ -24080,6 +24738,53 @@
         }
       }
     },
+    "This was chosen on the phone, so it can only be changed there. To see all files:" : {
+      "comment" : "Text of the dialog about a phone that shares only photos. Steps follow.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختير هذا على الهاتف ولا يمكن تغييره إلا منه. لرؤية كل الملفات:"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das wurde auf dem Telefon gewählt und lässt sich nur dort ändern. So siehst du alle Dateien:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eligió en el teléfono y solo se puede cambiar allí. Para ver todos los archivos:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce choix a été fait sur le téléphone et ne peut être modifié que là. Pour voir tous les fichiers :"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この設定はスマートフォンで選択されたもので、変更もスマートフォンで行います。すべてのファイルを表示するには："
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isso foi escolhido no telefone e só pode ser alterado lá. Para ver todos os arquivos:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是在手机上选择的，只能在手机上更改。要查看所有文件："
+          }
+        }
+      }
+    },
     "To %@" : {
       "comment" : "Where a transfer goes to. The variable is the name of a folder or phone.",
       "localizations" : {
@@ -25778,6 +26483,53 @@
         }
       }
     },
+    "Where it says that only photos are shared, tap “Change”, and then “Open settings”." : {
+      "comment" : "Step 2 of 3 for sharing all files. “Change” and “Open settings” are buttons on the phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "في المكان الذي يذكر أن الصور فقط هي المشتركة، اضغط على «تغيير» ثم «فتح الإعدادات»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe dort, wo steht, dass nur Fotos geteilt werden, auf „Ändern“ und dann auf „Einstellungen öffnen“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Donde dice que solo se comparten fotos, toca «Cambiar» y luego «Abrir ajustes»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Là où il est indiqué que seules les photos sont partagées, touchez « Change », puis « Open settings »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真だけを共有していると表示されている場所で「変更」をタップし、次に「設定を開く」をタップします。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onde diz que apenas fotos são compartilhadas, toque em “Change” e depois em “Open settings”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在显示仅共享照片的位置，轻点“Change”，然后轻点“Open settings”。"
+          }
+        }
+      }
+    },
     "Wi‑Fi phones" : {
       "comment" : "Heading in Settings above the phones that may connect over Wi-Fi.",
       "localizations" : {
@@ -26009,6 +26761,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "现在可以将其拔下。若要再次使用，请重新插入。"
+          }
+        }
+      }
+    },
+    "You can view them and copy them to your Mac, but not change anything on the phone." : {
+      "comment" : "Follows “… shares only photos and videos.” in the strip above the files.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمكنك عرضها ونسخها إلى الـ Mac، لكن لا يمكنك تغيير أي شيء على الهاتف."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst sie ansehen und auf den Mac kopieren, aber auf dem Telefon nichts ändern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes verlos y copiarlos a tu Mac, pero no cambiar nada en el teléfono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pouvez les voir et les copier sur votre Mac, mais vous ne pouvez rien modifier sur le téléphone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示と Mac へのコピーはできますが、スマートフォン側の変更はできません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você pode vê-los e copiá-los para o Mac, mas não alterar nada no telefone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你可以查看它们并拷贝到 Mac，但不能更改手机上的任何内容。"
           }
         }
       }

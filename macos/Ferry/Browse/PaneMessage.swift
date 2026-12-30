@@ -7,7 +7,7 @@ import Foundation
 /// What a pane says in place of the files.
 struct PaneMessage: Equatable {
     enum Action: Equatable {
-        case tryAgain, clearSearch, chooseFolder, addPhone
+        case tryAgain, clearSearch, chooseFolder, addPhone, showAllFiles
         #if HOMEBREW
             case fixConnection
         #endif
@@ -34,8 +34,11 @@ struct PaneMessage: Equatable {
 
 extension PaneMessage {
     /// `nil` for the screens that need no message. `stillFails` is `true` after the user
-    /// tried again in vain. `filling` is `nil` if the folder accepts no files.
-    init?(_ screen: PaneModel.Screen, device: String, stillFails: Bool = false, filling: Filling? = nil) {
+    /// tried again in vain. `filling` is `nil` if the folder accepts no files. `shares` is what
+    /// the phone shares.
+    init?(
+        _ screen: PaneModel.Screen, device: String, stillFails: Bool = false, filling: Filling? = nil, shares: Shares = .allFiles
+    ) {
         switch screen {
         case .waiting, .files:
             return nil
@@ -47,6 +50,11 @@ extension PaneMessage {
         case .device(let status):
             guard let message = PaneMessage(status, device: device, stillFails: stillFails) else { return nil }
             self = message
+        case .emptyFolder(let hasHidden) where shares != .allFiles:
+            let texts = [SharingText.empty(device), Self.emptyFolder(hasHidden, nil)].compactMap(\.self)
+            self.init(
+                symbol: "lock", title: SharingText.emptyTitle, text: texts.joined(separator: "\n"), action: .showAllFiles
+            )
         case .emptyFolder(let hasHidden):
             self.init(
                 symbol: "folder",

@@ -49,8 +49,7 @@ struct BrowserToolbar: ToolbarContent {
             Button(action: browser.makeFolder) {
                 Label { Text(verbatim: ChangeText.newFolder) } icon: { Image(systemName: "folder.badge.plus") }
             }
-            .disabled(!browser.canMakeFolder)
-            .help(Text(verbatim: ChangeText.newFolder))
+            .dimmed(!browser.canMakeFolder, because: browser.pane.whyReadOnly, help: ChangeText.newFolder)
         }
         ToolbarItem(placement: .primaryAction) {
             Button(action: browser.showImport) {
@@ -110,12 +109,12 @@ struct BrowserCommands: Commands {
             // The files also react to the keys of the Finder, see `ListFocus`.
             Button(action: browser.makeFolder) { Text(verbatim: ChangeText.newFolder) }
                 .keyboardShortcut(.f7, modifiers: [])
-                .disabled(!browser.canMakeFolder)
+                .dimmed(!browser.canMakeFolder, because: pane.whyReadOnly)
             Button(action: browser.renameSelection) { Text(verbatim: ChangeText.rename) }
-                .disabled(!browser.canRenameSelection)
+                .dimmed(!browser.canRenameSelection, because: pane.whyReadOnly)
             Button(action: browser.deleteSelection) { Text(verbatim: ChangeText.delete(onMac: pane.isOnMac)) }
                 .keyboardShortcut(.f8, modifiers: [])
-                .disabled(!browser.canDeleteSelection)
+                .dimmed(!browser.canDeleteSelection, because: pane.whyReadOnly)
             Divider()
             Button(action: browser.showImportIfInFront) { BrowserText.importPhotos }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
@@ -126,17 +125,17 @@ struct BrowserCommands: Commands {
             // `MenuRefresh` and `copySelectionToOther`.
             Button { browser.copySelectionToOther(moves: false) } label: { Text(verbatim: CopyText.copyToOther) }
                 .keyboardShortcut(.f5, modifiers: [])
-                .disabled(!browser.canCopySelectionToOther)
+                .dimmed(!browser.canCopySelectionToOther, because: browser.whyNotToOther(from: browser.active, moves: false))
             Button { browser.copySelectionToOther(moves: true) } label: { Text(verbatim: CopyText.moveToOther) }
                 .keyboardShortcut(.f6, modifiers: [])
-                .disabled(!browser.canCopySelectionToOther)
+                .dimmed(!browser.canCopySelectionToOther, because: browser.whyNotToOther(from: browser.active, moves: true))
             Divider()
             Button { browser.ifWindowInFront { browser.copySelection(moves: false) } } label: { Text(verbatim: CopyText.copyToMac) }
                 .disabled(pane.isOnMac || pane.itemsToCopy.isEmpty)
             Button { browser.ifWindowInFront { browser.copySelection(moves: true) } } label: { Text(verbatim: CopyText.moveToMac) }
-                .disabled(pane.isOnMac || pane.itemsToCopy.isEmpty)
+                .dimmed(pane.isOnMac || pane.itemsToCopy.isEmpty, because: pane.whyReadOnly)
             Button { browser.ifWindowInFront(browser.copyFromMac) } label: { Text(verbatim: CopyText.copyFromMac) }
-                .disabled(pane.placeForCopies?.phone == nil)
+                .dimmed(pane.placeForCopies?.phone == nil, because: pane.whyReadOnly)
             Divider()
             Button(action: browser.showAddPhone) { WifiText.add }
             Button {

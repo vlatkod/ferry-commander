@@ -110,6 +110,9 @@ final class PaneModel {
         known[device.id] = Known(connections: device.connections, storages: storages)
         guard let old else { return }
         guard old.connections != device.connections else {
+            defer {
+                if old.storages.first?.shares != storages.first?.shares { sharingChanged(device.id) }
+            }
             // While the phone was locked, another card may have got the ID of the first one.
             for visit in visits where visit.folder?.device == device.id {
                 func find(_ storages: [DeviceStorage]) -> DeviceStorage? {
@@ -138,6 +141,13 @@ final class PaneModel {
         if let contents, contents.folder?.device == device.id {
             self.contents = moved(contents)
             isReturning = true
+        }
+    }
+
+    /// Other files can be seen now. What is on the screen stays until the folder was read again.
+    private func sharingChanged(_ device: DeviceId) {
+        for visit in visits where visit.folder?.device == device && visit.reading != .notRead {
+            if visit === contents, isShown { visit.read() } else { visit.forget(keepingPlace: true) }
         }
     }
 
@@ -404,6 +414,14 @@ final class PaneModel {
     var storage: DeviceStorage? {
         guard let folder = contents?.folder else { return nil }
         return devices.storages(of: folder.device).first { $0.id == folder.storage }
+    }
+
+    /// Which files the phone shares. A folder on the Mac has everything.
+    var shares: Shares { storage?.shares ?? .allFiles }
+
+    /// Why nothing can be changed here, although the files can be seen.
+    var whyReadOnly: String? {
+        shares == .allFiles ? nil : SharingText.readOnly(deviceName ?? DeviceWording.unnamed)
     }
 
     /// Bytes on the storage or disk that is shown, if that is known.

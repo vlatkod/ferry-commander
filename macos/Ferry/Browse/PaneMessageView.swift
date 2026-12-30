@@ -62,6 +62,8 @@ struct PaneMessageView: View {
                         Text("Clear Search", bundle: #bundle, comment: "Button that empties the search field, so that all files are shown again.")
                     case .addPhone:
                         WifiText.showCode
+                    case .showAllFiles:
+                        Text(verbatim: SharingText.showAll)
                     case .chooseFolder:
                         ChooseFolderLabel()
                     #if HOMEBREW

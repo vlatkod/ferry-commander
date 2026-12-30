@@ -28,6 +28,13 @@ struct FileActions {
     var makeFolder: (() -> Void)?
     var rename: ((FileItem) -> Void)?
     var delete: (([FileItem]) -> Void)?
+    /// Why nothing here can be changed. Then the commands are dimmed.
+    var whyReadOnly: String?
+    /// The same for F5 and F6, which are also about the other pane.
+    var whyNotCopy: String?
+    var whyNotMove: String?
+    /// Explains how to share all files.
+    var showAllFiles: (() -> Void)?
     /// Deleted items go to the Trash.
     var isOnMac = false
 
@@ -41,23 +48,27 @@ struct FileActions {
         }
         if let copyToOther, !items.isEmpty {
             if !menu.isEmpty { menu.append(.separator()) }
-            menu.append(ActionMenuItem(title: CopyText.copyToOther) { copyToOther(items, false) })
-            menu.append(ActionMenuItem(title: CopyText.moveToOther) { copyToOther(items, true) })
+            menu.append(ActionMenuItem(title: CopyText.copyToOther, whyNot: whyNotCopy) { copyToOther(items, false) })
+            menu.append(ActionMenuItem(title: CopyText.moveToOther, whyNot: whyNotMove) { copyToOther(items, true) })
         }
         if let copyToMac, !items.isEmpty {
             if !menu.isEmpty { menu.append(.separator()) }
             menu.append(ActionMenuItem(title: CopyText.copyToMac) { copyToMac(items, false) })
-            menu.append(ActionMenuItem(title: CopyText.moveToMac) { copyToMac(items, true) })
+            menu.append(ActionMenuItem(title: CopyText.moveToMac, whyNot: whyReadOnly) { copyToMac(items, true) })
         }
         if !menu.isEmpty, rename != nil || delete != nil { menu.append(.separator()) }
         if let rename, items.count == 1 {
-            menu.append(ActionMenuItem(title: ChangeText.rename) { rename(items[0]) })
+            menu.append(ActionMenuItem(title: ChangeText.rename, whyNot: whyReadOnly) { rename(items[0]) })
         }
         if let delete, !items.isEmpty {
-            menu.append(ActionMenuItem(title: ChangeText.delete(onMac: isOnMac)) { delete(items) })
+            menu.append(ActionMenuItem(title: ChangeText.delete(onMac: isOnMac), whyNot: whyReadOnly) { delete(items) })
         }
         if let makeFolder, items.isEmpty {
-            menu.append(ActionMenuItem(title: ChangeText.newFolder) { makeFolder() })
+            menu.append(ActionMenuItem(title: ChangeText.newFolder, whyNot: whyReadOnly) { makeFolder() })
+        }
+        if let showAllFiles {
+            menu.append(.separator())
+            menu.append(ActionMenuItem(title: SharingText.showAll) { showAllFiles() })
         }
         return menu
     }
@@ -106,10 +117,16 @@ enum ChangeText {
 final class ActionMenuItem: NSMenuItem {
     private let run: () -> Void
 
-    init(title: String, run: @escaping () -> Void) {
+    /// `whyNot` dims it, and says why.
+    init(title: String, whyNot: String? = nil, run: @escaping () -> Void) {
         self.run = run
-        super.init(title: title, action: #selector(chosen), keyEquivalent: "")
+        super.init(title: title, action: whyNot == nil ? #selector(chosen) : nil, keyEquivalent: "")
         target = self
+        if let whyNot {
+            isEnabled = false
+            toolTip = whyNot
+            setAccessibilityHelp(whyNot)
+        }
     }
 
     @available(*, unavailable)
