@@ -218,6 +218,10 @@ pub struct Progress {
     pub bytes_done: u64,
     /// How many there are.
     pub bytes: u64,
+    /// How many bytes arrive in a second, once that is known.
+    pub speed: Option<u64>,
+    /// Every single file was copied and checked, and nothing was left out.
+    pub is_complete: bool,
 }
 
 fields!(Progress {
@@ -227,6 +231,8 @@ fields!(Progress {
     files,
     bytes_done,
     bytes,
+    speed,
+    is_complete,
 });
 
 /// Where files go.

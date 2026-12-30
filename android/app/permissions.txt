@@ -22,6 +22,14 @@ uses-permission android.permission.ACCESS_MEDIA_LOCATION
 uses-permission android.permission.INTERNET
 # To notice when the phone is in another network, and to use the Wi-Fi even without internet.
 uses-permission android.permission.ACCESS_NETWORK_STATE
+# To show the connection to a Mac while the app isn't on the screen. The one about the network is
+# there only because Android wants one from a list for services of this type.
+uses-permission android.permission.FOREGROUND_SERVICE
+uses-permission android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE
+uses-permission android.permission.CHANGE_NETWORK_STATE
+uses-permission android.permission.POST_NOTIFICATIONS
+# So that a copy goes on when the screen is off. Only while something is copied.
+uses-permission android.permission.WAKE_LOCK
 # For the code on the screen of a Mac. Pictures are never kept.
 uses-permission android.permission.CAMERA
 

@@ -68,6 +68,8 @@ impl PhoneApp for App {
     }
 
     fn show(&self, _: Fingerprint, _: Option<&MacProgress>) {}
+
+    fn left(&self, _: Fingerprint) {}
 }
 
 /// A phone whose internal storage is a folder.

@@ -27,6 +27,15 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Only for the code on the screen of a Mac. The address can be typed instead. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- While a Mac is connected, a notification says so, and only then does the app stay awake. The
+         type of the service is the one for connected devices. Android wants one more permission for
+         that, and this one lets the app do nothing that it uses. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only during a copy, so that it goes on when the screen is off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
@@ -52,6 +61,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Shows the connection. No other app can start it or talk to it. -->
+        <service
+            android:name="freight.ConnectionService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Opens one file in another app, with a permission for that one alone. -->
         <provider

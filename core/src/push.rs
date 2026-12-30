@@ -38,8 +38,8 @@ use crate::pull::{MAX_DEPTH, Meter};
 use crate::session::{Folder, Names, Seen, lock};
 use crate::transport::{Continues, ObjectId, SendError, SendFailure, Upload};
 use crate::{
-    ChangeError, DateTime, DevicePath, Entry, EntryKind, Error, MacFolder, NameError, OnConflict,
-    Progress, PullError, Session, Stop, StorageId, check_name,
+    ChangeError, DateTime, DevicePath, Entry, EntryKind, Error, MacFolder, MacProgress, NameError,
+    OnConflict, Progress, PullError, Session, Stop, StorageId, check_name,
 };
 
 /// Bytes that are read and sent at once.
@@ -708,6 +708,11 @@ impl Session {
             there.push(names);
         }
         Ok(survey)
+    }
+
+    /// Tells the device how far the copies are, if it can show that. Never waits.
+    pub(crate) fn report(&self, progress: Option<MacProgress>) {
+        self.connection().report(progress);
     }
 
     /// Whether the device can go on with a file that was only sent in part.

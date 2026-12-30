@@ -8,6 +8,7 @@ import freight.core.ConnectionEnd
 import freight.core.ConnectionState
 import freight.core.KeyProblem
 import freight.core.KnownMac
+import freight.core.MacCopy
 import freight.core.PairingProblem
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
@@ -99,6 +100,18 @@ class MacListTest {
         override fun accessChanged() = note("access")
     }
 
+    private class FakeSign : ConnectionSign {
+        @Volatile override var isVisible = true
+        @Volatile var isAllowed = true
+        @Volatile var shown = 0
+
+        override fun show(): Boolean {
+            shown += 1
+            return isAllowed
+        }
+    }
+
+    private val sign = FakeSign()
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(main + SupervisorJob())
     private val studio = KnownMac("1", "Studio")
@@ -113,7 +126,7 @@ class MacListTest {
     private fun test(vararg known: KnownMac, run: suspend (MacList, FakeCore) -> Unit) = runBlocking {
         withContext(main) {
             lateinit var core: FakeCore
-            val list = MacList(scope, Dispatchers.IO) { events -> FakeCore(events).also { core = it; it.known = known.toList() } }
+            val list = MacList(scope, Dispatchers.IO, sign) { events -> FakeCore(events).also { core = it; it.known = known.toList() } }
             until { list.macs != null }
             run(list, core)
         }
@@ -154,7 +167,9 @@ class MacListTest {
     fun aCodeIsAcceptedOnlyAfterThePersonHasAgreed() = test { list, core ->
         list.inFront(true)
         list.add()
-        core.did("use true", "open")
+        // Side by side, so either can be first.
+        until { core.calls.toList().sorted() == listOf("open", "use true") }
+        core.calls.clear()
         assertFalse("a code of somebody else", list.scanned("https://example.org"))
         assertEquals(Adding.Scan, list.adding)
         list.scanned("code")
@@ -269,9 +284,111 @@ class MacListTest {
         core.did("use true", "look true", "listen true", "connect 1")
         list.shown(false)
         core.did("look false")
-        // The person leaves the app. Nothing would show the connection then.
+        // The person has turned off notifications and leaves the app. Nothing would show it then.
+        sign.isVisible = false
         list.inFront(false)
-        core.did("disconnect all", "listen false", "use false")
+        core.did("disconnect all")
+        core.events.show("1", ConnectionState.Ended(ConnectionEnd.HERE))
+        core.did("listen false", "use false")
+    }
+
+    private suspend fun connect(list: MacList, core: FakeCore) {
+        list.inFront(true)
+        list.connect("1")
+        core.events.show("1", ConnectionState.Connected)
+        until { list.macs?.first { it.id == "1" }?.state == ConnectionState.Connected }
+        until { core.calls.size == 3 }
+        core.calls.clear()
+    }
+
+    private fun copy(done: Int, isComplete: Boolean = false) =
+        MacCopy(true, "a.jpg", done.toULong(), 5uL, done.toULong() * 10uL, 50uL, 7uL, isComplete)
+
+    @Test
+    fun aConnectionStaysAsLongAsSomethingShowsIt() = test(studio) { list, core ->
+        connect(list, core)
+        assertEquals("the connection is on the screen", "1", list.opened)
+        assertEquals(1, sign.shown)
+        list.signed(true)
+        list.inFront(false)
+        // There is nothing to find now, but the network is still needed.
+        core.did("listen false")
+        core.events.show("1", ConnectionState.Looking(again = true, trouble = null))
+        core.did("listen true")
+        core.events.show("1", ConnectionState.Connected)
+        core.did("listen false")
+        // Android has ended the service.
+        list.signed(false)
+        until { "disconnect all" in core.calls }
+    }
+
+    @Test
+    fun turningOffNotificationsEndsWhatNobodySees() = test(studio) { list, core ->
+        connect(list, core)
+        list.signed(true)
+        sign.isVisible = false
+        list.signChanged()
+        core.didNothing()
+        sign.isVisible = true
+        list.inFront(false)
+        core.did("listen false")
+        sign.isVisible = false
+        list.signChanged()
+        core.did("disconnect all")
+    }
+
+    @Test
+    fun aSignThatAndroidRefusesEndsTheConnectionOutsideTheApp() = test(studio) { list, core ->
+        sign.isAllowed = false
+        connect(list, core)
+        list.inFront(false)
+        until { "disconnect all" in core.calls }
+    }
+
+    @Test
+    fun whatIsCopiedIsShownUntilItIsOver() = test(studio) { list, core ->
+        connect(list, core)
+        val row = { list.macs!!.single() }
+        // A Mac can say it as often as it likes, and only the last one counts.
+        for (number in 0..10_000) core.events.copying("1", copy(number % 5))
+        core.events.copying("1", copy(2))
+        until { row().copy == copy(2) }
+        assertTrue(row().isCopying)
+        core.events.copying("nobody", copy(3))
+
+        // The connection is lost, and the copy waits.
+        core.events.show("1", ConnectionState.Looking(again = true, trouble = null))
+        until { row().state is ConnectionState.Looking }
+        assertEquals(copy(2), row().copy)
+        assertTrue(row().isCopying)
+        // What comes late says nothing any more.
+        core.events.copying("1", copy(3))
+        delay(300)
+        assertEquals(copy(2), row().copy)
+        core.events.show("1", ConnectionState.Connected)
+        until { row().copy == null }
+        core.events.copying("1", copy(5, isComplete = true))
+        until { row().copy != null }
+        assertFalse(row().isCopying)
+        core.events.show("1", ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        until { row().copy == null }
+    }
+
+    @Test
+    fun disconnectingDuringACopyIsAskedAbout() = test(studio) { list, core ->
+        connect(list, core)
+        core.events.copying("1", copy(2))
+        until { list.macs!!.single().isCopying }
+        list.open(null)
+        list.leaveAll()
+        assertEquals("1", list.leaving)
+        assertEquals("1", list.opened)
+        core.didNothing()
+        // It is done before the person answers.
+        core.events.copying("1", copy(5, isComplete = true))
+        until { list.leaving == null }
+        list.leave("1")
+        until { "disconnect 1" in core.calls && list.opened == null }
     }
 
     /** Android could prefer mobile data, and no Mac is there. */

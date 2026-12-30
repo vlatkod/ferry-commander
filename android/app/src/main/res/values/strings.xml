@@ -195,6 +195,50 @@
     <string name="mac_disconnect">Disconnect</string>
     <!-- For screen readers. %1$s is Connect, Disconnect or Cancel, %2$s is the name of a Mac. -->
     <string name="mac_action">%1$s: %2$s</string>
+    <string name="connection_show">Show the connection</string>
+    <string name="connection_ready">Ready for your Mac</string>
+    <string name="connection_ready_body">Choose files in Freight Commander on %1$s. You can leave this app; the connection stays on.</string>
+    <string name="connection_ready_here">Choose files in Freight Commander on %1$s. Keep this app open meanwhile.</string>
+    <string name="connection_notify">Without notifications, nothing would show that you’re connected. So the connection ends when you leave this app.</string>
+    <string name="connection_notify_allow">Allow</string>
+    <string name="connection_to">Connected to %1$s</string>
+    <string name="connection_to_mac">Connected to your Mac</string>
+    <string name="connection_several">More Macs are connected</string>
+    <!-- The name of a Mac. -->
+    <string name="copy_to_mac">Copying to %1$s</string>
+    <string name="copy_to_phone">Copying to this phone</string>
+    <string name="copy_checking">Checking the copies…</string>
+    <string name="copy_done">All copied</string>
+    <string name="copy_paused">Paused until your Mac is back</string>
+    <string name="copy_paused_body">Nothing is lost. The copy carries on from here.</string>
+    <!-- How many files are done, and how many there are. -->
+    <plurals name="copy_count">
+        <item quantity="one">%1$s of %2$s file</item>
+        <item quantity="other">%1$s of %2$s files</item>
+    </plurals>
+    <!-- Two sizes, such as 200 MB of 620 MB. -->
+    <string name="copy_bytes">%1$s of %2$s</string>
+    <!-- The same with a third size: how much is copied in a second. -->
+    <string name="copy_speed">%1$s of %2$s · %3$s/s</string>
+    <!-- How many files, and their size. -->
+    <plurals name="copy_sum">
+        <item quantity="one">%1$s file, %2$s, checked</item>
+        <item quantity="other">%1$s files, %2$s, checked</item>
+    </plurals>
+    <string name="copy_charge">Plug in the phone for long copies. Android can pause them on battery.</string>
+    <!-- The name of a Mac. What it can see comes in the next line. -->
+    <string name="sees">%1$s can see</string>
+    <string name="sees_all">All files</string>
+    <string name="sees_photos">Photos and videos</string>
+    <string name="sees_chosen">Photos and videos you chose</string>
+    <string name="sees_nothing">Nothing</string>
+    <string name="leave_title">Disconnect during a copy?</string>
+    <string name="leave_body">Your Mac keeps the list and continues the next time you connect.</string>
+    <string name="leave_stay">Keep copying</string>
+    <string name="notify_channel">Connection to a Mac</string>
+    <string name="notify_channel_about">Shows while a Mac is connected, and how far a copy is.</string>
+    <string name="notify_stop">Stop</string>
+    <string name="notify_show">Show</string>
     <string name="mac_connected">Connected</string>
     <string name="mac_connecting">Connecting…</string>
     <string name="mac_reconnecting">Reconnecting…</string>

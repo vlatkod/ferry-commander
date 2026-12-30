@@ -27,6 +27,7 @@ import freight.core.ConnectionEnd
 import freight.core.ConnectionState
 import freight.core.ConnectionTrouble
 import freight.core.KnownMac
+import freight.core.MacCopy
 import freight.core.PairingProblem
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -56,6 +57,21 @@ class MacsScreensTest {
         }
     }
 
+    private val notifications = object : NotificationAccess {
+        override var isAllowed by mutableStateOf(false)
+        var askedOnce = 0
+        var asked = 0
+
+        override fun askOnce() {
+            askedOnce += 1
+        }
+
+        override fun ask() {
+            asked += 1
+            isAllowed = true
+        }
+    }
+
     private val requests = object : AccessRequests {
         override var refusal by mutableStateOf(Refusal.None)
         override var isAccepted by mutableStateOf(false)
@@ -72,7 +88,7 @@ class MacsScreensTest {
         val memory = Memory(context, "test").apply { isWelcomed = true }
         val files = FakeFiles(PhoneFiles(context))
         compose.runOnUiThread {
-            compose.activity.setContent { FreightTheme { App(access, memory, requests, files, macs.list, camera) } }
+            compose.activity.setContent { FreightTheme { App(access, memory, requests, files, macs.list, camera, notifications) } }
         }
         tap(R.string.macs)
     }
@@ -104,10 +120,66 @@ class MacsScreensTest {
         compose.onNodeWithContentDescription("1 2 3 4 5 6").assertIsDisplayed()
         macs.answers.put(Result.success(studio))
         wait(hasText("Studio Mac"))
+        // Now the connection is on the screen.
         text(R.string.mac_connecting).assertIsDisplayed()
+        assertEquals(0, notifications.askedOnce)
         macs.show("1", ConnectionState.Connected)
+        wait(R.string.connection_ready)
+        compose.waitUntil { notifications.askedOnce == 1 }
+        compose.onNodeWithContentDescription(string(R.string.back)).performClick()
         wait(R.string.mac_connected)
         button(R.string.mac_disconnect, "Studio Mac").performClick()
+        wait(R.string.mac_away)
+    }
+
+    private fun copy(done: Int, isComplete: Boolean = false) = MacCopy(
+        true, "20261230.jpg", done.toULong(), 5uL, done.toULong() * 1_000_000uL, 5_000_000uL, 2_000_000uL, isComplete,
+    )
+
+    private fun count(done: String) = compose.activity.resources.getQuantityString(R.plurals.copy_count, 5, done, "5")
+
+    @Test
+    fun aCopyIsShownAndEndsOnlyAfterAQuestion() {
+        show(studio)
+        wait(hasText("Studio Mac"))
+        compose.runOnUiThread { macs.list.connect("1") }
+        macs.show("1", ConnectionState.Connected)
+        wait(R.string.connection_ready)
+        // Without notifications, the connection ends outside the app.
+        text(R.string.connection_ready_here, "Studio Mac").assertIsDisplayed()
+        tap(R.string.connection_notify_allow)
+        text(R.string.connection_ready_body, "Studio Mac").assertIsDisplayed()
+        text(R.string.sees_all).assertExists()
+
+        macs.copying("1", copy(2))
+        wait(R.string.copy_to_mac, "Studio Mac")
+        compose.onNodeWithText(count("2")).assertExists()
+        compose.onNodeWithText("20261230.jpg").assertExists()
+
+        // The bar shows it on the other pages.
+        compose.onNodeWithContentDescription(string(R.string.back)).performClick()
+        tap(R.string.files)
+        text(R.string.copy_to_mac, "Studio Mac").assertIsDisplayed().performClick()
+        wait(hasText(count("2")))
+
+        tap(R.string.mac_disconnect)
+        text(R.string.leave_title).assertIsDisplayed()
+        tap(R.string.leave_stay)
+        text(R.string.leave_title).assertDoesNotExist()
+
+        macs.show("1", ConnectionState.Looking(again = true, trouble = null))
+        wait(R.string.copy_paused)
+        macs.show("1", ConnectionState.Connected)
+        macs.copying("1", copy(5))
+        wait(R.string.copy_checking)
+        text(R.string.copy_done).assertDoesNotExist()
+        macs.copying("1", copy(5, isComplete = true))
+        wait(R.string.copy_done)
+        tap(R.string.mac_disconnect)
+        // Back to where the person came from, without the bar.
+        compose.waitUntil(5_000) { macs.list.opened == null }
+        text(R.string.connection_to, "Studio Mac").assertDoesNotExist()
+        tap(R.string.macs)
         wait(R.string.mac_away)
     }
 
@@ -180,7 +252,7 @@ class MacsScreensTest {
         wait(R.string.missing_title, "Studio Mac")
         macs.show("1", ConnectionState.Looking(again = false, trouble = ConnectionTrouble.BLOCKED))
         wait(R.string.blocked_cable)
-        button(R.string.cancel, "Studio Mac").performClick()
+        tap(R.string.cancel)
         wait(R.string.mac_nearby)
         macs.show("1", ConnectionState.Ended(ConnectionEnd.REMOVED))
         wait(R.string.mac_forgotten)

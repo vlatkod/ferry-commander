@@ -6,6 +6,7 @@ package freight
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -141,14 +143,15 @@ fun MacsScreen(macs: MacList, access: FileAccess, onChangeAccess: () -> Unit) {
 }
 
 @Composable
-private fun MacRow.shownName() = name.ifEmpty { stringResource(R.string.mac_unnamed) }
+internal fun MacRow.shownName() = name.ifEmpty { stringResource(R.string.mac_unnamed) }
 
 @Composable
 private fun MacCard(mac: MacRow, macs: MacList, onRemove: () -> Unit) {
     val name = mac.shownName()
     val isLarge = isLargeText()
     Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(mac.isWanted, stringResource(R.string.connection_show)) { macs.open(mac.id) }
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -178,7 +181,7 @@ private fun MacCard(mac: MacRow, macs: MacList, onRemove: () -> Unit) {
 }
 
 @StringRes
-private fun status(mac: MacRow): Int = when (val state = mac.state) {
+internal fun status(mac: MacRow): Int = when (val state = mac.state) {
     ConnectionState.Connected -> R.string.mac_connected
     is ConnectionState.Looking -> if (state.again) R.string.mac_reconnecting else R.string.mac_connecting
     is ConnectionState.Ended -> when (state.why) {
@@ -205,7 +208,7 @@ private fun MacButton(mac: MacRow, name: String, macs: MacList) {
     val description = stringResource(R.string.mac_action, text, name)
     val modifier = Modifier.semantics { contentDescription = description }
     when {
-        mac.isWanted -> OutlinedButton({ macs.disconnect(mac.id) }, modifier) { Text(text) }
+        mac.isWanted -> OutlinedButton({ macs.leave(mac.id) }, modifier) { Text(text) }
         mac.isNearby -> Button({ macs.connect(mac.id) }, modifier) { Text(text) }
         else -> OutlinedButton({ macs.connect(mac.id) }, modifier) { Text(text) }
     }
@@ -233,7 +236,7 @@ private fun MacMenu(name: String, onRemove: () -> Unit) {
 
 /** What to do if a Mac isn't found. The search goes on meanwhile. */
 @Composable
-private fun Help(trouble: ConnectionTrouble, name: String) {
+internal fun Help(trouble: ConnectionTrouble, name: String) {
     val (title, points) = when (trouble) {
         ConnectionTrouble.BLOCKED -> stringResource(R.string.blocked_title) to BLOCKED
         ConnectionTrouble.NO_NETWORK -> stringResource(R.string.offline_title) to listOf(R.string.offline_body)

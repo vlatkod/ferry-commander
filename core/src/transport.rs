@@ -14,7 +14,7 @@ use std::time::Duration;
 use futures_util::Stream;
 
 use crate::change::Modify;
-use crate::{ConnectedBy, DateTime, Entry, Error, FoundDevice, Storage, StorageId};
+use crate::{ConnectedBy, DateTime, Entry, Error, FoundDevice, MacProgress, Storage, StorageId};
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -104,6 +104,9 @@ pub(crate) struct Discovered {
 /// A device handles one request at a time. The connection queues requests made
 /// at the same time, so callers don't need a lock.
 pub(crate) trait Connection: Modify + Send + Sync {
+    /// Tells the device how far the copies are, if it can show that. Never waits.
+    fn report(&self, _: Option<MacProgress>) {}
+
     /// Reads the storages. A device that shares none returns an empty list.
     fn storages(&self) -> BoxFuture<'_, Result<Vec<Storage>, Error>>;
 

@@ -64,7 +64,7 @@ class AccessScreensTest {
 
     /** As if the app were opened again. */
     private fun show() = compose.runOnUiThread {
-        compose.activity.setContent { FreightTheme { App(access, memory, requests, files, FakeMacs().list, NoCamera) } }
+        compose.activity.setContent { FreightTheme { App(access, memory, requests, files, FakeMacs().list, NoCamera, Notified) } }
     }
 
     private fun share(now: FileAccess) = compose.runOnUiThread {

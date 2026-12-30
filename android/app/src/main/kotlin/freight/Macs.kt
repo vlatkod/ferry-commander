@@ -11,9 +11,11 @@ import freight.core.ConnectionEnd
 import freight.core.ConnectionState
 import freight.core.KeyProblem
 import freight.core.KnownMac
+import freight.core.MacCopy
 import freight.core.PairingProblem
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -71,12 +73,30 @@ interface MacCore {
 interface MacEvents {
     fun nearby(mac: String, isNearby: Boolean)
     fun show(mac: String, state: ConnectionState)
+    fun copying(mac: String, copy: MacCopy?)
+}
+
+/** Shows a connection while the app isn't on the screen. Used only on the main thread. */
+interface ConnectionSign {
+    /** Whether the person would see it now. They can turn off notifications at any time. */
+    val isVisible: Boolean
+
+    /** Shows it, or shows it again. Returns `false` if Android doesn't allow that. */
+    fun show(): Boolean
 }
 
 /** A Mac in the list. */
-data class MacRow(val id: String, val name: String, val isNearby: Boolean, val state: ConnectionState?) {
+data class MacRow(
+    val id: String,
+    val name: String,
+    val isNearby: Boolean,
+    val state: ConnectionState?,
+    /** What it copies, or has copied last. If the connection is lost, it is what has to go on. */
+    val copy: MacCopy? = null,
+) {
     /** The person wants to be connected with it. */
     val isWanted: Boolean get() = state is ConnectionState.Looking || state == ConnectionState.Connected
+    val isCopying: Boolean get() = isWanted && copy?.isComplete == false
 }
 
 /** The page that adds a Mac. */
@@ -108,11 +128,13 @@ sealed interface MacNews {
  * The Macs on the screen, and adding one. It belongs to the whole app, so that turning the phone
  * changes nothing. Used only on the main thread.
  *
+ * @param sign without it, connections end when the person leaves the app
  * @param core made in the background, because it reads files
  */
 class MacList(
     private val scope: CoroutineScope,
     private val background: CoroutineDispatcher,
+    private val sign: ConnectionSign,
     core: (MacEvents) -> MacCore,
 ) : MacEvents {
     /** Nothing until the list was read. */
@@ -122,6 +144,13 @@ class MacList(
         private set
     var news by mutableStateOf<MacNews?>(null)
 
+    /** The Mac whose connection is on the screen. */
+    var opened by mutableStateOf<String?>(null)
+        private set
+
+    /** The Mac that the person wants to disconnect in the middle of a copy. It asks first. */
+    var leaving by mutableStateOf<String?>(null)
+
     private val core by lazy { core(this) }
 
     // One call after the other. Saying goodbye to a Mac takes long, and must not hold up a new code.
@@ -130,6 +159,7 @@ class MacList(
 
     private var isShown = false
     private var isInFront = false
+    private var isSigned = false
     private var attempt = 0
     private var isCode = true
     private var question: MacQuestion? = null
@@ -170,8 +200,8 @@ class MacList(
     }
 
     /**
-     * The app is on the screen, or isn't any more. Then connections end, because nothing would show
-     * them: that needs the notification of issue #129.
+     * The app is on the screen, or isn't any more. Then connections end if nothing would show them:
+     * nobody may be connected without knowing it.
      */
     fun inFront(isInFront: Boolean) {
         this.isInFront = isInFront
@@ -187,16 +217,36 @@ class MacList(
                 // Nothing was sent yet.
                 Adding.Scan, Adding.Type, is Adding.Agree, is Adding.Failed, null -> {}
             }
-            if (macs.orEmpty().any { it.isWanted }) scope.launch(connections) { core.disconnectAll() }
+            if (!isSigned || !sign.isVisible) disconnectAll()
         }
         update()
     }
 
+    /** Whether the sign is there. Android can also take it away. */
+    fun signed(isSigned: Boolean) {
+        this.isSigned = isSigned
+        if (!isSigned && !isInFront) disconnectAll()
+        update()
+    }
+
+    /** The person has turned off notifications while the app isn't on the screen, for example. */
+    fun signChanged() {
+        if (!isInFront && !sign.isVisible) disconnectAll()
+    }
+
+    /** The person has allowed notifications, for example. */
+    fun signAgain() {
+        if (macs.orEmpty().any { it.isWanted }) isSigned = sign.show()
+    }
+
     private fun update() {
+        val wanted = macs.orEmpty().filter { it.isWanted }
         val hasMacs = !macs.isNullOrEmpty()
         val isLooking = isInFront && isShown && hasMacs
-        val isListening = isInFront && hasMacs && (isShown || macs.orEmpty().any { it.isWanted })
-        val isUsing = isListening || isInFront && adding != null
+        // While nobody looks and all are connected, there is nothing to find.
+        val isSearching = wanted.any { isInFront || it.state != ConnectionState.Connected }
+        val isListening = hasMacs && (isLooking || (isInFront || isSigned) && isSearching)
+        val isUsing = isListening || isSigned && wanted.isNotEmpty() || isInFront && adding != null
         scope.launch(connections) {
             if (isUsing && !uses) {
                 uses = true
@@ -235,7 +285,10 @@ class MacList(
     fun connect(mac: String) {
         // The core says nothing if nothing changes.
         if (macs.orEmpty().any { it.id == mac && it.isWanted }) return
-        change(mac) { it.copy(state = ConnectionState.Looking(again = false, trouble = null)) }
+        change(mac) { it.copy(state = ConnectionState.Looking(again = false, trouble = null), copy = null) }
+        opened = mac
+        // Only while the app is on the screen does Android allow this.
+        isSigned = sign.show()
         scope.launch(connections) {
             try {
                 core.connect(mac)
@@ -246,7 +299,31 @@ class MacList(
     }
 
     fun disconnect(mac: String) {
+        if (leaving == mac) leaving = null
         scope.launch(connections) { core.disconnect(mac) }
+    }
+
+    /** Disconnects, but asks first if something is being copied. */
+    fun leave(mac: String) {
+        if (macs.orEmpty().any { it.id == mac && it.isCopying }) leaving = mac else disconnect(mac)
+    }
+
+    /** The same for all, from the notification. */
+    fun leaveAll() {
+        val copying = macs.orEmpty().find { it.isCopying }
+        if (copying == null) disconnectAll() else {
+            opened = copying.id
+            leaving = copying.id
+        }
+    }
+
+    fun disconnectAll() {
+        if (macs.orEmpty().any { it.isWanted }) scope.launch(connections) { core.disconnectAll() }
+    }
+
+    /** Shows the connection to this Mac, or none. */
+    fun open(mac: String?) {
+        opened = mac
     }
 
     fun remove(mac: MacRow) {
@@ -262,7 +339,40 @@ class MacList(
     }
 
     override fun show(mac: String, state: ConnectionState) {
-        scope.launch { change(mac) { it.copy(state = state) } }
+        scope.launch {
+            // What was interrupted goes on once the Mac is there again, and the Mac says so.
+            change(mac) { row -> row.copy(state = state, copy = row.copy.takeIf { row.isCopying && state is ConnectionState.Looking }) }
+            if (state is ConnectionState.Ended) {
+                if (leaving == mac) leaving = null
+                if (opened == mac && state.why == ConnectionEnd.HERE) opened = null
+            }
+        }
+    }
+
+    // A Mac can say it as often as it likes. That must not keep the main thread busy.
+    private val copies = HashMap<String, MacCopy?>()
+    private var isTaking = false
+
+    override fun copying(mac: String, copy: MacCopy?) {
+        synchronized(copies) {
+            copies[mac] = copy
+            if (isTaking) return
+            isTaking = true
+        }
+        scope.launch {
+            while (true) {
+                val now = synchronized(copies) {
+                    if (copies.isEmpty()) isTaking = false
+                    HashMap(copies).also { copies.clear() }
+                }
+                if (now.isEmpty()) break
+                macs = macs?.map {
+                    if (it.id in now && it.state == ConnectionState.Connected) it.copy(copy = now[it.id]) else it
+                }
+                if (macs.orEmpty().none { it.id == leaving && it.isCopying }) leaving = null
+                delay(PACE)
+            }
+        }
     }
 
     // Adding a Mac
@@ -374,5 +484,9 @@ class MacList(
         val wasKnown = macs.orEmpty().any { it.id == mac.id }
         if (!wasKnown) withContext(connections) { core.remove(mac.id) }
         reload()
+    }
+
+    private companion object {
+        const val PACE = 200L
     }
 }

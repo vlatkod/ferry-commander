@@ -199,7 +199,7 @@ The phone connects again, without wanting to pair, once both have said `Saved`.
 | `34` | `Cancel` | whether to keep what has arrived | `Canceled` |
 | `3f` | `Data` | bytes | together with `Write` |
 | `40` | `Ping` | | `Done` |
-| `41` | `Progress` | whether files are copied, and if so: [direction](#numbers-with-a-meaning) (1), optional name of the current file, files done, files, bytes done, bytes (8 each) | none |
+| `41` | `Progress` | whether files are copied, and if so: [direction](#numbers-with-a-meaning) (1), optional name of the current file, files done, files, bytes done, bytes (8 each), optional bytes per second (8), whether every file was copied and checked | none |
 | `42` | `Goodbye` | [why](#numbers-with-a-meaning) (1) | none |
 
 Instead of its answer, `Send`, `Resume`, `Write`, `Finish` and `Cancel` can get `NotSent`. That ends

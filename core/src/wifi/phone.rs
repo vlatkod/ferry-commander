@@ -55,9 +55,12 @@ pub trait PhoneApp: Send + Sync + 'static {
     fn named(&self, file: &Path);
 
     /// What the Mac says about its copies, for the screen, or `None` if there is none. The name
-    /// comes from the Mac, so show it without control characters, and not on the locked screen. Return quickly: the
-    /// other Macs wait meanwhile.
+    /// comes from the Mac, so show it without control characters, and not on the locked screen.
+    /// A Mac can say this as often as it likes. Return quickly: the other Macs wait meanwhile.
     fn show(&self, mac: Fingerprint, progress: Option<&Progress>);
+
+    /// The last connection of this Mac has ended, perhaps in the middle of a copy.
+    fn left(&self, mac: Fingerprint);
 }
 
 /// Why a connection has ended.
@@ -354,9 +357,9 @@ impl Drop for Leaving<'_> {
         self.server.left.notify_all();
         // Otherwise the Mac has a newer connection, and its progress must stay.
         if is_last {
-            // This can run because `show` has panicked. A second panic would end the whole app.
-            let show = AssertUnwindSafe(|| self.server.app.show(self.mac, None));
-            let _ = catch_unwind(show);
+            // This can run because the app has panicked. A second panic would end the whole app.
+            let left = AssertUnwindSafe(|| self.server.app.left(self.mac));
+            let _ = catch_unwind(left);
         }
     }
 }

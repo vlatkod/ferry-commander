@@ -8,7 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
 
@@ -26,7 +27,7 @@ use crate::mac_folder::MacItem;
 use crate::moving::delete_empty_mac_folder;
 use crate::pull::PullPlan;
 use crate::push::{Known, PushPlan};
-use crate::session::InUse;
+use crate::session::{InUse, lock};
 use crate::transport::BoxFuture;
 use crate::{
     DateTime, DeviceId, DevicePath, EntryKind, Error, FileResult, KeptReason, LeftOut, Leftover,
@@ -44,10 +45,12 @@ pub(super) fn work(shared: &Arc<Shared>, device: &DeviceId) {
         opens: 0,
         is_connected: false,
         known: None,
+        reports: Mutex::default(),
     };
     loop {
         let task = shared.board().next_task(device);
         let Some(task) = task else {
+            lock(&worker.reports).end();
             // The coordinator may be waiting for this thread, or have something new.
             shared.alarm.ring();
             return;
@@ -80,6 +83,47 @@ struct Worker<'a> {
     is_connected: bool,
     /// The names in the folder that the last upload went to.
     known: Option<Known>,
+    /// Only this thread uses it, but what copies has to be able to change threads.
+    reports: Mutex<Reports>,
+}
+
+/// What a phone is told about the copies, for its screen.
+#[derive(Default)]
+struct Reports {
+    /// The connection that knows about copies which haven't ended yet.
+    session: Option<Arc<Session>>,
+    last: Option<Instant>,
+}
+
+/// More often, nobody could read it.
+const REPORTS: Duration = Duration::from_millis(500);
+
+impl Reports {
+    fn copying(&mut self, shared: &Shared, session: &Arc<Session>, id: u64) {
+        if self.last.is_none_or(|last| last.elapsed() >= REPORTS) {
+            self.last = Some(Instant::now());
+            self.session = Some(Arc::clone(session));
+            session.report(shared.board().report(id));
+        }
+    }
+
+    /// A transfer has ended. Its operation may be complete now.
+    fn ended(&mut self, shared: &Shared, id: u64) {
+        let Some(session) = &self.session else { return };
+        let report = shared.board().report(id);
+        if report.as_ref().is_some_and(|report| report.is_complete) {
+            session.report(report);
+            // This stays on the screen.
+            *self = Self::default();
+        }
+    }
+
+    /// Nothing is copied any more, at least for now.
+    fn end(&mut self) {
+        if let Some(session) = std::mem::take(self).session {
+            session.report(None);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -155,6 +199,7 @@ impl Worker<'_> {
                     self.report(job.id, end);
                 }
                 self.shared.board().finish(job.id, end, findings, goes_on);
+                lock(&self.reports).ended(self.shared, job.id);
                 if job.import.is_some() {
                     // If it doesn't work, the coordinator tries it again.
                     self.shared.remember_photo(job.id);
@@ -352,12 +397,14 @@ impl Worker<'_> {
         }
         let link = self.link().await?;
         let storage = find_storage(&link.storages, &job.storage)?.id;
+        let shared = self.shared;
+        let reports = &self.reports;
         let mut progress = |progress: Progress| {
             // Only the snapshot reads this, and it never waits meanwhile.
             *job.cell.lock().unwrap_or_else(PoisonError::into_inner) = Some(progress);
-            self.shared.alarm.ring();
+            shared.alarm.ring();
+            lock(reports).copying(shared, &link.session, job.id);
         };
-        let shared = self.shared;
         let ledger = Arc::clone(&shared.board().ledger);
         let locate = |copy: &MacCopy| locate(shared, copy);
         let guard = job.guard(&ledger, self.device, &locate);
