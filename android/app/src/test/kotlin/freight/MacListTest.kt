@@ -75,6 +75,7 @@ class MacListTest {
             note("look $isShown")
         }
 
+        override fun useNetwork(isOn: Boolean) = note("use $isOn")
         override fun listen(isOn: Boolean) = note("listen $isOn")
 
         override fun connect(mac: String) {
@@ -151,12 +152,13 @@ class MacListTest {
 
     @Test
     fun aCodeIsAcceptedOnlyAfterThePersonHasAgreed() = test { list, core ->
+        list.inFront(true)
         list.add()
+        core.did("use true", "open")
         assertFalse("a code of somebody else", list.scanned("https://example.org"))
         assertEquals(Adding.Scan, list.adding)
         list.scanned("code")
         until { list.adding is Adding.Agree }
-        core.did("open")
         core.didNothing()
 
         list.agree()
@@ -259,17 +261,89 @@ class MacListTest {
         list.shown(true)
         core.didNothing()
         list.inFront(true)
-        core.did("look true", "listen true")
+        core.did("use true", "look true", "listen true")
         list.shown(false)
-        core.did("look false", "listen false")
+        core.did("look false", "listen false", "use false")
         list.shown(true)
         list.connect("1")
-        core.did("look true", "listen true", "connect 1")
+        core.did("use true", "look true", "listen true", "connect 1")
         list.shown(false)
         core.did("look false")
         // The person leaves the app. Nothing would show the connection then.
         list.inFront(false)
-        core.did("disconnect all", "listen false")
+        core.did("disconnect all", "listen false", "use false")
+    }
+
+    /** Android could prefer mobile data, and no Mac is there. */
+    @Test
+    fun addingAMacUsesTheRightNetwork() = test(studio) { list, core ->
+        list.inFront(true)
+        list.shown(true)
+        core.did("use true", "look true", "listen true")
+        list.add()
+        list.shown(false)
+        until { core.calls.size == 3 }
+        core.calls.toList().sorted().let { assertEquals(listOf("listen false", "look false", "open"), it) }
+        core.calls.clear()
+        list.close()
+        until { "use false" in core.calls }
+    }
+
+    @Test
+    fun aMacThatIsConnectedAlreadyIsNotConnectedAgain() = test(studio) { list, core ->
+        list.inFront(true)
+        list.connect("1")
+        until { "connect 1" in core.calls }
+        core.events.show("1", ConnectionState.Connected)
+        until { list.macs?.single()?.state == ConnectionState.Connected }
+        core.calls.clear()
+        agreeTo(list, "code")
+        list.agree()
+        until { list.adding is Adding.Waiting }
+        core.known = emptyList()
+        core.answers.put(Result.success(studio))
+        until { list.adding == null && list.news != null }
+        delay(50)
+        assertFalse("connect 1" in core.calls)
+        assertEquals(ConnectionState.Connected, list.macs?.single()?.state)
+    }
+
+    /** Both have agreed, and the core saves the Mac, whatever the person does at that moment. */
+    @Test
+    fun aMacThatIsAddedAtTheLastMomentIsNeverHidden() = test(air) { list, core ->
+        list.inFront(true)
+        // The person doesn't want it any more.
+        agreeTo(list, "code")
+        list.agree()
+        until { list.adding is Adding.Waiting }
+        list.close()
+        core.answers.put(Result.success(studio))
+        until { "remove 1" in core.calls }
+        until { list.macs?.map { it.id } == listOf("2") }
+        assertNull(list.news)
+
+        // One that was known before stays.
+        core.known = emptyList()
+        agreeTo(list, "code")
+        list.agree()
+        until { list.adding is Adding.Waiting }
+        list.close()
+        core.answers.put(Result.success(air))
+        delay(50)
+        assertFalse("remove 2" in core.calls)
+
+        // The person has only locked the phone. Then nothing connects either.
+        agreeTo(list, "code")
+        list.agree()
+        until { list.adding is Adding.Waiting }
+        list.inFront(false)
+        assertTrue(list.adding is Adding.Failed)
+        core.answers.put(Result.success(studio))
+        until { list.macs?.any { it.id == "1" } == true }
+        assertNull(list.adding)
+        assertEquals(MacNews.Added("Studio"), list.news)
+        delay(50)
+        assertFalse("connect 1" in core.calls)
     }
 
     @Test
@@ -286,12 +360,14 @@ class MacListTest {
         list.inFront(false)
         // The person may be in Android's settings, to allow the camera.
         assertEquals(Adding.Scan, list.adding)
-        core.did("open")
+        until { "open" in core.calls }
+        list.inFront(true)
         agreeTo(list, "code")
         list.agree()
         until { list.adding is Adding.Waiting }
         list.inFront(false)
-        assertNull(list.adding)
+        // The person gets to know it when they come back.
+        assertTrue((list.adding as? Adding.Failed)?.problem is PairingProblem.Cancelled)
         until { "close" in core.calls }
     }
 

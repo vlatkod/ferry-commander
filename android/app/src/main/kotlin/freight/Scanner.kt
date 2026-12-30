@@ -15,6 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState as CameraXState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
@@ -33,10 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.asFlow
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 
 enum class CameraState {
     /** Android hasn't asked the person yet. */
@@ -44,7 +46,7 @@ enum class CameraState {
     Allowed,
     Refused,
 
-    /** There is none, or it can't be opened. */
+    /** There is none, or it can't be opened now. */
     Missing,
 }
 
@@ -54,7 +56,7 @@ interface CameraAccess {
 
     fun ask()
 
-    /** It is allowed, but doesn't work. */
+    /** It is allowed, but doesn't work. It is tried again when the person comes back to the app. */
     fun failed()
 }
 
@@ -80,7 +82,7 @@ fun rememberCameraAccess(): CameraAccess {
     }
     LifecycleResumeEffect(Unit) {
         // The person can come back from Android's settings.
-        if (state != CameraState.Missing) state = look()
+        state = look()
         onPauseOrDispose {}
     }
     return remember(context, question) {
@@ -134,13 +136,14 @@ fun Scanner(onText: (String) -> Boolean, onFailure: () -> Unit, modifier: Modifi
             }
             val back = CameraSelector.DEFAULT_BACK_CAMERA
             try {
-                cameras.bindToLifecycle(
+                val camera = cameras.bindToLifecycle(
                     owner,
                     if (cameras.hasCamera(back)) back else CameraSelector.DEFAULT_FRONT_CAMERA,
                     preview,
                     pictures,
                 )
-                awaitCancellation()
+                camera.cameraInfo.cameraState.asFlow().first { it.error?.isLasting == true }
+                failed()
             } finally {
                 cameras.unbind(preview, pictures)
             }
@@ -155,6 +158,12 @@ fun Scanner(onText: (String) -> Boolean, onFailure: () -> Unit, modifier: Modifi
     }
     surface?.let { CameraXViewfinder(it, modifier) }
 }
+
+/** Without these, CameraX tries again by itself, and that helps. */
+private val CameraXState.StateError.isLasting: Boolean
+    get() = type == CameraXState.ErrorType.CRITICAL ||
+        code == CameraXState.ERROR_CAMERA_IN_USE ||
+        code == CameraXState.ERROR_MAX_CAMERAS_IN_USE
 
 /** Enough for the small squares of a code in a terminal. */
 private val Sharp = ResolutionStrategy(Size(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)

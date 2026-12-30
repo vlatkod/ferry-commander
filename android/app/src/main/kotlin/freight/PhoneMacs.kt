@@ -59,7 +59,7 @@ class PhoneMacs(private val context: Context, private val events: MacEvents) : M
         // Which Macs are known belongs to this phone, so it isn't part of a backup.
         context.noBackupFilesDir.path,
         PhoneInfo(context.phoneName(), Build.MANUFACTURER, Build.MODEL),
-        MacKey(),
+        MacKey("macs", context.noBackupFilesDir),
         app,
     )
     private val network = MacNetwork(
@@ -75,13 +75,17 @@ class PhoneMacs(private val context: Context, private val events: MacEvents) : M
     override fun openPairing() = macs.openPairing()
     override fun closePairing() = macs.closePairing()
 
-    override fun pair(target: MacTarget): MacQuestion = when (target) {
-        is Scanned -> Asked(macs.pairWithCode(target.code))
-        is Typed -> Asked(macs.pairWithAddress(target.address))
-        else -> error("not from here")
+    override fun pair(target: MacTarget): MacQuestion {
+        network.awaitChoice()
+        return when (target) {
+            is Scanned -> Asked(macs.pairWithCode(target.code))
+            is Typed -> Asked(macs.pairWithAddress(target.address))
+            else -> error("not from here")
+        }
     }
 
     override fun look(isShown: Boolean) = macs.look(isShown)
+    override fun useNetwork(isOn: Boolean) = network.use(isOn)
     override fun listen(isOn: Boolean) = network.listen(isOn)
     override fun connect(mac: String) = macs.connect(mac)
     override fun disconnect(mac: String) = macs.disconnect(mac)

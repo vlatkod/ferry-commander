@@ -14,7 +14,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CodeReaderTest {
-    private val text = "FREIGHT1:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    /** One like those of the Mac app, with as many addresses as fit. */
+    private val text =
+        "FRGT1:YPFSS4V3ARGZNXZIOG5AGTEV3YTXBOICJOKN2JTPXAAUVE64EV" +
+            "XLOAAEYCUACFAG7UDSMRLEQORMDYH7DY6VY642XE"
     private val reader = CodeReader()
 
     /** A picture like that of a camera, whose lines are longer than the picture is wide. */

@@ -50,7 +50,10 @@ impl PhoneKey for Keystore {
     }
 }
 
-struct App(Mutex<Sender<(String, ConnectionState)>>);
+struct App {
+    told: Mutex<Sender<(String, ConnectionState)>>,
+    near: Arc<Mutex<Vec<bool>>>,
+}
 
 impl MacsApp for App {
     fn shared(&self) -> SharedFiles {
@@ -61,10 +64,12 @@ impl MacsApp for App {
         Vec::new()
     }
 
-    fn nearby(&self, _: String, _: bool) {}
+    fn nearby(&self, _: String, is_nearby: bool) {
+        lock(&self.near).push(is_nearby);
+    }
 
     fn show(&self, mac: String, state: ConnectionState) {
-        let _ = lock(&self.0).send((mac, state));
+        let _ = lock(&self.told).send((mac, state));
     }
 }
 
@@ -72,6 +77,8 @@ struct Phone {
     macs: Arc<Macs>,
     keystore: Arc<Keystore>,
     told: Receiver<(String, ConnectionState)>,
+    /// What the app was told about Macs that are nearby.
+    near: Arc<Mutex<Vec<bool>>>,
     folder: TempDir,
 }
 
@@ -82,18 +89,20 @@ impl Phone {
             problem: Mutex::default(),
         });
         let folder = tempfile::tempdir().unwrap();
-        let (macs, told) = start(&folder, &keystore);
+        let near = Arc::default();
+        let (macs, told) = start(&folder, &keystore, &near);
         Self {
             macs,
             keystore,
             told,
+            near,
             folder,
         }
     }
 
     /// The app is started again.
     fn restart(&mut self) {
-        (self.macs, self.told) = start(&self.folder, &self.keystore);
+        (self.macs, self.told) = start(&self.folder, &self.keystore, &self.near);
     }
 
     fn has_search(&self) -> bool {
@@ -108,6 +117,7 @@ impl Phone {
 fn start(
     folder: &TempDir,
     keystore: &Arc<Keystore>,
+    near: &Arc<Mutex<Vec<bool>>>,
 ) -> (Arc<Macs>, Receiver<(String, ConnectionState)>) {
     let (sender, told) = channel();
     let phone = PhoneInfo {
@@ -115,7 +125,10 @@ fn start(
         manufacturer: "Google".into(),
         model: "Pixel 9".into(),
     };
-    let app = Arc::new(App(Mutex::new(sender)));
+    let app = Arc::new(App {
+        told: Mutex::new(sender),
+        near: Arc::clone(near),
+    });
     let macs = Macs::make(folder.path(), &phone, keystore.clone(), app, true);
     (Arc::new(macs), told)
 }
@@ -404,11 +417,12 @@ fn it_only_searches_while_somebody_needs_it() {
     });
     until(|| !phone.has_search());
 
-    // Nobody connects to a Mac that isn't known.
+    // Nobody connects to a Mac that isn't known, and the app doesn't wait for that.
     phone
         .macs
         .connect(name_of(&Fingerprint::new([8; 32])))
         .unwrap();
+    assert_eq!(phone.state(), ended(ConnectionEnd::Removed));
     phone.macs.connect("nonsense".into()).unwrap();
     assert!(!phone.has_search());
 
@@ -416,4 +430,49 @@ fn it_only_searches_while_somebody_needs_it() {
     assert!(phone.macs.remove(mac));
     until(|| !phone.has_search());
     assert_eq!(phone.macs.all(), []);
+}
+
+/// The phone can be somewhere else when the list is opened again.
+#[test]
+fn nobody_is_nearby_once_nobody_looks() {
+    let phone = Phone::new();
+    let id = Fingerprint::new([7; 32]);
+    let place = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 1), 50_123);
+    assert!(phone.macs.0.list.add(&id, "Studio", place));
+    phone.macs.0.known.add(id);
+    phone.macs.look(true).unwrap();
+    let search = |number| Watcher(Arc::downgrade(&phone.macs.0), number);
+    let first = lock(&phone.macs.0.near).search;
+    search(first).nearby(id, true);
+    assert_eq!(*lock(&phone.near), [true]);
+    phone.macs.look(false).unwrap();
+    assert_eq!(*lock(&phone.near), [true, false]);
+    // The search before says something late, while the next one runs.
+    search(first).nearby(id, true);
+    phone.macs.look(true).unwrap();
+    search(first).nearby(id, true);
+    assert_eq!(*lock(&phone.near), [true, false]);
+}
+
+#[test]
+fn announcements_are_kept_for_a_search_that_begins_later() {
+    let phone = Phone::new();
+    let announced = || {
+        let announced = lock(&phone.macs.0.announced);
+        announced.values().map(Vec::len).sum::<usize>()
+    };
+    for port in 1..9 {
+        phone.macs.found("Mac".into(), "192.168.1.20".into(), port);
+    }
+    assert_eq!(announced(), MOST_ADDRESSES);
+    for number in 0..100 {
+        phone
+            .macs
+            .found(number.to_string(), "192.168.1.20".into(), 1);
+    }
+    assert_eq!(announced(), MOST_ADDRESSES + MOST_NAMES - 1);
+    phone.macs.lost("Mac".into());
+    assert_eq!(announced(), MOST_NAMES - 1);
+    phone.macs.network_changed();
+    assert_eq!(announced(), 0);
 }

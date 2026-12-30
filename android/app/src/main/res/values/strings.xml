@@ -232,7 +232,7 @@
     <string name="scan_hint">Hold the phone so the code fits in the frame.</string>
     <string name="scan_cant">Can’t scan?</string>
     <string name="scan_off">The camera is off for Freight Commander. Type the Mac’s address instead, or allow the camera.</string>
-    <string name="scan_none">Freight Commander can’t use a camera on this phone. Type the Mac’s address instead.</string>
+    <string name="scan_none">Freight Commander can’t use the camera now. Type the Mac’s address instead.</string>
     <string name="scan_allow">Allow camera</string>
     <string name="scan_type">Type the address</string>
     <string name="scan_again">Scan again</string>

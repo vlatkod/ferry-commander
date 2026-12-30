@@ -452,7 +452,15 @@ end of the name says what a file is.
   Keystore) and `MacNetwork`.
 - **`MacNetwork`** listens for announcements only while the app is on the screen, and tells when the
   phone is in another network. If the phone prefers mobile data, because the Wi-Fi has no internet, the
-  app's own connections use the Wi-Fi. It never goes around a VPN.
+  app's own connections use the Wi-Fi, also while a Mac is being added. If a VPN is the usual way,
+  everything goes through it. Before Android 14, an address that Android looks up can stay
+  unanswered for ever, so there is a time limit, and then another `NsdManager`.
+- **The key is never replaced.** The Keystore also says that there is no key if it can't look. So
+  `MacKey` keeps a file that says that one was made. If that exists and the key doesn't, the app says
+  that the key can't be used.
+- **A Mac that both have agreed to is saved,** even if the person leaves at that moment. `MacList`
+  always waits for the end: after Cancel it removes the Mac again, and after locking the phone it
+  shows it, but doesn't connect.
 - **Nothing is sent before the person agrees.** Reading a code or typing an address only fills a
   page that asks. The bridge refuses to pair unless such a page is open.
 - **The camera** is asked for when the person wants to scan, and runs only on that page. CameraX

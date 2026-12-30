@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import freight.commander.R
 import freight.core.PairingProblem
+import kotlinx.coroutines.delay
 
 /** Everything between "Scan a Mac" and a Mac in the list. */
 @Composable
@@ -110,8 +112,8 @@ private fun Choice(@StringRes text: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MainChoice(@StringRes text: Int, onClick: () -> Unit) {
-    Button(onClick, Modifier.fillMaxWidth()) { Text(stringResource(text)) }
+private fun MainChoice(@StringRes text: Int, isEnabled: Boolean = true, onClick: () -> Unit) {
+    Button(onClick, Modifier.fillMaxWidth(), isEnabled) { Text(stringResource(text)) }
 }
 
 @Composable
@@ -124,7 +126,7 @@ private fun ScanPage(macs: MacList, camera: CameraAccess) {
             stringResource(R.string.scan_cant),
             topBar = { CloseBar(macs::close) },
             actions = {
-                MainChoice(R.string.scan_type, macs::type)
+                MainChoice(R.string.scan_type, onClick = macs::type)
                 if (!isMissing) Choice(R.string.scan_allow, camera::ask)
             },
         ) {
@@ -136,7 +138,7 @@ private fun ScanPage(macs: MacList, camera: CameraAccess) {
     }
     val title = stringResource(R.string.scan_title)
     Scaffold(
-        Modifier.semantics { paneTitle = title },
+        Modifier.keepScreenOn().semantics { paneTitle = title },
         topBar = { CloseBar(macs::close, title) },
     ) { insets ->
         Column(
@@ -186,7 +188,7 @@ private fun AddressPage(macs: MacList) {
     Step(
         stringResource(R.string.address_title),
         topBar = { BackBar(macs::back) },
-        actions = { MainChoice(R.string.next, ::done) },
+        actions = { MainChoice(R.string.next, onClick = ::done) },
         modifier = Modifier.imePadding(),
     ) {
         Title(stringResource(R.string.address_title))
@@ -232,7 +234,7 @@ private fun AgreePage(macs: MacList, access: FileAccess) {
         title,
         topBar = { BackBar(macs::back) },
         actions = {
-            MainChoice(if (access == FileAccess.Nothing) R.string.next else R.string.agree_yes, macs::agree)
+            MainChoice(if (access == FileAccess.Nothing) R.string.next else R.string.agree_yes, onClick = macs::agree)
             Choice(R.string.cancel, macs::close)
         },
     ) {
@@ -253,13 +255,21 @@ private fun AgreePage(macs: MacList, access: FileAccess) {
 
 @Composable
 private fun ComparePage(macs: MacList, digits: String) {
+    // The button is where "Give access" was. A second tap on that one must not confirm digits that
+    // nobody has read.
+    var isRead by remember(digits) { mutableStateOf(false) }
+    LaunchedEffect(digits) {
+        delay(1_500)
+        isRead = true
+    }
     Step(
         stringResource(R.string.compare_title),
         topBar = { CloseBar(macs::close) },
         actions = {
-            MainChoice(R.string.compare_yes) { macs.compared(true) }
+            MainChoice(R.string.compare_yes, isRead) { macs.compared(true) }
             Choice(R.string.compare_no) { macs.compared(false) }
         },
+        modifier = Modifier.keepScreenOn(),
     ) {
         Title(stringResource(R.string.compare_title))
         Digits(digits)
@@ -273,6 +283,8 @@ private fun Waiting(macs: MacList, title: String, digits: String?, body: String?
         title,
         topBar = { CloseBar(macs::close) },
         actions = { Choice(R.string.cancel, macs::close) },
+        // The person may walk to the Mac now, and turning the screen off would end it.
+        modifier = Modifier.keepScreenOn(),
         centered = true,
     ) {
         Title(title, centered = true)

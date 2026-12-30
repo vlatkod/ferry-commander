@@ -61,6 +61,7 @@ class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList()) {
         }
 
         override fun look(isShown: Boolean) = Unit
+        override fun useNetwork(isOn: Boolean) = Unit
         override fun listen(isOn: Boolean) = Unit
 
         override fun connect(mac: String) {

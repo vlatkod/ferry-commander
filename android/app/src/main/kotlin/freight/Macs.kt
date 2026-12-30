@@ -12,10 +12,8 @@ import freight.core.ConnectionState
 import freight.core.KeyProblem
 import freight.core.KnownMac
 import freight.core.PairingProblem
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,7 +49,10 @@ interface MacCore {
     /** Whether the list of Macs is on the screen. Throws a [KeyProblem]. */
     fun look(isShown: Boolean)
 
-    /** Whether to listen for announcements in the network. */
+    /** Whether to use the network where the Macs are, even if Android prefers another one. */
+    fun useNetwork(isOn: Boolean)
+
+    /** Whether to listen for announcements in that network. */
     fun listen(isOn: Boolean)
 
     /** Throws a [KeyProblem]. */
@@ -130,10 +131,14 @@ class MacList(
     private var isShown = false
     private var isInFront = false
     private var attempt = 0
-    private var running: Job? = null
+    private var isCode = true
     private var question: MacQuestion? = null
 
+    // The attempt that ended because the person has left the app, and not because they wanted that.
+    private var left: Int? = null
+
     // What the core was asked for the last time. Used only where the connections are.
+    private var uses = false
     private var looks = false
     private var listens = false
 
@@ -172,9 +177,15 @@ class MacList(
         this.isInFront = isInFront
         if (!isInFront) {
             when (adding) {
-                // Nobody can compare or agree to anything now.
-                is Adding.Agree, Adding.Asking, is Adding.Compare, is Adding.Waiting -> close()
-                Adding.Scan, Adding.Type, is Adding.Failed, null -> {}
+                // Nobody can compare the digits now, or say no.
+                Adding.Asking, is Adding.Compare, is Adding.Waiting -> {
+                    left = attempt
+                    stop()
+                    adding = Adding.Failed(PairingProblem.Cancelled(), isCode)
+                    scope.launch(pairing) { core.closePairing() }
+                }
+                // Nothing was sent yet.
+                Adding.Scan, Adding.Type, is Adding.Agree, is Adding.Failed, null -> {}
             }
             if (macs.orEmpty().any { it.isWanted }) scope.launch(connections) { core.disconnectAll() }
         }
@@ -185,7 +196,12 @@ class MacList(
         val hasMacs = !macs.isNullOrEmpty()
         val isLooking = isInFront && isShown && hasMacs
         val isListening = isInFront && hasMacs && (isShown || macs.orEmpty().any { it.isWanted })
+        val isUsing = isListening || isInFront && adding != null
         scope.launch(connections) {
+            if (isUsing && !uses) {
+                uses = true
+                core.useNetwork(true)
+            }
             if (looks != isLooking) {
                 try {
                     core.look(isLooking)
@@ -197,6 +213,10 @@ class MacList(
             if (listens != isListening) {
                 listens = isListening
                 core.listen(isListening)
+            }
+            if (!isUsing && uses) {
+                uses = false
+                core.useNetwork(false)
             }
         }
     }
@@ -213,6 +233,8 @@ class MacList(
     // Connections
 
     fun connect(mac: String) {
+        // The core says nothing if nothing changes.
+        if (macs.orEmpty().any { it.id == mac && it.isWanted }) return
         change(mac) { it.copy(state = ConnectionState.Looking(again = false, trouble = null)) }
         scope.launch(connections) {
             try {
@@ -249,6 +271,7 @@ class MacList(
     fun add(withCode: Boolean = true) {
         stop()
         adding = if (withCode) Adding.Scan else Adding.Type
+        update()
         scope.launch(pairing) { core.openPairing() }
     }
 
@@ -256,6 +279,7 @@ class MacList(
     fun close() {
         stop()
         adding = null
+        update()
         scope.launch(pairing) { core.closePairing() }
     }
 
@@ -268,8 +292,6 @@ class MacList(
     /** The answer to an earlier attempt must not show up any more. */
     private fun stop() {
         attempt += 1
-        running?.cancel()
-        running = null
         question = null
     }
 
@@ -295,8 +317,10 @@ class MacList(
     fun agree() {
         val target = (adding as? Adding.Agree)?.target ?: return
         val mine = attempt
+        isCode = target.isCode
         adding = Adding.Asking
-        running = scope.launch {
+        // Never cancelled: once both have agreed, the core saves the Mac, whatever happens here.
+        scope.launch {
             try {
                 // After the screen was opened for the core too.
                 withContext(pairing) {}
@@ -311,7 +335,7 @@ class MacList(
                     adding = Adding.Compare(asked.digits)
                 }
                 val mac = withContext(background) { asked.wait() }
-                if (mine == attempt) added(mac)
+                if (mine == attempt || mine == left) added(mac, mine) else unwanted(mac)
             } catch (problem: PairingProblem) {
                 if (mine == attempt) {
                     question = null
@@ -334,13 +358,21 @@ class MacList(
         scope.launch(pairing) { asked.equal() }
     }
 
-    private suspend fun added(mac: KnownMac) {
-        // Not cancelled with the attempt, which is over now.
-        scope.launch {
-            news = MacNews.Added(mac.name)
-            reload()
-            connect(mac.id)
-        }
-        close()
+    private suspend fun added(mac: KnownMac, mine: Int) {
+        // If the person has left the app at the last moment, the page says that nothing was added.
+        // If they do something else by now, it stays as it is.
+        val isLast = mine == attempt || mine + 1 == attempt && adding is Adding.Failed
+        if (isLast) close()
+        news = MacNews.Added(mac.name)
+        reload()
+        // Nothing would show the connection otherwise.
+        if (isLast && isInFront) connect(mac.id)
+    }
+
+    /** The person has ended it at the last moment, but the Mac was saved already. */
+    private suspend fun unwanted(mac: KnownMac) {
+        val wasKnown = macs.orEmpty().any { it.id == mac.id }
+        if (!wasKnown) withContext(connections) { core.remove(mac.id) }
+        reload()
     }
 }

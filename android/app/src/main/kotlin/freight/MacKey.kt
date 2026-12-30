@@ -9,6 +9,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import freight.core.KeyProblem
 import freight.core.PhoneKey
+import java.io.File
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -20,14 +21,21 @@ import java.security.spec.ECGenParameterSpec
  * The key by which the Macs recognise this phone. Android's Keystore has made it and never gives it
  * away, so it can't be copied to another phone.
  */
-class MacKey(private val name: String = "macs") : PhoneKey {
+class MacKey(private val name: String, private val folder: File) : PhoneKey {
     private val store by lazy { KeyStore.getInstance(STORE).apply { load(null) } }
 
     @Synchronized
     override fun publicInfo(): ByteArray = guarded {
-        // A new one only if there never was one: otherwise no Mac would know this phone any more.
-        if (!store.containsAlias(name)) make()
-        store.getCertificate(name)?.publicKey?.encoded ?: throw KeyProblem.Damaged()
+        // The Keystore also says that there is none if it just can't look. A new key would replace
+        // the old one then, and no Mac would know this phone any more. So a file says that a key was
+        // made, and no key is used before that is written.
+        val wasMade = File(folder, "$name.key")
+        if (!store.containsAlias(name)) {
+            if (wasMade.exists()) throw KeyProblem.Unavailable()
+            make()
+        }
+        wasMade.createNewFile()
+        store.getCertificate(name)?.publicKey?.encoded ?: throw KeyProblem.Unavailable()
     }
 
     override fun sign(message: ByteArray): ByteArray = guarded {

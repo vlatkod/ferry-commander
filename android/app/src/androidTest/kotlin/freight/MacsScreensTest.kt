@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -65,6 +66,7 @@ class MacsScreensTest {
 
     private fun show(vararg known: KnownMac) {
         macs = FakeMacs(known.toList())
+        compose.runOnUiThread { macs.list.inFront(true) }
         val context = compose.activity.applicationContext
         context.deleteSharedPreferences("test")
         val memory = Memory(context, "test").apply { isWelcomed = true }
@@ -133,6 +135,8 @@ class MacsScreensTest {
         tap(R.string.agree_yes)
         wait(R.string.compare_title)
         assertEquals(listOf("pair"), macs.calls.toList())
+        // A second tap on the button before must not say that the digits are the same.
+        wait(hasText(string(R.string.compare_yes)) and isEnabled())
         tap(R.string.compare_no)
         wait(R.string.macs_none)
         compose.waitUntil { macs.calls.toList() == listOf("pair", "decline") }

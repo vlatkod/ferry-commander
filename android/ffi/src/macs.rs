@@ -9,7 +9,7 @@
 
 mod list;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
 use std::path::Path;
@@ -35,6 +35,10 @@ use crate::StoragePlace;
 const CONNECT: Duration = Duration::from_secs(4);
 /// Until the Mac has to prove who it is.
 const HANDSHAKE: Duration = Duration::from_secs(8);
+
+/// More announcements at the same time are ignored.
+const MOST_NAMES: usize = 32;
+const MOST_ADDRESSES: usize = 4;
 
 /// Why the key of this phone can't be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
@@ -192,8 +196,8 @@ impl From<&MacState> for ConnectionState {
     }
 }
 
-/// What the shared code needs of the app. Called on any thread, but never on the one that has
-/// just called it.
+/// What the shared code needs of the app. Called on any thread. `nearby` and `show` must return at
+/// once, and may not call [`Macs`] before that.
 #[uniffi::export(with_foreign)]
 pub trait MacsApp: Send + Sync {
     /// What the person shares now. Ask Android each time: this decides about every request.
@@ -483,6 +487,10 @@ struct Inside {
     app: Arc<dyn MacsApp>,
     server: Arc<PhoneServer>,
     search: Mutex<Searching>,
+    /// The Macs that the app calls nearby. The search that has begun last decides about them.
+    near: Mutex<Near>,
+    /// What is announced in the network now, so that a search that begins later knows it too.
+    announced: Mutex<HashMap<String, Vec<SocketAddrV4>>>,
     /// The connections that the person has asked for. Never held while something else is called.
     wanted: Mutex<HashSet<Fingerprint>>,
     /// Only tests connect to the same device.
@@ -495,6 +503,12 @@ struct Searching {
     search: Option<Arc<MacSearch>>,
     /// The list of Macs is on the screen.
     is_shown: bool,
+}
+
+#[derive(Default)]
+struct Near {
+    search: u64,
+    macs: HashSet<Fingerprint>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -615,8 +629,19 @@ impl Macs {
         let Ok(address) = address.parse::<Ipv4Addr>() else {
             return;
         };
+        let address = SocketAddrV4::new(address, port);
+        {
+            let mut announced = lock(&self.0.announced);
+            // Anybody can announce as many as they like.
+            if announced.len() < MOST_NAMES || announced.contains_key(&name) {
+                let addresses = announced.entry(name.clone()).or_default();
+                addresses.retain(|other| *other != address);
+                addresses.truncate(MOST_ADDRESSES - 1);
+                addresses.insert(0, address);
+            }
+        }
         if let Some(search) = self.0.search() {
-            search.found(&name, SocketAddrV4::new(address, port));
+            search.found(&name, address);
         }
     }
 
@@ -626,6 +651,7 @@ impl Macs {
         reason = "UniFFI hands over values of its own"
     )]
     pub fn lost(&self, name: String) {
+        lock(&self.0.announced).remove(&name);
         if let Some(search) = self.0.search() {
             search.lost(&name);
         }
@@ -633,6 +659,7 @@ impl Macs {
 
     /// The phone is in another network, or in none. Look for announcements again after this.
     pub fn network_changed(&self) {
+        lock(&self.0.announced).clear();
         if let Some(search) = self.0.search() {
             search.network_changed();
         }
@@ -648,9 +675,17 @@ impl Macs {
         reason = "UniFFI hands over values of its own"
     )]
     pub fn connect(&self, mac: String) -> Result<(), KeyProblem> {
-        let Some(mac) = mac_of(&mac).filter(|mac| self.0.known.is_known(mac)) else {
+        let Some(mac) = mac_of(&mac) else {
             return Ok(());
         };
+        if !self.0.known.is_known(&mac) {
+            // It was removed, but not from the file. Only adding it again helps.
+            let why = ConnectionEnd::Removed;
+            self.0
+                .app
+                .show(name_of(&mac), ConnectionState::Ended { why });
+            return Ok(());
+        }
         lock(&self.0.wanted).insert(mac);
         let connected = self
             .0
@@ -735,6 +770,8 @@ impl Macs {
             app,
             server: Arc::new(server),
             search: Mutex::default(),
+            near: Mutex::default(),
+            announced: Mutex::default(),
             wanted: Mutex::default(),
             is_test,
         }))
@@ -842,18 +879,37 @@ impl Inside {
         if let Some(search) = &searching.search {
             return Ok(Arc::clone(search));
         }
+        let number = {
+            let mut near = lock(&self.near);
+            near.search += 1;
+            near.search
+        };
         let search = MacSearch::new(
             Arc::clone(&self.server),
             key,
             self.known.clone(),
-            Arc::new(Watcher(Arc::downgrade(self))),
+            Arc::new(Watcher(Arc::downgrade(self), number)),
         );
         let search = Arc::new(search.map_err(|_| KeyProblem::Unavailable)?);
         for (mac, address) in self.list.addresses() {
             search.try_address(mac, address);
         }
+        for (name, addresses) in &*lock(&self.announced) {
+            for address in addresses.iter().rev() {
+                search.found(name, *address);
+            }
+        }
         searching.search = Some(Arc::clone(&search));
         Ok(search)
+    }
+
+    /// Nobody looks any more, so nobody knows. What the search still says doesn't count.
+    fn nobody_is_near(&self) {
+        let mut near = lock(&self.near);
+        near.search += 1;
+        for mac in near.macs.drain() {
+            self.app.nearby(name_of(&mac), false);
+        }
     }
 
     /// Ends the search if nobody needs it any more.
@@ -864,7 +920,11 @@ impl Inside {
             if is_needed {
                 None
             } else {
-                searching.search.take()
+                let ended = searching.search.take();
+                if ended.is_some() {
+                    self.nobody_is_near();
+                }
+                ended
             }
         };
         // Not while the lock is held, because it may tell the app something.
@@ -872,14 +932,25 @@ impl Inside {
     }
 }
 
-/// Tells the app what the search finds.
-struct Watcher(Weak<Inside>);
+/// Tells the app what the search with this number finds.
+struct Watcher(Weak<Inside>, u64);
 
 impl SearchApp for Watcher {
     fn nearby(&self, mac: Fingerprint, is_nearby: bool) {
-        if let Some(inside) = self.0.upgrade() {
-            inside.app.nearby(name_of(&mac), is_nearby);
+        let Some(inside) = self.0.upgrade() else {
+            return;
+        };
+        let mut near = lock(&inside.near);
+        if near.search != self.1 {
+            return;
         }
+        if is_nearby {
+            near.macs.insert(mac);
+        } else {
+            near.macs.remove(&mac);
+        }
+        // With the lock, so that the app hears everything in the right order.
+        inside.app.nearby(name_of(&mac), is_nearby);
     }
 
     fn show(&self, mac: Fingerprint, state: &MacState) {

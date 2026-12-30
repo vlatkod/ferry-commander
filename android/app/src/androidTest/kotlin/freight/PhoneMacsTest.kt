@@ -8,6 +8,7 @@ import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import freight.core.ConnectionState
+import freight.core.KeyProblem
 import freight.core.PairingProblem
 import java.io.File
 import java.security.KeyFactory
@@ -31,17 +32,34 @@ import org.junit.runner.RunWith
 class PhoneMacsTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    @After
-    fun deleteTheKey() = KeyStore.getInstance("AndroidKeyStore").run {
+    private val folder = File(context.cacheDir, "key").apply { mkdirs() }
+
+    private fun deleteTheKey() = KeyStore.getInstance("AndroidKeyStore").run {
         load(null)
         deleteEntry("test")
     }
 
+    @After
+    fun clean() {
+        deleteTheKey()
+        folder.deleteRecursively()
+    }
+
+    /** The Keystore says the same if it can't look at the moment. */
+    @Test
+    fun aKeyThatSeemsToBeGoneIsNotReplaced() {
+        MacKey("test", folder).publicInfo()
+        deleteTheKey()
+        assertThrows(KeyProblem.Unavailable::class.java) { MacKey("test", folder).publicInfo() }
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        assertFalse(store.containsAlias("test"))
+    }
+
     @Test
     fun theKeySignsAndStaysTheSame() {
-        val info = MacKey("test").publicInfo()
+        val info = MacKey("test", folder).publicInfo()
         // After the next start of the app.
-        val key = MacKey("test")
+        val key = MacKey("test", folder)
         assertArrayEquals(info, key.publicInfo())
         val public = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(info)) as ECPublicKey
         assertEquals(256, public.params.order.bitLength())
@@ -72,10 +90,12 @@ class PhoneMacsTest {
         macs.openPairing()
         assertThrows(PairingProblem.Elsewhere::class.java) { macs.pair(far) }
         macs.closePairing()
+        macs.useNetwork(true)
         macs.listen(true)
         macs.look(true)
         macs.look(false)
         macs.listen(false)
+        macs.useNetwork(false)
         assertNotNull(macs.all())
         // Backups never contain this folder.
         assertTrue(context.noBackupFilesDir.path.startsWith(File(context.dataDir, "no_backup").path))
