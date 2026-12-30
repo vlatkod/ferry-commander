@@ -123,7 +123,8 @@ impl Pace {
         // Short ones say more about the way there and back than about the speed.
         if length >= SHORTEST {
             let best = f64::from(length) * PART.as_secs_f64() / asked.elapsed().as_secs_f64();
-            let most = f64::from(length) * 2.0;
+            // Not twice this part, because parts are shorter while a video plays.
+            let most = f64::from(self.length.load(Ordering::Relaxed)) * 2.0;
             #[expect(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
@@ -758,5 +759,30 @@ impl Contents for WifiContents {
         self.next = None;
         self.ready.clear();
         Box::pin(async { Ok(()) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_executor::block_on;
+
+    use super::*;
+
+    /// Parts are only shorter while a video plays. They don't shrink from one to the next.
+    #[test]
+    fn parts_keep_their_length_while_a_video_plays() {
+        let pace = Pace::default();
+        pace.players.store(1, Ordering::Relaxed);
+        let first = pace.length();
+        for _ in 0..10 {
+            // A network that needs almost no time.
+            let answer = std::future::ready(Ok(Reply {
+                answers: Vec::new(),
+                timed: None,
+            }));
+            block_on(pace.measure(pace.length(), Instant::now(), answer)).unwrap();
+            assert!(pace.length() >= first);
+        }
+        assert!(pace.length() > first);
     }
 }

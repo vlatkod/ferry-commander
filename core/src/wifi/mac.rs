@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use ferry_link::{Fingerprint, Link};
-use ferry_messages::{BUSY_FOR, Farewell, LONGEST_ANSWER, PING_EVERY};
+use ferry_messages::{BUSY_FOR, Farewell, LONGEST_ANSWER, LOST_AFTER, PING_EVERY};
 use futures_channel::mpsc;
 
 use crate::transport::{Address, BoxFuture, Change, Changes, Connection, Discovered, Transport};
@@ -34,6 +34,8 @@ struct Patience {
     /// Until a phone is asked for nothing, only so that both sides know they are there.
     ping: Duration,
     longest_answer: Duration,
+    /// Until a phone has to hang up after a goodbye. It finishes its answer before that.
+    hangs_up: Duration,
 }
 
 impl Default for Patience {
@@ -43,6 +45,7 @@ impl Default for Patience {
             busy: BUSY_FOR,
             ping: PING_EVERY,
             longest_answer: LONGEST_ANSWER,
+            hangs_up: LOST_AFTER,
         }
     }
 }

@@ -28,6 +28,7 @@ const QUICK: Patience = Patience {
     busy: Duration::from_millis(50),
     ping: Duration::from_secs(10),
     longest_answer: Duration::from_secs(10),
+    hangs_up: Duration::from_secs(10),
 };
 const STORAGE: StorageId = StorageId(1);
 
@@ -696,7 +697,11 @@ fn a_phone_that_ignores_the_goodbye_is_cut_off() {
         }
         gone.send(()).unwrap();
     };
-    play(QUICK, script, |phones, connection| {
+    let patience = Patience {
+        hangs_up: Duration::from_millis(300),
+        ..QUICK
+    };
+    play(patience, script, |phones, connection| {
         // Dropped earlier, it might never be asked.
         let mut storages = connection.storages();
         assert!((&mut storages).now_or_never().is_none());
@@ -705,6 +710,42 @@ fn a_phone_that_ignores_the_goodbye_is_cut_off() {
         phones.disconnect(&id(), Farewell::Stopped);
         is_gone.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(start.elapsed() < Duration::from_secs(4));
+    });
+}
+
+/// For example while it makes a preview. Otherwise it would connect again.
+#[test]
+fn a_busy_phone_still_gets_the_reason() {
+    let (asked, is_asked) = mpsc::channel();
+    let (told, is_told) = mpsc::channel();
+    let script = move |mut phone: Script| {
+        assert_eq!(phone.next(), Some(Request::Storages));
+        asked.send(()).unwrap();
+        for _ in 0..25 {
+            thread::sleep(Duration::from_millis(100));
+            // A phone that can't send believes that the connection was lost.
+            let sent = phone.0.sender.send(&Answer::Working.encode().unwrap());
+            assert_eq!(sent, Ok(()));
+        }
+        phone.say(&Answer::Storages {
+            access: ferry_messages::Access::AllFiles,
+            storages: Vec::new(),
+        });
+        told.send(phone.next()).unwrap();
+    };
+    play(QUICK, script, |phones, connection| {
+        let mut storages = connection.storages();
+        assert!((&mut storages).now_or_never().is_none());
+        is_asked.recv().unwrap();
+        let start = Instant::now();
+        phones.disconnect(&id(), Farewell::Stopped);
+        // Nobody here has to wait for the phone.
+        assert!(start.elapsed() < Duration::from_secs(2));
+        let goodbye = Request::Goodbye {
+            reason: Farewell::Stopped,
+        };
+        let heard = is_told.recv_timeout(Duration::from_secs(8)).unwrap();
+        assert_eq!(heard, Some(goodbye));
     });
 }
 

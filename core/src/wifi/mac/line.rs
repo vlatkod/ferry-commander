@@ -24,9 +24,6 @@ use crate::stopwatch::Stopwatch;
 /// So often, somebody who gets [`Problem::Busy`] asks again.
 const TRIES: u32 = 5;
 
-/// The phone has so long to hang up after a goodbye.
-const HANGS_UP: Duration = Duration::from_secs(1);
-
 /// Why a connection is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum End {
@@ -51,8 +48,8 @@ struct State {
     current: Option<Current>,
     /// Nothing can be asked any more.
     is_over: bool,
-    /// Nothing is received any more either.
-    is_silent: bool,
+    /// The phone has to have hung up by then, because this side has said goodbye.
+    hangs_up_by: Option<Instant>,
     /// The phone has a file that is neither complete nor cancelled. It ends the connection if it
     /// is asked to go on with a file after that.
     is_sending: bool,
@@ -130,8 +127,6 @@ impl Line {
             let end = hearing.hear_all(&mut receiver);
             hearing.stop();
             drop(receiver);
-            hearing.state().is_silent = true;
-            hearing.wake.notify_all();
             drop(hearing);
             ended(end);
         });
@@ -209,19 +204,17 @@ impl Line {
         self.sender.close();
     }
 
-    /// Ends the connection and says why. Can take two seconds.
+    /// Ends the connection and says why. Can take two seconds. The phone reads it only after the
+    /// answer that it is working on, so the socket stays open until it hangs up.
     pub(super) fn say_goodbye(&self, why: Farewell) {
         self.stop();
-        if let Ok(goodbye) = (Request::Goodbye { reason: why }).encode() {
-            self.sender.end_with(&goodbye);
-            // Normally the phone hangs up at once. It mustn't keep the connection by going on.
-            let is_open = |state: &mut State| !state.is_silent;
-            let waited = self
-                .wake
-                .wait_timeout_while(self.state(), HANGS_UP, is_open);
-            drop(waited);
+        match (Request::Goodbye { reason: why }).encode() {
+            Ok(goodbye) => {
+                self.state().hangs_up_by = Some(Instant::now() + self.patience.hangs_up);
+                self.sender.end_with(&goodbye);
+            }
+            Err(_) => self.sender.close(),
         }
-        self.sender.close();
     }
 
     fn ask_all(&self) {
@@ -322,6 +315,13 @@ impl Line {
             let heard = receiver
                 .receive()
                 .and_then(|body| Answer::decode(&body).map_err(LinkError::Format));
+            // It mustn't keep the connection by going on. If it says nothing at all, the
+            // receiver gives up.
+            let hangs_up_by = self.state().hangs_up_by;
+            if hangs_up_by.is_some_and(|time| time <= Instant::now()) {
+                self.sender.close();
+                return End::Lost;
+            }
             match heard {
                 // The caller drops the receiver, which hangs up. The phone waits for that.
                 Ok(Answer::Goodbye { reason }) => return End::Goodbye(reason),
