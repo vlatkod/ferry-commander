@@ -270,18 +270,21 @@ Macs, and addresses.
 ### The network, and the encryption on top
 
 `scripts/measure-connection.sh` compares the plain network with the encrypted connection. The
-phone needs USB debugging, and Rust and the Android NDK have to be on the Mac. The result also
-says how long a question and its answer take, and whether several files at a time are faster than
-one (WIFI-7).
+phone needs USB debugging, and Rust and the Android NDK have to be on the Mac. If the firewall of
+macOS asks about the program, allow it and start again. The result also says how long a question and
+its answer take, and how much faster small files could be if several were on the way at a time
+(WIFI-7). That is the most that the network allows: no storage is involved.
 
 **What it decides:** version 1.1 uses TCP. If the encrypted connection reaches at least 80% of the
-plain one, that stays. If it is much slower, or if short interruptions stop it for long, compare it
-with QUIC before anything else is changed. The limit is an assumption.
+plain one, that stays. If it is much slower, first look at the processor of the phone and at how much
+is encrypted at once: QUIC encrypts too. Compare it with QUIC if
+[changing networks](#changing-networks-needs-your-hands) shows that short interruptions stop a copy
+for long. The limit is an assumption.
 
 ### Copies with the real apps
 
-Add the phone over Wi-Fi, connect it in its app, and unplug the cable, because the cable is
-preferred. Then:
+Add the phone to the terminal app with `freight pair`, and unplug the cable, because the cable is
+preferred. Start one of these, and choose the entry of the terminal app on the phone:
 
 ```sh
 scripts/measure-copies.sh "Pixel 9 Pro" photos
@@ -290,11 +293,13 @@ scripts/measure-copies.sh "Pixel 9 Pro" small
 ```
 
 The files are made for this, with random content. Each run copies them to the phone and back, and
-compares them. In the end, delete the folder that it names on the phone.
+compares them. The time includes connecting. Delete the folder that it names on the phone after each
+run.
 
 ### Long copies (needs your hands)
 
-`scripts/measure-copies.sh "Pixel 9 Pro" long` copies 20 GB in each direction. Run it four times:
+`scripts/measure-copies.sh "Pixel 9 Pro" long` copies 20 GB in each direction. Keep the Mac open and on
+its charger. Run it four times:
 
 1. On battery, with the screen on.
 2. On battery, and turn the screen off after the copy has begun. Don't touch the phone.

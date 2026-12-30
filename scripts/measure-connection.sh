@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Measures the Wi-Fi between a phone and this Mac, with and without encryption. It takes about
-# four minutes. docs/hardware-tests.md says what to do with the result.
+# five minutes. docs/hardware-tests.md says what to do with the result.
 #
 #   scripts/measure-connection.sh          # the Mac's address in the Wi-Fi is found by itself
 #   scripts/measure-connection.sh 10.0.0.5
@@ -27,12 +27,15 @@ if [[ $("$adb" devices | grep -c 'device$') != 1 && -z ${ANDROID_SERIAL:-} ]]; t
   exit 1
 fi
 address=${1:-}
+listen=$address
+if [[ ${#quick[@]} != 0 ]]; then listen=0.0.0.0; fi
 if [[ -z $address ]]; then
   wifi=$(networksetup -listallhardwareports | awk '/Wi-Fi/ { getline; print $2 }')
   address=$(ipconfig getifaddr "$wifi") || {
     echo "This Mac isn't on a Wi-Fi. Give its address in the network of the phone." >&2
     exit 1
   }
+  listen=${listen:-$address}
 fi
 case $("$adb" shell getprop ro.product.cpu.abi | tr -d '\r') in
   arm64-v8a) target=aarch64-linux-android ;;
@@ -50,7 +53,7 @@ program=/data/local/tmp/freight-measure
 port=50710
 ready=$(mktemp)
 trap 'kill "$mac" 2>/dev/null || true; rm -f "$ready"; "$adb" shell rm -f "$program"' EXIT
-"$folder/release/examples/measure-connection" mac "$port" >"$ready" &
+"$folder/release/examples/measure-connection" mac "$listen" "$port" >"$ready" &
 mac=$!
 # It ends by the kill above, and the shell would report that.
 disown "$mac"
@@ -60,7 +63,12 @@ for ((tries = 0; tries < 60; tries++)); do
   kill -0 "$mac" 2>/dev/null || exit 1
   sleep 0.5
 done
+if ! grep -q Ready "$ready"; then
+  echo "The program on this Mac didn't start." >&2
+  exit 1
+fi
 "$adb" push "$folder/$target/release/examples/measure-connection" "$program" >/dev/null
 echo "$("$adb" shell getprop ro.product.manufacturer) $("$adb" shell getprop ro.product.model)," \
   "Android $("$adb" shell getprop ro.build.version.release)" | tr -d '\r'
 "$adb" shell "$program phone $address $port ${quick[*]:-}"
+echo "adb is still running, and can disturb Freight Commander over a cable. Stop it with: $adb kill-server" >&2

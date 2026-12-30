@@ -12,6 +12,7 @@ source scripts/android-compilers.sh
 
 for target in "${targets[@]}"; do
   cargo clippy --locked --package ferry-core --package ferry-link --lib --target "$target" -- -D warnings
+  cargo clippy --locked --package ferry-link --example measure-connection --target "$target" -- -D warnings
   packages=$(cargo tree --locked --package ferry-core --edges normal --prefix none --target "$target")
   # Makes sure that the next check looks at the right list.
   grep -q "^ferry-core " <<<"$packages"
