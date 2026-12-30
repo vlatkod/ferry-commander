@@ -15,12 +15,14 @@ publish.workspace = true
 [dependencies]
 aws-lc-rs.workspace = true
 ferry-messages.workspace = true
+rustix = { workspace = true, features = ["time"] }
 rustls.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rustix = { workspace = true, features = ["process"] }
+qrcodegen.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

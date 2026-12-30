@@ -85,7 +85,11 @@ check_rust() {
 
   step "Lint for Linux"
   rustup target add x86_64-unknown-linux-gnu
-  cargo clippy --locked --workspace --exclude ferry-link --all-targets --all-features --target x86_64-unknown-linux-gnu -- -D warnings
+  # The encryption contains C code. Nothing is linked, so the headers of the NDK are good enough.
+  ndk=$(ls -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/ndk/*/toolchains/llvm/prebuilt/darwin-x86_64 | tail -1)
+  CC_x86_64_unknown_linux_gnu=$ndk/bin/clang AR_x86_64_unknown_linux_gnu=$ndk/bin/llvm-ar \
+    CFLAGS_x86_64_unknown_linux_gnu="--sysroot=$ndk/sysroot -isystem $ndk/sysroot/usr/include/x86_64-linux-android" \
+    cargo clippy --locked --workspace --all-targets --all-features --target x86_64-unknown-linux-gnu -- -D warnings
 
   step "The core for Android"
   scripts/check-android-core.sh

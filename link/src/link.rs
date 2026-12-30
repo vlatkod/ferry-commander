@@ -19,7 +19,8 @@ use crate::door::Place;
 use crate::tls::{self, Expected, WhichMac};
 use crate::{Devices, Fingerprint, LinkError, PrivateKey, PublicKey};
 
-/// How long a [`Stranger`] can stay. Pairing has two minutes, and a little more for the way.
+/// How long a [`Stranger`] can stay, also if nobody says anything: two persons are comparing
+/// digits.
 const STRANGER_STAYS: Duration = Duration::from_mins(3);
 /// So many bytes are encrypted at once, so that a large message isn't in memory twice.
 const PORTION: usize = 64 * 1024;
@@ -42,12 +43,16 @@ pub(crate) struct Wire {
 struct Sending {
     /// Why nothing can be sent any more.
     ended: Option<LinkError>,
+    /// Since when this side has properly ended the connection.
+    since: Option<Instant>,
 }
 
 /// How often a send that is stuck looks whether the connection is lost.
 const LOOKS: Duration = Duration::from_secs(1);
 /// How long ending a connection properly can take.
 const ENDING: Duration = Duration::from_secs(2);
+/// How long the other side has to hang up after the end.
+const LINGERS: Duration = Duration::from_secs(1);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -134,6 +139,17 @@ impl Wire {
         Ok(())
     }
 
+    /// Whether the other side had enough time to hang up too.
+    fn is_over(&self) -> bool {
+        // If somebody is sending, it isn't over.
+        let since = self
+            .sending
+            .try_lock()
+            .ok()
+            .and_then(|sending| sending.since);
+        since.is_some_and(|since| since.elapsed() >= LINGERS)
+    }
+
     /// Says that nothing more comes, so that the other side can tell it from a lost connection.
     fn end(&self, last: Option<&[u8]>) {
         let end = Instant::now() + ENDING;
@@ -154,6 +170,7 @@ impl Wire {
             return;
         }
         sending.ended = Some(LinkError::Closed);
+        sending.since = Some(Instant::now());
         if let Some(last) = last
             && self.send_portions(last, end).is_err()
         {
@@ -230,7 +247,8 @@ impl fmt::Debug for Sender {
     }
 }
 
-/// Receives messages. When it is dropped, the connection is closed.
+/// Receives messages. When it is dropped, the connection is closed. After [`Sender::end`], that
+/// waits for the other side to hang up too, for a second at most.
 pub struct Receiver {
     wire: Arc<Wire>,
     frames: Frames,
@@ -278,11 +296,16 @@ impl Receiver {
                 });
             }
             if let Some(until) = self.until {
-                let left = left(until)?.min(LOST_AFTER);
+                if self.wire.is_over() {
+                    return Err(LinkError::Lost);
+                }
+                let left = left(until)?.min(LINGERS);
                 self.wire.socket.set_read_timeout(Some(left))?;
             }
             let count = match (&self.wire.socket).read(&mut self.buffer) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                // Looks at the time again.
+                Err(error) if self.until.is_some() && is_timeout(&error) => continue,
                 count => count?,
             };
             if count == 0 {
@@ -300,7 +323,14 @@ impl Drop for Receiver {
         if let Some((devices, device)) = &self.registered {
             devices.unregister(device, &self.wire);
         }
-        // What was sent last still arrives, because the system sends it on.
+        // Never waits here for a thread that is sending: it may be stuck until this closes the
+        // connection. As long as somebody is sending, nobody has ended it.
+        let sending = self.wire.sending.try_lock();
+        let has_ended = sending.is_ok_and(|sending| sending.ended == Some(LinkError::Closed));
+        if has_ended && self.wire.check().is_ok() {
+            // Closing a socket with bytes that weren't read would throw away what was sent last.
+            read_the_rest(&self.wire.socket, Instant::now() + LINGERS);
+        }
         self.wire.close(LinkError::Closed);
     }
 }
@@ -385,20 +415,22 @@ pub(crate) struct Greeted {
     other: Fingerprint,
     binding: [u8; 32],
     version: u16,
+    pub(crate) wants_to_pair: bool,
 }
 
 /// Encrypts the connection and exchanges the versions, until `end` at the latest.
 pub(crate) fn greet(
     socket: TcpStream,
     mut tls: Connection,
+    hello: Hello,
     end: Instant,
 ) -> Result<Box<Greeted>, LinkError> {
     // Small messages go back and forth, so waiting for more would slow everything down.
     socket.set_nodelay(true)?;
     // On a Mac, it is as its listener was.
     socket.set_nonblocking(false)?;
-    let greeted = shake_hands(&socket, &mut tls, end);
-    let (frames, other, binding, version) = match greeted {
+    let greeted = shake_hands(&socket, &mut tls, hello, end);
+    let (frames, other, binding, version, wants_to_pair) = match greeted {
         Ok(greeted) => greeted,
         Err(error) => {
             // The reason, for the other side.
@@ -425,14 +457,16 @@ pub(crate) fn greet(
         other,
         binding,
         version,
+        wants_to_pair,
     }))
 }
 
 fn shake_hands(
     socket: &TcpStream,
     tls: &mut Connection,
+    ours: Hello,
     end: Instant,
-) -> Result<(Frames, Fingerprint, [u8; 32], u16), LinkError> {
+) -> Result<(Frames, Fingerprint, [u8; 32], u16, bool), LinkError> {
     let mut until = Until(socket, end);
     // `send` limits its portions itself.
     tls.set_buffer_limit(None);
@@ -453,7 +487,7 @@ fn shake_hands(
 
     // The phone learns only from the first message whether the Mac has accepted its key.
     let mut bytes = Vec::new();
-    tls.writer().write_all(&Hello::OURS.encode())?;
+    tls.writer().write_all(&ours.encode())?;
     encrypted(tls, &mut bytes)?;
     until.write_all(&bytes)?;
     let mut frames = Frames::new(Hello::MAX);
@@ -474,26 +508,26 @@ fn shake_hands(
         }
         has_ended = decrypt(tls, &buffer[..count], &mut frames)?;
     };
-    let version = match Hello::OURS.agree(hello) {
+    let version = match ours.agree(hello) {
         Agreement::Version(version) => version,
         Agreement::UpdateThis => return Err(LinkError::UpdateThis),
         Agreement::UpdateOther => return Err(LinkError::UpdateOther),
     };
-    Ok((frames, other, binding, version))
+    Ok((frames, other, binding, version, hello.wants_to_pair()))
 }
 
 /// Gives the other side time to read why it was refused. If this side just closed the socket,
 /// the system could throw that away together with the bytes that weren't read.
 fn say_goodbye(socket: &TcpStream, end: Instant) {
     let _ = socket.shutdown(Shutdown::Write);
-    let end = end.min(Instant::now() + Duration::from_secs(1));
+    read_the_rest(socket, end.min(Instant::now() + LINGERS));
+}
+
+/// Until the other side hangs up too.
+fn read_the_rest(socket: &TcpStream, end: Instant) {
     let mut until = Until(socket, end);
     let mut buffer = [0; 4 * 1024];
-    for _ in 0..64 {
-        if !matches!(until.read(&mut buffer), Ok(1..)) {
-            break;
-        }
-    }
+    while let Ok(1..) = until.read(&mut buffer) {}
 }
 
 /// A connection between two devices that know each other.
@@ -593,10 +627,15 @@ impl Stranger {
         self.receiver.receive()
     }
 
-    /// Something that can end this connection from elsewhere, for example with a button.
-    pub fn closer(&self) -> impl Fn() + Send + Sync + 'static {
-        let sender = self.sender.clone();
-        move || sender.close()
+    /// The same connection, for sending from elsewhere or closing it.
+    #[must_use]
+    pub fn sender(&self) -> Sender {
+        self.sender.clone()
+    }
+
+    /// From now on, the connection lasts only for this time.
+    pub(crate) fn limit(&mut self, time: Duration) {
+        self.receiver.until = Some(Instant::now() + time);
     }
 }
 
@@ -613,7 +652,7 @@ pub fn connect(
     time: Duration,
 ) -> Result<Link, LinkError> {
     let tls = tls::client(key, Expected::KnownMac(macs.clone()))?;
-    let greeted = greet(socket, tls, Instant::now() + time)?;
+    let greeted = greet(socket, tls, Hello::OURS, Instant::now() + time)?;
     Link::register(greeted, macs).map_err(|_| LinkError::NotRecognised)
 }
 
@@ -631,5 +670,7 @@ pub fn connect_to_pair(
     time: Duration,
 ) -> Result<Stranger, LinkError> {
     let tls = tls::client(key, Expected::Mac(mac))?;
-    greet(socket, tls, Instant::now() + time).map(|greeted| Stranger::new(*greeted, None))
+    let hello = Hello::OURS.to_pair();
+    let greeted = greet(socket, tls, hello, Instant::now() + time)?;
+    Ok(Stranger::new(*greeted, None))
 }

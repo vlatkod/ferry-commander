@@ -30,11 +30,11 @@ impl KeyStore for Nowhere {
     }
 }
 
-fn key() -> Arc<SoftwareKey> {
+pub(crate) fn key() -> Arc<SoftwareKey> {
     SoftwareKey::load_or_make(&Nowhere(None.into())).unwrap()
 }
 
-fn sockets() -> (TcpStream, TcpStream) {
+pub(crate) fn sockets() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let phone = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     (listener.accept().unwrap().0, phone)
@@ -227,7 +227,7 @@ fn somebody_unknown_is_refused_on_both_sides() {
     pair.phone = Arc::<Counting>::clone(&phone_key);
     pair.macs = Devices::new([key().public_key().fingerprint()]);
     // This is only for a Mac.
-    pair.macs.let_strangers_in(true);
+    pair.macs.let_strangers_in(TIME);
     let (mac, phone) = pair.meet();
     // Anybody could have sent this refusal, so the Mac doesn't believe it.
     assert_eq!(mac.unwrap_err(), LinkError::Lost);
@@ -265,7 +265,7 @@ fn somebody_in_the_middle_is_refused() {
     let pair = Pair::known();
     let middle: Arc<dyn PrivateKey> = key();
     let everybody = Devices::default();
-    everybody.let_strangers_in(true);
+    everybody.let_strangers_in(TIME);
     let to_phone = Door::new(Arc::clone(&middle), everybody, Limits::default()).unwrap();
 
     let (end, phone_end) = sockets();
@@ -287,7 +287,7 @@ fn somebody_in_the_middle_is_refused() {
 #[test]
 fn only_the_two_ends_of_one_connection_have_the_same_secret() {
     let pair = Pair::strangers();
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let (mac, phone) = pair.pair(WhichMac::AnyWithComparison);
     let (mac, phone) = (stranger(mac), phone.unwrap());
     assert_eq!(mac.binding, phone.binding);
@@ -303,7 +303,7 @@ fn strangers_come_in_only_for_pairing_and_with_short_messages() {
     assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
     assert_eq!(phone.unwrap_err(), LinkError::Refused);
 
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let (mac, phone) = pair.pair(WhichMac::AnyWithComparison);
     let (mut mac, mut phone) = (stranger(mac), phone.unwrap());
     let message = |length: u8| [&[0, 0, 0, length][..], &vec![7; length.into()]].concat();
@@ -322,7 +322,7 @@ fn strangers_come_in_only_for_pairing_and_with_short_messages() {
 #[test]
 fn a_code_belongs_to_one_mac() {
     let pair = Pair::strangers();
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let start = |key: &dyn PrivateKey| {
         let fingerprint = key.public_key().fingerprint();
         WhichMac::FromCode(*fingerprint.as_bytes().first_chunk().unwrap())
@@ -446,7 +446,13 @@ fn connect_with(
     change(&mut config);
     let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
     let connection = rustls::ClientConnection::new(Arc::new(config), name)?;
-    link::greet(socket, connection.into(), Instant::now() + TIME).map(|_| ())
+    link::greet(
+        socket,
+        connection.into(),
+        ferry_messages::Hello::OURS.to_pair(),
+        Instant::now() + TIME,
+    )
+    .map(|_| ())
 }
 
 #[test]
@@ -473,7 +479,7 @@ fn a_phone_without_a_key_is_refused() {
 
     // Even while everybody can pair.
     let pair = Pair::known();
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let (mac, phone) = pair.meet_with(|socket| connect_with(socket, |_| ()));
     stranger(mac);
     phone.unwrap();
@@ -649,6 +655,20 @@ fn an_answer_that_is_no_hello_ends_the_connection() {
     }
 }
 
+/// The phone was removed on the Mac, but doesn't know it. Even while others can pair, it learns
+/// that, and gets no place.
+#[test]
+fn a_removed_phone_learns_it_while_pairing_is_open() {
+    let pair = Pair::known();
+    pair.phones.remove(&pair.phone.public_key().fingerprint());
+    pair.phones.let_strangers_in(TIME);
+    let (mac, phone) = pair.meet();
+    assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
+    let goodbye = Request::decode(&phone.unwrap().receiver.receive().unwrap());
+    let reason = ferry_messages::Farewell::Removed;
+    assert_eq!(goodbye, Ok(Request::Goodbye { reason }));
+}
+
 /// What the other side has said before it went is still heard, and a send that fails doesn't look
 /// like something that this side wanted.
 #[test]
@@ -705,6 +725,20 @@ fn ending_never_takes_long() {
     stuck.join().unwrap();
 }
 
+/// Closing is what wakes the thread that is stuck, so it can't wait for it.
+#[test]
+fn closing_never_waits_for_a_stuck_sender() {
+    let (mac, _phone) = Pair::known().links();
+    let sender = mac.sender.clone();
+    let stuck = thread::spawn(move || while sender.send(&vec![0; 1 << 20]).is_ok() {});
+    thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    drop(mac.receiver);
+    assert!(start.elapsed() < Duration::from_secs(1));
+    stuck.join().unwrap();
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
 /// Somebody presses "Disconnect" during a copy. The other side has to hear that, and not take it
 /// for a lost connection.
 #[test]
@@ -743,7 +777,7 @@ fn only_so_many_strangers_stay() {
 
 fn only_two_stay(strangers: usize, from_one: usize) {
     let pair = Pair::strangers();
-    pair.phones.let_strangers_in(true);
+    pair.phones.let_strangers_in(TIME);
     let limits = Limits {
         strangers,
         strangers_from_one: from_one,
