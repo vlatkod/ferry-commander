@@ -925,6 +925,18 @@ mod key_file {
             .arg(&path)
             .output()
             .unwrap();
+        // `scripts/without-usb.sh` kills Apple's program, because that looks at the hardware. Then
+        // the mark that it would have read has to do.
+        if std::os::unix::process::ExitStatusExt::signal(&asked.status) == Some(9) {
+            let name = c"com.apple.metadata:com_apple_backup_excludeItem";
+            let mut mark = [0; 200];
+            let length = rustix::fs::getxattr(&path, name, &mut mark).unwrap();
+            let is_set = mark[..length]
+                .windows(16)
+                .any(|part| part == b"com.apple.backup");
+            assert!(is_set, "{:?}", &mark[..length]);
+            return;
+        }
         let answer = String::from_utf8_lossy(&asked.stdout).into_owned();
         assert!(answer.contains("[Excluded]"), "{answer}");
     }
