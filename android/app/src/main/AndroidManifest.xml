@@ -68,6 +68,19 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- The button in the quick settings. Only Android itself holds the permission to use it. -->
+        <service
+            android:name="freight.ConnectionTile"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="@string/tile_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+
         <!-- Opens one file in another app, with a permission for that one alone. -->
         <provider
             android:name="freight.OpenedFiles"

@@ -46,6 +46,8 @@ fun App(
     macs: MacList,
     camera: CameraAccess,
     notifications: NotificationAccess,
+    wish: Wish? = null,
+    onWishDone: () -> Unit = {},
 ) {
     var page by rememberSaveable { mutableStateOf(if (memory.isWelcomed) Page.Main else Page.Welcome) }
     var tab by rememberSaveable { mutableStateOf(Tab.Files) }
@@ -58,6 +60,21 @@ fun App(
         // The answer can have come after the page was left.
         requests.isAccepted = false
         page = Page.Access
+    }
+    val areRead = macs.macs != null
+    LaunchedEffect(wish, areRead) {
+        if (wish == null || !areRead) return@LaunchedEffect
+        onWishDone()
+        // Somebody who sees the app for the first time gets there by the usual way.
+        if (page == Page.Welcome) return@LaunchedEffect
+        page = Page.Main
+        when (wish) {
+            Wish.Show -> macs.open(macs.macs?.toShow()?.id)
+            Wish.Stop -> macs.leaveAll()
+            Wish.Access -> change()
+            Wish.Add -> if (macs.adding == null) macs.add()
+            Wish.Connect -> macs.last()?.let { macs.connect(it.id) }
+        }
     }
     macs.macs?.find { it.id == macs.leaving }?.let { mac -> LeaveQuestion(mac, macs) }
     val opened = macs.macs?.find { it.id == macs.opened }

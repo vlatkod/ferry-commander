@@ -235,6 +235,11 @@
     <string name="leave_title">Disconnect during a copy?</string>
     <string name="leave_body">Your Mac keeps the list and continues the next time you connect.</string>
     <string name="leave_stay">Keep copying</string>
+    <!-- The short name of the app, for the button in the quick settings. -->
+    <string name="tile_name" translatable="false">Freight</string>
+    <string name="tile_connect">Tap to connect</string>
+    <string name="tile_no_mac">No Mac added</string>
+    <string name="tile_no_access">No access to files</string>
     <string name="notify_channel">Connection to a Mac</string>
     <string name="notify_channel_about">Shows while a Mac is connected, and how far a copy is.</string>
     <string name="notify_stop">Stop</string>

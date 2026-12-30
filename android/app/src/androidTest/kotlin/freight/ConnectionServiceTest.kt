@@ -48,6 +48,7 @@ class ConnectionServiceTest {
             before = app.macs
             app.macs = macs.list
         }
+        app.memory.isWelcomed = true
         activity = ActivityScenario.launch(MainActivity::class.java)
         until { macs.list.macs != null }
         onMain { macs.list.connect("1") }
@@ -57,6 +58,7 @@ class ConnectionServiceTest {
 
     @After
     fun end() {
+        app.memory.isWelcomed = false
         onMain { macs.list.disconnectAll() }
         until { shown() == null }
         activity.close()
@@ -162,12 +164,12 @@ class ConnectionServiceTest {
     fun noOtherAppCanUseIt() {
         val service = app.packageManager.getServiceInfo(android.content.ComponentName(app, ConnectionService::class.java), 0)
         assertFalse(service.exported)
-        val ours = FromNotification.Stop.intent(app)
-        assertEquals(FromNotification.Stop, FromNotification.read(ours))
-        assertNull("from the last apps", FromNotification.read(Intent(ours).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
+        val ours = Wish.Stop.intent(app)
+        assertEquals(Wish.Stop, Wish.read(ours))
+        assertNull("from the last apps", Wish.read(Intent(ours).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
         // What another app can send to the activity.
-        assertNull(FromNotification.read(Intent(ours).replaceExtras(null as android.os.Bundle?)))
-        assertNull(FromNotification.read(Intent(ours).putExtra("secret", "a guess")))
-        assertNull(FromNotification.read(Intent(ours).putExtra("secret", 1)))
+        assertNull(Wish.read(Intent(ours).replaceExtras(null as android.os.Bundle?)))
+        assertNull(Wish.read(Intent(ours).putExtra("secret", "a guess")))
+        assertNull(Wish.read(Intent(ours).putExtra("secret", 1)))
     }
 }

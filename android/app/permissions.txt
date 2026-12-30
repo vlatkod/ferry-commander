@@ -6,6 +6,8 @@ debuggable false
 usesCleartextTraffic false
 networkSecurityConfig none
 exported activity freight.MainActivity
+# The button in the quick settings. Only Android itself holds this permission.
+exported service freight.ConnectionTile android.permission.BIND_QUICK_SETTINGS_TILE
 
 # To show and change files. The person turns on the first one in Android's settings, or allows
 # only photos and videos instead.

@@ -26,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import freight.commander.R
 import freight.core.ConnectionState
-import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -36,32 +35,6 @@ import kotlinx.coroutines.launch
 
 private const val CHANNEL = "connection"
 private const val ID = 1
-
-/**
- * What the person has tapped in the notification. Other apps can open this one too, so the
- * notification also says something that only this process knows.
- */
-enum class FromNotification {
-    Show, Stop;
-
-    fun intent(context: Context): Intent = Intent(context, MainActivity::class.java)
-        .setAction(name)
-        .putExtra(SECRET, secret)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-
-    companion object {
-        private const val SECRET = "secret"
-        private val secret = UUID.randomUUID().toString()
-
-        fun read(intent: Intent): FromNotification? {
-            // Anything can be in an intent of another app.
-            // Android opens the app from the list of the last ones with what it was opened with before.
-            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
-            val isOurs = runCatching { intent.getStringExtra(SECRET) == secret }.getOrDefault(false)
-            return entries.find { isOurs && it.name == intent.action }
-        }
-    }
-}
 
 /** The notification that belongs to each connection. */
 class ConnectionNotification(private val context: Context) : ConnectionSign {
@@ -212,8 +185,8 @@ class ConnectionService : Service() {
             }
             setVisibility(Notification.VISIBILITY_PRIVATE)
             setPublicVersion(public)
-            addAction(action(R.string.notify_stop, if (copy != null) open(FromNotification.Stop) else tell(STOP)))
-            addAction(action(R.string.notify_show, open(FromNotification.Show)))
+            addAction(action(R.string.notify_stop, if (copy != null) open(Wish.Stop) else tell(STOP)))
+            addAction(action(R.string.notify_show, open(Wish.Show)))
             build()
         }
     }
@@ -225,7 +198,7 @@ class ConnectionService : Service() {
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setShowWhen(false)
-        .setContentIntent(open(FromNotification.Show))
+        .setContentIntent(open(Wish.Show))
         // From Android 14 on, people can swipe it away, and then it comes back.
         .setDeleteIntent(tell(AGAIN))
         .apply {
@@ -237,7 +210,7 @@ class ConnectionService : Service() {
     private fun action(@StringRes text: Int, intent: PendingIntent) =
         Notification.Action.Builder(null as Icon?, getString(text), intent).build()
 
-    private fun open(what: FromNotification) = PendingIntent.getActivity(
+    private fun open(what: Wish) = PendingIntent.getActivity(
         this, 0, what.intent(this), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
