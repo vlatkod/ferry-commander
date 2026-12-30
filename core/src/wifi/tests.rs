@@ -1639,7 +1639,9 @@ fn pictures_give_way_to_a_copy() {
     // Too large for a message.
     assert_eq!(phone.app.pictures.load(Ordering::SeqCst), 3);
 
-    *phone.app.slow.lock().unwrap() = Duration::from_millis(400);
+    // Long enough that a slow computer can't be the reason for anything.
+    let slow = QUICK.working * 15;
+    *phone.app.slow.lock().unwrap() = slow;
     // While nothing is copied, it can take its time, and the phone says that it is there.
     assert!(matches!(mac.ask(&thumbnail(a, 65)), Answer::Picture { .. }));
     assert!(mac.working >= 2);
@@ -1647,9 +1649,9 @@ fn pictures_give_way_to_a_copy() {
     let start = Instant::now();
     assert_eq!(mac.ask(&thumbnail(a, 66)), failed(Problem::Busy));
     assert_eq!(mac.write(b"abc"), Answer::Done);
-    assert!(start.elapsed() < Duration::from_millis(350));
+    assert!(start.elapsed() < slow * 3 / 4);
     // It is made meanwhile, and only once.
-    thread::sleep(Duration::from_millis(500));
+    thread::sleep(slow * 5 / 4);
     assert!(matches!(mac.ask(&thumbnail(a, 66)), Answer::Picture { .. }));
     assert_eq!(phone.app.pictures.load(Ordering::SeqCst), 5);
 }
