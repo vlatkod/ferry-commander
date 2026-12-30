@@ -616,13 +616,16 @@ fn announcing_again_and_again_does_not_make_the_phone_ask() {
         ..QUICK
     };
     let search = Search::with_times(&phone, &[&mac], times);
+    let start = Instant::now();
     for _ in 0..50 {
         search.search.found("a", mac.address());
         thread::sleep(Duration::from_millis(20));
         search.search.lost("a");
     }
     let looks = search.search.0.state().looks.0[&mac.address()].len();
-    assert!((1..=2).contains(&looks), "{looks}");
+    // One at the beginning, and then one a second at most. A slow computer takes many seconds.
+    let most = 2 + start.elapsed().as_secs();
+    assert!((1..=most).contains(&(looks as u64)), "{looks} of {most}");
     search.search.found("a", mac.address());
     search.search.connect(mac.id()).unwrap();
     search.until(&mac, &MacState::Connected);
