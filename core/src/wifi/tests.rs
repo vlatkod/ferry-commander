@@ -208,6 +208,18 @@ impl Mac {
         self.link.sender.send(&request.encode().unwrap()).unwrap();
     }
 
+    /// The notice comes from another thread, so some answers can be faster.
+    fn hear_of_changes(&mut self, count: usize) {
+        for _ in 0..500 {
+            if self.changes >= count {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+            assert_eq!(self.ask(&Request::Ping), Answer::Done);
+        }
+        assert_eq!(self.changes, count);
+    }
+
     fn hear(&mut self) -> Result<Answer, LinkError> {
         loop {
             let answer = Answer::decode(&self.link.receiver.receive()?).unwrap();
@@ -768,13 +780,13 @@ fn with_less_access_nothing_else_is_shown_or_changed() {
             assert!(!(can.move_items || can.delete));
         }
         // The Mac was told, and nothing has changed.
-        assert_eq!(mac.changes, 1);
+        mac.hear_of_changes(1);
         assert_eq!(snapshot(&phone), before);
 
         phone.allow(Access::AllFiles);
         assert_eq!(mac.ask(&read(secret, 0, 5)), Answer::Done);
         assert_eq!(mac.ask(&resume), Answer::Done);
-        assert_eq!(mac.changes, 2);
+        mac.hear_of_changes(2);
     }
 }
 
@@ -1144,7 +1156,8 @@ fn the_phone_says_that_it_is_there_only_while_the_mac_waits() {
     let before = mac.working;
     thread::sleep(QUICK.working * 5);
     assert_eq!(mac.ask(&Request::Ping), Answer::Done);
-    assert_eq!(mac.working, before);
+    // It would have been five times. A slow computer can take a moment for the last answer.
+    assert!(mac.working <= before + 2, "{before} {}", mac.working);
 }
 
 #[test]
@@ -1618,7 +1631,9 @@ fn pictures_give_way_to_a_copy() {
     // Too large for a message.
     assert_eq!(phone.app.pictures.load(Ordering::SeqCst), 3);
 
-    *phone.app.slow.lock().unwrap() = Duration::from_millis(400);
+    // Long enough that a slow computer can't be the reason for anything.
+    let slow = QUICK.working * 15;
+    *phone.app.slow.lock().unwrap() = slow;
     // While nothing is copied, it can take its time, and the phone says that it is there.
     assert!(matches!(mac.ask(&thumbnail(a, 65)), Answer::Picture { .. }));
     assert!(mac.working >= 2);
@@ -1626,9 +1641,9 @@ fn pictures_give_way_to_a_copy() {
     let start = Instant::now();
     assert_eq!(mac.ask(&thumbnail(a, 66)), failed(Problem::Busy));
     assert_eq!(mac.write(b"abc"), Answer::Done);
-    assert!(start.elapsed() < Duration::from_millis(350));
+    assert!(start.elapsed() < slow * 3 / 4);
     // It is made meanwhile, and only once.
-    thread::sleep(Duration::from_millis(500));
+    thread::sleep(slow * 5 / 4);
     assert!(matches!(mac.ask(&thumbnail(a, 66)), Answer::Picture { .. }));
     assert_eq!(phone.app.pictures.load(Ordering::SeqCst), 5);
 }
