@@ -345,8 +345,8 @@ struct Watcher {
     changes: Vec<Changes>,
     /// The system reports the changes of all kinds of connections.
     is_told: bool,
-    /// The devices that were connected or closed by the app, and are not there now.
-    missing: HashMap<DeviceId, Missing>,
+    /// The connections of devices that were used or closed by the app, and are not there now.
+    missing: HashMap<(DeviceId, ConnectedBy), Missing>,
     /// The state as last reported.
     last: Option<DeviceSnapshot>,
     /// The look that is running, with the calls to `check_now` before it.
@@ -588,7 +588,7 @@ impl Watcher {
             found.retain(|found| found.device.id != *id);
             found.push(known.found.clone());
         }
-        self.error = look.failed.into_iter().next().map(|(_, error)| error);
+        self.error = look.failed.first().map(|(_, error)| error.clone());
         let mut left = Vec::new();
         for known in self.devices.iter_mut().filter(|k| !kept.contains(&k.key)) {
             let id = &known.found.device.id;
@@ -599,8 +599,9 @@ impl Watcher {
             });
             known.has_left |= !is_same;
             if known.has_left {
-                self.manager.forget(id);
-                left.push(id.clone());
+                let is_still_there = now_found.is_some_and(|found| found.absent.is_none());
+                self.manager.forget(id, is_still_there);
+                left.push((id.clone(), known.found.address.way()));
             }
         }
         // A phone that is only connected in another way now keeps its position.
@@ -611,7 +612,7 @@ impl Watcher {
             };
             kept.contains(&known.key) || !known.has_left || found.iter().any(is_same_phone)
         });
-        self.update_missing(now, left, &found);
+        self.update_missing(now, left, &look.ways, &look.failed);
         for found in found {
             let id = &found.device.id;
             let known = self
@@ -626,6 +627,8 @@ impl Watcher {
             }
             if let Some(known) = known.filter(|known| !known.has_left) {
                 known.found = found;
+                // What waits for another connection may go on with this one after all.
+                known.connections = self.manager.opens(&known.found.device.id);
                 if let Some(error) = &known.found.absent {
                     known.set_status(now, Err(error.clone()).into());
                 } else if std::mem::take(&mut known.is_lost) && known.is_open() {
@@ -636,8 +639,8 @@ impl Watcher {
                 }
                 continue;
             }
-            if found.absent.is_none() && !(self.wants)(&found.device) {
-                self.manager.leave_alone(id);
+            if found.absent.is_none() {
+                self.manager.set_wanted(id, (self.wants)(&found.device));
             }
             let known = self.devices.iter_mut().find(|k| k.found.device.id == *id);
             let watched = Watched::new(&self.manager, self.next_key, now, found);
@@ -649,29 +652,38 @@ impl Watcher {
         }
     }
 
-    /// Finds out which devices were really unplugged. If the app closed one of them,
+    /// Finds out which connections have really ended. If the app closed one of the devices,
     /// even afterwards, it can be used the next time it is plugged in.
-    fn update_missing(&mut self, now: Duration, left: Vec<DeviceId>, found: &[Discovered]) {
-        for id in left.into_iter().chain(self.manager.closed()) {
-            self.missing.entry(id).or_insert(Missing {
+    fn update_missing(
+        &mut self,
+        now: Duration,
+        left: Vec<(DeviceId, ConnectedBy)>,
+        here: &HashSet<(DeviceId, ConnectedBy)>,
+        failed: &[(ConnectedBy, Error)],
+    ) {
+        for connection in left.into_iter().chain(self.manager.closed()) {
+            self.missing.entry(connection).or_insert(Missing {
                 since: now,
                 is_gone: false,
             });
         }
-        self.missing.retain(|id, missing| {
-            let mut here = found.iter().filter(|found| found.absent.is_none());
-            let here = here.find(|found| found.device.id == *id);
-            // If the app closed it, only the connection it had then counts.
-            let is_missing = here.is_none_or(|found| {
-                let way = found.address.way();
-                self.manager.was_closed_elsewhere(id, way)
-            });
-            missing.is_gone |= is_missing && now >= missing.since + GONE;
-            if missing.is_gone {
-                self.manager.allow(id);
+        self.missing.retain(|connection, missing| {
+            let (id, way) = connection;
+            // A look that failed says nothing.
+            if failed.iter().any(|(failed, _)| failed == way) {
+                return true;
             }
-            is_missing && (here.is_none() || !missing.is_gone)
+            let is_here = here.contains(connection);
+            missing.is_gone |= !is_here && now >= missing.since + GONE;
+            // Even if it is back, because the app may have closed it in between.
+            if missing.is_gone {
+                self.manager.disconnected(id, *way);
+            }
+            !is_here
         });
+        for (id, _) in here.iter().filter(|(_, way)| *way == ConnectedBy::Cable) {
+            self.manager.plugged_in(id);
+        }
     }
 
     /// Starts a request to each device that is due.

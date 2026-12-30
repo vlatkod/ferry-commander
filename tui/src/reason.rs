@@ -25,6 +25,7 @@ pub enum End {
     Stopped,
     Disconnected,
     NotReady,
+    NotPaired,
 }
 
 impl Reason {
@@ -116,7 +117,7 @@ impl From<&Error> for Reason {
             }
             Error::NotPaired => {
                 return Self {
-                    end: Some(End::Disconnected),
+                    end: Some(End::NotPaired),
                     ..Self::new("not_paired", "the phone has to be paired again")
                 };
             }

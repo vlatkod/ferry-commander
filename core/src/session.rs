@@ -34,6 +34,8 @@ pub struct Session {
     open: AtomicBool,
     /// There is a better connection to the device. This one ends as soon as nobody uses it.
     leaving: AtomicBool,
+    /// How many operations need it until they are done, or [`ENDED`] if there can be no more.
+    users: AtomicUsize,
     /// Requests being made right now.
     pub(crate) requests: AtomicUsize,
     /// The storages as last read, unless the device wasn't ready.
@@ -78,6 +80,7 @@ impl Session {
             connection,
             open: AtomicBool::new(true),
             leaving: AtomicBool::new(false),
+            users: AtomicUsize::new(0),
             requests: AtomicUsize::new(0),
             storages: Mutex::default(),
             seen: Mutex::default(),
@@ -130,7 +133,39 @@ impl Session {
 
     /// Whether somebody would notice if it ended now: during a request, a copy or a video.
     pub(crate) fn is_in_use(&self) -> bool {
-        self.is_asked() || self.is_playing()
+        let has_users = !matches!(self.users.load(Ordering::Acquire), 0 | ENDED);
+        self.is_asked() || self.is_playing() || has_users
+    }
+
+    /// Ends it if nobody would notice, and returns whether that is so. No operation can
+    /// [begin](Self::hold) in between.
+    pub(crate) fn end_if_unused(&self) -> bool {
+        if self.is_asked() || self.is_playing() {
+            return false;
+        }
+        let (old, new) = (Ordering::AcqRel, Ordering::Acquire);
+        let ended = self.users.compare_exchange(0, ENDED, old, new);
+        let is_ended = matches!(ended, Ok(_) | Err(ENDED));
+        if is_ended {
+            self.abandon();
+        }
+        is_ended
+    }
+
+    /// Keeps the session from being replaced by a better connection, for an operation that
+    /// consists of several requests with pauses in between.
+    pub(crate) fn hold(&self) -> Result<Running<'_>, Error> {
+        let add = |users| (users != ENDED).then_some(users + 1);
+        let (old, new) = (Ordering::AcqRel, Ordering::Acquire);
+        let added = self.users.try_update(old, new, add);
+        added.map_err(|_| Error::Disconnected)?;
+        Ok(Running(&self.users))
+    }
+
+    /// Waits until no other change is made, and keeps the session for this one.
+    pub(crate) async fn start_change(&self) -> Result<impl Sized + '_, Error> {
+        let turn = self.changing.lock().await;
+        Ok((turn, self.hold()?))
     }
 
     /// Whether it is to end once it isn't [in use](Self::is_in_use) any more. The queue starts
@@ -351,6 +386,29 @@ impl Session {
             self.abandon();
         }
         result
+    }
+}
+
+/// The number of users of a session that was replaced.
+const ENDED: usize = usize::MAX;
+
+/// A session that isn't replaced by a better connection for as long as this is kept.
+pub(crate) struct InUse(Arc<Session>);
+
+impl InUse {
+    pub(crate) fn new(session: &Arc<Session>) -> Result<Self, Error> {
+        std::mem::forget(session.hold()?);
+        Ok(Self(Arc::clone(session)))
+    }
+
+    pub(crate) fn session(&self) -> &Arc<Session> {
+        &self.0
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        self.0.users.fetch_sub(1, Ordering::AcqRel);
     }
 }
 

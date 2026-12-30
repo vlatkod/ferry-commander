@@ -169,7 +169,7 @@ impl Session {
         parent: &DevicePath,
         name: &str,
     ) -> Result<(), ChangeError> {
-        let _changing = self.changing.lock().await;
+        let _changing = self.start_change().await?;
         self.require(storage, |abilities| abilities.create_folder)
             .await?;
         check_name(name, [])?;
@@ -194,7 +194,7 @@ impl Session {
         path: &DevicePath,
         name: &str,
     ) -> Result<(), ChangeError> {
-        let _changing = self.changing.lock().await;
+        let _changing = self.start_change().await?;
         let (parent, old) = path.split().ok_or(ChangeError::StorageRoot)?;
         self.require(storage, |abilities| abilities.rename).await?;
         if name != old {
@@ -227,7 +227,7 @@ impl Session {
         path: &DevicePath,
         into: &DevicePath,
     ) -> Result<(), ChangeError> {
-        let _changing = self.changing.lock().await;
+        let _changing = self.start_change().await?;
         let (parent, name) = path.split().ok_or(ChangeError::StorageRoot)?;
         // Names along both paths are looked up exactly, so comparing them is
         // enough to tell whether one folder is inside the other.
@@ -287,7 +287,7 @@ impl Session {
         path: &DevicePath,
         expected: Option<Looks>,
     ) -> Result<(), ChangeError> {
-        let _changing = self.changing.lock().await;
+        let _changing = self.start_change().await?;
         let (parent, name) = path.split().ok_or(ChangeError::StorageRoot)?;
         self.require(storage, |abilities| abilities.delete).await?;
         let Seen {

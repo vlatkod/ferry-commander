@@ -171,7 +171,7 @@ fn a_copy_over_wifi_ends_there_before_the_cable_is_used() {
     let manager = Arc::clone(&both.test.manager);
     let (session, opens) = block_on(manager.for_copy(&FakePhone::id()));
     let session = session.unwrap();
-    let copy = session.busy();
+    let copy = session.session().busy();
 
     both.cable.plug_in();
     for second in [1, 6, 60] {
@@ -187,11 +187,15 @@ fn a_copy_over_wifi_ends_there_before_the_cable_is_used() {
     both.at(62);
 
     drop(copy);
+    // Even between two requests, what has begun isn't cut off.
+    assert_eq!(seen(&both.at(65)), Ok(ConnectedBy::Wifi));
+    let old = Arc::clone(session.session());
+    drop(session);
     assert_eq!(seen(&both.at(70)), Ok(ConnectedBy::Cable));
     assert_eq!(both.connections(), (1, 0));
     let (new, now_opens) = block_on(manager.for_copy(&FakePhone::id()));
     assert!(new.is_some() && now_opens > opens);
-    assert!(!session.is_open());
+    assert!(!old.is_open());
 }
 
 #[test]
@@ -202,7 +206,7 @@ fn pulling_the_cable_goes_on_over_wifi() {
     let before = both.at(0);
     let manager = Arc::clone(&both.test.manager);
     let session = block_on(manager.for_copy(&FakePhone::id())).0.unwrap();
-    let _copy = session.busy();
+    let _copy = session.session().busy();
     both.cable.unplug();
     let after = both.at(1);
     assert_eq!(seen(&after), Ok(ConnectedBy::Wifi));
@@ -308,6 +312,7 @@ fn a_look_for_cables_that_fails_does_not_touch_wifi() {
     let mut look = Look {
         devices: wifi.collect(),
         failed: vec![(ConnectedBy::Cable, error.clone())],
+        ..Look::default()
     };
     look.devices[0].absent = Some(Error::Reconnecting);
     both.test.watcher.update(now, look);
@@ -316,4 +321,179 @@ fn a_look_for_cables_that_fails_does_not_touch_wifi() {
     let seen: Vec<_> = snapshot.devices.iter().map(seen).collect();
     let expected = [Ok(ConnectedBy::Cable), Err(DeviceStatus::Reconnecting)];
     assert_eq!(seen, expected);
+}
+
+#[test]
+fn a_copy_that_waited_for_the_cable_goes_on_if_it_is_pulled() {
+    let mut both = Both::new(true);
+    both.wifi.plug_in();
+    both.at(0);
+    let manager = Arc::clone(&both.test.manager);
+    let copy = block_on(manager.for_copy(&FakePhone::id())).0.unwrap();
+    both.cable.plug_in();
+    both.at(1);
+    let (none, opens) = block_on(manager.for_copy(&FakePhone::id()));
+    assert!(none.is_none());
+    both.cable.unplug();
+    // The queue waits for a higher number than the one that it was told.
+    assert!(both.at(2).connections > opens);
+    assert!(block_on(manager.for_copy(&FakePhone::id())).0.is_some());
+    assert!(copy.session().is_open());
+}
+
+#[test]
+fn a_session_is_seen_while_the_device_is_being_opened() {
+    let mut both = Both::new(true);
+    both.wifi.plug_in();
+    both.at(0);
+    let manager = Arc::clone(&both.test.manager);
+    let copy = block_on(manager.for_copy(&FakePhone::id())).0.unwrap();
+    both.cable.plug_in();
+    let id = FakePhone::id();
+    let opening = manager.hold_opening(&id);
+    let look = block_on(manager.locate());
+    assert_eq!(look.devices[0].address.way(), ConnectedBy::Wifi);
+    drop(copy);
+    let look = block_on(manager.locate());
+    assert_eq!(look.devices[0].address.way(), ConnectedBy::Cable);
+    // The old one ends even now.
+    both.test.watcher.update(Duration::from_secs(1), look);
+    assert_eq!(both.wifi.state().connected, 0);
+    drop(opening);
+    assert_eq!(seen(&both.at(2)), Ok(ConnectedBy::Cable));
+}
+
+#[test]
+fn a_running_copy_is_finished_before_two_phones_become_one() {
+    for has_cable in [false, true] {
+        let mut both = Both::new(false);
+        both.wifi.plug_in();
+        if has_cable {
+            both.cable.plug_in();
+        }
+        both.test.at(0);
+        let manager = Arc::clone(&both.test.manager);
+        let copy = block_on(manager.for_copy(&Wireless::id())).0.unwrap();
+        assert!(manager.treat_as_one(&Wireless::id(), &FakePhone::id()));
+        for second in [1, 6, 60] {
+            both.test.checks += 1;
+            let devices = both.test.at(second);
+            let old = devices.iter().find(|d| d.device.id == Wireless::id());
+            assert_eq!(old.map(seen), Some(Ok(ConnectedBy::Wifi)));
+            assert!(copy.session().is_open());
+            assert!(
+                block_on(manager.for_copy(&Wireless::id())).0.is_none(),
+                "the next one uses the new ID"
+            );
+        }
+        drop(copy);
+        both.test.checks += 1;
+        let device = both.at(61);
+        assert_eq!(device.device.id, FakePhone::id());
+        let way = if has_cable {
+            ConnectedBy::Cable
+        } else {
+            ConnectedBy::Wifi
+        };
+        assert_eq!(seen(&device), Ok(way));
+        let connections = (usize::from(has_cable), usize::from(!has_cable));
+        assert_eq!(both.connections(), connections);
+    }
+}
+
+#[test]
+fn a_running_copy_is_finished_before_one_phone_becomes_two() {
+    let mut both = Both::new(true);
+    both.wifi.plug_in();
+    both.at(0);
+    let manager = Arc::clone(&both.test.manager);
+    let copy = block_on(manager.for_copy(&FakePhone::id())).0.unwrap();
+    manager.treat_as_two(&Wireless::id());
+    both.test.checks += 1;
+    let device = both.at(1);
+    assert_eq!(device.device.id, FakePhone::id());
+    assert_eq!(seen(&device), Ok(ConnectedBy::Wifi));
+    assert!(copy.session().is_open());
+    drop(copy);
+    both.test.checks += 1;
+    let device = both.at(2);
+    assert_eq!(device.device.id, Wireless::id());
+    assert_eq!(seen(&device), Ok(ConnectedBy::Wifi));
+    assert_eq!(both.connections(), (0, 1));
+}
+
+#[test]
+fn ejecting_during_a_copy_over_wifi_closes_the_cable_too() {
+    let mut both = Both::new(true);
+    both.wifi.plug_in();
+    both.at(0);
+    let manager = Arc::clone(&both.test.manager);
+    let copy = block_on(manager.for_copy(&FakePhone::id())).0.unwrap();
+    both.cable.plug_in();
+    both.at(1);
+    block_on(manager.close(&FakePhone::id()));
+    drop(copy);
+    for second in [2, 6, 40, 80] {
+        assert_eq!(seen(&both.at(second)), Err(DeviceStatus::Closed));
+    }
+    assert_eq!(both.connections(), (0, 0));
+    // Plugged in again, it can be used.
+    both.cable.unplug();
+    both.at(81);
+    both.at(85);
+    both.cable.plug_in();
+    assert_eq!(seen(&both.at(86)), Ok(ConnectedBy::Cable));
+}
+
+#[test]
+fn plugging_in_a_phone_that_was_ejected_over_wifi_opens_it() {
+    let mut both = Both::new(true);
+    both.wifi.plug_in();
+    both.at(0);
+    block_on(both.test.manager.close(&FakePhone::id()));
+    assert_eq!(seen(&both.at(1)), Err(DeviceStatus::Closed));
+    both.cable.plug_in();
+    assert_eq!(seen(&both.at(2)), Ok(ConnectedBy::Cable));
+}
+
+#[test]
+fn an_unwanted_phone_is_never_opened_in_another_way() {
+    let mut both = Both::new(true);
+    both.test.watcher.wants = Box::new(|_| false);
+    both.wifi.plug_in();
+    assert_eq!(seen(&both.at(0)), Err(DeviceStatus::Closed));
+    both.cable.plug_in();
+    for second in [1, 5, 40] {
+        assert_eq!(seen(&both.at(second)), Err(DeviceStatus::Closed));
+    }
+    both.cable.unplug();
+    for second in [41, 45, 80] {
+        assert_eq!(seen(&both.at(second)), Err(DeviceStatus::Closed));
+    }
+    let connects = (both.cable.state().connects, both.wifi.state().connects);
+    assert_eq!(connects, (0, 0));
+}
+
+#[test]
+fn a_look_that_fails_does_not_count_as_unplugging() {
+    let mut both = Both::new(true);
+    both.cable.plug_in();
+    both.at(0);
+    let manager = Arc::clone(&both.test.manager);
+    block_on(manager.close(&FakePhone::id()));
+    // It disappears for a moment, and the look after that fails.
+    both.test
+        .watcher
+        .update(Duration::from_secs(1), Look::default());
+    let error = Error::Discovery {
+        detail: String::new(),
+    };
+    let failed = Look {
+        failed: vec![(ConnectedBy::Cable, error)],
+        ..Look::default()
+    };
+    both.test.watcher.update(Duration::from_secs(10), failed);
+    both.test.checks += 1;
+    assert_eq!(seen(&both.at(11)), Err(DeviceStatus::Closed));
+    assert_eq!(seen(&both.at(60)), Err(DeviceStatus::Closed));
 }

@@ -26,6 +26,7 @@ use crate::mac_folder::MacItem;
 use crate::moving::delete_empty_mac_folder;
 use crate::pull::PullPlan;
 use crate::push::{Known, PushPlan};
+use crate::session::InUse;
 use crate::transport::BoxFuture;
 use crate::{
     DateTime, DeviceId, DevicePath, EntryKind, Error, FileResult, KeptReason, LeftOut, Leftover,
@@ -39,6 +40,7 @@ pub(super) fn work(shared: &Arc<Shared>, device: &DeviceId) {
         shared,
         device,
         link: None,
+        in_use: None,
         opens: 0,
         is_connected: false,
         known: None,
@@ -56,6 +58,7 @@ pub(super) fn work(shared: &Arc<Shared>, device: &DeviceId) {
         };
         // One transfer must not take the others with it.
         let done = catch_unwind(AssertUnwindSafe(|| block_on(worker.perform(task))));
+        worker.in_use = None;
         if done.is_err() {
             worker.known = None;
             shared.board().fail_task(&ids);
@@ -68,6 +71,8 @@ struct Worker<'a> {
     shared: &'a Shared,
     device: &'a DeviceId,
     link: Option<Link>,
+    /// Keeps the connection during a task.
+    in_use: Option<InUse>,
     /// The number of the connection that was used last. The watch may have opened a new
     /// one by now.
     opens: u64,
@@ -158,10 +163,17 @@ impl Worker<'_> {
     /// The device's open session. This never opens one: the watch does that, unless the
     /// user has ejected the device.
     async fn link(&mut self) -> Result<Link, End> {
-        let (session, opens) = self.shared.manager.for_copy(self.device).await;
-        self.opens = opens;
-        self.is_connected = session.is_some();
-        let session = session.ok_or(End::Unplugged)?;
+        // A task that has begun stays with its connection, even if there is a better one.
+        if !self
+            .in_use
+            .as_ref()
+            .is_some_and(|used| used.session().is_open())
+        {
+            (self.in_use, self.opens) = self.shared.manager.for_copy(self.device).await;
+        }
+        self.is_connected = self.in_use.is_some();
+        let session = self.in_use.as_ref().ok_or(End::Unplugged)?.session();
+        let session = Arc::clone(session);
         if let Some(link) = &self.link
             && Arc::ptr_eq(&link.session, &session)
         {

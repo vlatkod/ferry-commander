@@ -7,8 +7,11 @@
 
 use std::collections::BTreeSet;
 
+use super::super::journal::Journal;
+use super::super::record::Record;
 use super::random::Random;
 use super::*;
+use crate::follow::{Stamp, Temporary};
 use crate::import::{ImportResult, ImportTarget, Photo, Place};
 use crate::{KeptReason, MacFolder, Stop};
 
@@ -847,5 +850,80 @@ fn the_queue_and_history_of_1_0_can_be_read() {
 
         world.put_photos(1..=10);
         assert_eq!(names(&world.find(&queue)), ["05.jpg"], "{version}");
+    }
+}
+
+/// The app was updated while a file was being moved.
+#[test]
+fn a_move_that_1_0_has_begun_is_finished() {
+    for (version, to_device) in [
+        ("1.0.0", false),
+        ("1.0.0", true),
+        ("1.0.1", false),
+        ("1.0.1", true),
+    ] {
+        let world = World::new();
+        let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files");
+        let name = if to_device {
+            "move-to-phone.jsonl"
+        } else {
+            "move-to-mac.jsonl"
+        };
+        fs::copy(files.join(version).join(name), world.queue_file()).unwrap();
+        let (mut temporary, mut stamp) = (None, None);
+        // The folder on the Mac was a temporary one of that version's test.
+        let folder = world.files.path().join("queue");
+        let (mut journal, loaded) = Journal::open(&folder, world.app.file_name()).unwrap();
+        assert_eq!(loaded.damaged, None);
+        let records = loaded.records.into_iter().map(|record| match record {
+            Record::Transfer(mut saved) => {
+                assert!(saved.moves);
+                match Arc::make_mut(&mut saved.route) {
+                    Route::ToMac { into, .. } => *into = world.mac(""),
+                    Route::ToDevice { original, .. } => *original = world.mac("a.jpg"),
+                }
+                Record::Transfer(saved)
+            }
+            Record::Begin { id, copy } => {
+                temporary = Some(copy.temporary.clone());
+                stamp = Some(copy.original.stamp);
+                Record::Begin { id, copy }
+            }
+            record => record,
+        });
+        let records: Vec<_> = records.collect();
+        journal.rewrite(records.into_iter()).unwrap();
+        drop(journal);
+        let temporary = temporary.expect("an unfinished copy");
+
+        if to_device {
+            world.write("a.jpg", &contents(1));
+            let Some(Stamp::Mac(seconds, nanoseconds)) = stamp else {
+                panic!("the original is on the Mac")
+            };
+            let since = Duration::new(seconds.try_into().unwrap(), nanoseconds.try_into().unwrap());
+            let original = fs::File::options().write(true).open(world.mac("a.jpg"));
+            let date = std::time::UNIX_EPOCH + since;
+            original.unwrap().set_modified(date).unwrap();
+            let Temporary::Device { name, .. } = temporary else {
+                panic!("it is on the phone")
+            };
+            world.put(1001, &name, &contents(1)[..1000]);
+        } else {
+            world.put(10, "a.jpg", &contents(1));
+        }
+        let queue = world.open();
+        queue.wait_for_all(TransferState::Done);
+        let on_mac = [("a.jpg".to_owned(), contents(1))].into();
+        let on_phone = [("/DCIM/Camera/a.jpg".to_owned(), contents(1))].into();
+        let none = BTreeMap::new();
+        let expected = if to_device {
+            (none, on_phone)
+        } else {
+            (on_mac, none)
+        };
+        // The original and the unfinished copy are gone.
+        assert_eq!((world.mac_files(), world.phone_files()), expected);
+        queue.end();
     }
 }

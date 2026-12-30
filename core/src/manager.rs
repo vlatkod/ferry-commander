@@ -2,41 +2,71 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex as SyncMutex, MutexGuard, PoisonError};
 
 use futures_util::future::join_all;
 use futures_util::lock::Mutex;
 
-use crate::transport::{Changes, Discovered, Transport};
+use crate::session::InUse;
+use crate::transport::{Address, Changes, Discovered, Transport};
 use crate::{
     ConnectedBy, Device, DeviceId, DeviceStatus, DeviceWatch, Error, FoundDevice, Session, Storage,
 };
 
+/// One device.
 #[derive(Default)]
 struct Slot {
-    /// The open session of one device, if there is one. The lock is held while
-    /// the device is opened, so it can't be opened twice.
-    session: Mutex<Option<Arc<Session>>>,
-    /// The app closed the device and neither opened it again nor was it plugged in
-    /// again. Set only under the lock.
-    is_closed: AtomicBool,
-    /// How the device was connected when it was last found, or when the app closed it.
-    way: SyncMutex<Option<ConnectedBy>>,
-    /// How often the device was opened to stay open.
-    opens: AtomicU64,
+    /// Held while the device is opened, so that this can't happen twice.
+    opening: Arc<Mutex<()>>,
+    state: SyncMutex<State>,
+}
+
+/// Never locked during a request, so it can always be read.
+#[derive(Default)]
+struct State {
+    /// The open session, if there is one.
+    session: Option<Arc<Session>>,
+    /// How the device is connected. Something that is missing only for a moment is kept.
+    ways: HashSet<ConnectedBy>,
+    /// The app closed the device, and it was neither opened nor plugged in again. These are the
+    /// connections that it had then, without those that have ended since.
+    closed: Option<HashSet<ConnectedBy>>,
+    /// The app doesn't want to use this device.
+    is_unwanted: bool,
+    /// How often the device was opened to stay open, or could be used again after its session
+    /// was about to end.
+    opens: u64,
 }
 
 impl Slot {
-    fn way(&self) -> MutexGuard<'_, Option<ConnectedBy>> {
-        self.way.lock().unwrap_or_else(PoisonError::into_inner)
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl State {
+    fn open_session(&self) -> Option<&Arc<Session>> {
+        self.session.as_ref().filter(|session| session.is_open())
     }
 
-    /// The open session, unless the device is being opened right now.
-    fn session_now(&self) -> Option<Arc<Session>> {
-        let session = self.session.try_lock()?;
-        session.clone().filter(|session| session.is_open())
+    /// The open session over this connection.
+    fn session_at(&self, address: Address) -> Option<&Arc<Session>> {
+        let session = self.open_session();
+        session.filter(|session| session.address() == address)
+    }
+
+    fn set_leaving(&mut self, is_leaving: bool) {
+        let Some(session) = &self.session else { return };
+        if session.is_leaving() && !is_leaving {
+            // Copies that wait for the next connection go on with this one.
+            self.opens += 1;
+        }
+        session.set_leaving(is_leaving);
+    }
+
+    fn is_closed(&self) -> bool {
+        self.is_unwanted || self.closed.is_some()
     }
 }
 
@@ -45,6 +75,8 @@ impl Slot {
 pub(crate) struct Look {
     /// Every ID is there once.
     pub(crate) devices: Vec<Discovered>,
+    /// Every connection of these devices, even if another one is used.
+    pub(crate) ways: HashSet<(DeviceId, ConnectedBy)>,
     /// The ways that couldn't be looked at. This says nothing about their devices.
     pub(crate) failed: Vec<(ConnectedBy, Error)>,
 }
@@ -102,6 +134,20 @@ impl DeviceManager {
             slots: SyncMutex::default(),
             same: SyncMutex::default(),
         }
+    }
+
+    /// As if the device were being opened, for as long as the result is kept.
+    #[cfg(test)]
+    pub(crate) fn hold_opening(&self, id: &DeviceId) -> impl Sized + use<> {
+        let slot = self.slot(id);
+        let opening = Arc::clone(&slot.opening).try_lock_owned();
+        opening.expect("nobody else opens it")
+    }
+
+    /// As if a look had found a better connection, or had missed it again.
+    #[cfg(test)]
+    pub(crate) fn set_leaving(&self, id: &DeviceId, is_leaving: bool) {
+        self.slot(id).state().set_leaving(is_leaving);
     }
 
     #[cfg(test)]
@@ -191,52 +237,87 @@ impl DeviceManager {
                 Err(error) => look.failed.push((way, error)),
             }
         }
-        look.devices = self.join(found);
-        for found in look.devices.iter().filter(|found| found.absent.is_none()) {
-            let slot = self.slot(&found.device.id);
-            if !slot.is_closed.load(Ordering::Acquire) {
-                *slot.way() = Some(found.address.way());
-            }
+        look.devices = self.join(found, &mut look.ways);
+        for (id, way) in &look.ways {
+            self.slot(id).state().ways.insert(*way);
         }
         look
     }
 
     /// Makes one device of those that are known to be the same.
-    fn join(&self, found: Vec<Discovered>) -> Vec<Discovered> {
-        let mut same: HashMap<DeviceId, Vec<Discovered>> = HashMap::new();
+    fn join(
+        &self,
+        found: Vec<Discovered>,
+        ways: &mut HashSet<(DeviceId, ConnectedBy)>,
+    ) -> Vec<Discovered> {
+        let mut same: HashMap<DeviceId, (Vec<Discovered>, bool)> = HashMap::new();
         let mut order = Vec::new();
         for mut found in found {
             let known = self.same().get(&found.device.id).cloned();
-            found.device.id = known.unwrap_or(found.device.id);
+            let id = known.unwrap_or_else(|| found.device.id.clone());
+            let used_by = self.used_by_another(&found, &id);
+            let must_leave = used_by.is_some();
+            found.device.id = used_by.unwrap_or(id);
             let id = &found.device.id;
+            if found.absent.is_none() {
+                ways.insert((id.clone(), found.address.way()));
+            }
             if !same.contains_key(id) {
                 order.push(id.clone());
             }
-            same.entry(id.clone()).or_default().push(found);
+            let (all, must_all_leave) = same.entry(id.clone()).or_default();
+            all.push(found);
+            *must_all_leave |= must_leave;
         }
-        let choose = |id| self.choose(same.remove(&id)?);
+        let choose = |id| {
+            let (found, must_leave) = same.remove(&id)?;
+            self.choose(found, must_leave)
+        };
         order.into_iter().filter_map(choose).collect()
     }
 
-    /// Picks the connection to use for one device.
-    fn choose(&self, mut found: Vec<Discovered>) -> Option<Discovered> {
+    /// Whether this connection was opened for a device with another ID, before somebody said
+    /// that they are the same or that they aren't. While it is used, it keeps that ID. Otherwise
+    /// it ends here.
+    fn used_by_another(&self, found: &Discovered, id: &DeviceId) -> Option<DeviceId> {
+        if found.absent.is_some() || found.address.way() != ConnectedBy::Wifi {
+            return None;
+        }
+        let slots: Vec<_> = {
+            let slots = self.slots();
+            let others = slots.iter().filter(|(other, _)| *other != id);
+            let others = others.map(|(id, slot)| (id.clone(), Arc::clone(slot)));
+            others.collect()
+        };
+        slots.into_iter().find_map(|(other, slot)| {
+            let mut state = slot.state();
+            let session = Arc::clone(state.session_at(found.address)?);
+            state.set_leaving(true);
+            if session.end_if_unused() {
+                state.session = None;
+                return None;
+            }
+            Some(other)
+        })
+    }
+
+    /// Picks the connection to use for one device. With `must_leave`, the one over Wi-Fi
+    /// belongs to another device as soon as it isn't used any more.
+    fn choose(&self, mut found: Vec<Discovered>, must_leave: bool) -> Option<Discovered> {
         let is_here = |found: &Discovered| found.absent.is_none();
         let by_cable = |found: &Discovered| is_here(found) && found.address.port().is_some();
-        let id = &found.first()?.device.id;
-        // What is being copied keeps its connection.
-        let used = self.slot(id).session_now().filter(|session| {
-            let is_wifi = session.address().way() == ConnectedBy::Wifi;
-            is_wifi
-                && found
-                    .iter()
-                    .any(|f| is_here(f) && f.address == session.address())
-        });
-        let mut stays = None;
-        if let Some(session) = used {
-            let is_leaving = session.is_in_use() && found.iter().any(by_cable);
-            session.set_leaving(is_leaving);
-            stays = is_leaving.then(|| session.address());
-        }
+        let slot = self.slot(&found.first()?.device.id);
+        let mut state = slot.state();
+        // What is being copied keeps its connection. No other copy starts there.
+        let is_wifi = |f: &&Discovered| is_here(f) && f.address.way() == ConnectedBy::Wifi;
+        let mut wifi = found.iter().filter(is_wifi).map(|found| found.address);
+        let used = wifi.find_map(|address| state.session_at(address).cloned());
+        let is_leaving = used.is_some() && (must_leave || found.iter().any(by_cable));
+        state.set_leaving(is_leaving);
+        let stays = used.filter(|session| is_leaving && session.is_in_use());
+        let stays = stays.map(|session| session.address());
+        drop(state);
+
         let best = found.iter().position(|f| Some(f.address) == stays);
         let best = best.or_else(|| found.iter().position(by_cable));
         let best = best.or_else(|| found.iter().position(is_here));
@@ -289,17 +370,18 @@ impl DeviceManager {
         }
         let slot = self.slot(&found.device.id);
         loop {
-            let mut current = slot.session.lock().await;
-            let Some(session) = current.clone() else {
+            let opening = slot.opening.lock().await;
+            let session = {
+                let mut state = slot.state();
+                state.session.take_if(|session| !session.is_open());
+                state.session.clone()
+            };
+            let Some(session) = session else {
                 // Still locked, so that nobody opens the device at the same time.
                 return self.probe(found).await;
             };
-            if !session.is_open() {
-                *current = None;
-                continue;
-            }
             // The answer can take a while. Others may open or close the device.
-            drop(current);
+            drop(opening);
             match session.storages_without_waiting().await {
                 // The device was found just now, so only its old session is gone.
                 Err(Error::Disconnected) => {}
@@ -353,13 +435,17 @@ impl DeviceManager {
     /// to be opened, [`Error::Away`] or similar if it is a paired phone that isn't
     /// connected, or another error if it can't be opened.
     pub async fn open(&self, id: &DeviceId) -> Result<Arc<Session>, Error> {
-        let state = self.slot(id);
-        let mut slot = state.session.lock().await;
-        state.is_closed.store(false, Ordering::Release);
-        if let Some(session) = slot.as_ref().filter(|session| session.is_open()) {
-            return Ok(Arc::clone(session));
+        let slot = self.slot(id);
+        let _opening = slot.opening.lock().await;
+        {
+            let mut state = slot.state();
+            state.closed = None;
+            state.is_unwanted = false;
+            if let Some(session) = state.open_session() {
+                return Ok(Arc::clone(session));
+            }
+            state.session = None;
         }
-        *slot = None;
 
         let look = self.locate().await;
         let Some(found) = look.devices.iter().find(|found| found.device.id == *id) else {
@@ -370,8 +456,9 @@ impl DeviceManager {
             return Err(error.clone());
         }
         let session = Arc::new(self.connect(found).await?);
-        state.opens.fetch_add(1, Ordering::AcqRel);
-        *slot = Some(Arc::clone(&session));
+        let mut state = slot.state();
+        state.opens += 1;
+        state.session = Some(Arc::clone(&session));
         Ok(session)
     }
 
@@ -390,67 +477,92 @@ impl DeviceManager {
     /// plugged in again or [`open`](Self::open) is called.
     pub async fn close(&self, id: &DeviceId) {
         let slot = self.slot(id);
+        let opening = slot.opening.lock().await;
         let session = {
-            let mut current = slot.session.lock().await;
-            slot.is_closed.store(true, Ordering::Release);
-            current.take()
+            let mut state = slot.state();
+            let mut ways = state.ways.clone();
+            if ways.is_empty() {
+                // Nobody has looked yet, or it is gone. A look finds that out.
+                ways.insert(if id.is_paired() {
+                    ConnectedBy::Wifi
+                } else {
+                    ConnectedBy::Cable
+                });
+            }
+            state.closed = Some(ways);
+            state.session.take()
         };
+        drop(opening);
         if let Some(session) = session {
             session.close().await;
         }
     }
 
     /// The device's session for a new copy, and how often the device had been opened by then.
-    /// There is none if a better connection is about to replace it. Unlike
-    /// [`open`](Self::open), this never opens a device, so it can't take back one that the user
-    /// has just ejected.
-    pub(crate) async fn for_copy(&self, id: &DeviceId) -> (Option<Arc<Session>>, u64) {
-        let (session, opens) = self.opened(id).await;
-        (session.filter(|session| !session.is_leaving()), opens)
+    /// Until the copy lets go of it, the session isn't ended for a better connection. There is
+    /// none if a better one is about to replace it. Unlike [`open`](Self::open), this never
+    /// opens a device, so it can't take back one that the user has just ejected.
+    pub(crate) async fn for_copy(&self, id: &DeviceId) -> (Option<InUse>, u64) {
+        let slot = self.slot(id);
+        let _opening = slot.opening.lock().await;
+        let state = slot.state();
+        let session = state.open_session().filter(|session| !session.is_leaving());
+        let session = session.and_then(|session| InUse::new(session).ok());
+        (session, state.opens)
     }
 
     /// The device's session if it is open, and how often the device had been opened by then.
     pub(crate) async fn opened(&self, id: &DeviceId) -> (Option<Arc<Session>>, u64) {
         let slot = self.slot(id);
-        let session = slot.session.lock().await;
-        let open = session.as_ref().filter(|session| session.is_open());
-        (open.cloned(), slot.opens.load(Ordering::Acquire))
+        let _opening = slot.opening.lock().await;
+        let state = slot.state();
+        (state.open_session().cloned(), state.opens)
     }
 
     pub(crate) fn is_closed(&self, id: &DeviceId) -> bool {
-        self.slot(id).is_closed.load(Ordering::Acquire)
+        self.slot(id).state().is_closed()
     }
 
-    /// Nobody wants to use this device, unless somebody [opens](Self::open) it.
-    pub(crate) fn leave_alone(&self, id: &DeviceId) {
-        self.slot(id).is_closed.store(true, Ordering::Release);
+    /// Whether the app wants to use this device. If not, only [`open`](Self::open) opens it.
+    pub(crate) fn set_wanted(&self, id: &DeviceId, is_wanted: bool) {
+        self.slot(id).state().is_unwanted = !is_wanted;
     }
 
     /// How often the device was opened to stay open.
     pub(crate) fn opens(&self, id: &DeviceId) -> u64 {
-        self.slot(id).opens.load(Ordering::Acquire)
+        self.slot(id).state().opens
     }
 
-    /// The devices that the app closed, whether they are connected or not.
-    pub(crate) fn closed(&self) -> Vec<DeviceId> {
-        let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
-        let closed = slots
-            .iter()
-            .filter(|(_, slot)| slot.is_closed.load(Ordering::Acquire));
-        closed.map(|(id, _)| id.clone()).collect()
+    /// The devices that the app closed, with the connections that they had then.
+    pub(crate) fn closed(&self) -> Vec<(DeviceId, ConnectedBy)> {
+        let mut closed = Vec::new();
+        for (id, slot) in &*self.slots() {
+            let state = slot.state();
+            let ways = state.closed.iter().flatten();
+            closed.extend(ways.map(|way| (id.clone(), *way)));
+        }
+        closed
     }
 
-    /// A device that the app closed was unplugged, so it can be used next time.
-    pub(crate) fn allow(&self, id: &DeviceId) {
+    /// The device was plugged in. If the app had closed it without a cable, it can be used.
+    pub(crate) fn plugged_in(&self, id: &DeviceId) {
         let slot = self.slot(id);
-        *slot.way() = None;
-        slot.is_closed.store(false, Ordering::Release);
+        let mut state = slot.state();
+        state
+            .closed
+            .take_if(|ways| !ways.contains(&ConnectedBy::Cable));
     }
 
-    /// Whether the app closed the device while it was connected in another way.
-    pub(crate) fn was_closed_elsewhere(&self, id: &DeviceId, way: ConnectedBy) -> bool {
+    /// This connection has really ended. If the app had closed the device, unplugging the cable
+    /// or the end of its last connection means that it can be used again.
+    pub(crate) fn disconnected(&self, id: &DeviceId, way: ConnectedBy) {
         let slot = self.slot(id);
-        slot.is_closed.load(Ordering::Acquire) && slot.way().is_some_and(|closed| closed != way)
+        let mut state = slot.state();
+        state.ways.remove(&way);
+        state.closed.take_if(|ways| {
+            let had_it = ways.remove(&way);
+            ways.is_empty() || (had_it && way == ConnectedBy::Cable)
+        });
     }
 
     /// Reads the storages for a [`DeviceWatch`], without waiting behind other
@@ -463,45 +575,54 @@ impl DeviceManager {
         found: &Discovered,
     ) -> Option<(u64, Result<Vec<Storage>, Error>)> {
         let slot = self.slot(&found.device.id);
-        let opens = || slot.opens.load(Ordering::Acquire);
         loop {
-            let mut current = slot.session.lock().await;
-            let session = match &*current {
-                // Nobody uses it any more, and there is a better connection.
-                Some(session) if session.is_leaving() && !session.is_in_use() => {
-                    session.abandon();
-                    *current = None;
-                    return Some((opens(), Err(Error::Disconnected)));
+            let opening = slot.opening.lock().await;
+            let current = {
+                let mut state = slot.state();
+                let opens = state.opens;
+                match state.session.clone() {
+                    // Reported now, so the next check starts afresh.
+                    Some(session) if !session.is_open() || Self::end_old(&session, found) => {
+                        state.session = None;
+                        return Some((opens, Err(Error::Disconnected)));
+                    }
+                    None if state.is_closed() => return None,
+                    current => current,
                 }
-                Some(session) if session.is_open() => Arc::clone(session),
-                // Reported now, so the next check starts afresh.
-                Some(_) => {
-                    *current = None;
-                    return Some((opens(), Err(Error::Disconnected)));
-                }
-                None if slot.is_closed.load(Ordering::Acquire) => return None,
+            };
+            let session = match current {
+                Some(session) => session,
                 None => match self.connect_again(found).await {
                     Ok(session) => {
-                        slot.opens.fetch_add(1, Ordering::AcqRel);
-                        *current = Some(Arc::clone(&session));
+                        let mut state = slot.state();
+                        state.opens += 1;
+                        state.session = Some(Arc::clone(&session));
                         session
                     }
-                    Err(error) => return Some((opens(), Err(error))),
+                    Err(error) => return Some((slot.state().opens, Err(error))),
                 },
             };
             // The answer can take a while. Others may open or close the device.
-            drop(current);
+            drop(opening);
             let storages = session.storages_without_waiting().await;
-            if storages != Err(Error::Disconnected) {
-                return Some((opens(), storages));
+            let _opening = slot.opening.lock().await;
+            let mut state = slot.state();
+            if storages == Err(Error::Disconnected) {
+                state.session.take_if(|session| !session.is_open());
+                if state.session.is_some() {
+                    // Someone else has opened it again, so there is a new session to ask.
+                    continue;
+                }
             }
-            let mut current = slot.session.lock().await;
-            current.take_if(|session| !session.is_open());
-            if current.is_none() {
-                return Some((opens(), storages));
-            }
-            // Someone else has opened it again, so there is a new session to ask.
+            return Some((state.opens, storages));
         }
+    }
+
+    /// Ends a session if there is a better connection and nobody uses it any more. Returns
+    /// whether it did.
+    fn end_old(session: &Session, found: &Discovered) -> bool {
+        let is_old = session.is_leaving() || session.address() != found.address;
+        is_old && session.end_if_unused()
     }
 
     /// Connects to a device where it was found earlier. If that fails, no device had
@@ -524,20 +645,27 @@ impl DeviceManager {
         Ok(Arc::new(session))
     }
 
-    /// Lets go of a device that is no longer connected, so that its old session
-    /// isn't used when it comes back.
-    pub(crate) fn forget(&self, id: &DeviceId) {
+    /// Lets go of a connection that has ended or is to be replaced, so that its session isn't
+    /// used when the device comes back. If the device is still there in another way, what uses
+    /// the session is finished first.
+    pub(crate) fn forget(&self, id: &DeviceId, is_still_there: bool) {
         let slot = self.slot(id);
-        // If the lock is taken, the device is being opened right now. That fails by
-        // itself, and an old session does so when it is used.
-        let session = slot.session.try_lock().and_then(|mut slot| slot.take());
-        if let Some(session) = session {
-            session.abandon();
-        }
+        let mut state = slot.state();
+        state.session.take_if(|session| {
+            let is_kept = is_still_there && session.is_leaving() && !session.end_if_unused();
+            if !is_kept {
+                session.abandon();
+            }
+            !is_kept
+        });
+    }
+
+    fn slots(&self) -> MutexGuard<'_, HashMap<DeviceId, Arc<Slot>>> {
+        self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn slot(&self, id: &DeviceId) -> Arc<Slot> {
-        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut slots = self.slots();
         Arc::clone(slots.entry(id.clone()).or_default())
     }
 }

@@ -183,6 +183,7 @@ pub fn reason_of(end: End) -> Reason {
         End::Stopped => Reason::from(&ferry_core::PullError::Stopped),
         End::Disconnected => Reason::from(&ferry_core::Error::Disconnected),
         End::NotReady => Reason::from(&ferry_core::Error::NotReady),
+        End::NotPaired => Reason::from(&ferry_core::Error::NotPaired),
     }
 }
 
