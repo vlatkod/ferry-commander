@@ -127,6 +127,7 @@ pub struct Progress {
 pub struct PullReport {
     files: Vec<PulledFile>,
     incomplete_folders: Vec<IncompleteFolder>,
+    not_shared: Vec<DevicePath>,
     /// Why it ended before every file had its turn.
     pub(crate) ended: Option<PullError>,
     /// What the copy of the folder is called, if it isn't a single file or a whole storage.
@@ -161,6 +162,13 @@ impl PullReport {
         &self.incomplete_folders
     }
 
+    /// Folders from which something can be missing, because the person doesn't share all files with
+    /// the Mac. Those inside of them aren't named.
+    #[must_use]
+    pub fn not_shared(&self) -> &[DevicePath] {
+        &self.not_shared
+    }
+
     /// The result of a copy of a single file.
     pub(crate) fn into_only_result(mut self) -> Option<FileResult> {
         self.files.pop().map(|file| file.result)
@@ -173,6 +181,7 @@ impl PullReport {
     #[must_use]
     pub fn is_complete(&self) -> bool {
         self.incomplete_folders.is_empty()
+            && self.not_shared.is_empty()
             && self
                 .files
                 .iter()
@@ -460,6 +469,7 @@ impl Session {
         let mut report = PullReport {
             files: Vec::with_capacity(plan.files().count()),
             incomplete_folders: Vec::new(),
+            not_shared: plan.not_shared(),
             ended: None,
             top_folder: plan.top_folder().map(str::to_owned),
         };
@@ -579,6 +589,7 @@ impl Session {
                 }
             }
         }
+        folder.hides = listing.has_unshared();
         if listing.unreadable() > 0 {
             folder.problems.push(PullError::Unreadable {
                 count: listing.unreadable(),
@@ -697,7 +708,10 @@ impl Session {
             }
         };
         let found = found.await;
-        if matches!(found, Err(Error::NotFound | Error::AccessDenied)) {
+        if matches!(
+            found,
+            Err(Error::NotFound | Error::AccessDenied | Error::NotShared)
+        ) {
             // A phone that was locked in the meantime may answer like this too.
             self.storages().await?;
         }
@@ -749,6 +763,26 @@ impl PullPlan {
         self.folders.iter().flat_map(|folder| &folder.files)
     }
 
+    /// Folders from which something can be missing, because the person doesn't share all files.
+    /// Without those that are inside of another one.
+    pub(crate) fn not_shared(&self) -> Vec<DevicePath> {
+        let mut outer: HashSet<String> = HashSet::new();
+        let mut folders = Vec::new();
+        // Each one comes after the one it is in.
+        for folder in self.folders.iter().filter(|folder| folder.hides) {
+            let path = folder.path.to_string();
+            let is_inside = match folder.path.split() {
+                Some((parent, _)) => outer.contains(&parent.to_string()),
+                None => false,
+            };
+            if !is_inside {
+                folders.push(folder.path.clone());
+            }
+            outer.insert(path);
+        }
+        folders
+    }
+
     /// The number of files, and their bytes.
     pub(crate) fn total(&self) -> (usize, u64) {
         self.files().fold((0, 0), |(files, bytes), file| {
@@ -788,6 +822,8 @@ struct PlannedFolder {
     files: Vec<PlannedFile>,
     /// Why some of its contents are missing here.
     problems: Vec<PullError>,
+    /// It has more that the person doesn't share.
+    hides: bool,
 }
 
 impl Default for PlannedFolder {
@@ -797,6 +833,7 @@ impl Default for PlannedFolder {
             on_mac: Vec::new(),
             files: Vec::new(),
             problems: Vec::new(),
+            hides: false,
         }
     }
 }
@@ -847,6 +884,7 @@ impl Run<'_> {
             on_mac,
             files,
             mut problems,
+            hides: _,
         } = folder;
         let into = match self.ended.clone() {
             Some(error) => Err(error),
@@ -866,6 +904,9 @@ impl Run<'_> {
             if is_done {
                 self.meter.end_file();
                 continue;
+            }
+            if self.ended.is_none() && self.follow.is_withheld() {
+                self.ended = Some(Error::NotShared.into());
             }
             let mut result = match (&into, &self.ended) {
                 (_, Some(error)) | (Err(error), None) => Err(error.clone()),

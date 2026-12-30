@@ -211,7 +211,7 @@ struct CoreTests {
         try await withPhone(files: []) { phone in
             let id = phone.storage
             let storages = names.map {
-                DeviceStorage(id: id, name: $0, isRemovable: false, capacity: 0, free: 0)
+                DeviceStorage(id: id, name: $0, isRemovable: false, capacity: 0, free: 0, shares: .allFiles)
             }
             #expect(storages[0] != storages[1])
             let states = storages.map { DeviceStatus.ready(storages: [$0]) }

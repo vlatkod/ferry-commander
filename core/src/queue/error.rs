@@ -90,6 +90,8 @@ pub(super) enum End {
     Stopped,
     Unplugged,
     Locked,
+    /// The person shares less than when it was added. It waits until they share more.
+    NotShared,
     Failed(TransferError),
 }
 
@@ -102,6 +104,7 @@ impl End {
             | Error::NotPaired
             | Error::NetworkBlocked => return Self::Unplugged,
             Error::NotReady | Error::NotAllowed => return Self::Locked,
+            Error::NotShared => return Self::NotShared,
             Error::NotFound | Error::NotAFolder => missing,
             Error::Changed => TransferError::OriginalChanged,
             Error::DuplicateName => TransferError::IncompleteFolder,

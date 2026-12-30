@@ -89,7 +89,7 @@ struct DeviceListTests {
         }
         #expect(news(nil, phone(.connecting)).isEmpty)
         #expect(news(phone(.connecting), phone()).count == 1)
-        let fuller = DeviceStorage(id: storage().id, name: "Internal storage", isRemovable: false, capacity: 2, free: 1)
+        let fuller = DeviceStorage(id: storage().id, name: "Internal storage", isRemovable: false, capacity: 2, free: 1, shares: .allFiles)
         #expect(news(phone(), phone(.ready(storages: [fuller]))).isEmpty)
         #expect(news(phone(), phone(.notReady)) == [DeviceWording.unlock("Pixel 9 Pro")])
         #expect(news(phone(), nil) == [DeviceWording.disconnected("Pixel 9 Pro")])

@@ -155,6 +155,7 @@ impl Connection for SlowPhone {
                 removable: false,
                 capacity: 1 << 40,
                 free: 1,
+                shares: crate::Shares::AllFiles,
             }])
         })
     }

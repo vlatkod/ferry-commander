@@ -211,7 +211,10 @@ fn draw_strip(frame: &mut Frame, app: &App, area: Rect) {
 fn job_line(job: &Job, width: usize) -> String {
     let sign = match job.state {
         TransferState::Running | TransferState::Verifying => "›",
-        TransferState::Paused | TransferState::Interrupted | TransferState::Locked => "‖",
+        TransferState::Paused
+        | TransferState::Interrupted
+        | TransferState::Locked
+        | TransferState::NotShared => "‖",
         TransferState::Asking | TransferState::EarlierCopyMissing => "?",
         TransferState::Failed => "!",
         TransferState::Done => "✓",

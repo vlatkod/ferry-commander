@@ -212,7 +212,7 @@ func directory(_ name: String) -> FolderEntry {
 func storage(_ number: UInt64 = 1, name: String = "Internal storage", isRemovable: Bool = false) -> DeviceStorage {
     DeviceStorage(
         id: standInStorage(number: number), name: name, isRemovable: isRemovable,
-        capacity: 256_000_000_000, free: 143_000_000_000
+        capacity: 256_000_000_000, free: 143_000_000_000, shares: .allFiles
     )
 }
 

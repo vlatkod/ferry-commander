@@ -34,7 +34,7 @@ use crate::device::stable_hash;
 use crate::mac_folder::flush;
 
 /// Has to go up with every change to a saved type. A newer version reads all older ones.
-pub(super) const VERSION: u32 = 4;
+pub(super) const VERSION: u32 = 5;
 
 const FORMAT: &str = "ferry-queue";
 

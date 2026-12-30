@@ -258,7 +258,7 @@ final class PaneModel {
             case .Disconnected, .NotReady, .InUse, .Device, .Away, .Reconnecting, .NotPaired, .NetworkBlocked, .NotAllowed:
                 // Something is wrong with the phone. The core finds out what.
                 devices.core.checkNow()
-            case .Discovery, .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .Changed, .Internal, nil:
+            case .Discovery, .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .NotShared, .Changed, .Internal, nil:
                 break
             }
         }

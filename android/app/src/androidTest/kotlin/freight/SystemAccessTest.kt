@@ -83,5 +83,29 @@ class SystemAccessTest {
         own.delete()
     }
 
+    /**
+     * Android leaves other files out of a folder without a word. So the phone can't tell the Mac
+     * whether something is missing, only that it may be.
+     */
+    @Test
+    fun aFolderDoesNotSayThatItHasOtherFiles() {
+        assertFalse("Install the app again: it may use all files", Environment.isExternalStorageManager())
+        for (one in photoPermissions()) tools.uiAutomation.grantRuntimePermission(context.packageName, one)
+        val folder = File(photo.parentFile, "freight-test")
+        val own = File(@Suppress("DEPRECATION") context.externalMediaDirs.first(), "hidden.tmp")
+        own.outputStream().use {
+            Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
+        }
+        try {
+            shell("mkdir -p $folder")
+            for (name in listOf("a.jpg", "notes.pdf", "a.xmp")) shell("cp $own $folder/$name")
+            assertEquals(4, shell("ls $folder $own").trim().lines().count { it.contains('.') && !it.endsWith(":") })
+            assertEquals(listOf("a.jpg"), folder.list()?.sorted())
+        } finally {
+            shell("rm -r $folder")
+            own.delete()
+        }
+    }
+
     private fun ExifInterface.latLong(): FloatArray? = FloatArray(2).takeIf(::getLatLong)
 }

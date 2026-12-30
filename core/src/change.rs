@@ -397,6 +397,9 @@ impl Session {
     ) -> Result<(), ChangeError> {
         let abilities = self.abilities(storage).await?;
         if abilities.read_only {
+            if self.shares_less(storage).await? {
+                return Err(Error::NotShared.into());
+            }
             Err(ChangeError::ReadOnly)
         } else if !is_able(abilities) {
             Err(ChangeError::Unsupported)
@@ -420,7 +423,9 @@ impl Session {
         }
         if matches!(
             result,
-            Err(ChangeError::Failed(Error::NotFound | Error::AccessDenied))
+            Err(ChangeError::Failed(
+                Error::NotFound | Error::AccessDenied | Error::NotShared
+            ))
         ) {
             // A phone that was locked in the meantime may answer like this too.
             self.storages().await?;

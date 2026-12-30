@@ -34,6 +34,9 @@ pub enum TransferState {
     Interrupted,
     /// The device is locked. Continues by itself.
     Locked,
+    /// The person shares less with the Mac than this needs, for example only photos. Continues by
+    /// itself once they share more, or over the cable.
+    NotShared,
     /// Something wasn't copied. [`Queue::retry`](crate::Queue::retry) tries only that
     /// again.
     Failed,
@@ -47,7 +50,7 @@ pub enum TransferState {
 impl TransferState {
     /// Every state.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 11] = [
+    pub(super) const ALL: [Self; 12] = [
         Self::Queued,
         Self::Asking,
         Self::EarlierCopyMissing,
@@ -56,6 +59,7 @@ impl TransferState {
         Self::Paused,
         Self::Interrupted,
         Self::Locked,
+        Self::NotShared,
         Self::Failed,
         Self::Canceled,
         Self::Done,
@@ -101,6 +105,8 @@ pub(super) enum Event {
     /// The device can't be used.
     Unplug,
     Lock,
+    /// The person shares too little.
+    Withhold,
     /// The device can be used again.
     Return,
     /// The app is quitting.
@@ -120,6 +126,7 @@ pub(super) const CHANGES: &[(TransferState, Event, TransferState)] = {
         (S::Queued, E::Cancel, S::Canceled),
         (S::Queued, E::Unplug, S::Interrupted),
         (S::Queued, E::Lock, S::Locked),
+        (S::Queued, E::Withhold, S::NotShared),
         (S::Asking, E::Decide, S::Queued),
         (S::Asking, E::Cancel, S::Canceled),
         (S::EarlierCopyMissing, E::Decide, S::Queued),
@@ -134,6 +141,7 @@ pub(super) const CHANGES: &[(TransferState, Event, TransferState)] = {
         (S::Running, E::Cancel, S::Canceled),
         (S::Running, E::Unplug, S::Interrupted),
         (S::Running, E::Lock, S::Locked),
+        (S::Running, E::Withhold, S::NotShared),
         (S::Running, E::Quit, S::Queued),
         (S::Verifying, E::Finish, S::Done),
         (S::Verifying, E::Fail, S::Failed),
@@ -143,6 +151,7 @@ pub(super) const CHANGES: &[(TransferState, Event, TransferState)] = {
         (S::Verifying, E::Cancel, S::Canceled),
         (S::Verifying, E::Unplug, S::Interrupted),
         (S::Verifying, E::Lock, S::Locked),
+        (S::Verifying, E::Withhold, S::NotShared),
         (S::Verifying, E::Quit, S::Queued),
         (S::Paused, E::Resume, S::Queued),
         (S::Paused, E::Cancel, S::Canceled),
@@ -150,10 +159,16 @@ pub(super) const CHANGES: &[(TransferState, Event, TransferState)] = {
         (S::Interrupted, E::Pause, S::Paused),
         (S::Interrupted, E::Cancel, S::Canceled),
         (S::Interrupted, E::Lock, S::Locked),
+        (S::Interrupted, E::Withhold, S::NotShared),
         (S::Locked, E::Return, S::Queued),
         (S::Locked, E::Pause, S::Paused),
         (S::Locked, E::Cancel, S::Canceled),
         (S::Locked, E::Unplug, S::Interrupted),
+        (S::Locked, E::Withhold, S::NotShared),
+        (S::NotShared, E::Return, S::Queued),
+        (S::NotShared, E::Pause, S::Paused),
+        (S::NotShared, E::Cancel, S::Canceled),
+        (S::NotShared, E::Unplug, S::Interrupted),
         (S::Failed, E::Retry, S::Queued),
         (S::Failed, E::Cancel, S::Canceled),
     ]

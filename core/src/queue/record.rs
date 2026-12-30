@@ -13,7 +13,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::{Route, TransferOutcome, TransferState};
 use crate::follow::{Mark, Temporary, Version};
 use crate::guard::{Answer, Numbers};
-use crate::{DateTime, DeviceId, EntryKind, KeptReason, OnConflict, Storage};
+use crate::import::media_kind;
+use crate::{DateTime, DeviceId, EntryKind, KeptReason, OnConflict, Shares, Storage};
 
 /// One line of the file.
 #[derive(Clone, Serialize, Deserialize)]
@@ -122,7 +123,8 @@ impl From<TransferState> for SavedState {
             | TransferState::Running
             | TransferState::Verifying
             | TransferState::Interrupted
-            | TransferState::Locked => Self::Waiting,
+            | TransferState::Locked
+            | TransferState::NotShared => Self::Waiting,
             TransferState::Paused => Self::Paused,
             TransferState::Failed => Self::Failed,
             TransferState::Canceled => Self::Canceled,
@@ -156,7 +158,33 @@ pub(super) enum OriginalIs {
     Kept(KeptReason),
 }
 
+/// What the person has to share for a transfer. Anything that changes the phone needs all files.
+/// Otherwise it is what was shared when it was added: with less, something would be missing from a
+/// folder. A single photo can always be copied while photos are shared.
+pub(super) fn needs(route: &Route, moves: bool, storage: &Storage) -> Shares {
+    if moves || matches!(route, Route::ToDevice { .. }) {
+        Shares::AllFiles
+    } else if let Route::ToMac {
+        original,
+        kind: EntryKind::File { .. },
+        ..
+    } = route
+        && original
+            .components()
+            .last()
+            .is_some_and(|name| media_kind(name).is_some())
+    {
+        storage.shares.max(Shares::Photos)
+    } else {
+        storage.shares
+    }
+}
+
 impl Saved {
+    pub(super) fn needs(&self) -> Shares {
+        needs(&self.route, self.moves, &self.storage)
+    }
+
     /// The file can be damaged or changed by someone else, so what it says has to make
     /// sense before anything is done with it.
     pub(super) fn is_valid(&self) -> bool {

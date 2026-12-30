@@ -168,6 +168,20 @@ pub struct DeviceStorage {
     pub capacity: u64,
     /// Free space in bytes.
     pub free: u64,
+    /// Which of its files can be used.
+    pub shares: Shares,
+}
+
+/// Which files the person has shared. With less than all files, nothing can be changed on the
+/// phone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum Shares {
+    /// Everything. Over the cable, that is always so.
+    AllFiles,
+    /// All photos and videos.
+    Photos,
+    /// Only some photos and videos, which the person has chosen.
+    ChosenPhotos,
 }
 
 /// What a device lets an app change on one storage. It may still refuse a single

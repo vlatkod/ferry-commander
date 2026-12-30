@@ -24,7 +24,7 @@ use crate::transport::{
     BoxFuture, Connection, Contents, Continues, Digest, Item, Items, ObjectId, Part, Proof,
     SendError, Upload,
 };
-use crate::{DateTime, Entry, EntryKind, Error, MacProgress, Storage, StorageId};
+use crate::{DateTime, Entry, EntryKind, Error, MacProgress, Shares, Storage, StorageId};
 
 /// A phone says something about at least so many bytes at once, or about all that it was asked for.
 const SMALLEST_DIGEST: u64 = 1024 * 1024;
@@ -85,13 +85,17 @@ impl WifiConnection {
         begun.map(|_| Box::new(upload) as Box<dyn Upload>)
     }
 
-    async fn infos(&self) -> Result<Vec<StorageInfo>, Error> {
+    async fn infos(&self) -> Result<(Shares, Vec<StorageInfo>), Error> {
         match self.ask(Request::Storages).await? {
-            Answer::Storages {
-                access: Access::Nothing,
-                ..
-            } => Err(Error::NotAllowed),
-            Answer::Storages { storages, .. } => Ok(storages),
+            Answer::Storages { access, storages } => {
+                let shares = match access {
+                    Access::Nothing => return Err(Error::NotAllowed),
+                    Access::AllFiles => Shares::AllFiles,
+                    Access::Photos => Shares::Photos,
+                    Access::ChosenPhotos => Shares::ChosenPhotos,
+                };
+                Ok((shares, storages))
+            }
             _ => Err(unexpected()),
         }
     }
@@ -159,7 +163,8 @@ impl Pace {
 pub(super) fn from_problem(problem: Problem) -> Error {
     let detail = match problem {
         Problem::NotFound | Problem::StorageGone => return Error::NotFound,
-        Problem::NotShared | Problem::Denied => return Error::AccessDenied,
+        Problem::NotShared => return Error::NotShared,
+        Problem::Denied => return Error::AccessDenied,
         // Another item has its place by now.
         Problem::Changed | Problem::WrongKind => return Error::Changed,
         Problem::Taken => "the name is taken",
@@ -237,13 +242,14 @@ fn entry(item: Listed) -> Entry {
 impl Connection for WifiConnection {
     fn storages(&self) -> BoxFuture<'_, Result<Vec<Storage>, Error>> {
         Box::pin(async {
-            let infos = self.infos().await?.into_iter();
-            let storages = infos.map(|info| Storage {
+            let (shares, infos) = self.infos().await?;
+            let storages = infos.into_iter().map(|info| Storage {
                 id: StorageId(info.id),
                 name: info.name.as_str().to_owned(),
                 removable: info.removable,
                 capacity: info.capacity,
                 free: info.free,
+                shares,
             });
             Ok(storages.collect())
         })
@@ -263,6 +269,7 @@ impl Connection for WifiConnection {
                 ready: VecDeque::new(),
                 is_incomplete: false,
                 has_said_so: false,
+                hides: false,
                 seen: HashSet::new(),
                 readings: 0,
                 is_done: false,
@@ -464,11 +471,11 @@ impl Continues for WifiConnection {
 impl Modify for WifiConnection {
     fn abilities(&self, storage: StorageId) -> BoxFuture<'_, Result<Abilities, Error>> {
         Box::pin(async move {
-            let infos = self.infos().await?;
+            let (shares, infos) = self.infos().await?;
             let info = infos.iter().find(|info| info.id == storage.0);
             let can = info.ok_or(Error::NotFound)?.abilities;
             Ok(Abilities {
-                read_only: !can.send,
+                read_only: !can.send || shares != Shares::AllFiles,
                 create_folder: can.send && can.create_folder,
                 rename: can.send && can.rename,
                 move_items: can.send && can.move_items,
@@ -575,6 +582,7 @@ impl Modify for WifiConnection {
 }
 
 /// A folder that arrives in pages.
+#[expect(clippy::struct_excessive_bools, reason = "independent facts")]
 struct WifiItems {
     line: Arc<Line>,
     folder: Folder,
@@ -586,6 +594,8 @@ struct WifiItems {
     /// the phone could send any number.
     is_incomplete: bool,
     has_said_so: bool,
+    /// The phone has more here that it doesn't share.
+    hides: bool,
     /// Everything so far, so that nothing comes twice if the folder is read again.
     seen: HashSet<u64>,
     /// How often the folder was read to its end.
@@ -608,8 +618,11 @@ impl WifiItems {
                 more,
                 has_changed,
                 unreadable,
-                has_hidden: _,
-            } => (items, more, has_changed, unreadable),
+                has_hidden,
+            } => {
+                self.hides |= has_hidden;
+                (items, more, has_changed, unreadable)
+            }
             Answer::Failed { problem } => return Err(from_problem(problem)),
             _ => return Err(unexpected()),
         };
@@ -650,7 +663,7 @@ impl Items for WifiItems {
                     return Some(Ok(Item::Unreadable));
                 }
                 if self.is_done {
-                    return None;
+                    return std::mem::take(&mut self.hides).then_some(Ok(Item::NotShared));
                 }
                 if let Err(error) = self.read_page().await {
                     self.is_done = true;

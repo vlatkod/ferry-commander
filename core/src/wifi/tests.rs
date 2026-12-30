@@ -219,7 +219,7 @@ impl Phone {
         fs::write(self.path(path), bytes).unwrap();
     }
 
-    fn allow(&self, access: Access) {
+    pub(crate) fn allow(&self, access: Access) {
         *self.app.access.lock().unwrap() = access;
     }
 
@@ -1431,7 +1431,7 @@ fn items_that_wait_for_the_next_page_are_checked_again() {
             panic!("no page");
         };
         assert!(items.iter().all(|item| item.name.as_str() == "a.jpg"));
-        assert!(has_hidden || more.is_none());
+        assert!(has_hidden);
         match more {
             Some(list) => request = Request::More { list },
             None => break,

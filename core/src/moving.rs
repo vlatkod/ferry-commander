@@ -68,7 +68,7 @@ impl From<ChangeError> for KeptReason {
             }
             ChangeError::Failed(Error::NotFound | Error::Changed | Error::NotAFolder)
             | ChangeError::Refused(Error::Changed) => Self::Changed,
-            ChangeError::Refused(_) => Self::NotAllowed,
+            ChangeError::Refused(_) | ChangeError::Failed(Error::NotShared) => Self::NotAllowed,
             ChangeError::Failed(_)
             | ChangeError::Name(_)
             | ChangeError::IntoItself

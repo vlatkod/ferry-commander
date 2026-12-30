@@ -429,6 +429,7 @@ impl Connection for FakeConnection {
                     removable: false,
                     capacity: 2,
                     free: self.state()?.free.unwrap_or(1),
+                    shares: crate::Shares::AllFiles,
                 }]
             })
         })

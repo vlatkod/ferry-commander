@@ -143,6 +143,7 @@ leaves the file list.
 | Paused | Stopped by the user | Continues only when the user resumes |
 | Interrupted | Device unplugged | Queued again after reconnecting |
 | Locked | Device locked | Queued again after unlocking |
+| Not shared | The phone shares less than this needs, for example only photos | Queued again once all files are shared, or over the cable |
 | Failed | An error occurred | Retry. Other files continue |
 | Done, canceled | Finished | Can be cleared from the list |
 
@@ -553,7 +554,7 @@ shares the files, so the Mac sees everything.
 |---|---|
 | SHR-1 | The Mac can view, copy and import photos and videos. It can't move, rename or delete anything, create folders or copy to the phone. The phone enforces this, not only the Mac. |
 | SHR-2 | The Mac app says so in a strip above the files and in the sidebar, and dims what can't work. "Show All Files…" explains the steps on the phone. |
-| SHR-3 | Folders show only photos and videos. Copying a folder leaves out the other files and says so. |
+| SHR-3 | Folders show only photos and videos. Copying a folder leaves out the other files, and says that there may be some: Android doesn't tell the app whether there are. |
 | SHR-4 | The import doesn't offer "Delete from device after import". |
 | SHR-5 | If the phone changes to photos only during a copy, the files that aren't allowed any more wait. They continue once all files are shared again or the cable is plugged in. |
 | SHR-6 | Android 14 and later can share a selection of photos. Say then that it is a selection. |

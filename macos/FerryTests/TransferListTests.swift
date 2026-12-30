@@ -348,6 +348,7 @@ final class TransferListTests {
         #expect(status(running) == "1 MB of 4 MB · 2 MB/s · 2 min left" || status(running).contains("2 min"))
         #expect(status(transfer(1, .paused, isStopping: true)) == "Stopping…")
         #expect(status(transfer(1, .locked)).contains("unlock"))
+        #expect(status(transfer(1, .notShared)).contains("share all files"))
         #expect(status(transfer(1, .interrupted), .inUse).contains("another app"))
         #expect(status(transfer(1, .interrupted, isToDevice: true, bytes: 5)).contains("starts again"))
         #expect(status(transfer(1, .interrupted, device: "wifi:1", isToDevice: true, bytes: 5)).contains("resume"))

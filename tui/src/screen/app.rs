@@ -84,6 +84,7 @@ impl Job {
                 | TransferState::Verifying
                 | TransferState::Interrupted
                 | TransferState::Locked
+                | TransferState::NotShared
         ) && !self.is_stopping
     }
 }

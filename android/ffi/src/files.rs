@@ -47,9 +47,11 @@ impl From<Error> for FileProblem {
             | Error::Reconnecting
             | Error::NotPaired
             | Error::NetworkBlocked => Self::Gone,
-            Error::AccessDenied | Error::NotAllowed | Error::NotReady | Error::InUse => {
-                Self::Denied
-            }
+            Error::AccessDenied
+            | Error::NotShared
+            | Error::NotAllowed
+            | Error::NotReady
+            | Error::InUse => Self::Denied,
             Error::Changed => Self::Changed,
             Error::Discovery { .. } | Error::DuplicateName | Error::Device { .. } => Self::Storage,
         }

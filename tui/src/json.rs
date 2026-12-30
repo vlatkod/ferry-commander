@@ -9,7 +9,7 @@
 
 use std::fmt::Write;
 
-use ferry_core::{DateTime, Device, DeviceStatus, Entry, EntryKind, SpaceNeeded, Storage};
+use ferry_core::{DateTime, Device, DeviceStatus, Entry, EntryKind, Shares, SpaceNeeded, Storage};
 use serde::Serialize;
 
 use crate::report::{Counts, ImportTotals, Kind, Record};
@@ -28,6 +28,7 @@ struct StorageField<'a> {
     name: &'a str,
     capacity: u64,
     free: u64,
+    shares: &'static str,
 }
 
 #[derive(Serialize)]
@@ -141,6 +142,11 @@ pub fn device(device: &Device) -> String {
                 name: &storage.name,
                 capacity: storage.capacity,
                 free: storage.free,
+                shares: match storage.shares {
+                    Shares::AllFiles => "all_files",
+                    Shares::Photos => "photos",
+                    Shares::ChosenPhotos => "chosen_photos",
+                },
             })
             .collect(),
     })

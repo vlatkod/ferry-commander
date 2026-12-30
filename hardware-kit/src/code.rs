@@ -134,7 +134,7 @@ impl From<&Error> for Code {
             | Error::NetworkBlocked => Self::Gone,
             Error::NotReady => Self::NotReady,
             Error::InUse => Self::InUse,
-            Error::AccessDenied | Error::NotAllowed => Self::AccessDenied,
+            Error::AccessDenied | Error::NotAllowed | Error::NotShared => Self::AccessDenied,
             Error::NotFound | Error::NotAFolder => Self::NotFound,
             Error::Changed => Self::Changed,
             Error::DuplicateName => Self::NameTaken,

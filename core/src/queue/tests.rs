@@ -147,6 +147,7 @@ fn storage() -> Storage {
         removable: false,
         capacity: 2,
         free: 0,
+        shares: crate::Shares::AllFiles,
     }
 }
 

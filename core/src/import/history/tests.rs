@@ -29,6 +29,7 @@ fn storage(name: &str) -> Storage {
         removable: false,
         capacity: 100,
         free: 1,
+        shares: crate::Shares::AllFiles,
     }
 }
 

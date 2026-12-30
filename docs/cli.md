@@ -236,7 +236,7 @@ name can be read back exactly.
 One object for each phone:
 
 ```json
-{"id":"b81c","name":"Galaxy Tab S10 FE","status":"ready","storages":[{"name":"Internal storage","capacity":128000000000,"free":89000000000}]}
+{"id":"b81c","name":"Galaxy Tab S10 FE","status":"ready","storages":[{"name":"Internal storage","capacity":128000000000,"free":89000000000,"shares":"all_files"}]}
 ```
 
 | Field | Meaning |
@@ -248,6 +248,7 @@ One object for each phone:
 | `storages[].name` | Name to use in phone paths |
 | `storages[].capacity` | Total size in bytes |
 | `storages[].free` | Free space in bytes |
+| `storages[].shares` | `all_files`, `photos` or `chosen_photos`. With less than all files, nothing on the phone can be changed |
 
 ### `freight ls --json`
 
@@ -289,7 +290,7 @@ One object for each file, also with `--dry-run`:
 | `copied` | `would_replace` | The same, in place of another file |
 | `copied` | `would_keep_both` | The same, with a number in its name |
 | `skipped` | `would_skip` | The name is taken |
-| `left_out` | `would_leave_out` | Never copied because of what it is |
+| `left_out` | `would_leave_out` | Never copied because of what it is, or a folder that may have more in it than the phone shares |
 | `failed` | `would_fail` | Not copied, or a folder that wasn't copied completely |
 | `left_behind` | | Not a result, but a file that may still be on the phone. It has the type `leftover` |
 
@@ -303,6 +304,7 @@ One object for each file, also with `--dry-run`:
 | `wrong_size` | Not all of it arrived |
 | `not_enough_space`, `disk_full` | There was too little space at the start, or it ran out |
 | `access_denied`, `read_only` | The phone or macOS refuses |
+| `not_shared` | The phone doesn't share it, or it may have more in it than the phone shares |
 | `unreadable` | The phone couldn't describe everything in a folder |
 | `unsupported` | The phone can't rename files, so copies wouldn't be safe |
 | `too_deep` | Too many folders inside each other |

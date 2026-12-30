@@ -30,7 +30,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, ValueHint};
-use ferry_core::{Device, DeviceManager, DeviceStatus, Progress};
+use ferry_core::{Device, DeviceManager, DeviceStatus, Progress, Shares};
 
 use failure::Failure;
 use interrupt::Interrupt;
@@ -459,7 +459,16 @@ fn name(name: Option<&str>) -> String {
 fn hint(device: &Device) -> Option<String> {
     let name = name(device.name.as_deref());
     match &device.status {
-        DeviceStatus::Ready { .. } => None,
+        DeviceStatus::Ready { storages } => {
+            let what = match storages.iter().map(|storage| storage.shares).max()? {
+                Shares::AllFiles => return None,
+                Shares::Photos => "only its photos and videos",
+                Shares::ChosenPhotos => "only some chosen photos and videos",
+            };
+            Some(format!(
+                "{name}: it shares {what}, and nothing on it can be changed."
+            ))
+        }
         DeviceStatus::NotReady => Some(format!("{name}: unlock it and choose File transfer.")),
         DeviceStatus::InUse => Some(format!(
             "{name}: another app is using it. Quit Freight Commander for Mac, Photos or Image Capture, then try again."
@@ -700,7 +709,7 @@ mod tests {
         assert!(id.starts_with(r#"{"id":""#));
         assert_eq!(
             rest,
-            r#","name":"Json Phone","status":"ready","storages":[{"name":"Internal","capacity":1000000,"free":1000000}]}"#
+            r#","name":"Json Phone","status":"ready","storages":[{"name":"Internal","capacity":1000000,"free":1000000,"shares":"all_files"}]}"#
         );
     }
 

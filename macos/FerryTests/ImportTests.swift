@@ -160,7 +160,7 @@ struct ImportTests {
         model.deletesOriginals = true
         let used = storage()
         let other = DeviceStorage(
-            id: used.id, name: used.name, isRemovable: used.isRemovable, capacity: used.capacity, free: used.free - 1
+            id: used.id, name: used.name, isRemovable: used.isRemovable, capacity: used.capacity, free: used.free - 1, shares: .allFiles
         )
         try await send([phone(.ready(storages: [other]), connections: 2)])
         #expect(queue.searches.count == 2 && model.deletesOriginals)

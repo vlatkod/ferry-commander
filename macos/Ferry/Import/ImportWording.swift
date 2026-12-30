@@ -168,7 +168,7 @@ enum ImportWording {
         case .NetworkBlocked: DeviceWording.networkBlocked(name)
         case .NotAllowed: DeviceWording.notAllowed(name)
         case .Device(let detail): TransferWording().text(TransferError.device(detail: detail))
-        case .Discovery, .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .Changed, .Internal:
+        case .Discovery, .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .NotShared, .Changed, .Internal:
             String(
                 localized: "The photos on the phone couldn’t be read. Try again.", bundle: #bundle,
                 comment: "In the import dialog."

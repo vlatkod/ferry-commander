@@ -48,6 +48,7 @@ impl Session {
         let mut preview = PullPreview {
             files: Vec::with_capacity(plan.files().count()),
             incomplete_folders: Vec::new(),
+            not_shared: plan.not_shared(),
             space,
         };
         for folder in plan.folders {
