@@ -6,8 +6,6 @@ import AppKit
 import SwiftUI
 import Testing
 
-@testable import Ferry
-
 /// A phone that shares only photos and videos (SHR-2, SHR-4, SHR-6).
 @MainActor
 @Suite("Photos only", .timeLimit(.minutes(1)))
