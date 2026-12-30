@@ -17,7 +17,7 @@ use super::coordinator::Shared;
 use super::error::End;
 use super::record::{OriginalIs, SavedFile, Unfinished};
 use super::{QueueLeftover, Route, TransferError};
-use crate::follow::{Follow, Mark, Stamp, Survey, Temporary, Version};
+use crate::follow::{Follow, Mark, Part, Stamp, Survey, Temporary, Version};
 use crate::guard::{
     DeviceCopy, Findings, Found, Guard, Ledger, Locate, Located, MacCopy, Numbers, StorageKey, Twin,
 };
@@ -148,9 +148,9 @@ impl Worker<'_> {
             Task::Run(job) => {
                 let mut findings = Findings::default();
                 let end = self.run(&job, &mut findings).await;
-                // Over the cable, only a copy to the Mac continues in the middle of a file.
-                let goes_on = matches!(*job.route, Route::ToMac { .. })
-                    || self.link.as_ref().is_some_and(|l| l.session.can_go_on());
+                // What was sent to the device can still be on its way. If it has arrived, the next
+                // attempt notices.
+                let goes_on = matches!(*job.route, Route::ToMac { .. });
                 if let Err(end) = &end {
                     self.report(job.id, end);
                 }
@@ -298,13 +298,11 @@ impl Worker<'_> {
                 })
             }
             Route::ToDevice { original, into } => {
-                // What is there already is used, or it is removed first.
-                let there = begun_bytes(&link.session, storage.id, job).await?;
                 let prepared = |survey, total, findings| Prepared {
                     survey,
                     total,
                     target: Target::Device(self.device.clone(), storage.id),
-                    free: storage.free.saturating_add(there),
+                    free: storage.free,
                     findings,
                 };
                 let is_done = |file: &Version| is_same(job.files.get(&file.path), file);
@@ -328,7 +326,10 @@ impl Worker<'_> {
                 };
                 let session = &mut link.session;
                 let known = Some(&mut self.known);
-                let survey = session.survey_push(request, &plan, &is_done, &guard, known);
+                let there = begun_bytes(session, storage.id, job).await?;
+                let there = |file: &Version| there.get(&file.path).copied().unwrap_or(0);
+                let done = (&is_done as _, &there as _);
+                let survey = session.survey_push(request, &plan, done, &guard, known);
                 let (survey, _) = survey.await?;
                 let mut findings = guard.into_findings();
                 if job.is_first_look {
@@ -367,6 +368,7 @@ impl Worker<'_> {
             from: None,
             staying: Staying::default(),
             wrong_original: None,
+            there: HashMap::new(),
         };
         match &*job.route {
             Route::ToMac {
@@ -430,6 +432,7 @@ impl Worker<'_> {
                     plan => plan?,
                 };
                 follower.from = Some(&from.folder);
+                follower.there = begun_bytes(&link.session, storage, job).await?;
                 let request = PushRequest {
                     from: &from.folder,
                     name,
@@ -660,6 +663,10 @@ impl Worker<'_> {
         };
         let has_original = self.has_mac_original(original, &copy.original);
         let can_go_on = goes_on && there.is_some() && link.session.can_go_on();
+        // Such devices give the size that has really arrived.
+        let seen = there.as_ref().and_then(|names| names.get(name));
+        let is_incomplete = link.session.can_go_on()
+            && seen.is_some_and(|seen| !seen.is_folder && seen.size < copy.original.size);
         if let Some(names) = there
             && !names.contains_key(name)
         {
@@ -699,9 +706,10 @@ impl Worker<'_> {
                 ledger.add_on_device(&place, copied);
                 self.add_settled(job, copy, path, (None, seen.modified));
             }
-        } else if has_original && can_go_on {
+        } else if can_go_on {
+            // Also without its original, which can be back by then.
             stays = true;
-        } else if has_original {
+        } else if has_original || is_incomplete {
             self.known = None;
             let removed = link.session.remove_unfinished(storage, &into, name).await?;
             left.extend(leftover(LeftoverKind::Incomplete).filter(|_| !removed));
@@ -764,6 +772,8 @@ struct Follower<'a> {
     staying: Staying,
     /// The file that is there instead of the one that was to be copied.
     wrong_original: Option<Version>,
+    /// See [`begun_bytes`].
+    there: HashMap<String, u64>,
 }
 
 /// The folders that something certainly stays in. They are not looked at again, and only
@@ -796,6 +806,7 @@ impl Follower<'_> {
             temporary,
             is_repeated: false,
             mark: None,
+            arrived: 0,
         };
         self.shared.board().begin(self.job.id, copy);
     }
@@ -978,13 +989,32 @@ impl Follow<PushedFile> for Follower<'_> {
         is_same(self.job.files.get(&original.path), original)
     }
 
-    fn begun(&self, original: &Version) -> Option<(String, String)> {
-        let mut unfinished = self.job.unfinished.iter().rev();
-        let is_same = |copy: &&Unfinished| is_same(Some(&copy.original), original);
-        match &unfinished.find(is_same)?.temporary {
-            Temporary::Device { folder, name } => Some((folder.clone(), name.clone())),
-            Temporary::Mac { .. } => None,
-        }
+    fn begun(&self, original: &Version) -> Vec<Part> {
+        let unfinished = self.job.unfinished.iter().rev();
+        let unfinished = unfinished.filter(|copy| copy.original.path == original.path);
+        unfinished
+            .filter_map(|copy| match &copy.temporary {
+                Temporary::Device { folder, name } => Some(Part {
+                    folder: folder.clone(),
+                    name: name.clone(),
+                    size: copy.original.size,
+                    is_same: is_same(Some(&copy.original), original),
+                }),
+                Temporary::Mac { .. } => None,
+            })
+            .collect()
+    }
+
+    fn there(&self, original: &Version) -> u64 {
+        self.there.get(&original.path).copied().unwrap_or(0)
+    }
+
+    fn is_noted(&self, name: &str) -> bool {
+        self.shared.board().is_noted(name)
+    }
+
+    fn went_on(&mut self, name: &str, arrived: u64) {
+        self.shared.board().went_on(self.job.id, name, arrived);
     }
 
     fn goes_on_later(&self) -> bool {
@@ -1003,8 +1033,10 @@ impl Follow<PushedFile> for Follower<'_> {
     fn end<'a>(&'a mut self, file: &'a PushedFile, _: Option<&'a MacFolder>) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let path = file.original.to_string_lossy().into_owned();
-            if !matches!(file.result, PushResult::Complete(_)) {
-                // An upload that may still be there is removed later.
+            let is_complete = matches!(file.result, PushResult::Complete(_));
+            let goes_on = self.session.can_go_on();
+            if !is_complete {
+                // An upload that may still be there goes on or is removed later.
                 let is_left = |folder: &str, name: &str| {
                     let mut left = file.leftovers.iter();
                     left.any(|left| {
@@ -1015,13 +1047,18 @@ impl Follow<PushedFile> for Follower<'_> {
                     })
                 };
                 self.forget_unfinished(&path, |temporary| match temporary {
+                    Temporary::Device { name, .. } if goes_on => file.removed.contains(name),
                     Temporary::Device { folder, name } => !is_left(folder, name),
                     Temporary::Mac { .. } => true,
                 });
             }
-            // The queue takes care of the incomplete ones, and says so if it can't.
-            let others = file.leftovers.iter();
-            let others = others.filter(|left| left.kind != LeftoverKind::Incomplete);
+            // The queue takes care of the incomplete ones, and says so if it can't. If the next
+            // attempt can go on, that is true for everything.
+            let is_noted = goes_on && self.shared.board().has_unfinished(self.job.id, &path);
+            let others = file
+                .leftovers
+                .iter()
+                .filter(|left| is_complete || !is_noted && left.kind != LeftoverKind::Incomplete);
             self.shared.board().note(self.job.id, |outcome| {
                 for leftover in others {
                     outcome.add_leftover(leftover.clone().into());
@@ -1096,18 +1133,24 @@ async fn plan_pull(
     Ok(session.plan_pull(storage, path, &job.stop).await?)
 }
 
-/// How many bytes earlier attempts have sent of files that can go on.
-async fn begun_bytes(session: &Arc<Session>, storage: StorageId, job: &Job) -> Result<u64, End> {
+/// How many bytes earlier attempts have sent, by the path of the original, if the device can go on
+/// with them.
+async fn begun_bytes(
+    session: &Arc<Session>,
+    storage: StorageId,
+    job: &Job,
+) -> Result<HashMap<String, u64>, End> {
+    let mut bytes = HashMap::new();
     if !session.can_go_on() {
-        return Ok(0);
+        return Ok(bytes);
     }
-    let mut folders: HashMap<&str, HashSet<&str>> = HashMap::new();
+    let mut folders: HashMap<&str, HashMap<&str, &str>> = HashMap::new();
     for copy in &job.unfinished {
         if let Temporary::Device { folder, name } = &copy.temporary {
-            folders.entry(folder).or_default().insert(name);
+            let names = folders.entry(folder).or_default();
+            names.insert(name, &copy.original.path);
         }
     }
-    let mut bytes = 0_u64;
     for (folder, wanted) in folders {
         let names = match session
             .find_folder(storage, &DevicePath::new(folder)?)
@@ -1117,8 +1160,12 @@ async fn begun_bytes(session: &Arc<Session>, storage: StorageId, job: &Job) -> R
             Err(Error::NotFound | Error::NotAFolder) => None,
             Err(error) => return Err(error.into()),
         };
-        let seen = wanted.iter().filter_map(|name| names.as_ref()?.get(*name));
-        bytes = seen.fold(bytes, |bytes, seen| bytes.saturating_add(seen.size));
+        for (name, original) in wanted {
+            if let Some(seen) = names.as_ref().and_then(|names| names.get(name)) {
+                let bytes: &mut u64 = bytes.entry(original.into()).or_default();
+                *bytes = bytes.saturating_add(seen.size);
+            }
+        }
     }
     Ok(bytes)
 }

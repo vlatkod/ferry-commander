@@ -389,6 +389,15 @@ impl Queue {
         snapshot.transfers.clone()
     }
 
+    /// What was left on the device or the Mac, after everything is done.
+    #[track_caller]
+    fn leftovers(&self) -> Vec<QueueLeftover> {
+        self.wait_until_idle();
+        let transfers = self.wait_for(|_| true).transfers.clone();
+        let all = transfers.into_iter();
+        all.flat_map(|one| one.outcome.leftovers.clone()).collect()
+    }
+
     /// Waits until there is nothing left to do, such as cleaning up.
     #[track_caller]
     fn wait_until_idle(&self) {

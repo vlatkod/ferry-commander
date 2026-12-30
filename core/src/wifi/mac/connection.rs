@@ -26,6 +26,9 @@ use crate::transport::{
 };
 use crate::{DateTime, Entry, EntryKind, Error, Storage, StorageId};
 
+/// A phone says something about at least so many bytes at once, or about all that it was asked for.
+const SMALLEST_DIGEST: u64 = 1024 * 1024;
+
 /// How long the longer edge of a small picture should be. As on phones with a cable.
 const EDGE: std::num::NonZeroU16 = std::num::NonZeroU16::new(512).unwrap();
 
@@ -414,17 +417,20 @@ impl Continues for WifiConnection {
     ) -> BoxFuture<'_, Result<Digest, Error>> {
         Box::pin(async move {
             let file = object(storage, file);
+            let wanted = to;
             match self.ask(Request::Digest { file, from, to }).await? {
                 // Whether it is at the right place was checked with the order of the answers.
                 Answer::Digest {
                     revision,
                     to,
                     sha256,
-                } => Ok(Digest {
+                } if to == wanted || to - from >= SMALLEST_DIGEST => Ok(Digest {
                     revision,
                     to,
                     sha256,
                 }),
+                // The file has become shorter. Or the phone wants to be asked for ever.
+                Answer::Digest { .. } => Err(Error::Changed),
                 _ => Err(unexpected()),
             }
         })

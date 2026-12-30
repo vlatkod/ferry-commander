@@ -1764,7 +1764,7 @@ fn a_preview_says_what_the_copy_then_does() {
         let guard = Guard::alone(&ledger);
         let survey = setup
             .session
-            .survey_push(request, &plan, &|_| false, &guard, None);
+            .survey_push(request, &plan, (&|_| false, &|_| 0), &guard, None);
         let (survey, _) = block_on(survey).unwrap();
         assert_eq!(preview.space.space, survey.space);
 

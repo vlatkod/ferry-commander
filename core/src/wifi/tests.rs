@@ -173,6 +173,16 @@ impl Phone {
         self.server.start();
     }
 
+    /// From now on, it says that so many bytes are free.
+    pub(crate) fn set_free(&self, bytes: u64) {
+        *self.server.free.lock().unwrap() = Some(bytes);
+    }
+
+    /// Where the phone notes which files were begun.
+    pub(crate) fn begun(&self) -> PathBuf {
+        self.folder.path().join("begun.json")
+    }
+
     pub(crate) fn path(&self, path: &str) -> PathBuf {
         self.folder.path().join("files").join(path)
     }

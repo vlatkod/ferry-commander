@@ -91,6 +91,17 @@ pub(super) struct Unfinished {
     /// final name is this copy. Since version 3.
     #[serde(default)]
     pub(super) mark: Option<Mark>,
+    /// So many bytes on the device were right when the last attempt went on with them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(super) arrived: u64,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "Serde wants it like this"
+)]
+fn is_zero(number: &u64) -> bool {
+    *number == 0
 }
 
 /// What a state means after a restart. Everything that is unfinished waits again.

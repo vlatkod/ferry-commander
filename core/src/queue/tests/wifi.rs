@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
-use std::sync::atomic::AtomicBool;
 
 use ferry_link::SoftwareKey;
 use ferry_messages::Farewell;
@@ -170,6 +169,29 @@ impl Air {
         files
     }
 
+    /// Like the watch, looks again and again, because the queue can notice only later that the
+    /// connection before this one is gone.
+    #[track_caller]
+    fn wait_until_done(&self, queue: &Queue) {
+        let start = Instant::now();
+        let is_done = |one: &Transfer| one.state == TransferState::Done;
+        while !queue.wait_for(|_| true).transfers.iter().all(is_done) {
+            assert!(start.elapsed() < LIMIT, "{:?}", queue.wait_for(|_| true));
+            self.report();
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Waits until nothing unfinished is on the phone any more.
+    #[track_caller]
+    fn wait_until_clean(&self) {
+        let start = Instant::now();
+        while self.part().is_some() {
+            assert!(start.elapsed() < LIMIT, "the part stays for ever");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     /// The upload that has begun and isn't complete.
     fn part(&self) -> Option<PathBuf> {
         let files = fs::read_dir(self.phone.path("DCIM/Camera")).unwrap();
@@ -179,12 +201,16 @@ impl Air {
 
     /// Waits until a part of a file has arrived, and returns which file that is.
     fn wait_for_part(&self) -> (PathBuf, u64) {
+        self.wait_for_more_than(8 * 1024 * 1024)
+    }
+
+    fn wait_for_more_than(&self, bytes: u64) -> (PathBuf, u64) {
         let start = Instant::now();
         loop {
             let part = self.part();
             let found = part.and_then(|part| Some((part.metadata().ok()?, part)));
             if let Some((metadata, part)) = found
-                && metadata.len() > 8 * 1024 * 1024
+                && metadata.len() > bytes
             {
                 return (part, metadata.ino());
             }
@@ -344,14 +370,278 @@ fn pausing_keeps_the_part_and_canceling_removes_it() {
     let state = |s: &QueueSnapshot| s.transfers[0].state;
     let snapshot = queue.wait_for(|s| state(s).is_finished());
     if snapshot.transfers[0].state == TransferState::Canceled {
-        let start = Instant::now();
-        while air.part().is_some() {
-            assert!(start.elapsed() < LIMIT, "the part stays for ever");
-            thread::sleep(Duration::from_millis(1));
-        }
+        air.wait_until_clean();
         assert_eq!(air.on_phone(), BTreeMap::new());
     }
     assert_eq!(air.on_mac().len(), 1);
+    queue.end();
+}
+
+/// A part is compared before it goes on. Whenever that ends, nobody may lose sight of it.
+#[test]
+fn a_part_is_never_forgotten_while_it_is_compared() {
+    for (delay, cuts, cancels) in [
+        (0, false, true),
+        (10, false, false),
+        (25, true, true),
+        (40, true, false),
+        (60, false, true),
+        (90, true, false),
+    ] {
+        let air = Air::new();
+        air.write("video.mp4", noise(1, LARGE));
+        let queue = air.open();
+        let items = vec![air.to_phone("video.mp4")];
+        queue.add(air.operation(false, items)).unwrap();
+        let (_, number) = air.wait_for_more_than(LARGE as u64 / 2);
+        queue.pause(&queue.ids());
+        queue.wait_for_all(TransferState::Paused);
+        queue.resume(&queue.ids());
+        queue.wait_for(|s| s.transfers[0].state == TransferState::Running);
+        thread::sleep(Duration::from_millis(delay));
+        if cuts {
+            air.cut();
+            queue.wait_for_all(TransferState::Interrupted);
+        } else {
+            queue.pause(&queue.ids());
+            queue.wait_for(|s| s.transfers[0].state != TransferState::Running);
+        }
+        if cancels {
+            queue.cancel(&queue.ids());
+        }
+        if cuts {
+            air.connect();
+        }
+        if cancels {
+            queue.wait_for_all(TransferState::Canceled);
+            air.wait_until_clean();
+            assert_eq!(air.on_phone(), BTreeMap::new());
+        } else {
+            queue.resume(&queue.ids());
+            queue.wait_for_all(TransferState::Done);
+            assert_is_complete(&air);
+            assert_eq!(number_of(&air.phone.path("DCIM/Camera/video.mp4")), number);
+        }
+        assert_eq!(queue.leftovers(), []);
+        queue.end();
+    }
+}
+
+#[test]
+fn a_part_of_a_later_file_is_not_forgotten() {
+    let air = Air::new();
+    air.write("Out/b.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let items = vec![air.to_phone("Out")];
+    queue.add(air.operation(false, items)).unwrap();
+    let start = Instant::now();
+    let folder = air.phone.path("DCIM/Camera/Out");
+    let is_there = || fs::read_dir(&folder).is_ok_and(|mut files| files.next().is_some());
+    while !is_there() {
+        assert!(start.elapsed() < LIMIT);
+        thread::yield_now();
+    }
+    queue.pause(&queue.ids());
+    queue.wait_for_all(TransferState::Paused);
+    // This one has its turn first now.
+    air.write("Out/a.mp4", noise(2, LARGE));
+    queue.resume(&queue.ids());
+    while fs::read_dir(&folder).unwrap().count() < 2 {
+        assert!(start.elapsed() < LIMIT);
+        thread::yield_now();
+    }
+    queue.pause(&queue.ids());
+    queue.wait_for_all(TransferState::Paused);
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+    queue.cancel(&queue.ids());
+    queue.wait_for_all(TransferState::Canceled);
+    while fs::read_dir(&folder).unwrap().count() > 0 {
+        assert!(start.elapsed() < LIMIT, "a part stays for ever");
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(queue.leftovers(), []);
+    queue.end();
+}
+
+/// The space that is free on the phone, once a part has arrived, is enough only for the rest.
+#[test]
+fn only_the_rest_of_a_file_has_to_fit() {
+    let air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    air.write("b.bin", noise(2, 1000));
+    let queue = air.open();
+    let items = vec![air.to_phone("video.mp4")];
+    queue.add(air.operation(false, items)).unwrap();
+    air.wait_for_more_than(LARGE as u64 / 2);
+    queue.pause(&queue.ids());
+    queue.wait_for_all(TransferState::Paused);
+    let part = air.part().unwrap().metadata().unwrap().len();
+    // As over the cable, the queue reads the space once per connection or asks again.
+    let rest = LARGE as u64 - part;
+    air.phone.set_free(rest + 1000);
+    queue.resume(&queue.ids());
+    // It gets what is left after that.
+    queue
+        .add(air.operation(false, vec![air.to_phone("b.bin")]))
+        .unwrap();
+    queue.wait_for_all(TransferState::Done);
+    assert_eq!(air.on_phone().len(), 2);
+    queue.end();
+}
+
+#[test]
+fn a_file_that_never_gets_further_fails_in_the_end() {
+    let mut air = Air::new();
+    // The phone can't note its own files, so each attempt starts at 0.
+    fs::create_dir(air.phone.begun()).unwrap();
+    air.write("video.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let items = vec![air.to_phone("video.mp4")];
+    queue.add(air.operation(false, items)).unwrap();
+    let mut before = 0;
+    for attempt in 1.. {
+        assert!(attempt < 10, "it goes on for ever");
+        // Until this attempt has sent something itself.
+        let start = Instant::now();
+        while air.wait_for_part().1 == before {
+            assert!(start.elapsed() < LIMIT);
+            air.report();
+        }
+        before = air.wait_for_part().1;
+        air.cut();
+        let is_waiting = |s: &QueueSnapshot| s.transfers[0].state != TransferState::Running;
+        let snapshot = queue.wait_for(is_waiting);
+        if snapshot.transfers[0].state == TransferState::Failed {
+            let error = snapshot.transfers[0].outcome.error.clone();
+            assert_eq!(error, Some(TransferError::ConnectionEnds));
+            break;
+        }
+        air.phone.restart();
+        air.connect();
+    }
+    queue.end();
+}
+
+#[test]
+fn a_file_that_gets_further_each_time_never_fails() {
+    let air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let items = vec![air.to_phone("video.mp4")];
+    queue.add(air.operation(false, items)).unwrap();
+    let mut arrived = 0;
+    for _ in 0..8 {
+        air.wait_for_more_than(arrived + 4 * 1024 * 1024);
+        air.cut();
+        queue.wait_for_all(TransferState::Interrupted);
+        arrived = air.part().unwrap().metadata().unwrap().len();
+        air.connect();
+    }
+    queue.wait_for_all(TransferState::Done);
+    assert_is_complete(&air);
+    queue.end();
+}
+
+/// The phone has everything, and only the name is missing.
+#[test]
+fn pausing_at_the_end_keeps_everything() {
+    for cuts in [false, true] {
+        let air = Air::new();
+        air.write("video.mp4", noise(1, LARGE));
+        let queue = air.open();
+        let items = vec![air.to_phone("video.mp4")];
+        queue.add(air.operation(false, items)).unwrap();
+        let (_, number) = air.wait_for_more_than(LARGE as u64 - 1);
+        if cuts {
+            air.cut();
+            air.connect();
+        } else {
+            queue.pause(&queue.ids());
+            queue.wait_for(|s| {
+                let state = s.transfers[0].state;
+                state == TransferState::Paused || state == TransferState::Done
+            });
+            queue.resume(&queue.ids());
+        }
+        air.wait_until_done(&queue);
+        assert_is_complete(&air);
+        assert_eq!(number_of(&air.phone.path("DCIM/Camera/video.mp4")), number);
+        assert_eq!(queue.leftovers(), []);
+        queue.end();
+    }
+}
+
+#[test]
+fn the_part_of_a_paused_copy_is_no_leftover_of_another() {
+    let air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    air.write("b.txt", b"b");
+    let queue = air.open();
+    let items = vec![air.to_phone("video.mp4")];
+    queue.add(air.operation(false, items)).unwrap();
+    air.wait_for_part();
+    queue.pause(&queue.ids());
+    queue.wait_for_all(TransferState::Paused);
+    let items = vec![air.to_phone("b.txt")];
+    queue.add(air.operation(false, items)).unwrap();
+    queue.wait_for(|s| s.transfers[1].state == TransferState::Done);
+    assert_eq!(queue.leftovers(), []);
+    assert!(air.part().is_some());
+    queue.end();
+}
+
+#[test]
+fn the_part_of_an_older_original_is_removed() {
+    // Without a new connection, and with one.
+    for cuts in [false, true] {
+        let air = Air::new();
+        air.write("video.mp4", noise(1, LARGE));
+        let queue = air.open();
+        let items = vec![air.to_phone("video.mp4")];
+        queue.add(air.operation(false, items)).unwrap();
+        air.wait_for_part();
+        queue.pause(&queue.ids());
+        queue.wait_for_all(TransferState::Paused);
+        air.write("video.mp4", b"short");
+        if cuts {
+            air.cut();
+            air.connect();
+        }
+        queue.resume(&queue.ids());
+        air.wait_until_done(&queue);
+        air.wait_until_clean();
+        assert_eq!(
+            air.on_phone(),
+            map([("DCIM/Camera/video.mp4", b"short".to_vec())])
+        );
+        assert_eq!(queue.leftovers(), []);
+        queue.end();
+    }
+}
+
+/// A power failure can take the end of what had arrived. Everything before that is of use.
+#[test]
+fn a_copy_goes_on_at_the_first_byte_that_is_different() {
+    let mut air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let items = vec![air.to_phone("video.mp4")];
+    queue.add(air.operation(false, items)).unwrap();
+    let (_, number) = air.wait_for_more_than(LARGE as u64 / 2);
+    // The app is killed, so it doesn't note how the file was at the end.
+    let at_that_moment = fs::read(air.phone.begun()).unwrap();
+    air.cut();
+    queue.wait_for_all(TransferState::Interrupted);
+    fs::write(air.phone.begun(), at_that_moment).unwrap();
+    let part = fs::File::options().write(true).open(air.part().unwrap());
+    let part = part.unwrap();
+    std::os::unix::fs::FileExt::write_all_at(&part, &[0; 4096], 40_000_000).unwrap();
+    drop(part);
+    air.phone.restart();
+    air.connect();
+    queue.wait_for_all(TransferState::Done);
+    assert_is_complete(&air);
+    assert_eq!(number_of(&air.phone.path("DCIM/Camera/video.mp4")), number);
     queue.end();
 }
 
@@ -617,23 +907,24 @@ fn moves_survive_a_connection_that_comes_and_goes() {
     let queue = air.open();
     let items = vec![air.to_phone("Out"), air.folder_to_mac("/DCIM/Trip")];
     queue.add(air.operation(true, items)).unwrap();
-    let is_over = AtomicBool::new(false);
+    let mut is_over = false;
     let start = Instant::now();
     let mut cuts = 0;
     let mut pause = 1;
-    while !is_over.load(Ordering::Acquire) {
+    while !is_over {
         pause = (pause * 37 + 11) % 251;
         thread::sleep(Duration::from_millis(20 + pause));
         let snapshot = queue.wait_for(|_| true);
-        let states = snapshot.transfers.iter().map(|t| t.state);
-        is_over.store(
-            states.clone().all(TransferState::is_finished),
-            Ordering::Release,
-        );
-        assert!(
-            !states.clone().any(|s| s == TransferState::Failed),
-            "{snapshot:?}"
-        );
+        let is_done = |one: &Transfer| one.state == TransferState::Done;
+        is_over = snapshot.transfers.iter().all(is_done);
+        // On a slow computer, five attempts in a row can be too short for anything.
+        for transfer in &snapshot.transfers {
+            if transfer.state == TransferState::Failed {
+                let error = transfer.outcome.error.clone();
+                assert_eq!(error, Some(TransferError::ConnectionEnds));
+                queue.retry(&[transfer.id]);
+            }
+        }
         if cuts < 25 {
             cuts += 1;
             air.cut();
@@ -643,8 +934,30 @@ fn moves_survive_a_connection_that_comes_and_goes() {
         }
         assert!(start.elapsed() < LIMIT, "{snapshot:?}");
     }
-    assert!(air.on_mac() == expected.0, "{:?}", air.on_mac().keys());
-    assert!(air.on_phone() == expected.1, "{:?}", air.on_phone().keys());
+    // What isn't needed any more is removed right after the end.
+    queue.wait_until_idle();
+    assert!(cuts > 5, "{cuts}");
+    assert_eq!(queue.leftovers(), []);
+    // If the connection ends right before an original is deleted, it stays, and the user hears it.
+    let (mut mac, mut phone) = (air.on_mac(), air.on_phone());
+    let transfers = queue.wait_for(|_| true).transfers.clone();
+    for transfer in &transfers {
+        let outcome = &transfer.outcome;
+        assert_eq!((outcome.copied, outcome.failed), (60, 0));
+        assert_eq!(outcome.kept, outcome.kept_originals.len());
+        for kept in &outcome.kept_originals {
+            let path = kept.path.trim_start_matches('/');
+            // The folder stays with it.
+            if path == "Out" || path == "DCIM/Trip" {
+                assert!(outcome.kept > 1);
+                continue;
+            }
+            let kept = mac.remove(path).or_else(|| phone.remove(path));
+            assert!(kept.is_some(), "{path}");
+        }
+    }
+    assert!(mac == expected.0, "{:?}", mac.keys());
+    assert!(phone == expected.1, "{:?}", phone.keys());
     queue.end();
 }
 

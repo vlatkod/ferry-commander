@@ -26,7 +26,7 @@ use crate::import::{Photo, Place};
 use crate::name::fold;
 use crate::{
     DateTime, DeviceId, DeviceSnapshot, DeviceStatus, EntryKind, ImportItem, ImportPlan,
-    KeptReason, OnConflict, Progress, Stop, Storage, StorageId,
+    KeptReason, LeftoverKind, OnConflict, Progress, Stop, Storage, StorageId,
 };
 
 /// So many transfers are prepared at once.
@@ -408,14 +408,30 @@ impl TransferOutcome {
     }
 
     pub(super) fn add_leftover(&mut self, leftover: QueueLeftover) {
-        // The next attempt can find the same file again, and call it something else.
-        let is_known = self.leftovers.iter().any(|known| match (known, &leftover) {
-            (QueueLeftover::OnDevice { path: known, .. }, QueueLeftover::OnDevice { path, .. }) => {
-                known == path
+        // The next attempt can find the same file again, and know more about it.
+        let known = self
+            .leftovers
+            .iter_mut()
+            .find(|known| match (known, &leftover) {
+                (
+                    QueueLeftover::OnDevice { path: known, .. },
+                    QueueLeftover::OnDevice { path, .. },
+                ) => known == path,
+                (known, leftover) => *known == leftover,
+            });
+        if let Some(known) = known {
+            // From its name alone, nobody can tell that a file is complete.
+            let is_guess = matches!(
+                leftover,
+                QueueLeftover::OnDevice {
+                    kind: LeftoverKind::Incomplete,
+                    ..
+                }
+            );
+            if !is_guess {
+                *known = leftover;
             }
-            (known, leftover) => known == leftover,
-        });
-        if self.leftovers.len() < MAX_DETAILS && !is_known {
+        } else if self.leftovers.len() < MAX_DETAILS {
             self.leftovers.push(leftover);
         }
     }
@@ -1581,6 +1597,40 @@ impl Board {
         }
     }
 
+    /// Whether something of this original can still be unfinished.
+    pub(super) fn has_unfinished(&self, id: u64, path: &str) -> bool {
+        let entry = self.entries.get(&id);
+        entry.is_some_and(|entry| {
+            let mut copies = entry.saved.unfinished.iter();
+            copies.any(|copy| copy.original.path == path)
+        })
+    }
+
+    /// Whether a transfer goes on with the file that has this temporary name, or removes it.
+    pub(super) fn is_noted(&self, wanted: &str) -> bool {
+        let mut copies = self
+            .entries
+            .values()
+            .flat_map(|entry| &entry.saved.unfinished);
+        copies
+            .any(|copy| matches!(&copy.temporary, Temporary::Device { name, .. } if name == wanted))
+    }
+
+    /// A device goes on with a file after so many bytes. Only if that is more than the last time
+    /// has the attempt before this one achieved something.
+    pub(super) fn went_on(&mut self, id: u64, wanted: &str, arrived: u64) {
+        let Some(entry) = self.entry(id) else { return };
+        let mut copies = entry.saved.unfinished.iter_mut();
+        let copy = copies.find(
+            |copy| matches!(&copy.temporary, Temporary::Device { name, .. } if name == wanted),
+        );
+        if let Some(copy) = copy.filter(|copy| arrived > copy.arrived) {
+            copy.arrived = arrived;
+            entry.attempts = 0;
+            self.save_entries(&[id]);
+        }
+    }
+
     /// None of the unfinished copies of this original has got its final name. A mark that
     /// stayed could match a file of the user, because some disks use a number again.
     pub(super) fn forget_marks(&mut self, id: u64, path: &str) {
@@ -1617,7 +1667,7 @@ impl Board {
     }
 
     /// A transfer that had its turn is over, for now or for good.
-    /// `goes_on` is whether the next attempt continues in the middle of a file.
+    /// `goes_on` is whether the next attempt certainly continues in the middle of a file.
     pub(super) fn finish(
         &mut self,
         id: u64,

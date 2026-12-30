@@ -217,11 +217,13 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
   when nothing is missing.
 - `Digest` tells what is in a part of a file without sending it. The part has at least one byte.
   The phone stops after half a second or at the end of the file and says up to where it got, so that
-  others get their turn. The Mac then asks for the rest.
+  others get their turn. The Mac then asks for the rest. If the answer is about less than 1 MB, and
+  that isn't all that was asked for, the file has changed.
 - `Resume` is allowed only for a file that this Mac has begun to send and hasn't finished. The Mac
   compares what is there with its original first, with `Digest`, and sends the revision of what it
-  has compared. It goes on where the two begin to differ.
-  If that is another one by now, or the file is shorter than the first byte that would be sent, the
+  has compared. It goes on where the two begin to differ. On a card that counts dates in steps of
+  two seconds, a change by another app right in between can stay unnoticed.
+  If the file has another revision by now, or the file is shorter than the first byte that would be sent, the
   phone answers with `NotSent` and `Changed`. A first byte beyond the size ends the connection.
 - After `Write`, the phone always waits for all the bytes before it answers.
 

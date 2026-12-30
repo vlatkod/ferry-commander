@@ -87,6 +87,9 @@ pub struct PhoneServer {
     /// older answer never replaces a newer one.
     storages: Mutex<()>,
     showing: Mutex<()>,
+    /// What tests say instead of the real one.
+    #[cfg(test)]
+    pub(super) free: Mutex<Option<u64>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -155,6 +158,8 @@ impl PhoneServer {
             left: Condvar::new(),
             storages: Mutex::default(),
             showing: Mutex::default(),
+            #[cfg(test)]
+            free: Mutex::default(),
         }
     }
 
@@ -594,6 +599,11 @@ impl Visit<'_> {
         let storages = storages.into_iter().take(MAX_STORAGES).map(|storage| {
             let abilities = self.local.abilities(storage.id).now_or_never();
             let abilities = abilities.and_then(Result::ok);
+            #[cfg(test)]
+            let storage = crate::Storage {
+                free: self.server.free.lock().unwrap().unwrap_or(storage.free),
+                ..storage
+            };
             let can = access == Access::AllFiles && abilities.is_some_and(|can| !can.read_only);
             StorageInfo {
                 id: storage.id.0,

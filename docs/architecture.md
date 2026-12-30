@@ -854,7 +854,8 @@ ignored.
 A running transfer needs about two seconds to stop. Until then it keeps its state and
 says that it is stopping. If it finishes in that time, it is done.
 
-- **Stopping** keeps what has arrived on the Mac, and a later start continues it.
+- **Stopping** keeps what has arrived on the Mac, and a later start continues it. The same goes for
+  a phone over Wi-Fi. Over the cable, a file that was being sent to the phone starts again.
 - **Canceling** removes the unfinished copy. On the Mac, that is a file with the right name
   *and* a note about its original. On the phone, it has a random name that the queue noted
   before sending, and the original has to be on the Mac still. If the phone is away, this
@@ -864,7 +865,9 @@ says that it is stopping. If it finishes in that time, it is done.
 
 A transfer that has had no success five times in a row because the connection ended or the
 phone was locked or busy fails (`ConnectionEnds`), so that one bad file or folder can't go on
-for ever. Looking at the transfer before it begins counts too. After each failure the queue
+for ever. Looking at the transfer before it begins counts too. For a file that goes to a phone over
+Wi-Fi, success means that the next attempt finds more of it there than the one before: what was only
+handed to the network doesn't count. After each failure the queue
 leaves the phone alone for a while: two seconds at first, then twice as long each time.
 
 **Clearing** only hides a transfer. The queue still knows which copies it has made until
