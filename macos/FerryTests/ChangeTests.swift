@@ -262,7 +262,7 @@ struct ChangeTests {
             core.send([phone()])
         } else {
             core.send([phone(connections: 2)])
-            try await waitUntil { phonePane.contents !== dialog.seen.contents }
+            try await waitUntil { phonePane.contents !== (dialog.seen as? SeenItems)?.contents }
         }
         try await waitUntil { phonePane.screen == .files }
         try await settled(phonePane)
@@ -346,7 +346,7 @@ struct ChangeTests {
         try await start()
         changes.askToDelete(try ["a.txt", "b.txt"].map { try item($0, in: phonePane) }, in: phonePane)
         let dialog = try #require(deletion)
-        core.whileChanging = { _ in dialog.seen.contents.forget(keepingPlace: false) }
+        core.whileChanging = { _ in (dialog.seen as? SeenItems)?.contents.forget(keepingPlace: false) }
         await changes.confirm(dialog)
         #expect(core.changes == ["delete / a.txt"])
         #expect(changes.problem?.text.contains(ChangeWording.text(SourceGone(), name: "")) == true)

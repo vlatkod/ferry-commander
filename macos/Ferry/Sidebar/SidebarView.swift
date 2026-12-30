@@ -57,7 +57,7 @@ struct SidebarView: View {
                         .help(Text(verbatim: SafeText.path(folder.path)))
                         .tag(BrowserModel.Place.mac(MacFolder(root: folder.id)))
                 }
-                Button { Task { await browser.pane.chooseFolder() } } label: { ChooseFolderLabel() }
+                Button { Task { await browser.chooseFolder() } } label: { ChooseFolderLabel() }
                     .buttonStyle(.borderless)
             } header: {
                 Text(verbatim: SidebarText.thisMac)
@@ -99,12 +99,13 @@ private struct DeviceRows: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    if storages.count == 1 { StorageMeter(storage: storages[0]) }
+                    if storages.count == 1 { StorageMeter(storage: storages[0]) { open(storages[0]) } }
                 }
             } icon: {
                 Image(systemName: "smartphone")
             }
             .accessibilityElement(children: .combine)
+            .modifier(StorageAction(name: storages.count == 1 ? name : nil) { open(storages[0]) })
             Spacer(minLength: 0)
             if browser.devices.canEject(device.id) {
                 Button {
@@ -132,11 +133,15 @@ private struct DeviceRows: View {
 
         if storages.count > 1 {
             ForEach(storages, id: \.id) { storage in
-                StorageRow(storage: storage)
+                StorageRow(storage: storage) { open(storage) }
                     .tag(place(storage))
                     .padding(.leading, 16)
             }
         }
+    }
+
+    private func open(_ storage: DeviceStorage) {
+        browser.showStorage(storage, of: device.id, quick: storage.isLow ? .large : nil)
     }
 
     private var status: String? {
@@ -146,8 +151,7 @@ private struct DeviceRows: View {
     }
 
     private func place(_ storage: DeviceStorage) -> BrowserModel.Place {
-        guard let top = try? DevicePath(text: "/") else { return .device(device.id) }
-        return .folder(PhoneFolder(device: device.id, storage: storage.id, path: top))
+        PhoneFolder(top: storage.id, of: device.id).map { .folder($0) } ?? .device(device.id)
     }
 }
 
@@ -191,6 +195,7 @@ enum EjectText {
 
 private struct StorageRow: View {
     let storage: DeviceStorage
+    let open: () -> Void
 
     var body: some View {
         Label {
@@ -198,17 +203,35 @@ private struct StorageRow: View {
                 Text(verbatim: DeviceWording.name(storage))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                StorageMeter(storage: storage)
+                StorageMeter(storage: storage, open: open)
             }
         } icon: {
             Image(systemName: storage.isRemovable ? "sdcard" : "internaldrive")
         }
         .accessibilityElement(children: .combine)
+        .modifier(StorageAction(name: DeviceWording.name(storage), open: open))
     }
 }
 
+/// VoiceOver reads the row as one, so the click on the meter is an action of that.
+private struct StorageAction: ViewModifier {
+    /// `nil` without an action.
+    let name: String?
+    let open: () -> Void
+
+    func body(content: Content) -> some View {
+        if let name {
+            content.accessibilityAction(named: Text(verbatim: StorageText.open(name)), open)
+        } else {
+            content
+        }
+    }
+}
+
+/// How full a storage is. A click shows with what.
 private struct StorageMeter: View {
     let storage: DeviceStorage
+    let open: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -220,7 +243,14 @@ private struct StorageMeter: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if storage.isLow {
+                Label { Text(verbatim: StorageText.almostFull) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                    .font(.caption)
+            }
         }
+        .contentShape(.rect)
+        .onTapGesture(perform: open)
+        .help(Text(verbatim: storage.isLow ? StorageText.seeLarge : StorageText.open(DeviceWording.name(storage))))
     }
 
     private var used: Double {

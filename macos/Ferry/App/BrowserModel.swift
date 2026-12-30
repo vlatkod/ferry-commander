@@ -133,7 +133,7 @@ final class BrowserModel {
         #endif
 
         quickLook = QuickLook(
-            core: core, contents: { [weak self] in self?.pane.contents },
+            core: core, contents: { [weak self] in self?.storage == nil ? self?.pane.contents : nil },
             list: { [weak self] in self.flatMap { $0.focus(of: $0.active).newest } }, announce: announce
         )
         let all = Array(panes.values)
@@ -142,9 +142,11 @@ final class BrowserModel {
         access.onChange = { all.forEach { $0.foldersChanged() } }
         samePhones.onMove = { [weak self] old, new in
             all.forEach { $0.follow(old, to: new) }
+            self?.forgetStorages(of: old)
             self?.smartImport?.follow(old, to: new)
         }
         devices.onChange { [samePhones] in samePhones.devicesChanged() }
+        devices.onChange { [weak self] in self?.storageChanged() }
         // The panes come first, so that their folders are read before the shortcuts.
         devices.onChange { all.forEach { $0.devicesChanged() } }
         for (side, focus) in focuses {
@@ -291,6 +293,103 @@ final class BrowserModel {
     /// So that everything in the window has room.
     var leastWidth: CGFloat { preferences.showsInspector ? 640 + InspectorView.narrowest : 640 }
 
+    // MARK: Storage
+
+    /// What fills a storage, in place of the panes (STO-1).
+    private(set) var storage: StorageModel?
+    /// Kept while their phones are connected, because reading can take minutes.
+    @ObservationIgnored private var storages: [StorageModel] = []
+    /// Nobody wants the hint about these any more (STO-6).
+    private var hiddenLow: Set<StorageKey> = []
+
+    private struct StorageKey: Hashable {
+        let device: DeviceId
+        let storage: StorageId
+    }
+
+    func showStorage(_ storage: DeviceStorage, of device: DeviceId, quick: StorageModel.Quick? = nil) {
+        guard let device = devices[device] else { return }
+        let known = storages.first { $0.device == device.id && $0.storage.id == storage.id }
+        let model = known ?? StorageModel(storage, of: device, devices: devices, announce: announce)
+        if known == nil { storages.append(model) }
+        if model !== self.storage {
+            self.storage?.close()
+            model.showAll()
+            model.selection = []
+        }
+        if let quick { model.quick = quick }
+        self.storage = model
+        isSearching = false
+        panes.values.forEach { $0.isCovered = true }
+        updatePreview()
+        model.open()
+    }
+
+    func leaveStorage() {
+        guard let storage else { return }
+        storage.close()
+        self.storage = nil
+        isSearching = false
+        panes.values.forEach { $0.isCovered = false }
+        updatePreview()
+    }
+
+    /// The storage for the command in the menu: that of the active pane, or else of the other one,
+    /// or else of any phone.
+    var defaultStorage: (device: DeviceId, storage: DeviceStorage)? {
+        for side in [active, active.other] where sides.contains(side) {
+            if let device = pane(side).device, let storage = pane(side).storage { return (device, storage) }
+        }
+        let device = devices.devices.first { devices.isReady($0.id) }?.id
+        return device.flatMap { device in PaneModel.internalStorage(devices.storages(of: device)).map { (device, $0) } }
+    }
+
+    var isShowingStorage: Bool {
+        get { storage != nil }
+        set {
+            if !newValue { return leaveStorage() }
+            if storage == nil, let (device, storage) = defaultStorage { showStorage(storage, of: device) }
+        }
+    }
+
+    /// Opens the folder of a file, with that selected.
+    func showInFolder(_ item: FileItem) {
+        guard let folder = item.id.place.phone else { return }
+        leaveStorage()
+        if item.isHidden { preferences.showsHidden = true }
+        // A pane with the Mac stays, because the file is probably wanted there.
+        if let side = [active, active.other].first(where: { sides.contains($0) && !pane($0).isOnMac }) { activate(side) }
+        pane.open(.phone(folder))
+        pane.refresh()
+        pane.contents?.selectOnceRead(item.entry.name)
+    }
+
+    func isLow(_ pane: PaneModel) -> Bool {
+        guard let device = pane.device, let storage = pane.storage, storage.isLow else { return false }
+        return !hiddenLow.contains(StorageKey(device: device, storage: storage.id))
+    }
+
+    func hideLow(_ pane: PaneModel) {
+        if let device = pane.device, let storage = pane.storage {
+            hiddenLow.insert(StorageKey(device: device, storage: storage.id))
+        }
+    }
+
+    private func storageChanged() {
+        // A locked phone comes back with the same storage.
+        hiddenLow = hiddenLow.filter { key in
+            guard devices.isReady(key.device) else { return devices[key.device] != nil }
+            return devices.storages(of: key.device).contains { $0.id == key.storage && $0.isLow }
+        }
+        storages.removeAll { $0 !== storage && devices[$0.device] == nil }
+        storages.forEach { $0.devicesChanged() }
+    }
+
+    private func forgetStorages(of device: DeviceId) {
+        if storage?.device == device { leaveStorage() }
+        storages.removeAll { $0.device == device }
+    }
+
     // MARK: Welcome
 
     /// Until the user has closed it once. Quitting doesn't count: a new language needs that.
@@ -355,7 +454,7 @@ final class BrowserModel {
     /// Shows the preview of the selected file, but only if somebody can see it: SwiftUI also
     /// keeps the view of a closed inspector up to date.
     func updatePreview() {
-        if preferences.showsInspector, let contents = pane.contents, contents.selectedItems.count == 1 {
+        if preferences.showsInspector, storage == nil, let contents = pane.contents, contents.selectedItems.count == 1 {
             preview.show(contents.selectedItems[0], in: contents)
         } else {
             preview.clear()
@@ -389,7 +488,7 @@ final class BrowserModel {
     /// (STR-1). Returns `false` if nothing is selected.
     @discardableResult
     func showSelection() -> Bool {
-        guard let contents = pane.contents, let folder = contents.folder, contents.selectedItems.count == 1,
+        guard storage == nil, let contents = pane.contents, let folder = contents.folder, contents.selectedItems.count == 1,
               VideoPlayer.canPlay(contents.selectedItems[0])
         else { return quickLook.toggle() }
         let item = contents.selectedItems[0]
@@ -429,7 +528,13 @@ final class BrowserModel {
 
     var canMakeFolder: Bool { pane.placeForCopies != nil && pane.whyReadOnly == nil }
     var canRenameSelection: Bool { pane.itemsToCopy.count == 1 && pane.whyReadOnly == nil }
-    var canDeleteSelection: Bool { !pane.itemsToCopy.isEmpty && pane.whyReadOnly == nil }
+    var canDeleteSelection: Bool {
+        if let storage { return !storage.usable.isEmpty && storage.whyReadOnly == nil }
+        return !pane.itemsToCopy.isEmpty && pane.whyReadOnly == nil
+    }
+
+    /// Why files can’t be changed in what the window shows.
+    var whyReadOnly: String? { storage.map(\.whyReadOnly) ?? pane.whyReadOnly }
 
     /// These three are for commands with a shortcut, which also work while the window is
     /// behind something.
@@ -445,7 +550,12 @@ final class BrowserModel {
 
     func deleteSelection() {
         guard canDeleteSelection else { return }
+        if let storage { return ifWindowInFront { askToDelete(in: storage) } }
         ifInFront { changes.askToDelete(pane.itemsToCopy, in: pane) }
+    }
+
+    func askToDelete(in model: StorageModel) {
+        changes.askToDelete(SeenFiles(model), from: (model.name, DeviceWording.name(model.storage)))
     }
 
     private func ifInFront(_ act: () -> Void) {
@@ -463,7 +573,10 @@ final class BrowserModel {
             while shown != place, let parent = shown.parent { shown = parent }
             if shown == place { pane(side).refresh() }
         }
-        if let device = place.phone?.device { shortcuts.refresh(device) }
+        guard let device = place.phone?.device else { return }
+        shortcuts.refresh(device)
+        // What they found isn't right any more. The one on the screen knows what it has deleted.
+        storages.removeAll { $0 !== storage && $0.device == device }
     }
 
     // MARK: Importing
@@ -474,6 +587,7 @@ final class BrowserModel {
         let shown = [active, active.other].filter(sides.contains).compactMap { side in
             pane(side).isOnMac ? nil : pane(side).device
         }
+        if let device = storage?.device, devices[device] != nil { return device }
         if let device = shown.first(where: { devices[$0] != nil }) { return device }
         let connected = devices.devices.filter { $0.status != .closed }
         return (connected.first { devices.isReady($0.id) } ?? connected.first)?.id
@@ -568,7 +682,7 @@ final class BrowserModel {
     @ObservationIgnored private let problems = SpokenProblems()
 
     var problemsNow: SpokenProblems.Now {
-        SpokenProblems.Now(panes: sides.map { side in
+        SpokenProblems.Now(panes: (storage == nil ? sides : []).map { side in
             let pane = pane(side)
             return SpokenProblems.Pane(
                 side: side, place: pane.contents?.place, attempts: pane.attempts, state: pane.spokenState, isActive: side == active
@@ -598,6 +712,7 @@ final class BrowserModel {
             if case .canceled = news { notices.withdraw(item.group) }
             // Something has come or gone, but only these transfers can say where.
             let done = transfers.items.filter { $0.operation == item.operation }.map(\.transfer)
+            storages.removeAll { model in model !== storage && done.contains { $0.device == model.device } }
             for side in sides where done.contains(where: { Self.changes($0, pane(side)) }) { pane(side).refresh() }
         }
     }
@@ -634,7 +749,18 @@ final class BrowserModel {
         return true
     }
 
+    var canCopySelectionToMac: Bool {
+        if let storage { return !storage.usable.isEmpty }
+        return !pane.isOnMac && !pane.itemsToCopy.isEmpty
+    }
+
     func copySelection(moves: Bool) {
+        if let storage {
+            guard !moves, let top = PhoneFolder(top: storage.storage.id, of: storage.device) else { return }
+            let items = storage.usable
+            Task { await copies.copyToMac(items, from: top, moves: false) }
+            return
+        }
         guard let folder = pane.placeForCopies?.phone, !moves || pane.whyReadOnly == nil else { return }
         let items = pane.itemsToCopy
         Task { await copies.copyToMac(items, from: folder, moves: moves) }
@@ -701,17 +827,33 @@ final class BrowserModel {
     }
 
     func refresh() {
+        if let storage { return storage.readAgain() }
         for side in sides { pane(side).refresh() }
         if let device = pane.device { shortcuts.refresh(device) }
     }
 
     /// The phone in the pane, if it can be ejected.
     var ejectable: DeviceId? {
-        pane.device.flatMap { devices.canEject($0) ? $0 : nil }
+        (storage?.device ?? pane.device).flatMap { devices.canEject($0) ? $0 : nil }
     }
 
     func eject(_ id: DeviceId) {
         Task { await devices.eject(id) }
+    }
+
+    /// Closes the view of a storage first, which has no place of its own to go back to.
+    func goBack() { if storage != nil { leaveStorage() } else { pane.goBack() } }
+    var canGoBack: Bool { storage != nil || pane.canGoBack }
+
+    func chooseFolder() async {
+        leaveStorage()
+        await pane.chooseFolder()
+    }
+
+    /// What the search field is about.
+    var query: String {
+        get { storage?.query ?? pane.query }
+        set { if let storage { storage.query = newValue } else { pane.query = newValue } }
     }
 
     // MARK: The sidebar
@@ -724,6 +866,7 @@ final class BrowserModel {
 
     /// The place in the sidebar that the pane shows, if there is one.
     var place: Place? {
+        if storage != nil { return nil }
         if let folder = pane.contents?.place.mac { return .mac(folder) }
         guard let device = pane.device, devices[device] != nil || devices.isAway(device) else { return nil }
         guard devices.isReady(device), let folder = pane.contents?.folder else { return .device(device) }
@@ -732,6 +875,7 @@ final class BrowserModel {
     }
 
     func go(to place: Place) {
+        leaveStorage()
         switch place {
         case .device(let id): pane.show(id)
         case .folder(let folder): pane.open(.phone(folder))
