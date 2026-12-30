@@ -362,5 +362,9 @@ pub(crate) enum Item {
     /// Something the device listed but couldn't describe.
     Unreadable,
     /// The folder has more that the person doesn't share. At most once.
+    #[cfg_attr(
+        target_os = "android",
+        expect(dead_code, reason = "only a phone over Wi-Fi says so")
+    )]
     NotShared,
 }
