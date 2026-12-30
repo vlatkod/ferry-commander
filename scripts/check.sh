@@ -65,9 +65,11 @@ export CARGO_INCREMENTAL=0
 check_rust() {
   step "Format"
   cargo fmt --check
+  cargo fmt --check --manifest-path messages/fuzz/Cargo.toml
 
   step "Dependencies"
   cargo-deny --config deny.toml --locked check
+  cargo-deny --manifest-path messages/fuzz/Cargo.toml --config deny.toml --locked check advisories sources
 
   step "Licences in the About window"
   python3 -I scripts/licenses.py --check
@@ -87,6 +89,9 @@ check_rust() {
 
   step "The core for Android"
   scripts/check-android-core.sh
+
+  step "Look for input that breaks the reading of messages"
+  scripts/fuzz.sh 60
 
   step "Rust tests, Apple silicon and Intel"
   scripts/without-usb.sh \

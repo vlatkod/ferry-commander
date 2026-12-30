@@ -38,3 +38,7 @@ xcuserdata/
 .DS_Store
 .idea/
 .vscode/
+
+# What the fuzzer has found and made.
+/messages/fuzz/artifacts/
+/messages/fuzz/corpus/
