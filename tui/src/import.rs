@@ -332,7 +332,12 @@ pub fn explain(error: &ImportError, phone: &str, history: &ImportHistory) -> Fai
 
 /// Not the code for a phone in use: it is a file on the Mac.
 fn explain_history(error: &HistoryError, history: &ImportHistory) -> Failure {
-    let message = match error {
+    Failure::new(FAILED, history_problem(error, history))
+}
+
+/// One or two sentences.
+pub fn history_problem(error: &HistoryError, history: &ImportHistory) -> String {
+    match error {
         HistoryError::InUse => {
             "the import history is in use by another app or another freight command. Try again in a moment."
                 .into()
@@ -346,8 +351,7 @@ fn explain_history(error: &HistoryError, history: &ImportHistory) -> Failure {
             printable(detail),
             printable(&history.path().to_string_lossy())
         ),
-    };
-    Failure::new(FAILED, message)
+    }
 }
 
 #[cfg(test)]

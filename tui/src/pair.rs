@@ -190,19 +190,26 @@ pub fn draw(squares: &[Vec<bool>]) -> Vec<String> {
 }
 
 fn system() -> Failure {
-    Failure::new(
-        FAILED,
-        "macOS doesn't let freight listen for phones. Close some apps and try again.",
-    )
+    explain(WifiProblem::System)
 }
 
-fn explain(problem: WifiProblem) -> Failure {
+fn explain(reason: WifiProblem) -> Failure {
+    let code = match reason {
+        WifiProblem::NoNetwork => NOT_PAIRED,
+        WifiProblem::System => FAILED,
+    };
+    Failure::new(code, problem(reason))
+}
+
+/// Why no phone can be added, as a sentence or two.
+pub fn problem(problem: WifiProblem) -> &'static str {
     match problem {
-        WifiProblem::NoNetwork => Failure::new(
-            NOT_PAIRED,
-            "this Mac isn't in a network that a phone could be in too. Connect it to Wi-Fi, or use a cable.",
-        ),
-        WifiProblem::System => system(),
+        WifiProblem::NoNetwork => {
+            "this Mac isn't in a network that a phone could be in too. Connect it to Wi-Fi, or use a cable."
+        }
+        WifiProblem::System => {
+            "macOS doesn't let freight listen for phones. Close some apps and try again."
+        }
     }
 }
 
@@ -212,20 +219,18 @@ pub fn why(reason: PairingFailure) -> &'static str {
         PairingFailure::Declined => "the phone wasn't added.",
         PairingFailure::DeclinedOnPhone => "the phone wasn't added, because someone said no on it.",
         PairingFailure::CodeSeen => {
-            "the phone wasn't added, because two devices have used the same code. Run `freight pair` again, and let nobody else see the code."
+            "the phone wasn't added, because two devices have used the same code. Try again, and let nobody else see the code."
         }
         PairingFailure::NotPrivate => {
             "the phone wasn't added, because another device could be listening in. Use another network, or a cable."
         }
         PairingFailure::TooLate => {
-            "the time is over. Run `freight pair` again. If the phone couldn't find this Mac, the network may keep devices apart. Use another one, or a cable."
+            "the time is over. Try again. If the phone couldn't find this Mac, the network may keep devices apart. Use another one, or a cable."
         }
         PairingFailure::NotSaved => {
             "the phone wasn't added, because it couldn't be saved on both sides. Is there free space?"
         }
-        PairingFailure::Lost => {
-            "the phone wasn't added, because the connection broke. Run `freight pair` again."
-        }
+        PairingFailure::Lost => "the phone wasn't added, because the connection broke. Try again.",
     }
 }
 

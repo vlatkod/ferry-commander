@@ -229,6 +229,22 @@ pub struct KnownPhone {
     pub newest_photo: Option<DateTime>,
 }
 
+#[cfg(feature = "stand-ins")]
+impl KnownPhone {
+    /// A phone that nothing was imported from, with an ID from
+    /// [`DeviceId::stand_in`].
+    #[must_use]
+    pub fn stand_in(id: DeviceId, model: &str, photos: usize) -> Self {
+        Self {
+            id,
+            model: Some(model.to_owned()),
+            photos,
+            last_import: None,
+            newest_photo: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Word {

@@ -334,3 +334,45 @@ fn a_person_is_asked_whether_it_is_the_same_phone() {
         fs::remove_file(setup.mac("to/b.jpg")).unwrap_or_default();
     }
 }
+
+#[test]
+fn a_phone_is_added_used_and_removed_in_the_full_screen_interface() {
+    let setup = setup();
+    write(&setup.phone("DCIM/photo.jpg"), "photo");
+    let mut phone = Phone::new(&setup);
+    let mut screen = screen(&setup, |command| {
+        command.env("FERRY_TEST_PHONES", "[]");
+    });
+    screen.wait_for("No phone is connected");
+    screen.press("w");
+    screen.wait_for("Scan this code");
+    screen.press("c");
+    screen.wait_for("Type this address");
+    let is_added = phone
+        .app
+        .pair(phone.port(), "Pixel", &phone.macs, |digits| {
+            screen.wait_for(&digits);
+            // A key right after it has come up doesn't count.
+            thread::sleep(Duration::from_secs(1));
+            screen.press("y");
+        });
+    assert!(is_added);
+    screen.wait_for("Pixel was added.");
+    phone.look();
+    screen.wait_for("Pixel is ready.");
+    screen.press("\r");
+    screen.press("w");
+    screen.wait_for("[a] add a phone");
+    screen.press("\r");
+    screen.wait_for("DCIM/");
+    screen.press("w");
+    screen.press("x");
+    screen.wait_for("can't connect to this Mac");
+    screen.press("y");
+    screen.wait_for("Pixel was removed.");
+    screen.press("q");
+    assert_eq!(screen.finish(0), "");
+    let list = setup.support.path().join(FOLDER).join("paired-phones.json");
+    let list: Value = serde_json::from_slice(&fs::read(list).unwrap()).unwrap();
+    assert_eq!(list["phones"], json!([]));
+}

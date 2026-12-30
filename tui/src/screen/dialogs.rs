@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ferry_core::{DeviceId, OnConflict, QuestionId, Route, TransferId, TransferState, check_name};
+use ferry_core::{
+    DeviceId, KnownPhone, OnConflict, QuestionId, Route, TransferId, TransferState, check_name,
+};
 
 use super::{App, Effect, Ending, Job, Overlay, Status, Tone};
 use crate::screen::change::check_mac_name;
@@ -88,6 +90,10 @@ pub enum Typed {
 
 /// Importing photos, before it begins.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they have nothing to do with each other"
+)]
 pub struct Import {
     pub device: DeviceId,
     /// Tells answers to an older question apart.
@@ -98,6 +104,12 @@ pub struct Import {
     pub by_day: bool,
     /// Never remembered (IMP-4).
     pub deletes: bool,
+    /// The user doesn't know whether this phone was used with a cable before (SAME-4).
+    pub is_unsure: bool,
+    /// The user has said it, and that is being saved.
+    pub is_compared: bool,
+    /// It was saved, and the search goes on when the phone is there under its ID.
+    pub is_awaited: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +137,8 @@ pub struct Found {
     /// Folders that couldn't be read.
     pub unreadable: usize,
     pub is_history_damaged: bool,
+    /// Phones with a cable that this one could be. Not empty while nobody has said it.
+    pub could_be: Vec<KnownPhone>,
 }
 
 /// An import that the user has confirmed.
@@ -210,6 +224,7 @@ impl App {
                     })) => Some(Overlay::Import(*import)),
                     _ => None,
                 };
+                self.ask_before_import();
                 return;
             }
             KeyCode::Left => line.left(),
@@ -239,6 +254,7 @@ impl App {
                 if let Some(path) = path {
                     self.import_folder = path;
                     self.overlay = Some(Overlay::Import((**import).clone()));
+                    self.ask_before_import();
                 } else {
                     typing.problem = Some(words::NO_SUCH_FOLDER.into());
                     self.overlay = Some(Overlay::Typing(typing));
@@ -667,7 +683,7 @@ impl App {
         }
     }
 
-    fn search(&mut self, device: DeviceId, by_day: bool) {
+    pub(super) fn search(&mut self, device: DeviceId, by_day: bool) {
         self.searches += 1;
         let request = self.searches;
         let model = self.phone(&device).and_then(|phone| phone.model.clone());
@@ -683,17 +699,21 @@ impl App {
             since: None,
             by_day,
             deletes: false,
+            is_unsure: false,
+            is_compared: false,
+            is_awaited: false,
         }));
     }
 
     /// The import that is open, also behind the text for its folder.
-    fn import_mut(&mut self) -> Option<&mut Import> {
+    pub(super) fn import_mut(&mut self) -> Option<&mut Import> {
         match &mut self.overlay {
             Some(Overlay::Import(import)) => Some(import),
             Some(Overlay::Typing(Typing {
                 what: Typed::ImportFolder(import),
                 ..
             })) => Some(import),
+            Some(Overlay::Same(same)) => same.import.as_deref_mut(),
             _ => None,
         }
     }
@@ -705,6 +725,7 @@ impl App {
             import.search = result.map_or_else(Search::Failed, Search::Found);
             import.since = Some(Instant::now());
         }
+        self.ask_before_import();
     }
 
     /// What was found belongs to a connection that is over.

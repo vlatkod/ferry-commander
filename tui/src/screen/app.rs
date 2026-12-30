@@ -7,6 +7,8 @@
 
 #[path = "dialogs.rs"]
 mod dialogs;
+#[path = "wireless.rs"]
+pub mod wireless;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -15,8 +17,8 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ferry_core::{
-    DeviceId, DevicePath, NewOperation, OnConflict, OperationId, QuestionId, Route, Storage,
-    TransferId, TransferOutcome, TransferState,
+    DeviceId, DevicePath, KnownPhone, NewOperation, OnConflict, OperationId, PairingNews,
+    QuestionId, Route, SamePhone, Storage, TransferId, TransferOutcome, TransferState,
 };
 
 use super::pane::{Item, Pane, Place, Reading};
@@ -26,6 +28,7 @@ pub use dialogs::{
     Change, Changed, Found, Import, Importing, Problem, Question, Search, Typed, Typing, What,
     import_folder,
 };
+pub use wireless::{Offer, Paired, Pairing, Same, Wireless, time_left};
 
 /// A connected phone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +43,7 @@ pub struct Phone {
     pub connections: u64,
     /// The USB port. `None` over Wi-Fi.
     pub location: Option<u64>,
+    pub is_wifi: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +54,15 @@ pub enum Status {
     Connecting,
     /// Technical detail, without control characters.
     Broken(String),
+    // Only over Wi-Fi:
+    /// Freight Commander isn't open on it.
+    Away,
+    Reconnecting,
+    /// It doesn't know this Mac any more.
+    NotPaired,
+    Blocked,
+    /// It shares no files.
+    NotAllowed,
 }
 
 /// A transfer, as far as the screen needs to know.
@@ -139,6 +152,27 @@ pub enum Event {
         device: DeviceId,
         has_worked: bool,
     },
+    /// What this Mac is called on phones.
+    Named(String),
+    /// The phones that were added over Wi-Fi.
+    Wireless(Wireless),
+    /// An answer to [`Effect::Pair`].
+    Offered(Result<Offer, String>),
+    Pairing {
+        attempt: u64,
+        news: PairingNews,
+    },
+    Unpaired {
+        name: String,
+        is_gone: bool,
+    },
+    /// An answer to [`Effect::AskSame`]: phones with a cable, and what was said before.
+    Known {
+        paired: Paired,
+        result: Result<(Vec<KnownPhone>, Option<SamePhone>), String>,
+    },
+    /// An answer to [`Effect::SaySame`], with the ID that the phone has now.
+    SaidSame(Result<DeviceId, String>),
     /// Someone has asked the program to end.
     Signal,
     /// The queue has finished everything after [`Effect::Quit`].
@@ -185,6 +219,21 @@ pub enum Effect {
         device: DeviceId,
         location: u64,
     },
+    /// Show other phones how to connect.
+    Pair {
+        with_code: bool,
+    },
+    EndPairing,
+    AnswerPairing(u64, bool),
+    /// Forget a phone over Wi-Fi.
+    Unpair(Paired),
+    /// Look up which phones with a cable this one could be.
+    AskSame(Paired),
+    /// Remember whether they are the same.
+    SaySame {
+        paired: DeviceId,
+        answer: SamePhone,
+    },
     /// End gently. [`Event::Finished`] comes when that is done.
     Quit,
     /// End at once.
@@ -214,6 +263,11 @@ pub enum Overlay {
     Transfers(Option<TransferId>),
     Question(Question),
     Import(Import),
+    /// The phones over Wi-Fi, and the number of the one that the user is on.
+    Wifi(Option<[u8; 16]>),
+    Pairing(Pairing),
+    Unpair(Paired),
+    Same(Same),
     /// The number of unfinished transfers.
     Quit(usize),
 }
@@ -263,6 +317,8 @@ pub struct App {
     pub is_filtering: bool,
     pub message: Message,
     pub uses: HashMap<DeviceId, Use>,
+    pub wireless: Wireless,
+    mac_name: String,
     pub ending: Ending,
     /// The window is large enough. Without that, nobody sees what a key does.
     pub is_visible: bool,
@@ -321,6 +377,8 @@ impl App {
                 tone: Tone::Plain,
             },
             uses: HashMap::new(),
+            wireless: Wireless::default(),
+            mac_name: String::new(),
             ending: Ending::No,
             is_visible: true,
             no_queue,
@@ -412,6 +470,16 @@ impl App {
                     self.say(Tone::Bad, words::still_held(&self.name(&device)));
                 }
             }
+            Event::Named(name) => self.mac_name = name,
+            Event::Wireless(wireless) => self.wireless_changed(wireless),
+            Event::Offered(offer) => self.offered(offer),
+            Event::Pairing { attempt, news } => self.pairing_news(attempt, news),
+            Event::Unpaired { name, is_gone } => {
+                let tone = if is_gone { Tone::Plain } else { Tone::Bad };
+                self.say(tone, words::unpaired(&name, is_gone));
+            }
+            Event::Known { paired, result } => self.known(paired, result),
+            Event::SaidSame(result) => self.said_same(result),
             Event::Signal => {
                 // Closing the window sends one, also if this is ending already. Only another
                 // one means "at once".
@@ -433,6 +501,7 @@ impl App {
     /// Every two seconds.
     pub fn tick(&mut self) {
         self.ticks = self.ticks.wrapping_add(1);
+        self.end_old_offer();
         self.ask_next();
         // Reading a large folder again and again would slow the copies down.
         if !self.is_busy() || self.ticks.is_multiple_of(BUSY_TICKS) {
@@ -637,6 +706,7 @@ impl App {
             KeyCode::Char('h') => self.toggle_hidden(),
             KeyCode::Char('t') => self.show_transfers(),
             KeyCode::Char('i') => self.show_import(),
+            KeyCode::Char('w') => self.show_wifi(),
             _ if !self.is_usable(self.active) => self.problem_key(code),
             KeyCode::Enter | KeyCode::Char(' ' | 'v') | KeyCode::F(3)
                 if self.new_item_in == Some(self.active) =>
@@ -669,6 +739,11 @@ impl App {
             KeyCode::Char('v') | KeyCode::F(3) => self.show_info(),
             KeyCode::Char('c') | KeyCode::F(5) => self.copy(false),
             KeyCode::Char('m') | KeyCode::F(6) => self.copy(true),
+            KeyCode::Char('n' | 'D' | 'r') | KeyCode::F(2 | 7 | 8)
+                if let Some(reason) = self.why_read_only(&self.pane().place) =>
+            {
+                self.say(Tone::Bad, reason);
+            }
             KeyCode::Char('n') | KeyCode::F(7) => self.type_new_folder(),
             KeyCode::Char('D') | KeyCode::F(8) => self.ask_to_delete(),
             KeyCode::Char('r') | KeyCode::F(2) => self.type_new_name(),
@@ -747,6 +822,10 @@ impl App {
             Overlay::Transfers(_) => self.transfers_key(key.code),
             Overlay::Question(_) => self.question_key(key.code),
             Overlay::Import(_) => self.import_key(key.code),
+            Overlay::Wifi(_) => self.wifi_key(key.code),
+            Overlay::Pairing(_) => self.pairing_key(key.code),
+            Overlay::Unpair(_) => self.unpair_key(key.code),
+            Overlay::Same(_) => self.same_key(key.code),
             Overlay::Help | Overlay::Notice(_) | Overlay::Info { .. } => self.overlay = None,
             Overlay::Quit(_) => match key.code {
                 KeyCode::Char('y' | 'Y') => {
@@ -986,7 +1065,7 @@ impl App {
             }
         }
         for gone in &old {
-            if self.phone(&gone.id).is_none() {
+            if self.phone(&gone.id).is_none() && gone.status != Status::Away {
                 self.say(Tone::Bad, words::gone(&gone.name));
             }
         }
@@ -1012,6 +1091,7 @@ impl App {
             .cloned()
             .collect();
         self.end_import_of(&|id| gone.contains(id));
+        self.search_again();
         if !self.is_usable(self.active) {
             // The keys that the pane names now have to work.
             self.is_filtering = false;
@@ -1032,7 +1112,18 @@ impl App {
                     .map(|location| Effect::Look { device, location });
                 self.effects.extend(look);
             }
-            Status::Locked | Status::Connecting | Status::Broken(_) => {}
+            Status::Away if before.is_some() => self.say(Tone::Bad, words::gone(&phone.name)),
+            Status::Reconnecting if was_ready => {
+                self.say(Tone::Bad, words::reconnecting(&phone.name));
+            }
+            Status::Locked
+            | Status::Connecting
+            | Status::Broken(_)
+            | Status::Away
+            | Status::Reconnecting
+            | Status::NotPaired
+            | Status::Blocked
+            | Status::NotAllowed => {}
         }
     }
 
@@ -1041,7 +1132,10 @@ impl App {
     fn follow_phone(&mut self, side: usize, old: &[Phone]) {
         if self.panes[side].place == Place::AnyPhone {
             let is_ready = |phone: &&Phone| matches!(phone.status, Status::Ready(_));
-            let phone = (self.phones.iter().find(is_ready)).or(self.phones.first());
+            // One that is away doesn't keep the pane from the next one that is connected.
+            let is_there = |phone: &&Phone| phone.status != Status::Away;
+            let mut there = self.phones.iter().filter(is_there);
+            let phone = self.phones.iter().find(is_ready).or_else(|| there.next());
             let Some(phone) = phone else { return };
             let place = Place::Phone {
                 device: phone.id.clone(),
@@ -1071,7 +1165,10 @@ impl App {
         let before = old.iter().find(|old| old.id == phone.id);
         let is_connected = before.is_some_and(|old| old.connections == phone.connections);
         let was_there = before.is_some_and(|old| match &old.status {
-            Status::Ready(all) => find(all).map(|s| s.id) == now.map(|s| s.id),
+            // With other files shared, the folder has other files too.
+            Status::Ready(all) => {
+                find(all).map(|s| (s.id, s.shares)) == now.map(|s| (s.id, s.shares))
+            }
             _ => false,
         });
         let free = now.map(|storage| storage.free);
@@ -1141,6 +1238,14 @@ impl App {
         else {
             return Err(words::ONE_PHONE_ONE_MAC.into());
         };
+        let original = if moves {
+            self.why_read_only(&from.place)
+        } else {
+            None
+        };
+        if let Some(reason) = original.or_else(|| self.why_read_only(&to.place)) {
+            return Err(reason);
+        }
         let items: Option<Vec<_>> = chosen
             .iter()
             .map(|item| match (from.place.child(&item.name)?, &to.place) {
@@ -1271,8 +1376,10 @@ impl App {
             (Ending::Soon | Ending::Now, _) => self.leave(),
             // Paused ones wait anyway.
             (Ending::No, count) if self.is_visible && self.has_work() => {
-                if matches!(self.overlay, Some(Overlay::Import(_))) {
-                    self.effects.push(Effect::EndSearch);
+                match self.overlay {
+                    Some(Overlay::Import(_)) => self.effects.push(Effect::EndSearch),
+                    Some(Overlay::Pairing(_)) => self.effects.push(Effect::EndPairing),
+                    _ => {}
                 }
                 self.overlay = Some(Overlay::Quit(count));
             }

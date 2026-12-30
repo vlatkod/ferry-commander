@@ -13,6 +13,7 @@ output. Messages and errors go to the error output.
 | `freight pull "Pixel 9 Pro:/DCIM/Camera" ~/Pictures` | [Copies to the Mac](#copying) |
 | `freight push ~/Music/Album "Pixel 9 Pro:/Music"` | [Copies to the phone](#copying) |
 | `freight import --to ~/Pictures/Phone` | [Copies the photos and videos that haven't been imported yet](#importing) |
+| `freight pair` | [Adds a phone over Wi-Fi](#phones-over-wi-fi) |
 
 All of them accept these options:
 
@@ -35,6 +36,38 @@ that is connected. The other commands wait
 for the phone in the path, and leave other phones alone. None of them waits for another
 app to let go of a phone. `pull`, `push` and `import` only wait before they begin: if the
 phone is unplugged during a copy, they end.
+
+## Phones over Wi-Fi
+
+Wi-Fi needs Freight Commander on the phone. A phone is added once with
+`freight pair`. Then every command can use it like one with a cable.
+
+```sh
+freight pair
+freight pair --address
+```
+
+`pair` shows a code to scan with the phone, or with `--address` an address to type there. If the
+window is too small for the code, it shows the address too. Then both sides show a number, and the command asks whether
+they are the same. Only a person can answer that, so without a terminal it ends at once with code 2.
+If the phone wasn't added, the exit code is 6.
+
+- **On the phone,** the terminal app is an entry of its own, called like this Mac with "(Terminal)".
+  Freight Commander for Mac has another one: a phone is added to each of them.
+- **To connect,** open Freight Commander on the phone and choose that entry. A command waits up to 10
+  seconds for a phone that was added, and `freight devices` 4 seconds. With `--wait`, they wait as
+  long as it takes.
+- **A cable comes first.** If the phone that a command needs has a cable, nothing listens in the
+  network. Nothing ever does before a phone was added, or after the command has ended.
+- **One at a time:** only one `freight` can use Wi-Fi. Another one ends with code 5 if it needs a
+  phone over Wi-Fi.
+- **A phone can share only its photos.** Then copying to it ends with code 7, and copying a folder
+  from it can miss other files. The command says so.
+- **To remove a phone,** open the full-screen interface and press `w`.
+
+The phones are in `paired-phones.json` in the folder
+`~/Library/Application Support/cc.alwayscompile.ferrycommander-terminal`, next to the key of the
+terminal app, `wifi-key`. Only you can read both. The key never leaves this Mac: don't copy it.
 
 ## Phone paths
 
@@ -176,6 +209,7 @@ ever deleted or changed on the phone, and no command does that.
 | `--phone <name or ID>` | The phone to import from, as shown by `freight devices` |
 | `--by-day` | Makes a folder in it for each day, such as `2026-07-01` |
 | `--dry-run` | Says what would be copied, and the free space. Nothing is written, not even the history |
+| `--same-phone yes`, `no` or `<ID>` | Says whether a phone over Wi-Fi is one that you imported from with a cable, [below](#the-same-phone) |
 
 - **Which phone:** if only one is connected, `--phone` isn't needed. With more than one, the
   command ends with code 2 without it, also if only one of them can be used. Names and IDs
@@ -198,6 +232,20 @@ too: there may be more photos in it.
 
 Lines, messages, [interruptions](#interruptions) and Control-C are like those of
 [`pull`](#copying). The lines are written when the import has ended.
+
+### The same phone
+
+A phone has one ID over the cable and another one over Wi-Fi, and Android lets no app find out that
+both are the same phone. So before the first import over Wi-Fi, if photos came with a cable from a
+phone of the same model, `import` asks. With "yes", photos that you already have aren't copied again.
+
+- In a terminal, it asks. Return means that you aren't sure: the import goes on, may copy photos
+  again, and asks again next time.
+- In a script, it ends with code 2 before anything is copied. Give the answer with `--same-phone yes`
+  or `no`. If several phones could be meant, give the ID that the message names in place of `yes`.
+- The answer is remembered, so the option is needed only once. Giving it again is no mistake, and
+  another answer replaces the old one. It can't be used with `--dry-run`, which changes nothing.
+- After "yes", the phone has the ID of the cable, whichever way it is connected.
 
 ### The import history
 
@@ -236,14 +284,16 @@ name can be read back exactly.
 One object for each phone:
 
 ```json
-{"id":"b81c","name":"Galaxy Tab S10 FE","status":"ready","storages":[{"name":"Internal storage","capacity":128000000000,"free":89000000000,"shares":"all_files"}]}
+{"id":"b81c","name":"Galaxy Tab S10 FE","status":"ready","connection":"usb","access":"all","storages":[{"name":"Internal storage","capacity":128000000000,"free":89000000000,"shares":"all_files"}]}
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `id` | Short ID. It stays the same when the phone is reconnected, unless the phone has no serial number of its own. |
 | `name` | Model name, or `null` if the phone reports none |
-| `status` | `ready`, `not_ready` (locked, or File transfer isn't selected), `in_use` (by another app) or `unavailable`. Planned for 1.1, for phones over Wi-Fi: `away`, `reconnecting`, `not_paired`, `network_blocked` and `not_allowed`. More may be added |
+| `status` | `ready`, `not_ready` (locked, or File transfer isn't selected), `in_use` (by another app) or `unavailable`. Only for phones over Wi-Fi: `away` (its app isn't connected), `reconnecting`, `not_paired` (it doesn't know this Mac any more), `network_blocked` and `not_allowed` (its app may not use any files). A phone over Wi-Fi is also `in_use` while another `freight` uses Wi-Fi. More may be added |
+| `connection` | `usb` or `wifi`, or `null` if it isn't connected. More values may be added |
+| `access` | `all`, or `photos` if the phone shares only photos and videos, or some of them. `null` unless the phone is ready |
 | `storages` | Empty unless the phone is ready |
 | `storages[].name` | Name to use in phone paths |
 | `storages[].capacity` | Total size in bytes |
@@ -309,7 +359,7 @@ One object for each file, also with `--dry-run`:
 | `unsupported` | The phone can't rename files, so copies wouldn't be safe |
 | `too_deep` | Too many folders inside each other |
 | `disconnected`, `not_ready`, `in_use` | The phone couldn't be used any more |
-| `not_paired`, `not_allowed` | The same for a phone over Wi-Fi, planned for 1.1: it doesn't know this Mac any more, or its app may not use any files |
+| `not_paired`, `not_allowed` | The same for a phone over Wi-Fi: it doesn't know this Mac any more, or its app may not use any files |
 | `history_unavailable` | Only `import`: not copied, because the history couldn't be written |
 | `stopped` | Control-C |
 | `device_error`, `disk_error` | Any other problem with the phone or the Mac |
@@ -366,10 +416,13 @@ place of what isn't text. Such a file is never copied.
 | --- | --- |
 | 0 | Everything worked, including skipped files |
 | 1 | Some files failed, or the command failed for a reason not listed here, such as a folder that doesn't exist or an import history that can't be used, also while another app holds it |
-| 2 | Wrong command or option, a phone path that is invalid or matches several phones, or `import` with several phones connected and none or several of them meant |
-| 3 | No phone found, or not the one in the path, or it was unplugged |
+| 2 | Wrong command or option, a phone path that is invalid or matches several phones, or `import` with several phones connected and none or several of them meant. Also `import` if it isn't known whether a phone over Wi-Fi is [the same](#the-same-phone), and `pair` without a terminal |
+| 3 | No phone found, or not the one in the path, or it was unplugged, or a phone over Wi-Fi didn't connect |
 | 4 | Phone locked or not ready |
 | 5 | Phone in use by another app or another `freight` command |
+| 6 | `pair`: the phone wasn't added |
+| 7 | The phone doesn't allow this, for example because it shares only its photos |
 | 130 | Stopped with Control-C |
 
-`freight devices` succeeds if any phone is connected, even one that isn't ready.
+`freight devices` succeeds if any phone is connected, even one that isn't ready. It
+ends with code 3 if all it can list are phones over Wi-Fi that aren't connected.

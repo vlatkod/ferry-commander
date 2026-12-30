@@ -367,7 +367,7 @@ pub fn main_with(
     let manager = wifi.join(manager);
     let Some(command) = cli.command else {
         if screen::is_possible() {
-            return screen::run(manager, application_support, hooks);
+            return screen::run(manager, wifi, application_support, hooks);
         }
         let help = Cli::command().render_help();
         let _ = write!(err, "{help}\n{NO_SCREEN}\n");
