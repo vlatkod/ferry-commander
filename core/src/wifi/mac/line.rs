@@ -308,11 +308,8 @@ impl Line {
                 .receive()
                 .and_then(|body| Answer::decode(&body).map_err(LinkError::Format));
             match heard {
-                Ok(Answer::Goodbye { reason }) => {
-                    // The phone waits for this, also while somebody still holds the connection.
-                    self.sender.close();
-                    return End::Goodbye(reason);
-                }
+                // The caller drops the receiver, which hangs up. The phone waits for that.
+                Ok(Answer::Goodbye { reason }) => return End::Goodbye(reason),
                 // The phone is asked for its storages every few seconds anyway.
                 Ok(Answer::Working | Answer::Changed) => {}
                 Ok(answer) => {
