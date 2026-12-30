@@ -9,15 +9,25 @@
 //! devices, next to USB, and everything above it stays the same.
 
 mod begun;
+#[cfg(target_os = "macos")]
+mod dns_sd;
+#[cfg(not(target_os = "android"))]
+mod listen;
 #[cfg(not(target_os = "android"))]
 mod mac;
 mod phone;
 mod pictures;
 mod pulse;
+mod search;
 #[cfg(test)]
 mod tests;
 
+#[cfg(target_os = "macos")]
+pub use dns_sd::DnsSd;
 pub use ferry_messages::{Access, Direction, Farewell, Progress as MacProgress};
+#[cfg(not(target_os = "android"))]
+pub use listen::{Announcement, Listener, Reception, SERVICE};
 #[cfg(not(target_os = "android"))]
 pub use mac::{PairedPhone, WifiPhones};
 pub use phone::{PhoneApp, PhoneServer, ServeEnd};
+pub use search::{Ending, MacSearch, MacState, SearchApp, Trouble};

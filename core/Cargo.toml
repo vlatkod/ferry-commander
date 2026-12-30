@@ -34,6 +34,7 @@ unicode-normalization.workspace = true
 # USB. The Android app works with the phone's own files, and never looks for other phones.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 mtp-rs.workspace = true
+nix.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Android has all time zones in one file.

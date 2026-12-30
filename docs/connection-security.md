@@ -152,12 +152,19 @@ The Secure Enclave opens others and refuses only to sign with them, so the app a
 once before it relies on its key. The App Store version and the Homebrew version have different
 keys, and each looks only in its own keychain, so a phone has to be paired with each.
 
-**What is announced.** Bonjour shows a random name and the port, as the service
-`_freightcmdr._tcp`. The name changes with every
-start of the app and whenever the network changes. No name of the person or the phone, no
-model and no fingerprint. The entry also needs a host name. By default that is the name of the
-Mac, so register a random one, or, if that can't be done reliably, say so here (#125). A paired
-phone tries what it finds, and the fingerprint decides.
+**What is announced.** Bonjour shows a random name, a random host name, the address and the port.
+Both names are new with every start of the app, in every other network and after every sleep. No
+name of the person, the Mac or the phone, no model and no fingerprint. The usual way to announce a
+service uses the name of the Mac as its host name. So the app registers a host name of its own for
+the address, as `dns-sd -P` does.
+
+**Finding a Mac again.** Anybody can announce anything, so an address is only a hint. The phone
+asks at each one who is there: the Mac proves its key, and the phone hangs up before it shows its
+own. It connects only to a Mac that it knows. It asks only at addresses that can be in the same
+network, never on the internet or on the phone itself, and remembers at most 16. Whoever fills
+those can keep it from finding a Mac by its announcement, but not at the address where it was the
+last time. A Mac that doesn't know the phone any more, or that was disconnected by its person, is
+never called again without a tap.
 
 ## Threats and protection
 
