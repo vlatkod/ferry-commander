@@ -39,7 +39,10 @@ class SmallPictures(private val context: Context) {
         if (!isVideo && !type.startsWith("image/")) return null
         return try {
             val size = Size(edge, edge)
-            val picture = known(file)?.let { load(it, size) }
+            // The gallery keeps no picture that is larger than half of the screen. On a small one,
+            // that can be much less than the Mac needs.
+            val kept = known(file)?.let { load(it, size) }?.takeIf { max(it.width, it.height) * 2 >= edge }
+            val picture = kept
                 ?: if (isVideo) {
                     ThumbnailUtils.createVideoThumbnail(file, size, null)
                 } else {
