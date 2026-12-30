@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import dnssd
-import Foundation
 
 /// Announces this Mac in the network. The usual way would tell the name of the Mac, so each
 /// address gets a random host name of its own, and is announced only in its own network.
@@ -12,10 +12,27 @@ final class Bonjour: @unchecked Sendable {
     private let queue = DispatchQueue(label: "bonjour")
     private var entries: [WifiAnnouncement] = []
     private var running: [DNSServiceRef] = []
+    private var isDenied = false
+    private var isRestarting = false
     /// Told whether macOS keeps the app out of the local network.
     private let onDenied: @Sendable (Bool) -> Void
 
-    init(onDenied: @escaping @Sendable (Bool) -> Void) { self.onDenied = onDenied }
+    init(onDenied: @escaping @Sendable (Bool) -> Void) {
+        self.onDenied = onDenied
+        // macOS doesn't say that the person has allowed it in the System Settings meanwhile.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: nil
+        ) { [weak self] _ in self?.tryAgain() }
+    }
+
+    private func tryAgain() {
+        queue.async { [self] in if isDenied { restart() } }
+    }
+
+    private func note(isDenied: Bool) {
+        self.isDenied = isDenied
+        onDenied(isDenied)
+    }
 
     /// Announces exactly these from now on. Nothing from before is announced once this returns.
     func announce(_ entries: [WifiAnnouncement]) {
@@ -62,7 +79,7 @@ final class Bonjour: @unchecked Sendable {
     private static func ended(_ error: DNSServiceErrorType, _ me: UnsafeMutableRawPointer?) {
         guard let me else { return }
         let bonjour = Unmanaged<Bonjour>.fromOpaque(me).takeUnretainedValue()
-        if bonjour.check(error) { bonjour.onDenied(false) }
+        if bonjour.check(error) { bonjour.note(isDenied: false) }
     }
 
     /// Returns whether it worked.
@@ -71,11 +88,16 @@ final class Bonjour: @unchecked Sendable {
         case kDNSServiceErr_NoError:
             return true
         case kDNSServiceErr_PolicyDenied:
-            onDenied(true)
+            note(isDenied: true)
         case kDNSServiceErr_ServiceNotRunning:
             // The service of macOS was restarted, and has forgotten everything.
-            queue.asyncAfter(deadline: .now() + 5) { [weak self, entries] in
-                if let self, self.entries == entries { restart() }
+            // Each entry notices that.
+            guard !isRestarting else { break }
+            isRestarting = true
+            queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self else { return }
+                isRestarting = false
+                restart()
             }
         default:
             // The phone can still scan a code, which has the address.

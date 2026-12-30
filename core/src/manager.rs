@@ -563,6 +563,12 @@ impl DeviceManager {
             .take_if(|ways| !ways.contains(&ConnectedBy::Cable));
     }
 
+    /// Call this after [`close`](Self::close) once the connection over Wi-Fi was ended too. Nobody
+    /// unplugs a phone without a cable, so it can be used as soon as it connects again.
+    pub fn has_disconnected(&self, id: &DeviceId) {
+        self.disconnected(id, ConnectedBy::Wifi);
+    }
+
     /// This connection has really ended. If the app had closed the device, unplugging the cable
     /// or the end of its last connection means that it can be used again.
     pub(crate) fn disconnected(&self, id: &DeviceId, way: ConnectedBy) {

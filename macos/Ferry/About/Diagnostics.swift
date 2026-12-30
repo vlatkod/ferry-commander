@@ -35,7 +35,9 @@ enum Diagnostics {
             "Devices: \(devices.count)",
         ]
         for device in devices {
-            lines.append("- \(device.name.map(SafeText.shown) ?? "no model name"): \(code(device.status)), connections: \(device.connections)")
+            // Over a cable, this is the model. Over Wi-Fi, a person has chosen the name.
+            let name = device.isOverWifi ? "phone over Wi-Fi" : device.name.map(SafeText.shown) ?? "no model name"
+            lines.append("- \(name): \(code(device.status)), connections: \(device.connections)")
             if case .ready(let storages) = device.status {
                 for storage in storages {
                     let size = Double(storage.capacity) / 1_000_000_000

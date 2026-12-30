@@ -523,6 +523,26 @@ fn a_look_that_fails_does_not_begin_to_count_either() {
 }
 
 #[test]
+fn a_phone_without_a_cable_is_back_as_soon_as_it_connects_again() {
+    for seconds in [0, 1] {
+        let mut both = Both::new(false);
+        both.wifi.plug_in();
+        both.at(0);
+        // The person disconnects it on the Mac, and taps the Mac on the phone right after.
+        let id = Wireless::id();
+        block_on(both.test.manager.close(&id));
+        both.wifi.unplug();
+        both.test.manager.has_disconnected(&id);
+        if seconds > 0 {
+            let device = &both.test.at(seconds)[0];
+            assert_ne!(device.device.status, DeviceStatus::Closed);
+        }
+        both.wifi.plug_in();
+        assert_eq!(seen(&both.test.at(seconds + 2)[0]), Ok(ConnectedBy::Wifi));
+    }
+}
+
+#[test]
 fn a_cable_that_was_pulled_long_ago_does_not_undo_ejecting() {
     let mut both = Both::new(true);
     both.wifi.plug_in();

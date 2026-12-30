@@ -219,6 +219,7 @@ impl CoreDevices {
                 manager.close(&id.0).await;
                 // Nobody unplugs a phone without a cable. So it is told, and is away then.
                 wifi.disconnect(&id.0, Farewell::Stopped);
+                manager.has_disconnected(&id.0);
             })
             .await?;
         Ok(())

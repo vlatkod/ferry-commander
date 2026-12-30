@@ -13,7 +13,7 @@ struct AddPhoneView: View {
     @State private var asksToStartOver = false
     @AccessibilityFocusState private var isOnHeading: Bool
 
-    static let size = NSSize(width: 520, height: 640)
+    static let size = NSSize(width: 720, height: 540)
 
     private var adding: PhoneAdding { list.adding }
 
@@ -49,18 +49,26 @@ struct AddPhoneView: View {
             ProgressView()
         case .waiting(let code?, _, let end):
             heading(WifiText.title)
-            VStack(alignment: .leading, spacing: 12) {
-                ConnectStep(number: 1, text: Text("Get the free Freight Commander app on your phone.", bundle: #bundle, comment: "Step 1 of 3 for connecting a phone over Wi-Fi. “Freight Commander” is the app’s name."))
-                ConnectStep(number: 2, text: Text("Open it and tap Scan a Mac.", bundle: #bundle, comment: "Step 2 of 3 for connecting a phone over Wi-Fi. “It” is the app on the phone, and “Scan a Mac” a button there."))
-                ConnectStep(number: 3, text: Text("Point the camera at this code.", bundle: #bundle, comment: "Step 3 of 3 for connecting a phone over Wi-Fi. The code is below."))
+            // Next to each other, so that everything can be seen at once.
+            HStack(alignment: .top, spacing: 32) {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ConnectStep(number: 1, text: Text("Get the free Freight Commander app on your phone.", bundle: #bundle, comment: "Step 1 of 3 for connecting a phone over Wi-Fi. “Freight Commander” is the app’s name."))
+                        ConnectStep(number: 2, text: Text("Open it and tap Scan a Mac.", bundle: #bundle, comment: "Step 2 of 3 for connecting a phone over Wi-Fi. “It” is the app on the phone, and “Scan a Mac” a button there."))
+                        ConnectStep(number: 3, text: Text("Point the camera at this code.", bundle: #bundle, comment: "Step 3 of 3 for connecting a phone over Wi-Fi. The code is below."))
+                    }
+                    hint(.leading)
+                    trouble
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(spacing: 12) {
+                    CodeView(squares: code)
+                    Countdown(end: end)
+                    Button { adding.begin(withCode: false) } label: {
+                        Text("Can’t Scan?", bundle: #bundle, comment: "Button below a code for the camera of the phone. It shows an address to type instead.")
+                    }
+                }
             }
-            .frame(maxWidth: 400, alignment: .leading)
-            CodeView(squares: code)
-            Countdown(end: end)
-            Button { adding.begin(withCode: false) } label: {
-                Text("Can’t Scan?", bundle: #bundle, comment: "Button below a code for the camera of the phone. It shows an address to type instead.")
-            }
-            notes
         case .waiting(nil, let addresses, let end):
             heading(String(localized: "Type this address on your phone", bundle: #bundle, comment: "Title of a page for connecting a phone over Wi-Fi. The address is below."))
             text(Text("In Freight Commander for Android, tap Scan a Mac, then Can’t scan?", bundle: #bundle, comment: "How to get to the page of the phone where the address is typed. “Scan a Mac” and “Can’t scan?” are buttons there."))
@@ -81,7 +89,8 @@ struct AddPhoneView: View {
             }
             Countdown(end: end)
             Button { adding.begin() } label: { WifiText.showCode }
-            notes
+            hint(.center)
+            trouble
         case .expired:
             symbol("clock.badge.exclamationmark")
             heading(WifiText.expired)
@@ -122,7 +131,7 @@ struct AddPhoneView: View {
             // One by one, because they are compared one by one.
             .speechSpellsOutCharacters()
         text(hasCode
-            ? Text("Your phone shows this number too. Freight Commander will remember the phone. You can remove it anytime in Settings.", bundle: #bundle, comment: "Below a six-digit number and above the buttons Don’t Allow and Allow. “Freight Commander” is the app’s name.")
+            ? Text("Allow it only if your phone shows the same number. You can remove the phone anytime in Settings.", bundle: #bundle, comment: "Below a six-digit number and above the buttons Don’t Allow and Allow.")
             : Text("If the numbers are different, another device may be trying to connect.", bundle: #bundle, comment: "Below a six-digit number and above the buttons They’re Different and They Match."))
         HStack {
             Button { adding.answer(false) } label: {
@@ -141,10 +150,16 @@ struct AddPhoneView: View {
 
     // MARK: Problems
 
-    @ViewBuilder
-    private var notes: some View {
-        text(Text("Your phone and this Mac need to be on the same Wi‑Fi. If macOS asks about devices on your local network, choose Allow.", bundle: #bundle, comment: "Below the code or address for connecting a phone. Use Apple’s wording for “local network” and “Allow”."))
+    private func hint(_ alignment: TextAlignment) -> some View {
+        Text("Your phone and this Mac need to be on the same Wi‑Fi. If macOS asks about devices on your local network, choose Allow.", bundle: #bundle, comment: "Below the code or address for connecting a phone. Use Apple’s wording for “local network” and “Allow”.")
+            .multilineTextAlignment(alignment)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 400, alignment: alignment == .leading ? .leading : .center)
             .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private var trouble: some View {
         if list.isDenied {
             LocalNetworkDenied()
         } else if adding.showsTips {
@@ -254,7 +269,7 @@ private struct NetworkTips: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("If your phone can’t reach this Mac:", bundle: #bundle, comment: "Heading above some tips, while a phone is being connected over Wi-Fi.")
                 .fontWeight(.semibold)
-            tip(Text("Use a cable. It always works.", bundle: #bundle, comment: "Tip if a phone can’t be connected over Wi-Fi."))
+            tip(Text(verbatim: WifiText.firstTip))
             tip(Text("Or connect both to another Wi‑Fi network. Guest, hotel and some office networks keep devices apart on purpose.", bundle: #bundle, comment: "Tip if a phone can’t be connected over Wi-Fi."))
             tip(Text("If you use a VPN or the Mac’s firewall, check that Freight Commander is allowed.", bundle: #bundle, comment: "Tip if a phone can’t be connected over Wi-Fi. “Freight Commander” is the app’s name."))
         }
@@ -278,7 +293,7 @@ struct LocalNetworkDenied: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label {
-                Text("macOS keeps Freight Commander out of your local network, so phones can’t find this Mac. Turn it on under Local Network in System Settings.", bundle: #bundle, comment: "“Local Network” is a page under Privacy & Security in the System Settings: use Apple’s wording. “Freight Commander” is the app’s name.")
+                Text(verbatim: WifiText.isDenied)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
@@ -299,6 +314,13 @@ enum WifiText {
     }
     static var expired: String {
         String(localized: "This code has expired", bundle: #bundle, comment: "In the window for connecting a phone over Wi-Fi, after two minutes.")
+    }
+
+    static var isDenied: String {
+        String(localized: "macOS keeps Freight Commander out of your local network, so phones can’t find this Mac. Turn it on under Local Network in System Settings.", bundle: #bundle, comment: "“Local Network” is a page under Privacy & Security in the System Settings: use Apple’s wording. “Freight Commander” is the app’s name.")
+    }
+    static var firstTip: String {
+        String(localized: "Use a cable. It always works.", bundle: #bundle, comment: "Tip if a phone can’t be connected over Wi-Fi.")
     }
 
     static func question(hasCode: Bool) -> String {

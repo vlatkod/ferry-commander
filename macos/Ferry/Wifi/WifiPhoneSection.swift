@@ -12,7 +12,7 @@ struct WifiPhoneSection: View {
 
     var body: some View {
         Section {
-            if list.phones.isEmpty {
+            if list.phones.isEmpty, list.problem == nil {
                 Text("No phones added yet", bundle: #bundle, comment: "Shown in Settings instead of the list of phones that may connect over Wi-Fi.")
                     .foregroundStyle(.secondary)
             }
@@ -35,7 +35,7 @@ struct WifiPhoneSection: View {
             }
             Button(action: add) { WifiText.add }
             if list.isDenied, !list.phones.isEmpty { LocalNetworkDenied() }
-            if let problem = list.problem, !list.phones.isEmpty {
+            if let problem = list.problem {
                 let message = WifiText.message(problem)
                 Label {
                     Text(verbatim: message.title)
@@ -58,7 +58,7 @@ struct WifiPhoneSection: View {
                 Text("Remove", bundle: #bundle, comment: "Button that takes a folder off the list. The folder itself stays.")
             }
         } message: { _ in
-            Text("It can’t connect over Wi‑Fi until you scan a new code. Files and import history stay as they are.", bundle: #bundle, comment: "Below the question whether to remove a phone.")
+            Text("It can’t connect over Wi‑Fi until you scan a new code. Your files stay as they are. If you add it again, imports also offer photos that you already have.", bundle: #bundle, comment: "Below the question whether to remove a phone.")
         }
         .alert(
             Text("\(SafeText.quoted(list.notRemoved ?? "")) may come back", bundle: #bundle, comment: "Title of a message after a phone couldn’t be removed for good. The variable is its name."),

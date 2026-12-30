@@ -5,13 +5,14 @@
 //! Phones over Wi-Fi: adding them, letting them in, and removing them. The rules are in
 //! `docs/connection-security.md`.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::time::{Duration, Instant};
 
 use ferry_core::{Listener, Reception, WifiPhones};
 use ferry_link::{
-    Answerer, Code, Devices, Door, Fingerprint, Limits, MacPairing, Paired, PairingError, Refusal,
-    Stranger, random_number,
+    Answerer, Code, Devices, Door, Fingerprint, Limits, LinkError, MacPairing, Paired,
+    PairingError, Refusal, Stranger, random_number,
 };
 
 use crate::{CoreDevices, CoreKey, DeviceId};
@@ -67,6 +68,9 @@ pub enum PairingNews {
         /// The phone.
         phone: PairedPhone,
     },
+    /// This Mac is in another network now, so the code and the addresses are of no use any more.
+    /// Open again.
+    Moved,
     /// It didn't work. Nothing was added, and nobody can use the code any more.
     Failed {
         /// Why.
@@ -114,8 +118,9 @@ pub trait WifiApp: Send + Sync {
     /// Saves a phone for ever, in place of one with the same number. Returns whether that worked.
     fn save(&self, phone: PairedPhone) -> bool;
 
-    /// Deletes a phone that was just saved, because the phone couldn't save this Mac.
-    fn forget(&self, phone: PairedPhone);
+    /// Deletes the phone with this number for ever, if there is one. Returns whether it is really
+    /// gone. Never called together with [`save`](Self::save).
+    fn forget(&self, number: Vec<u8>) -> bool;
 
     /// Something has happened since [`CoreWifi::open`] was called. `attempt` is what that has
     /// returned.
@@ -148,6 +153,9 @@ impl PairingCode {
         self.0.squares().unwrap_or_default()
     }
 }
+
+/// The person on the phone has two minutes to answer. If the connection ends then, that was why.
+const PATIENCE: Duration = Duration::from_secs(119);
 
 /// The phones over Wi-Fi. Create one for the whole app.
 ///
@@ -216,6 +224,8 @@ struct Screen {
     attempt: u64,
     is_open: bool,
     answerer: Option<Answerer>,
+    /// The addresses that are shown.
+    offered: Vec<Ipv4Addr>,
 }
 
 #[derive(Default)]
@@ -292,6 +302,7 @@ impl CoreWifi {
             desk.pairing.close();
             return Err(WifiProblem::NoNetwork);
         }
+        lock(&inside.screen).offered.clone_from(&addresses);
         let to_type = addresses.iter().map(|address| format!("{address}:{port}"));
         let to_type = to_type.collect();
         let addresses: Vec<_> = addresses.into_iter().map(IpAddr::from).collect();
@@ -330,22 +341,35 @@ impl CoreWifi {
         }
     }
 
-    /// Forgets a phone, and ends its connection at once. Delete it from the storage first.
-    #[expect(clippy::needless_pass_by_value, reason = "Swift passes a copy anyway")]
-    pub fn remove(&self, number: Vec<u8>) {
-        let phone = {
+    /// Forgets a phone, and ends its connection at once. It can't connect any more, even if this
+    /// returns `false`: then it couldn't be deleted from the storage.
+    #[must_use]
+    pub fn remove(&self, number: Vec<u8>) -> bool {
+        let (phone, is_gone) = {
+            // The storage comes first, and under the lock that saving needs too.
             let mut known = lock(&self.0.known);
             let place = known.iter().position(|phone| phone.number[..] == number);
-            place.map(|place| known.remove(place))
+            let phone = place.map(|place| known.remove(place));
+            (phone, self.0.app.forget(number))
         };
-        let Some(phone) = phone else { return };
+        let Some(phone) = phone else { return is_gone };
         // In this order, so that the phone gets to know why.
         self.0.phones.remove(&phone.id());
         match self.0.desk.get() {
             Some(desk) => desk.pairing.remove(&phone.fingerprint),
             None => self.0.devices.remove(&phone.fingerprint),
         }
+        // It may have been added again right in between, with another number.
+        let is_gone = self.0.forget(&phone.fingerprint) && is_gone;
         let _ = self.0.listen();
+        is_gone
+    }
+
+    /// Says goodbye to all phones before this Mac sleeps, and ends adding one. They connect again
+    /// by themselves.
+    pub fn rest(&self) {
+        self.close();
+        self.0.phones.disconnect_all(ferry_core::Farewell::Ended);
     }
 
     /// Says goodbye to all phones. For quitting, after everything else has ended. Nothing works
@@ -369,6 +393,7 @@ impl Inside {
         screen.attempt += 1;
         screen.is_open = is_open;
         screen.answerer = None;
+        screen.offered.clear();
         screen.attempt
     }
 
@@ -407,8 +432,9 @@ impl Inside {
         }
     }
 
-    fn pair(&self, stranger: Stranger) {
+    fn pair(self: &Arc<Self>, stranger: Stranger) {
         let Some(desk) = self.desk.get() else { return };
+        let began = Instant::now();
         let failures = desk.pairing.failures();
         let question = desk.pairing.meet(stranger);
         let question = match question {
@@ -443,18 +469,38 @@ impl Inside {
                 added = self.save(paired);
                 added.is_some()
             },
-            |paired| self.forget(paired),
+            |paired| {
+                self.forget(&paired.device);
+            },
         );
         let news = match (result, added) {
             (Ok(_), Some(phone)) => PairingNews::Added { phone },
             (Err(error), _) => PairingNews::Failed {
-                reason: reason(&error),
+                reason: reason_after(&error, began.elapsed()),
             },
             (Ok(_), None) => PairingNews::Failed {
                 reason: PairingFailure::NotSaved,
             },
         };
         self.show(attempt, news);
+        // The screen can have been closed meanwhile. Whether a phone is known is certain only now.
+        let _ = self.listen();
+    }
+
+    /// The addresses that are shown don't lead here any more. Whoever compares digits already is
+    /// connected.
+    fn check_offer(&self, addresses: &[Ipv4Addr]) {
+        let attempt = {
+            let screen = lock(&self.screen);
+            let is_shown = screen.is_open && screen.answerer.is_none();
+            let is_same = screen.offered.iter().all(|one| addresses.contains(one))
+                && addresses.iter().all(|one| screen.offered.contains(one));
+            if !is_shown || screen.offered.is_empty() || is_same {
+                return;
+            }
+            screen.attempt
+        };
+        self.show(attempt, PairingNews::Moved);
     }
 
     /// The phone connects right after this, so it has to be in both lists by then.
@@ -485,16 +531,26 @@ impl Inside {
         Some(for_app)
     }
 
-    fn forget(&self, paired: &Paired) {
-        let phone = {
+    /// Returns whether it is gone for good.
+    fn forget(&self, phone: &Fingerprint) -> bool {
+        let (phone, is_gone) = {
             let mut known = lock(&self.known);
-            let is_it = |phone: &Known| phone.fingerprint == paired.device;
-            let place = known.iter().position(is_it);
-            place.map(|place| known.remove(place))
+            let place = known.iter().position(|one| one.fingerprint == *phone);
+            let Some(place) = place else { return true };
+            let phone = known.remove(place);
+            let is_gone = self.app.forget(phone.number.to_vec());
+            (phone, is_gone)
         };
-        let Some(phone) = phone else { return };
-        self.app.forget(phone.for_app());
         self.phones.remove(&phone.id());
+        is_gone
+    }
+}
+
+fn reason_after(error: &PairingError, time: Duration) -> PairingFailure {
+    match error {
+        // Nobody has answered on the phone. For the connection, that is the same.
+        PairingError::Link(LinkError::Lost) if time >= PATIENCE => PairingFailure::TooLate,
+        error => reason(error),
     }
 }
 
@@ -525,6 +581,7 @@ impl Reception for Arriving {
         let Some(inside) = self.0.upgrade() else {
             return;
         };
+        let addresses: Vec<_> = entries.iter().map(|entry| *entry.address.ip()).collect();
         let entries = entries.iter().map(|entry| WifiAnnouncement {
             name: entry.name.clone(),
             service: ferry_core::SERVICE.into(),
@@ -534,6 +591,7 @@ impl Reception for Arriving {
             interface: entry.interface,
         });
         inside.app.announce(entries.collect());
+        inside.check_offer(&addresses);
     }
 
     fn stranger(&self, stranger: Stranger) {

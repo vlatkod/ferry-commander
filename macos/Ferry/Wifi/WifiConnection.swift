@@ -13,8 +13,9 @@ protocol WifiCore: Sendable {
 
     /// Lists the phones, and lets them connect if there are any.
     func start()
-    /// See `CoreWifi.open`. Throws `KeyProblem` or `WifiProblem`.
-    func open(withCode: Bool) async throws -> PairingOffer
+    /// See `CoreWifi.open`. Fails with `KeyProblem` or `WifiProblem`. Not `async`, because a call of
+    /// `close` right after this one has to come after it.
+    func open(withCode: Bool, then: @escaping @Sendable (Result<PairingOffer, any Error>) -> Void)
     func close()
     func answer(attempt: UInt64, isAllowed: Bool)
     /// The phone can't connect any more, even if this returns `false`. Then it could after the
@@ -22,6 +23,8 @@ protocol WifiCore: Sendable {
     func remove(_ number: Data) async -> Bool
     /// Forgets all phones and makes a new key, if the old one can't be used any more.
     func startOver() async -> Bool
+    /// The Mac is about to sleep. Nobody can be added any more, and the phones connect again later.
+    func rest()
     /// Says goodbye to the phones. Nothing works any more after this.
     func shutDown() async
 }
@@ -77,6 +80,7 @@ final class WifiConnection: WifiCore, WifiApp, @unchecked Sendable {
         let new = devices.makeWifi(phones: saved.phones.map(\.forCore), app: self)
         core = new
         tellPhones()
+        if saved.isUnreadable { tell.yield(.problem(.other)) }
         return new
     }
 
@@ -95,11 +99,15 @@ final class WifiConnection: WifiCore, WifiApp, @unchecked Sendable {
 
     private func tellPhones() { tell.yield(.phones(saved.phones)) }
 
-    func open(withCode: Bool) async throws -> PairingOffer {
-        try await onQueue { [self] in
-            let core = prepare()
-            try listen(core)
-            return try core.open(withCode: withCode)
+    func open(withCode: Bool, then: @escaping @Sendable (Result<PairingOffer, any Error>) -> Void) {
+        queue.async { [self] in
+            then(Result {
+                let core = prepare()
+                // The phone couldn't be saved then, so nobody has to try.
+                if saved.isUnreadable { throw WifiProblem.System }
+                try listen(core)
+                return try core.open(withCode: withCode)
+            })
         }
     }
 
@@ -113,11 +121,8 @@ final class WifiConnection: WifiCore, WifiApp, @unchecked Sendable {
 
     func remove(_ number: Data) async -> Bool {
         let result = try? await onQueue { [self] in
-            // In this order, so that it can't come back whatever happens in between.
-            let isRemoved = saved.remove(number)
-            core?.remove(number: number)
-            tellPhones()
-            return isRemoved
+            // This also deletes it from the file.
+            prepare().remove(number: number)
         }
         return result ?? false
     }
@@ -127,13 +132,17 @@ final class WifiConnection: WifiCore, WifiApp, @unchecked Sendable {
             let core = prepare()
             let phones = saved.phones
             guard saved.removeAll() else { return false }
-            phones.forEach { core.remove(number: $0.number) }
+            phones.forEach { _ = core.remove(number: $0.number) }
             tellPhones()
             _ = try InstallationKey(replacingTheOneIn: keys)
             tell.yield(.problem(nil))
             return true
         }
         return result ?? false
+    }
+
+    func rest() {
+        queue.async { [self] in core?.rest() }
     }
 
     func shutDown() async {
@@ -156,9 +165,9 @@ final class WifiConnection: WifiCore, WifiApp, @unchecked Sendable {
         return saved.save(new)
     }
 
-    func forget(phone: PairedPhone) {
-        _ = saved.remove(phone.number)
-        tellPhones()
+    func forget(number: Data) -> Bool {
+        defer { tellPhones() }
+        return saved.remove(number)
     }
 
     func show(attempt: UInt64, news: PairingNews) { tell.yield(.news(attempt: attempt, news)) }

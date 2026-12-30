@@ -150,7 +150,8 @@ Store version, any that may open the data of other apps. It is left out of backu
 backup can't bring back a phone that was removed. A damaged list counts as empty, and one that
 can't be read lets nobody in and is never replaced. If a phone can't be saved it isn't added, and
 if one can't be removed from the list the app says so, because it would be known again after the
-next start.
+next start. Saving and removing happen under one lock, so a phone that is added again at the moment
+when it is removed doesn't stay in the file.
 
 A key from the Secure Enclave is never in the memory of the app. The others are while they are in
 use. A key that can't be read is never replaced, because no phone would know the Mac any more: the

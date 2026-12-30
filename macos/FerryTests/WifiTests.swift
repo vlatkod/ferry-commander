@@ -54,9 +54,28 @@ struct SavedPhonesTests {
         let path = file.path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
         let saved = opened()
-        #expect(saved.phones.isEmpty && !saved.save(savedPhone(2)) && !saved.removeAll())
+        #expect(saved.isUnreadable && saved.phones.isEmpty && !saved.save(savedPhone(2)) && !saved.removeAll())
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
         #expect(opened().phones == [savedPhone(1)])
+    }
+
+    @Test("Adding a phone isn't even tried if it couldn't be saved")
+    func unreadableConnection() async throws {
+        #expect(opened().save(savedPhone(1)))
+        let path = file.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path) }
+        let wifi = WifiConnection(devices: DeviceManager(), folder: file.deletingLastPathComponent(), keys: NoKeys())
+        wifi.start()
+        let error = await withCheckedContinuation { continuation in
+            wifi.open(withCode: true) { result in continuation.resume(returning: result.failure) }
+        }
+        #expect(error as? WifiProblem == .System)
+        var events = wifi.events.makeAsyncIterator()
+        var problems: [AddingProblem?] = []
+        while problems.isEmpty { if case .problem(let problem)? = await events.next() { problems.append(problem) } }
+        #expect(problems == [.other])
+        await wifi.shutDown()
     }
 
     @Test("It says so if the list can't be saved")
@@ -143,7 +162,43 @@ struct AddingTests {
         adding.begin()
         adding.close()
         try await Task.sleep(for: .milliseconds(150))
-        #expect(adding.stage == .closed && core.calls.contains("close"))
+        // In this order, or the Mac would go on listening without a window.
+        #expect(adding.stage == .closed && core.calls == ["start", "open code", "close"])
+    }
+
+    @Test("Starting over doesn't open anything after the window was closed")
+    func closedWhileStartingOver() async throws {
+        core.state.withLock { $0.openError = KeyProblem.Damaged }
+        adding.begin()
+        try await waitUntil { adding.stage == .failed(.keyDamaged) }
+        core.whileStartingOver.withLock { [adding] in $0 = { await adding.close() } }
+        await list.startOver()
+        #expect(adding.stage == .closed && core.calls.suffix(2) == ["start over", "close"])
+    }
+
+    @Test("In another network, there is a new code, but nobody who compares digits is disturbed")
+    func moves() async throws {
+        try await open(withCode: false)
+        core.send(.moved, of: 1)
+        try await waitUntil { core.state.withLock { $0.attempt } == 2 }
+        try await waitUntil { if case .waiting(nil, _, _) = adding.stage { true } else { false } }
+        core.send(.question(digits: "123456"), of: 2)
+        core.send(.moved, of: 2)
+        core.tell.yield(.denied(true))
+        try await waitUntil { list.isDenied }
+        #expect(adding.stage == .question(digits: "123456", hasCode: false))
+    }
+
+    @Test("Sleep ends adding a phone")
+    func sleeps() async throws {
+        try await open()
+        core.send(.question(digits: "123456"), of: 1)
+        try await waitUntil { if case .question = adding.stage { true } else { false } }
+        list.sleeps()
+        #expect(adding.stage == .expired && core.calls.suffix(2) == ["close", "rest"])
+        adding.close()
+        list.sleeps()
+        #expect(adding.stage == .closed)
     }
 
     @Test("After two minutes the code is gone, but not while a question is open")
@@ -160,6 +215,7 @@ struct AddingTests {
         #expect(!adding.showsTips)
         tick()
         try await waitUntil { adding.showsTips }
+        #expect(core.calls.last == "open code")
         tick()
         try await waitUntil { adding.stage == .expired }
         #expect(core.calls.last == "close")
@@ -213,8 +269,8 @@ struct AddingTests {
 
     /// Draws the window. To look at the pictures, set the variable FERRY_PICTURES to a folder.
     @discardableResult
-    private func draw(_ name: String, _ change: (AddPhoneView) -> some View = { $0 }) throws -> NSWindow {
-        let view = change(AddPhoneView(list: list, showFiles: { _ in }, close: {}))
+    private func draw(_ name: String, of list: WifiPhoneList? = nil, _ change: (AddPhoneView) -> some View = { $0 }) throws -> NSWindow {
+        let view = change(AddPhoneView(list: list ?? self.list, showFiles: { _ in }, close: {}))
         let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
         host.appearance = NSAppearance(named: name.hasSuffix("dark") ? .darkAqua : .aqua)
         host.frame = NSRect(origin: .zero, size: AddPhoneView.size)
@@ -236,10 +292,21 @@ struct AddingTests {
         try draw("code")
         try draw("code-dark")
         try draw("code-rtl") { $0.environment(\.layoutDirection, .rightToLeft) }
+        let patience = PhoneAdding.patience
+        let patient = WifiPhoneList(core: core, announce: { _ in }, sleep: { time in
+            if time > patience { try await Task.sleep(for: .seconds(60)) }
+        })
+        for withCode in [true, false] {
+            patient.adding.begin(withCode: withCode)
+            try await waitUntil { patient.adding.showsTips }
+            try draw(withCode ? "tips" : "tips-address", of: patient)
+        }
         core.tell.yield(.denied(true))
         try await waitUntil { list.isDenied }
         try await open(withCode: false)
         try draw("address")
+        try await open()
+        try draw("denied")
         for hasCode in [true, false] {
             try await open(withCode: hasCode)
             core.send(.question(digits: "123456"), of: core.state.withLock { $0.attempt })
@@ -350,8 +417,22 @@ struct AwayTests {
     @Test("Quitting says goodbye to the phones last")
     func quits() async throws {
         let wifi = StandInWifi()
+        let isLast = OSAllocatedUnfairLock(initialState: false)
+        wifi.whenShutDown.withLock { [core] in $0 = { isLast.withLock { $0 = core.hasShutDown.withLock { $0 } } } }
         let browser = BrowserModel(core: core, wifi: wifi, defaults: files.defaults) { _ in }
         try await browser.shutDown()
-        #expect(core.hasShutDown.withLock { $0 } && wifi.calls == ["shut down"])
+        #expect(isLast.withLock { $0 } && wifi.calls == ["shut down"])
     }
+}
+
+/// No test asks the Keychain.
+private struct NoKeys: KeyStorage {
+    private static let locked = KeyProblem.Unavailable(detail: standInDetail(text: "test"))
+    func load() throws(KeyProblem) -> Data? { throw Self.locked }
+    func storeFirst(_: Data) throws(KeyProblem) { throw Self.locked }
+    func replace(with _: Data) throws(KeyProblem) { throw Self.locked }
+}
+
+private extension Result {
+    var failure: Failure? { if case .failure(let error) = self { error } else { nil } }
 }

@@ -4112,6 +4112,53 @@
         }
       }
     },
+    "Allow it only if your phone shows the same number. You can remove the phone anytime in Settings." : {
+      "comment" : "Below a six-digit number and above the buttons Don’t Allow and Allow.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسمح بذلك فقط إذا كان هاتفك يعرض الرقم نفسه. يمكنك إزالة الهاتف في أي وقت من الإعدادات."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube es nur, wenn dein Telefon dieselbe Zahl zeigt. Du kannst das Telefon jederzeit in den Einstellungen entfernen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permítelo solo si tu teléfono muestra el mismo número. Puedes quitar el teléfono cuando quieras en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez-le uniquement si votre téléphone affiche le même nombre. Vous pouvez retirer le téléphone à tout moment dans les réglages."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンに同じ番号が表示されている場合にのみ許可してください。スマートフォンは設定からいつでも取り除けます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permita somente se o seu telefone mostrar o mesmo número. Você pode remover o telefone a qualquer momento nos Ajustes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅当你的手机显示相同数字时才允许。你可以随时在设置中移除这部手机。"
+          }
+        }
+      }
+    },
     "Allow this phone to connect to this Mac?" : {
       "comment" : "Question after a phone has scanned the code. The buttons are Don’t Allow and Allow.",
       "localizations" : {
@@ -11958,49 +12005,49 @@
         }
       }
     },
-    "It can’t connect over Wi‑Fi until you scan a new code. Files and import history stay as they are." : {
+    "It can’t connect over Wi‑Fi until you scan a new code. Your files stay as they are. If you add it again, imports also offer photos that you already have." : {
       "comment" : "Below the question whether to remove a phone.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لن يتمكن من الاتصال عبر Wi‑Fi حتى تمسح رمزًا جديدًا. تبقى الملفات وسجل الاستيراد كما هي."
+            "value" : "لن يتمكن من الاتصال عبر Wi‑Fi حتى تمسح رمزًا جديدًا. تبقى ملفاتك كما هي. إذا أضفته من جديد، فسيعرض الاستيراد أيضًا صورًا لديك بالفعل."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es kann sich erst wieder per WLAN verbinden, wenn du einen neuen Code scannst. Dateien und Importverlauf bleiben unverändert."
+            "value" : "Es kann sich erst wieder per WLAN verbinden, wenn du einen neuen Code scannst. Deine Dateien bleiben unverändert. Fügst du es neu hinzu, bietet der Import auch Fotos an, die du schon hast."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No podrá conectarse por Wi‑Fi hasta que escanees un código nuevo. Los archivos y el historial de importación no cambian."
+            "value" : "No podrá conectarse por Wi‑Fi hasta que escanees un código nuevo. Tus archivos no cambian. Si lo vuelves a añadir, la importación también ofrecerá fotos que ya tienes."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il ne pourra plus se connecter en Wi‑Fi tant que vous n’aurez pas scanné un nouveau code. Les fichiers et l’historique d’importation restent inchangés."
+            "value" : "Il ne pourra plus se connecter en Wi‑Fi tant que vous n’aurez pas scanné un nouveau code. Vos fichiers restent inchangés. Si vous l’ajoutez à nouveau, l’importation proposera aussi des photos que vous avez déjà."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新しいコードをスキャンするまで Wi‑Fi で接続できません。ファイルと読み込み履歴はそのまま残ります。"
+            "value" : "新しいコードをスキャンするまで Wi‑Fi で接続できません。ファイルはそのまま残ります。もう一度追加すると、読み込みではすでにある写真も候補に表示されます。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ele não poderá se conectar por Wi‑Fi até você escanear um novo código. Os arquivos e o histórico de importação não mudam."
+            "value" : "Ele não poderá se conectar por Wi‑Fi até você escanear um novo código. Seus arquivos não mudam. Se você o adicionar de novo, a importação também oferecerá fotos que você já tem."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你扫描新代码之前，它无法通过 Wi‑Fi 连接。文件和导入历史记录保持不变。"
+            "value" : "在你扫描新代码之前，它无法通过 Wi‑Fi 连接。你的文件保持不变。如果重新添加，导入时也会列出你已有的照片。"
           }
         }
       }
@@ -25915,53 +25962,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手机和此 Mac 需要连接到同一 Wi‑Fi。如果 macOS 询问本地网络上的设备，请选择“允许”。"
-          }
-        }
-      }
-    },
-    "Your phone shows this number too. Freight Commander will remember the phone. You can remove it anytime in Settings." : {
-      "comment" : "Below a six-digit number and above the buttons Don’t Allow and Allow. “Freight Commander” is the app’s name.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يعرض هاتفك هذا الرقم أيضًا. سيتذكر Freight Commander الهاتف. يمكنك إزالته في أي وقت من الإعدادات."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Telefon zeigt diese Zahl auch. Freight Commander merkt sich das Telefon. Du kannst es jederzeit in den Einstellungen entfernen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu teléfono también muestra este número. Freight Commander recordará el teléfono. Puedes quitarlo cuando quieras en Ajustes."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre téléphone affiche aussi ce nombre. Freight Commander se souviendra du téléphone. Vous pouvez le retirer à tout moment dans les réglages."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スマートフォンにもこの番号が表示されます。Freight Commander はこのスマートフォンを記憶します。設定からいつでも取り除けます。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seu telefone também mostra este número. O Freight Commander vai se lembrar do telefone. Você pode removê-lo a qualquer momento nos Ajustes."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的手机也会显示此数字。Freight Commander 会记住这部手机。你可以随时在设置中将其移除。"
           }
         }
       }

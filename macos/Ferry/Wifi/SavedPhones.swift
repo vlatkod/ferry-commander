@@ -38,6 +38,9 @@ final class SavedPhones: Sendable {
 
     var phones: [SavedPhone] { state.withLock { $0.phones ?? [] } }
 
+    /// The file is there but can't be read, so nothing can be saved.
+    var isUnreadable: Bool { state.withLock { $0.phones == nil } }
+
     /// Call this first. A damaged file counts as an empty one: nobody gets in, and every phone can
     /// be added again.
     func load() {

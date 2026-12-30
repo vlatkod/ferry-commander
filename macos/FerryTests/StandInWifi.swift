@@ -19,6 +19,8 @@ final class StandInWifi: WifiCore {
     }
 
     let state = OSAllocatedUnfairLock(initialState: State())
+    let whileStartingOver = OSAllocatedUnfairLock<(@Sendable () async -> Void)?>(initialState: nil)
+    let whenShutDown = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
     let events: AsyncStream<WifiEvent>
     let tell: AsyncStream<WifiEvent>.Continuation
 
@@ -37,19 +39,19 @@ final class StandInWifi: WifiCore {
         tell.yield(.phones(state.withLock { $0.phones }))
     }
 
-    func open(withCode: Bool) async throws -> PairingOffer {
+    func open(withCode: Bool, then: @escaping @Sendable (Result<PairingOffer, any Error>) -> Void) {
         note(withCode ? "open code" : "open address")
         let (attempt, error, early) = state.withLock { state in
             state.attempt += 1
             defer { state.early = nil }
             return (state.attempt, state.openError, state.early)
         }
-        if let error { throw error }
-        if let early {
-            send(early, of: attempt)
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        return PairingOffer(attempt: attempt, code: withCode ? standInCode() : nil, addresses: ["192.168.1.20:50123"], seconds: 120)
+        if let error { return then(.failure(error)) }
+        if let early { send(early, of: attempt) }
+        let offer = PairingOffer(
+            attempt: attempt, code: withCode ? standInCode() : nil, addresses: ["192.168.1.20:50123"], seconds: 120
+        )
+        DispatchQueue.global().asyncAfter(deadline: .now() + (early == nil ? 0 : 0.05)) { then(.success(offer)) }
     }
 
     func close() { note("close") }
@@ -67,13 +69,19 @@ final class StandInWifi: WifiCore {
 
     func startOver() async -> Bool {
         note("start over")
+        await whileStartingOver.withLock { $0 }?()
         return state.withLock { state in
             state.openError = nil
             return state.canSave
         }
     }
 
-    func shutDown() async { note("shut down") }
+    func rest() { note("rest") }
+
+    func shutDown() async {
+        note("shut down")
+        whenShutDown.withLock { $0 }?()
+    }
 }
 
 func savedPhone(_ number: UInt8, name: String? = "Pixel 9 Pro") -> SavedPhone {

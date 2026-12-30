@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import Foundation
+import AppKit
 import Observation
 
 /// Why a phone couldn't be added, or why the phones can't connect.
@@ -40,14 +40,27 @@ final class WifiPhoneList {
     @ObservationIgnored private let core: any WifiCore
     @ObservationIgnored private let announce: @MainActor (String) -> Void
     @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var sleeping: Task<Void, Never>?
 
-    init(core: any WifiCore, announce: @escaping @MainActor (String) -> Void) {
+    init(
+        core: any WifiCore, announce: @escaping @MainActor (String) -> Void,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
         self.core = core
         self.announce = announce
-        adding = PhoneAdding(core: core, announce: announce)
+        adding = PhoneAdding(core: core, announce: announce, sleep: sleep)
     }
 
-    deinit { following?.cancel() }
+    deinit {
+        following?.cancel()
+        sleeping?.cancel()
+    }
+
+    /// The code would still work after a short sleep, but nobody may be looking at the screen then.
+    func sleeps() {
+        adding.sleeps()
+        core.rest()
+    }
 
     func start() {
         guard following == nil else { return }
@@ -55,12 +68,18 @@ final class WifiPhoneList {
             for await event in events { self?.receive(event) }
         }
         core.start()
+        sleeping = Task { [weak self] in
+            let sleeps = NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.willSleepNotification)
+            for await _ in sleeps.map({ _ in }) { self?.sleeps() }
+        }
     }
 
     private func receive(_ event: WifiEvent) {
         switch event {
         case .phones(let phones): self.phones = phones
-        case .denied(let isDenied): self.isDenied = isDenied
+        case .denied(let isDenied):
+            if isDenied, !self.isDenied, adding.stage != .closed { announce(WifiText.isDenied) }
+            self.isDenied = isDenied
         case .problem(let problem): self.problem = problem
         case .news(let attempt, let news): adding.receive(news, of: attempt)
         }
@@ -75,7 +94,7 @@ final class WifiPhoneList {
 
     /// Only after the person has agreed, because every phone has to be added again.
     func startOver() async {
-        if await core.startOver() { adding.begin() } else { adding.fail(.other) }
+        await adding.begin { [core] in await core.startOver() }
     }
 }
 
@@ -130,13 +149,30 @@ final class PhoneAdding {
     func begin(withCode: Bool = true) {
         let mine = next(.preparing)
         hasCode = withCode
-        Task { [weak self, core] in
-            do {
-                let offer = try await core.open(withCode: withCode)
-                if let self, round == mine { show(offer) }
-            } catch {
-                if let self, round == mine { fail(AddingProblem(error)) }
+        core.open(withCode: withCode) { [weak self] result in
+            Task { @MainActor in
+                guard let self, self.round == mine else { return }
+                switch result {
+                case .success(let offer): self.show(offer)
+                case .failure(let error): self.fail(AddingProblem(error))
+                }
             }
+        }
+    }
+
+    /// Shows a code after something else has worked, unless the window was closed meanwhile.
+    func begin(after work: () async -> Bool) async {
+        let mine = next(.preparing)
+        let hasWorked = await work()
+        guard round == mine else { return }
+        if hasWorked { begin() } else { fail(.other) }
+    }
+
+    /// The Mac is about to sleep, which ends adding a phone.
+    func sleeps() {
+        switch stage {
+        case .preparing, .waiting, .question, .connecting: expire()
+        case .closed, .expired, .done, .failed: break
         }
     }
 
@@ -165,8 +201,8 @@ final class PhoneAdding {
         stage = .waiting(code: offer.code?.squares(), addresses: offer.addresses, until: .now + TimeInterval(offer.seconds))
         timer = Task { [weak self, sleep] in
             guard (try? await sleep(min(Self.patience, time))) != nil else { return }
-            self?.showsTips = true
-            guard (try? await sleep(max(.zero, time - Self.patience))) != nil else { return }
+            self?.showTips()
+            guard (try? await sleep(max(.zero, time - Self.patience))) != nil, !Task.isCancelled else { return }
             self?.expire()
         }
         let news = early
@@ -174,8 +210,12 @@ final class PhoneAdding {
         for one in news { receive(one.news, of: one.attempt) }
     }
 
+    private func showTips() {
+        showsTips = true
+        announce(WifiText.firstTip)
+    }
+
     private func expire() {
-        guard case .waiting = stage else { return }
         next(.expired)
         core.close()
         announce(WifiText.expired)
@@ -204,6 +244,8 @@ final class PhoneAdding {
         case .added(let phone):
             stage = .done(phone)
             announce(WifiText.added(DeviceWording.name(phone.name)))
+        case .moved:
+            if case .waiting = stage { begin(withCode: hasCode) }
         case .failed(let reason):
             fail(.pairing(reason))
         }
