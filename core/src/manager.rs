@@ -533,15 +533,15 @@ impl DeviceManager {
         self.slot(id).state().opens
     }
 
-    /// The devices that the app closed, with the connections that they had then.
-    pub(crate) fn closed(&self) -> Vec<(DeviceId, ConnectedBy)> {
-        let mut closed = Vec::new();
+    /// The connections of all devices that haven't really ended, as far as anybody knows.
+    pub(crate) fn ways(&self) -> Vec<(DeviceId, ConnectedBy)> {
+        let mut all = Vec::new();
         for (id, slot) in &*self.slots() {
             let state = slot.state();
-            let ways = state.closed.iter().flatten();
-            closed.extend(ways.map(|way| (id.clone(), *way)));
+            let ways = state.ways.iter().chain(state.closed.iter().flatten());
+            all.extend(ways.map(|way| (id.clone(), *way)));
         }
-        closed
+        all
     }
 
     /// The device was plugged in. If the app had closed it without a cable, it can be used.

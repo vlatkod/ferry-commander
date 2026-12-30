@@ -497,3 +497,48 @@ fn a_look_that_fails_does_not_count_as_unplugging() {
     assert_eq!(seen(&both.at(11)), Err(DeviceStatus::Closed));
     assert_eq!(seen(&both.at(60)), Err(DeviceStatus::Closed));
 }
+
+#[test]
+fn a_look_that_fails_does_not_begin_to_count_either() {
+    let mut both = Both::new(true);
+    both.cable.plug_in();
+    both.at(0);
+    block_on(both.test.manager.close(&FakePhone::id()));
+    let error = Error::Discovery {
+        detail: String::new(),
+    };
+    let failed = Look {
+        failed: vec![(ConnectedBy::Cable, error)],
+        ..Look::default()
+    };
+    both.test.watcher.update(Duration::from_secs(1), failed);
+    // Missing for a moment only.
+    both.cable.unplug();
+    both.test.checks += 1;
+    both.at(5);
+    both.cable.plug_in();
+    for second in [6, 10, 60] {
+        assert_eq!(seen(&both.at(second)), Err(DeviceStatus::Closed));
+    }
+}
+
+#[test]
+fn a_cable_that_was_pulled_long_ago_does_not_undo_ejecting() {
+    let mut both = Both::new(true);
+    both.wifi.plug_in();
+    both.at(0);
+    let manager = Arc::clone(&both.test.manager);
+    let copy = block_on(manager.for_copy(&FakePhone::id())).0.unwrap();
+    // The copy keeps the connection over Wi-Fi all the time.
+    both.cable.plug_in();
+    both.at(1);
+    both.cable.unplug();
+    for second in [2, 10, 60] {
+        assert_eq!(seen(&both.at(second)), Ok(ConnectedBy::Wifi));
+    }
+    drop(copy);
+    block_on(manager.close(&FakePhone::id()));
+    for second in [61, 65, 70, 120] {
+        assert_eq!(seen(&both.at(second)), Err(DeviceStatus::Closed));
+    }
+}

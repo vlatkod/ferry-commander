@@ -589,7 +589,6 @@ impl Watcher {
             found.push(known.found.clone());
         }
         self.error = look.failed.first().map(|(_, error)| error.clone());
-        let mut left = Vec::new();
         for known in self.devices.iter_mut().filter(|k| !kept.contains(&k.key)) {
             let id = &known.found.device.id;
             let now_found = found.iter().find(|found| found.device.id == *id);
@@ -601,7 +600,6 @@ impl Watcher {
             if known.has_left {
                 let is_still_there = now_found.is_some_and(|found| found.absent.is_none());
                 self.manager.forget(id, is_still_there);
-                left.push((id.clone(), known.found.address.way()));
             }
         }
         // A phone that is only connected in another way now keeps its position.
@@ -612,7 +610,7 @@ impl Watcher {
             };
             kept.contains(&known.key) || !known.has_left || found.iter().any(is_same_phone)
         });
-        self.update_missing(now, left, &look.ways, &look.failed);
+        self.update_missing(now, &look.ways, &look.failed);
         for found in found {
             let id = &found.device.id;
             let known = self
@@ -657,20 +655,22 @@ impl Watcher {
     fn update_missing(
         &mut self,
         now: Duration,
-        left: Vec<(DeviceId, ConnectedBy)>,
         here: &HashSet<(DeviceId, ConnectedBy)>,
         failed: &[(ConnectedBy, Error)],
     ) {
-        for connection in left.into_iter().chain(self.manager.closed()) {
-            self.missing.entry(connection).or_insert(Missing {
-                since: now,
-                is_gone: false,
-            });
+        // A look that failed says nothing.
+        let is_unknown = |way| failed.iter().any(|(failed, _)| *failed == way);
+        for connection in self.manager.ways() {
+            if !here.contains(&connection) && !is_unknown(connection.1) {
+                self.missing.entry(connection).or_insert(Missing {
+                    since: now,
+                    is_gone: false,
+                });
+            }
         }
         self.missing.retain(|connection, missing| {
             let (id, way) = connection;
-            // A look that failed says nothing.
-            if failed.iter().any(|(failed, _)| failed == way) {
+            if is_unknown(*way) {
                 return true;
             }
             let is_here = here.contains(connection);
