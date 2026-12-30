@@ -20,6 +20,9 @@ final class AppLanguage {
     @ObservationIgnored private let defaults: UserDefaults
     private let atStart: String?
     private static let key = "AppleLanguages"
+    /// Mirrors the windows, but only in a language that is written from right to left. macOS sets it
+    /// for its own language, and not for the language of an app.
+    private static let direction = "AppleTextDirection"
 
     /// `domain` is the name of the settings of the app. Without looking there, the languages of
     /// macOS would be taken for a choice.
@@ -33,6 +36,9 @@ final class AppLanguage {
         let chosen = saved.flatMap { Bundle.preferredLocalizations(from: languages, forPreferences: $0).first }
         self.chosen = chosen
         atStart = chosen
+        // The language can also be chosen in the System Settings. This is early enough for this start.
+        let isMirrored = domain.flatMap { defaults.persistentDomain(forName: $0)?[Self.direction] as? Bool }
+        if domain != nil, isMirrored != mirrors { saveDirection() }
     }
 
     /// In the language itself, so that everyone finds their own.
@@ -42,7 +48,17 @@ final class AppLanguage {
         return name.prefix(1).uppercased(with: locale) + name.dropFirst()
     }
 
+    /// `nil` leaves it to macOS, which is right for its own language.
+    private var mirrors: Bool? {
+        chosen.map { Locale.Language(identifier: $0).characterDirection == .rightToLeft } == true ? true : nil
+    }
+
     private func save() {
         if let chosen { defaults.set([chosen], forKey: Self.key) } else { defaults.removeObject(forKey: Self.key) }
+        saveDirection()
+    }
+
+    private func saveDirection() {
+        if let mirrors { defaults.set(mirrors, forKey: Self.direction) } else { defaults.removeObject(forKey: Self.direction) }
     }
 }
