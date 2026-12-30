@@ -18,6 +18,8 @@
 //!
 //! Requests block the thread until the storage has answered.
 
+pub(crate) mod shared;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{CString, OsStr};
 use std::fs::File;
@@ -28,6 +30,7 @@ use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -95,11 +98,12 @@ fn lasting_hash(bytes: &[u8]) -> u64 {
 pub(crate) struct Local(Arc<Shared>);
 
 struct Shared {
-    roots: Vec<Root>,
+    roots: Mutex<Vec<Root>>,
     known: Mutex<Known>,
     is_open: AtomicBool,
 }
 
+#[derive(Clone)]
 struct Root {
     storage: LocalStorage,
     /// The number of its file system. Once a card is taken out, its path can lead to
@@ -246,8 +250,20 @@ impl Known {
 }
 
 impl Local {
-    /// Leaves out storages that aren't there, and those with a number that another one has.
     pub(crate) fn new(storages: Vec<LocalStorage>) -> Self {
+        let local = Self(Arc::new(Shared {
+            roots: Mutex::default(),
+            known: Mutex::default(),
+            is_open: AtomicBool::new(true),
+        }));
+        local.set_storages(storages);
+        local
+    }
+
+    /// A card was put in or taken out. The IDs stay valid.
+    ///
+    /// Leaves out storages that aren't there, and those with a number that another one has.
+    pub(crate) fn set_storages(&self, storages: Vec<LocalStorage>) {
         let mut ids = HashSet::new();
         let roots = storages.into_iter().filter_map(|storage| {
             if !ids.insert(storage.id) {
@@ -259,11 +275,8 @@ impl Local {
                 drive: drive(&stat),
             })
         });
-        Self(Arc::new(Shared {
-            roots: roots.collect(),
-            known: Mutex::default(),
-            is_open: AtomicBool::new(true),
-        }))
+        let roots = roots.collect();
+        *self.0.roots.lock().unwrap_or_else(PoisonError::into_inner) = roots;
     }
 
     /// Opens a folder, for copies into it.
@@ -281,6 +294,11 @@ impl Shared {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn roots(&self) -> Vec<Root> {
+        let roots = self.roots.lock();
+        roots.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     fn check_open(&self) -> Result<(), Error> {
         let is_open = self.is_open.load(Ordering::Acquire);
         is_open.then_some(()).ok_or(Error::Disconnected)
@@ -289,7 +307,7 @@ impl Shared {
     /// Opens the top folder of a storage. Its path comes from Android, so it may be a link.
     fn open_root(&self, storage: StorageId) -> Result<OwnedFd, Error> {
         self.check_open()?;
-        let mut roots = self.roots.iter();
+        let mut roots = self.roots().into_iter();
         let root = roots.find(|root| root.storage.id == storage.0);
         let root = root.ok_or(Error::NotFound)?;
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
@@ -316,6 +334,25 @@ impl Shared {
             open = next.map_err(from_errno)?;
         }
         Ok(open)
+    }
+
+    /// Everything in a folder, and what the folder looked like right before.
+    fn names(
+        &self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+    ) -> Result<(Stat, Vec<CString>), Error> {
+        self.known().make_room(MAX_KNOWN, MIN_FOLDERS);
+        let open = self.open_folder(storage, folder)?;
+        let stat = rustix::fs::fstat(&open).map_err(from_errno)?;
+        let mut names = Vec::new();
+        for found in Dir::read_from(&open).map_err(from_errno)? {
+            let found = found.map_err(from_errno)?;
+            if !matches!(found.file_name().to_bytes(), b"." | b"..") {
+                names.push(found.file_name().to_owned());
+            }
+        }
+        Ok((stat, names))
     }
 
     /// The folder that an item is in, and the item's name.
@@ -401,11 +438,7 @@ fn drive(stat: &Stat) -> u64 {
 )]
 fn date(stat: &Stat, zone: &TimeZone) -> Option<DateTime> {
     let time = Timestamp::from_second(stat.st_mtime as i64).ok()?;
-    let mut offset = zone.to_offset(time).seconds();
-    // Long ago, clocks showed the time of the sun.
-    if offset % 60 != 0 {
-        offset = 0;
-    }
+    let offset = offset(time, zone);
     let shown = Timestamp::from_second(time.as_second() + i64::from(offset)).ok()?;
     let shown = TimeZone::UTC.to_datetime(shown);
     let part = |value: i8| u8::try_from(value).ok();
@@ -418,6 +451,13 @@ fn date(stat: &Stat, zone: &TimeZone) -> Option<DateTime> {
         second: part(shown.second())?,
         utc_offset_minutes: Some(i16::try_from(offset / 60).ok()?),
     })
+}
+
+/// The seconds east of UTC at this time.
+fn offset(time: Timestamp, zone: &TimeZone) -> i32 {
+    let offset = zone.to_offset(time).seconds();
+    // Long ago, clocks showed the time of the sun.
+    if offset % 60 == 0 { offset } else { 0 }
 }
 
 fn zone() -> TimeZone {
@@ -479,7 +519,7 @@ impl Connection for Local {
             self.0.check_open()?;
             let mut storages = Vec::new();
             let mut is_forbidden = false;
-            for root in &self.0.roots {
+            for root in self.0.roots() {
                 let id = StorageId(root.storage.id);
                 let folder = match self.0.open_root(id) {
                     Ok(folder) => folder,
@@ -494,7 +534,7 @@ impl Connection for Local {
                 };
                 storages.push(Storage {
                     id,
-                    name: root.storage.name.clone(),
+                    name: root.storage.name,
                     removable: root.storage.removable,
                     capacity: space.f_blocks.saturating_mul(space.f_frsize),
                     free: space.f_bavail.saturating_mul(space.f_frsize),
@@ -513,23 +553,8 @@ impl Connection for Local {
         folder: Option<ObjectId>,
     ) -> BoxFuture<'_, Result<Box<dyn Items>, Error>> {
         Box::pin(async move {
-            self.0.known().make_room(MAX_KNOWN, MIN_FOLDERS);
-            let open = self.0.open_folder(storage, folder)?;
-            let mut names = Vec::new();
-            for found in Dir::read_from(&open).map_err(from_errno)? {
-                let found = found.map_err(from_errno)?;
-                if !matches!(found.file_name().to_bytes(), b"." | b"..") {
-                    names.push(found.file_name().to_owned());
-                }
-            }
-            Ok(Box::new(LocalItems {
-                shared: Arc::clone(&self.0),
-                storage,
-                folder,
-                names: names.into_iter(),
-                ready: VecDeque::new(),
-                zone: zone(),
-            }) as Box<dyn Items>)
+            let (_, names) = self.0.names(storage, folder)?;
+            Ok(Box::new(LocalItems::new(&self.0, (storage, folder), names)) as Box<dyn Items>)
         })
     }
 
@@ -650,7 +675,7 @@ impl Connection for Local {
                 file: File::from(file),
                 size,
                 sent: 0,
-                modified,
+                modified: modified.and_then(|date| system_time(date, &zone())),
                 is_kept: false,
             }) as Box<dyn Upload>)
         })
@@ -681,11 +706,36 @@ struct LocalItems {
     folder: Option<ObjectId>,
     /// What isn't looked at yet. The names alone are read at once, which is fast.
     names: std::vec::IntoIter<CString>,
-    ready: VecDeque<Item>,
+    /// With what the system says about it, if it can be read.
+    ready: VecDeque<(Item, Option<Stat>)>,
     zone: TimeZone,
 }
 
 impl LocalItems {
+    fn new(
+        shared: &Arc<Shared>,
+        (storage, folder): (StorageId, Option<ObjectId>),
+        names: Vec<CString>,
+    ) -> Self {
+        Self {
+            shared: Arc::clone(shared),
+            storage,
+            folder,
+            names: names.into_iter(),
+            ready: VecDeque::new(),
+            zone: zone(),
+        }
+    }
+
+    fn next_item(&mut self) -> Option<Result<(Item, Option<Stat>), Error>> {
+        while self.ready.is_empty() && !self.names.as_slice().is_empty() {
+            if let Err(error) = self.look() {
+                return Some(Err(error));
+            }
+        }
+        self.ready.pop_front().map(Ok)
+    }
+
     /// Looks at some items at once, and doesn't keep the folder open afterwards.
     fn look(&mut self) -> Result<(), Error> {
         self.shared.check_open()?;
@@ -695,16 +745,19 @@ impl LocalItems {
             let item = match stat_at(&folder, OsStr::from_bytes(name)) {
                 Ok(Some(stat)) => std::str::from_utf8(name)
                     .ok()
-                    .and_then(|name| entry(name, &stat, &self.zone)),
+                    .and_then(|name| entry(name, &stat, &self.zone))
+                    .map(|entry| (entry, stat)),
                 // Deleted in the meantime.
                 Ok(None) => continue,
                 // One damaged item doesn't hide the others.
                 Err(_) => None,
             };
             let mut known = self.shared.known();
-            self.ready.push_back(item.map_or(Item::Unreadable, |entry| {
-                Item::Known(known.id(self.storage, self.folder, &entry.name), entry)
-            }));
+            self.ready
+                .push_back(item.map_or((Item::Unreadable, None), |(entry, stat)| {
+                    let id = known.id(self.storage, self.folder, &entry.name);
+                    (Item::Known(id, entry), Some(stat))
+                }));
         }
         Ok(())
     }
@@ -712,14 +765,7 @@ impl LocalItems {
 
 impl Items for LocalItems {
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>> {
-        Box::pin(async {
-            while self.ready.is_empty() && !self.names.as_slice().is_empty() {
-                if let Err(error) = self.look() {
-                    return Some(Err(error));
-                }
-            }
-            self.ready.pop_front().map(Ok)
-        })
+        Box::pin(async { self.next_item().map(|item| item.map(|(item, _)| item)) })
     }
 }
 
@@ -794,8 +840,31 @@ struct LocalUpload {
     file: File,
     size: u64,
     sent: u64,
-    modified: Option<DateTime>,
+    modified: Option<SystemTime>,
     is_kept: bool,
+}
+
+impl LocalUpload {
+    fn put(&mut self, bytes: &[u8]) -> Result<(), Errno> {
+        // Its folder is still needed at the end.
+        self.shared.known().touch(self.storage, self.folder);
+        let written = self.file.write_all(bytes);
+        written.map_err(|error| Errno::from_io_error(&error).unwrap_or(Errno::IO))
+    }
+
+    fn complete(&mut self) -> Result<ObjectId, Errno> {
+        // The contents matter more than the date.
+        let _ = self.modified.map(|date| self.file.set_modified(date));
+        flush(&self.file)?;
+        let _ = flush(&self.parent);
+        self.is_kept = true;
+        Ok(self.id())
+    }
+
+    fn id(&self) -> ObjectId {
+        let mut known = self.shared.known();
+        known.id(self.storage, self.folder, &self.name)
+    }
 }
 
 impl Upload for LocalUpload {
@@ -806,14 +875,11 @@ impl Upload for LocalUpload {
     fn write(&mut self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), SendError>> {
         Box::pin(async move {
             self.shared.check_open()?;
-            // Its folder is still needed at the end.
-            self.shared.known().touch(self.storage, self.folder);
             self.sent = self.sent.saturating_add(bytes.len() as u64);
             if self.sent > self.size {
                 return Err(wrong_size());
             }
-            let written = self.file.write_all(&bytes);
-            written.map_err(|error| send_failure(Errno::from_io_error(&error).unwrap_or(Errno::IO)))
+            self.put(&bytes).map_err(send_failure)
         })
     }
 
@@ -823,14 +889,7 @@ impl Upload for LocalUpload {
             if self.sent != self.size {
                 return Err(wrong_size());
             }
-            // The contents matter more than the date.
-            let date = self.modified.and_then(|date| system_time(date, &zone()));
-            let _ = date.map(|date| self.file.set_modified(date));
-            flush(&self.file).map_err(send_failure)?;
-            let _ = flush(&self.parent);
-            self.is_kept = true;
-            let mut known = self.shared.known();
-            Ok(known.id(self.storage, self.folder, &self.name))
+            self.complete().map_err(send_failure)
         })
     }
 
