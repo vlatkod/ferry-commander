@@ -28,6 +28,7 @@ mod import;
 mod random;
 mod replace;
 mod trouble;
+#[cfg(not(target_os = "android"))]
 mod wifi;
 
 const CAMERA: Option<u64> = Some(2);
