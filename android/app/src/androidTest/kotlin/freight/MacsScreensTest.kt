@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
@@ -212,6 +213,26 @@ class MacsScreensTest {
         }
         macs.show("1", ConnectionState.Looking(again = true, trouble = null))
         wait(spoken and hasText(string(R.string.copy_paused)))
+        // Then the bar disappears, so something else has to say it.
+        macs.show("1", ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        wait(hasText(string(R.string.mac_ended)))
+        val message = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and hasAnyDescendant(hasText(string(R.string.mac_ended)))
+        compose.onNode(message, useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun whoeverEndsAConnectionIsNotTold() {
+        show(studio)
+        wait(hasText("Studio Mac"))
+        tap(R.string.files)
+        compose.runOnUiThread { macs.list.connect("1") }
+        macs.show("1", ConnectionState.Connected)
+        macs.list.open(null)
+        wait(hasText(string(R.string.connection_to, "Studio Mac")))
+        macs.show("1", ConnectionState.Ended(ConnectionEnd.HERE))
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(string(R.string.connection_to, "Studio Mac"))).fetchSemanticsNodes().isEmpty() }
+        compose.mainClock.advanceTimeBy(500)
+        for (text in listOf(R.string.mac_nearby, R.string.mac_away)) compose.onNodeWithText(string(text)).assertDoesNotExist()
     }
 
     @Test
