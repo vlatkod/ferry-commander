@@ -103,6 +103,24 @@ between `start` and `stop`, which the person on the phone decides.
 `scripts/test-android-core.sh` runs the tests for this in an emulator, also in the shared
 storage.
 
+**The Mac's side of the connection:** `WifiPhones` (in `wifi/mac.rs`) is the second transport. The
+app accepts connections and hands them over, and `DeviceManager::with_wifi` lists the paired phones
+next to those with a cable. Everything above it, such as the queue, has no code of its own for
+Wi-Fi.
+
+- A connection lasts until one side ends it, not only as long as a session. The app says goodbye
+  itself, for example when the user disconnects a phone, when it quits or before the Mac sleeps.
+- A paired phone is listed also while it isn't there, with the reason. One that was lost is
+  expected back for a minute.
+- The phone answers one request after the other. Two threads for each connection send them in the
+  order in which they were asked, so nobody who asks ever blocks, and somebody who doesn't want an
+  answer any more can't leave a request half done.
+- Files go in parts that take about 0.7 seconds, or a quarter while a video plays. So folders and
+  previews don't wait long while a large file is copied.
+- Parts are put together only if the phone says each time that it is the same file. An original is
+  deleted after a move only with the revision that was copied, and never if it had been changed
+  right before. The phone checks that in the same request.
+
 The rules are in [requirements.md](requirements.md#version-11-planned).
 
 ## Who owns what

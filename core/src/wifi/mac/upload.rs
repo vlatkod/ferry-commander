@@ -11,7 +11,6 @@ use futures_util::lock::OwnedMutexGuard;
 
 use super::connection::{Pace, from_problem};
 use super::line::{Line, Reply, unexpected};
-use crate::Error;
 use crate::transport::{BoxFuture, ObjectId, SendError, SendFailure, Upload};
 
 /// The caller has small pieces, and waiting for an answer after each of them would be slow. So
@@ -115,7 +114,7 @@ impl Upload for WifiUpload {
             self.is_open = false;
             let answer = self.line.ask(Request::Finish);
             let object = check(answer.await?)?;
-            object.ok_or_else(|| Error::from(unexpected()).into())
+            object.ok_or_else(|| unexpected().into())
         })
     }
 

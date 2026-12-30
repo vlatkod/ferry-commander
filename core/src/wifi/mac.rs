@@ -210,12 +210,12 @@ impl WifiPhones {
             let number = state.connections;
             let inside = Arc::downgrade(&self.0);
             // It can't end before it is noted here, because that needs the lock.
-            let line = Line::start(link, self.0.patience, move |end| {
-                Inside::ended(&inside, &id, number, end)
+            let started = Line::start(link, self.0.patience, move |end| {
+                Inside::ended(&inside, &id, number, end);
             });
             let phone = &mut state.phones[place];
             phone.address = number;
-            phone.line = line;
+            phone.line = started;
             if phone.line.is_none() {
                 sender.close();
             }

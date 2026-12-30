@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ferry_link::{Link, LinkError, Receiver, Sender};
-use ferry_messages::{Answer, Answers, Farewell, Piece, Problem, Request};
+use ferry_messages::{Answer, Answers, Farewell, FormatError, Piece, Problem, Request};
 use futures_channel::oneshot;
 
 use super::Patience;
@@ -71,6 +71,9 @@ struct Current {
     watch: Stopwatch,
 }
 
+/// A message, if it could be written.
+type Encoded = Result<Vec<u8>, FormatError>;
+
 /// A complete answer.
 pub(super) struct Reply {
     /// In their order. Never empty, and without notices.
@@ -106,14 +109,14 @@ impl Line {
             mut receiver,
             ..
         } = link;
-        let line = Arc::new(Self {
+        let this = Arc::new(Self {
             sending: Arc::default(),
             sender,
             patience,
             state: Mutex::default(),
             wake: Condvar::new(),
         });
-        let (asking, hearing) = (Arc::clone(&line), Arc::clone(&line));
+        let (asking, hearing) = (Arc::clone(&this), Arc::clone(&this));
         let name = |name: &str| thread::Builder::new().name(name.into());
         name("ferry-wifi-ask")
             .spawn(move || asking.ask_all())
@@ -126,10 +129,10 @@ impl Line {
             ended(end);
         });
         if heard.is_err() {
-            line.stop();
+            this.stop();
             return None;
         }
-        Some(line)
+        Some(this)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -229,7 +232,7 @@ impl Line {
 
     /// Waits for the next request, and notes that its answer is expected. `None` if the
     /// connection is over.
-    fn next(&self) -> Option<(Result<Vec<u8>, ferry_messages::FormatError>, Vec<u8>)> {
+    fn next(&self) -> Option<(Encoded, Vec<u8>)> {
         let quiet = Instant::now();
         let mut state = self.state();
         loop {

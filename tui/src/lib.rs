@@ -486,6 +486,10 @@ fn hint(device: &Device) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../core/tests/network/mod.rs"]
+mod network;
+
+#[cfg(test)]
 mod tests {
     use std::path::Path;
     use std::time::Duration;
@@ -698,6 +702,30 @@ mod tests {
             rest,
             r#","name":"Json Phone","status":"ready","storages":[{"name":"Internal","capacity":1000000,"free":1000000}]}"#
         );
+    }
+
+    #[test]
+    fn ls_shows_a_folder_over_an_encrypted_connection() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("Trip")).unwrap();
+        file(&folder.path().join("Trip/new.zip"), 12, 1_100_000_000);
+        let phone = network::WifiPhone::new(1, folder.path());
+        let phones = ferry_core::WifiPhones::new([phone.paired("Over Wi-Fi")]);
+        let connected = phone.connect(&phones);
+        let ls = || {
+            let manager = DeviceManager::for_virtual_phones().with_wifi(phones.clone());
+            ferry_with(manager, &["ls", "--json", "Over Wi-Fi:/Trip"], &mut |_| {
+                panic!("waited without --wait")
+            })
+        };
+        // The connection is still there after the first command.
+        for _ in 0..2 {
+            let (code, out, err) = ls();
+            assert_eq!((code, err.as_str()), (0, ""));
+            assert!(out.starts_with(r#"{"name":"new.zip","type":"file","bytes":12,"#));
+        }
+        connected.cut();
+        assert_ne!(ls().0, 0);
     }
 
     #[test]
