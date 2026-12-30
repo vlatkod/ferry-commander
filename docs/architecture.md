@@ -386,6 +386,21 @@ end of the name says what a file is.
 - **The key** of this Mac is an `InstallationKey` in `macos/Ferry/Wifi/`. `CoreKey` checks it before
   the core uses it. [connection-security.md](connection-security.md) says where it is kept.
 
+## The files in the Android app
+
+- **Rust reads, Kotlin shows.** `android/ffi/src/files.rs` offers folders page by page, a search, and
+  the number of items in a folder. They use the same code as the copies, so nothing outside a storage
+  can be reached, and links aren't followed. Each call blocks, so Kotlin makes them in the background.
+- **`Browser`** holds the open folder, the search and the order. It knows nothing about screens or
+  Android, so its tests need no phone. A folder that was open before appears at once and is read again
+  behind that. Slow storage shows what it has about three times a second.
+- **Rows** exist only while they are on the screen. Their pictures and numbers are asked for after a
+  row has stayed for a moment, three at a time, so fast scrolling asks for nothing.
+- **Other apps** get a file through `OpenedFiles`: a random address, for reading only, with Android's
+  permission for that one file. The address says nothing about the path. Which files were opened is
+  only in the memory.
+- Names that start with a dot aren't shown, as on the Mac.
+
 ## Previews
 
 `Previews` in `core/src/previews.rs` loads them, and `CorePreviews` passes them to Swift. The

@@ -45,6 +45,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Opens one file in another app, with a permission for that one alone. -->
+        <provider
+            android:name="freight.OpenedFiles"
+            android:authorities="${applicationId}.opened"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <!-- A library adds it for measurements with adb. Nothing here needs it. -->
         <receiver
             android:name="androidx.profileinstaller.ProfileInstallReceiver"
