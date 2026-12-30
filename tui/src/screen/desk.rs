@@ -16,7 +16,7 @@ use super::Shared;
 use super::app::{Event, Offer, Paired, Wireless};
 use super::words;
 use crate::pair;
-use crate::wifi::{Wifi, WifiError, mac_name};
+use crate::wifi::{Sleep, Wifi, WifiError, mac_name};
 
 /// How often to look whether another `freight` still listens.
 const AGAIN: Duration = Duration::from_secs(2);
@@ -59,7 +59,15 @@ pub fn run(shared: &Arc<Shared>, mut wifi: Wifi, orders: &Receiver<Order>) {
     // Without a phone, nothing is opened in the network until the user adds one.
     let mut waits = !wifi.known().is_empty();
     let mut problem = wifi.problem.as_ref().map(WifiError::text);
+    let mut sleep: Option<Sleep> = None;
     loop {
+        if sleep.as_ref().is_some_and(Sleep::has_been) {
+            sleep = None;
+            if let Some(desk) = wifi.desk() {
+                desk.close();
+            }
+            shared.send(Event::Slept);
+        }
         if waits {
             let result = start(&mut wifi);
             // Anything else doesn't get better by itself.
@@ -74,7 +82,7 @@ pub fn run(shared: &Arc<Shared>, mut wifi: Wifi, orders: &Receiver<Order>) {
                 .collect(),
             problem: problem.as_deref().map(words::sentence),
         }));
-        let order = if waits {
+        let order = if waits || sleep.is_some() {
             orders.recv_timeout(AGAIN)
         } else {
             orders.recv().map_err(|_| RecvTimeoutError::Disconnected)
@@ -90,9 +98,11 @@ pub fn run(shared: &Arc<Shared>, mut wifi: Wifi, orders: &Receiver<Order>) {
                 if wifi.is_running() {
                     (waits, problem) = (false, None);
                 }
+                sleep = offer.is_ok().then(Sleep::begin);
                 shared.send(Event::Offered(offer));
             }
             Ok(Order::EndPairing) => {
+                sleep = None;
                 if let Some(desk) = wifi.desk() {
                     desk.close();
                 }
@@ -107,7 +117,7 @@ pub fn run(shared: &Arc<Shared>, mut wifi: Wifi, orders: &Receiver<Order>) {
                 let result = start(&mut wifi);
                 let is_gone = result.is_ok() && wifi.remove(&phone.number);
                 shared.send(Event::Unpaired {
-                    name: phone.name,
+                    paired: phone,
                     is_gone,
                 });
             }

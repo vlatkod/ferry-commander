@@ -146,7 +146,7 @@ Commander for Mac has a list of its own.
 
 Exit codes:
     0  The phone was added
-    1  This Mac can't listen, or can't save the phone
+    1  This Mac can't listen
     2  Wrong option, or no terminal
     5  Another freight is using Wi-Fi
     6  The phone wasn't added

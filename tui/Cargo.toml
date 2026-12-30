@@ -24,7 +24,9 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 crossterm.workspace = true
+futures-channel.workspace = true
 futures-executor.workspace = true
+futures-util.workspace = true
 jiff.workspace = true
 ratatui.workspace = true
 rustix = { workspace = true, features = ["event", "fs", "process", "termios"] }

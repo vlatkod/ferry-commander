@@ -120,11 +120,17 @@ impl KeyStore for KeyFile {
 const NO_BACKUP: &[u8] = b"bplist00\x5f\x10\x11com.apple.backupd\x08\
     \0\0\0\0\0\0\x01\x01\0\0\0\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x1c";
 
+/// Keeps this file out of Time Machine and other backups, which could bring back what was removed.
+/// Does nothing on other systems than macOS.
+///
+/// # Errors
+///
+/// Returns the problem of the disk.
 #[cfg_attr(
     not(target_vendor = "apple"),
     allow(clippy::unnecessary_wraps, reason = "it can fail only on a Mac")
 )]
-fn leave_out_of_backups(file: &File) -> io::Result<()> {
+pub fn leave_out_of_backups(file: &File) -> io::Result<()> {
     #[cfg(target_vendor = "apple")]
     {
         let name = "com.apple.metadata:com_apple_backup_excludeItem";

@@ -7,7 +7,8 @@
 use std::time::Duration;
 
 /// Only differences mean something.
-pub(crate) fn now() -> Duration {
+#[must_use]
+pub fn now() -> Duration {
     #[cfg(any(target_os = "android", target_os = "linux"))]
     let clock = rustix::time::ClockId::Boottime;
     // On a Mac, this one goes on during sleep. `Instant` doesn't.

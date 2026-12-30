@@ -10,7 +10,8 @@ use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ferry_core::{
-    DeviceId, KnownPhone, OnConflict, QuestionId, Route, TransferId, TransferState, check_name,
+    DeviceId, KnownPhone, OnConflict, QuestionId, Route, Shares, TransferId, TransferState,
+    check_name,
 };
 
 use super::{App, Effect, Ending, Job, Overlay, Status, Tone};
@@ -106,8 +107,8 @@ pub struct Import {
     pub deletes: bool,
     /// The user doesn't know whether this phone was used with a cable before (SAME-4).
     pub is_unsure: bool,
-    /// The user has said it, and that is being saved.
-    pub is_compared: bool,
+    /// The user has said it about this ID, and that is being saved.
+    pub compared: Option<DeviceId>,
     /// It was saved, and the search goes on when the phone is there under its ID.
     pub is_awaited: bool,
 }
@@ -692,7 +693,7 @@ impl App {
             device: device.clone(),
             model,
         });
-        self.overlay = Some(Overlay::Import(Import {
+        let import = Import {
             device,
             request,
             search: Search::Running,
@@ -700,9 +701,25 @@ impl App {
             by_day,
             deletes: false,
             is_unsure: false,
-            is_compared: false,
+            compared: None,
             is_awaited: false,
-        }));
+        };
+        // The keys of whoever is typing the folder must not reach the import.
+        if let Some(Overlay::Typing(typing)) = &mut self.overlay
+            && let Typed::ImportFolder(old) = &mut typing.what
+        {
+            **old = import;
+        } else {
+            self.overlay = Some(Overlay::Import(import));
+        }
+    }
+
+    /// Nothing can be deleted if the phone shares only photos (SHR-4).
+    pub fn can_delete_after_import(&self, device: &DeviceId) -> bool {
+        self.phone(device).is_some_and(|phone| match &phone.status {
+            Status::Ready(storages) => storages.iter().all(|s| s.shares == Shares::AllFiles),
+            _ => true,
+        })
     }
 
     /// The import that is open, also behind the text for its folder.
@@ -741,12 +758,16 @@ impl App {
     }
 
     pub(super) fn import_key(&mut self, code: KeyCode) {
+        let Some(Overlay::Import(import)) = &self.overlay else {
+            return;
+        };
+        let can_delete = self.can_delete_after_import(&import.device);
         let Some(Overlay::Import(import)) = &mut self.overlay else {
             return;
         };
         match code {
             KeyCode::Char('f') => import.by_day = !import.by_day,
-            KeyCode::Char('x') => import.deletes = !import.deletes,
+            KeyCode::Char('x') => import.deletes = can_delete && !import.deletes,
             KeyCode::Char('o') => {
                 let typing = Typing::new(
                     Typed::ImportFolder(Box::new(import.clone())),
@@ -794,7 +815,7 @@ impl App {
                     creates_folder: self.import_folder == import_folder(&self.home),
                     into: self.import_folder.clone(),
                     by_day: import.by_day,
-                    deletes: import.deletes,
+                    deletes: import.deletes && can_delete,
                     to_come: to_come.collect(),
                 };
                 self.is_importing = true;

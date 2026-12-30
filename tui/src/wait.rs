@@ -6,6 +6,7 @@
 //! over Wi-Fi.
 
 use std::cell::RefCell;
+use std::pin::pin;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,6 +14,8 @@ use std::time::{Duration, Instant};
 use ferry_core::{
     DeviceId, DeviceManager, DeviceSnapshot, DeviceStatus, PhoneRecord, WatchedDevice,
 };
+use futures_channel::oneshot;
+use futures_util::future::{Either, select};
 
 use crate::Terminal;
 use crate::failure::{FAILED, Failure, WRONG_USE};
@@ -26,6 +29,9 @@ const REACH: Duration = Duration::from_secs(10);
 
 /// The same for a list of all phones, which is useful without it too.
 const REACH_ALL: Duration = Duration::from_secs(4);
+
+/// How often to look whether another `freight` still uses Wi-Fi.
+const AGAIN: Duration = Duration::from_secs(2);
 
 /// After this, the person gets to know what takes so long.
 const QUIET: Duration = Duration::from_secs(1);
@@ -52,13 +58,19 @@ impl Phones {
     /// The paired phone that these words mean, for a message about one that isn't connected.
     pub fn away(&self, meant: Meant<'_>) -> Option<String> {
         let (known, _) = self.paired();
-        let id = self.wanted(meant, &[]).ok()?.into_iter().next()?;
+        let id = self.wanted(meant, &[], false).ok()?.into_iter().next()?;
         let phone = known.iter().find(|phone| phone.id() == id)?;
         Some(name(phone.name.as_deref()))
     }
 
     /// The paired phones that a command needs, if they aren't among those that are `here`.
-    fn wanted(&self, meant: Meant<'_>, here: &[Phone]) -> Result<Vec<DeviceId>, Failure> {
+    /// With `waits`, one with a cable can still come.
+    fn wanted(
+        &self,
+        meant: Meant<'_>,
+        here: &[Phone],
+        waits: bool,
+    ) -> Result<Vec<DeviceId>, Failure> {
         let (known, paired) = self.paired();
         let mut wanted = Vec::new();
         let mut add = |place: Result<usize, Problem>| match place {
@@ -75,6 +87,7 @@ impl Phones {
         };
         match meant {
             Meant::Only if !here.is_empty() => {}
+            Meant::Only if known.len() > 1 && waits => {}
             Meant::Only if known.len() > 1 => {
                 return Err(Failure::new(
                     WRONG_USE,
@@ -100,14 +113,36 @@ impl Phones {
     }
 
     /// Lets the paired phones connect that a command needs, and gives them a moment for that.
-    async fn reach(&self, meant: Meant<'_>, terminal: &mut Terminal<'_>) -> Result<(), Failure> {
-        if self.wifi.borrow().known().is_empty() {
+    async fn reach(
+        &self,
+        meant: Meant<'_>,
+        waits: bool,
+        terminal: &mut Terminal<'_>,
+    ) -> Result<(), Failure> {
+        let problem = self.wifi.borrow().problem.as_ref().map(WifiError::failure);
+        if self.wifi.borrow().known().is_empty() && problem.is_none() {
             return Ok(());
         }
         // Without a list, nobody is here, and the command says what is wrong.
         let here = self.manager.discover().await.unwrap_or_default();
         let here: Vec<_> = here.iter().map(Phone::from).collect();
-        let wanted = self.wanted(meant, &here)?;
+        if let Some(problem) = problem {
+            // Nobody knows whether the phone was added. Without this, it would just seem to be away.
+            let is_here = match meant {
+                Meant::All => {
+                    terminal.note(&format!("note: {}", problem.message));
+                    true
+                }
+                Meant::Only => !here.is_empty(),
+                Meant::Paths(paths) => {
+                    let mut paths = paths.iter();
+                    paths.all(|path| !is_missing(&phone_path::resolve(path, &here)))
+                }
+                Meant::Phone(text) => !is_missing(&phone_path::phone(text, &here)),
+            };
+            return if is_here { Ok(()) } else { Err(problem) };
+        }
+        let wanted = self.wanted(meant, &here, waits)?;
         if wanted.is_empty() {
             return Ok(());
         }
@@ -176,7 +211,7 @@ pub async fn repeat<T>(
     terminal: &mut Terminal<'_>,
     mut attempt: impl AsyncFnMut() -> Result<T, Failure>,
 ) -> Result<T, Failure> {
-    phones.reach(meant, terminal).await?;
+    phones.reach(meant, wait, terminal).await?;
     let mut has_waited = false;
     loop {
         let result = attempt().await;
@@ -189,18 +224,33 @@ pub async fn repeat<T>(
             terminal.note(if is_alone { WAITING } else { WAITING_FOR_ANY });
             has_waited = true;
         }
-        until_usable(&phones.manager, meant, terminal).await?;
+        until_usable(phones, meant, terminal).await?;
     }
+}
+
+async fn after(time: Duration) {
+    let (done, is_done) = oneshot::channel::<()>();
+    let timer = thread::Builder::new().name("timer".into());
+    let timer = timer.spawn(move || {
+        thread::sleep(time);
+        drop(done);
+    });
+    if timer.is_err() {
+        // Without a thread, nothing else can go on meanwhile. But it must not be over at once.
+        thread::sleep(time);
+    }
+    let _ = is_done.await;
 }
 
 /// Follows the phones until one can be used, or can't become usable by waiting.
 ///
 /// Phones that aren't meant are never opened: another command may want to use them.
 async fn until_usable(
-    manager: &Arc<DeviceManager>,
+    phones: &Phones,
     meant: Meant<'_>,
     terminal: &Terminal<'_>,
 ) -> Result<(), Failure> {
+    let manager = &phones.manager;
     let watch = match meant {
         Meant::All | Meant::Only => manager.watch(),
         Meant::Paths(paths) => {
@@ -219,11 +269,26 @@ async fn until_usable(
     let watch = watch.map_err(|error| Failure::from_core(&error, "the phone", None))?;
     let mut revision = 0;
     let result = loop {
-        match terminal.interrupt.or(watch.next(revision)).await {
+        // Nobody says when another freight has ended.
+        let is_busy = phones.wifi.borrow().is_busy();
+        let next = async {
+            let next = pin!(watch.next(revision));
+            if !is_busy {
+                return Some(next.await);
+            }
+            match select(next, pin!(after(AGAIN))).await {
+                Either::Left((next, _)) => Some(next),
+                Either::Right(_) => None,
+            }
+        };
+        match terminal.interrupt.or(next).await {
             None => break Err(Failure::stopped()),
-            Some(None) => break Err(Failure::new(FAILED, "could not wait for phones.")),
-            Some(Some(snapshot)) if is_over(&snapshot, meant) => break Ok(()),
-            Some(Some(snapshot)) => revision = snapshot.revision,
+            Some(None) => {
+                let _ = phones.wifi.borrow_mut().start();
+            }
+            Some(Some(None)) => break Err(Failure::new(FAILED, "could not wait for phones.")),
+            Some(Some(Some(snapshot))) if is_over(&snapshot, meant) => break Ok(()),
+            Some(Some(Some(snapshot))) => revision = snapshot.revision,
         }
     };
     // Its last request has to finish, because some phones stop answering otherwise.
@@ -328,5 +393,29 @@ mod tests {
         assert!(none_usable_yet([&in_use, &locked]));
         assert!(!none_usable_yet([&in_use]));
         assert!(!none_usable_yet([&locked, &ready]));
+    }
+
+    #[test]
+    fn with_several_phones_over_wi_fi_waiting_is_for_a_cable() {
+        let support = tempfile::tempdir().unwrap();
+        let folder = support.path().join(crate::wifi::FOLDER);
+        std::fs::create_dir(&folder).unwrap();
+        let phone = |number: &str| {
+            let (number, fingerprint) = (number.repeat(16), number.repeat(32));
+            serde_json::json!({ "number": number, "fingerprint": fingerprint, "name": "Pixel" })
+        };
+        let list = serde_json::json!({ "version": 1, "phones": [phone("01"), phone("02")] });
+        let path = folder.join("paired-phones.json");
+        std::fs::write(&path, list.to_string()).unwrap();
+        let only_me = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+        std::fs::set_permissions(&path, only_me).unwrap();
+        let phones = Phones {
+            manager: DeviceManager::stand_in("Pixel", ferry_core::Error::InUse).into(),
+            wifi: RefCell::new(Wifi::new(Some(support.path()), Arc::new(|_| {}))),
+        };
+        assert_eq!(phones.wifi.borrow().known().len(), 2);
+        let wanted = |waits| phones.wanted(Meant::Only, &[], waits);
+        assert_eq!(wanted(true).unwrap(), []);
+        assert_eq!(wanted(false).unwrap_err().code, WRONG_USE);
     }
 }

@@ -438,25 +438,7 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
             lines.push(Line::from(words::CLOSE));
             draw_box(frame, look, words::NOTICE_TITLE, lines);
         }
-        Some(Overlay::Info { item, place }) => {
-            let width = usize::from(area.width) - 20;
-            let mut lines = Vec::new();
-            let info = words::info(item, &app.place_name(place));
-            for (name, value) in info {
-                for (index, part) in wrap(&value, width).into_iter().enumerate() {
-                    let name = if index == 0 { name } else { "" };
-                    lines.push(Line::from(vec![
-                        Span::styled(pad(name, 10), DIM),
-                        Span::raw(part),
-                    ]));
-                }
-            }
-            // A long name could fill the window.
-            lines.truncate(usize::from(area.height) - 6);
-            lines.push(Line::default());
-            lines.push(Line::from(words::CLOSE));
-            draw_box(frame, look, words::INFO_TITLE, lines);
-        }
+        Some(Overlay::Info { item, place }) => draw_info(frame, app, look, item, place),
         Some(Overlay::Places { places, selected }) => {
             let height = usize::from(area.height) - 8;
             let width = usize::from(area.width) - 12;
@@ -501,7 +483,13 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
         }
         Some(Overlay::Import(import)) => {
             let into = app.place_name(&Place::Mac(app.import_folder.clone()));
-            let lines = words::import(import, &app.name(&import.device), &into);
+            let lines = words::import(
+                import,
+                &app.name(&import.device),
+                &into,
+                app.can_delete_after_import(&import.device),
+                app.is_waiting_for_import(import),
+            );
             draw_dialog(frame, look, words::IMPORT_TITLE, lines);
         }
         Some(Overlay::Transfers(selected)) => draw_transfers(frame, app, look, *selected),
@@ -514,6 +502,27 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
         }
         Some(overlay) => draw_wireless(frame, app, look, overlay),
     }
+}
+
+fn draw_info(frame: &mut Frame, app: &App, look: Look, item: &Item, place: &Place) {
+    let area = frame.area();
+    let width = usize::from(area.width) - 20;
+    let mut lines = Vec::new();
+    let info = words::info(item, &app.place_name(place));
+    for (name, value) in info {
+        for (index, part) in wrap(&value, width).into_iter().enumerate() {
+            let name = if index == 0 { name } else { "" };
+            lines.push(Line::from(vec![
+                Span::styled(pad(name, 10), DIM),
+                Span::raw(part),
+            ]));
+        }
+    }
+    // A long name could fill the window.
+    lines.truncate(usize::from(area.height) - 6);
+    lines.push(Line::default());
+    lines.push(Line::from(words::CLOSE));
+    draw_box(frame, look, words::INFO_TITLE, lines);
 }
 
 fn draw_wireless(frame: &mut Frame, app: &App, look: Look, overlay: &Overlay) {

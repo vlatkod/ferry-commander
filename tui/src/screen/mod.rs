@@ -439,8 +439,9 @@ impl Work {
             (Effect::SaySame { paired, answer }, Some(queue)) => {
                 shared.remember(Arc::clone(queue), paired, answer);
             }
-            (Effect::SaySame { .. }, None) => {
-                shared.send(Event::SaidSame(Err(words::NOT_ADDED.into())));
+            (Effect::SaySame { paired, .. }, None) => {
+                let result = Err(words::NOT_ADDED.into());
+                shared.send(Event::SaidSame { paired, result });
             }
             (Effect::Quit, queue) => {
                 shared.is_ending.store(true, Ordering::Release);
@@ -780,7 +781,7 @@ impl Shared {
             let result = queue.set_same_phone(&paired, &answer);
             let result = result.map(|()| shared.manager.known_as(&paired));
             let result = result.map_err(|error| words::history_problem(&error, history));
-            shared.send(Event::SaidSame(result));
+            shared.send(Event::SaidSame { paired, result });
             shared.order(Order::Reload);
         });
     }

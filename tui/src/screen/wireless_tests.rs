@@ -55,6 +55,11 @@ fn pairing(app: &App) -> &Pairing {
     }
 }
 
+fn said(app: &mut App, paired: &str, result: Result<DeviceId, String>) {
+    let paired = DeviceId::stand_in(paired);
+    app.handle(Event::SaidSame { paired, result });
+}
+
 fn news(app: &mut App, attempt: u64, news: PairingNews) {
     app.handle(Event::Pairing { attempt, news });
 }
@@ -191,17 +196,25 @@ fn removing_a_phone_asks_and_ends_only_what_waits_for_it() {
     assert!(app.effects().is_empty());
     press(&mut app, KeyCode::Char('y'));
     assert!(matches!(&app.effects()[..], [Effect::Unpair(phone)] if phone.number == [1; 16]));
+    let gone = |app: &mut App, paired: Paired, is_gone| {
+        app.handle(Event::Unpaired { paired, is_gone });
+        app.effects()
+    };
+    assert_eq!(gone(&mut app, paired(1, "a"), true).len(), 0);
 
     press(&mut app, KeyCode::Char('w'));
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Char('x'));
     press(&mut app, KeyCode::Char('y'));
-    let effects = app.effects();
-    let [Effect::Cancel(canceled), Effect::Unpair(phone)] = &effects[..] else {
+    assert!(matches!(&app.effects()[..], [Effect::Unpair(phone)] if phone.number == [2; 16]));
+    // As long as the phone is there, they can still go on.
+    assert_eq!(gone(&mut app, paired(2, "wifi 2"), false).len(), 0);
+    assert_eq!(app.message.tone, Tone::Bad);
+    let effects = gone(&mut app, paired(2, "wifi 2"), true);
+    let [Effect::Cancel(canceled)] = &effects[..] else {
         panic!("{effects:?}");
     };
     assert_eq!(canceled, &[TransferId::stand_in(2)]);
-    assert_eq!(phone.number, [2; 16]);
 
     // The next one takes its place in the list, so no key means another one by surprise.
     app.overlay = Some(Overlay::Wifi(Some([2; 16])));
@@ -270,7 +283,7 @@ fn an_import_asks_first_and_searches_again_under_the_id_of_the_cable() {
     press(&mut app, KeyCode::Enter);
     assert!(app.effects().is_empty());
 
-    app.handle(Event::SaidSame(Ok(DeviceId::stand_in("cable"))));
+    said(&mut app, "a", Ok(DeviceId::stand_in("cable")));
     assert!(app.effects().is_empty(), "the phone has its old ID still");
     phones(&mut app, vec![phone("cable", ready())]);
     let again: Vec<_> = (app.effects().into_iter())
@@ -304,7 +317,7 @@ fn an_answer_that_is_not_saved_imports_nothing() {
             ..
         }]
     ));
-    app.handle(Event::SaidSame(Err("The disk is full.".into())));
+    said(&mut app, "a", Err("The disk is full.".into()));
     press(&mut app, KeyCode::Enter);
     assert!(app.effects().is_empty());
     assert!(matches!(
@@ -384,7 +397,7 @@ fn the_question_can_be_asked_from_the_list() {
     };
     // The ID over Wi-Fi, whatever the phone is called now.
     assert_eq!(*paired, DeviceId::stand_in("wifi 1"));
-    app.handle(Event::SaidSame(Ok(DeviceId::stand_in("a"))));
+    said(&mut app, "wifi 1", Ok(DeviceId::stand_in("a")));
     assert_eq!(app.overlay, None);
     assert_eq!(app.message.tone, Tone::Good);
 }
@@ -426,4 +439,130 @@ fn a_phone_that_is_away_does_not_take_the_pane() {
         vec![phone("away", Status::Away), phone("a", Status::Locked)],
     );
     assert_eq!(app.panes[1].place.device(), Some(&DeviceId::stand_in("a")));
+}
+
+#[test]
+fn a_search_after_the_answer_never_takes_the_keys_of_the_folder() {
+    let mut app = quick();
+    let first = import(&mut app);
+    found(&mut app, first, vec![known("cable")]);
+    press(&mut app, KeyCode::Char('y'));
+    press(&mut app, KeyCode::Char('o'));
+    for c in "/tmp/ex".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    said(&mut app, "a", Ok(DeviceId::stand_in("cable")));
+    phones(&mut app, vec![phone("cable", ready())]);
+    let effects = app.effects();
+    let is_search = |effect: &Effect| matches!(effect, Effect::Search { .. });
+    assert!(effects.iter().any(is_search));
+    press(&mut app, KeyCode::Char('x'));
+    let Some(Overlay::Typing(typing)) = &app.overlay else {
+        panic!("{:?}", app.overlay);
+    };
+    assert!(typing.line.text().ends_with("/tmp/exx"));
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(
+        &app.overlay,
+        Some(Overlay::Import(import)) if !import.deletes && import.device == DeviceId::stand_in("cable")
+    ));
+}
+
+#[test]
+fn nothing_is_deleted_after_an_import_from_a_phone_that_shares_only_photos() {
+    let mut app = quick();
+    let mut internal = storage(1, "Internal", false);
+    internal.shares = Shares::Photos;
+    phones(&mut app, vec![phone("a", Status::Ready(vec![internal]))]);
+    app.effects();
+    let request = import(&mut app);
+    found(&mut app, request, vec![]);
+    press(&mut app, KeyCode::Char('x'));
+    press(&mut app, KeyCode::Enter);
+    assert!(matches!(&app.effects()[..], [Effect::Import(import)] if !import.deletes));
+
+    // The same if it shares less while the dialog is open.
+    phones(&mut app, vec![phone("a", ready())]);
+    app.effects();
+    let request = import(&mut app);
+    found(&mut app, request, vec![]);
+    press(&mut app, KeyCode::Char('x'));
+    let mut internal = storage(1, "Internal", false);
+    internal.shares = Shares::Photos;
+    phones(&mut app, vec![phone("a", Status::Ready(vec![internal]))]);
+    press(&mut app, KeyCode::Enter);
+    let effects = app.effects();
+    let is_import = |effect: &Effect| matches!(effect, Effect::Import(_));
+    assert!(!effects.iter().any(is_import));
+}
+
+#[test]
+fn a_pane_goes_on_with_a_phone_that_has_another_id_now() {
+    let mut app = quick();
+    let first = import(&mut app);
+    found(&mut app, first, vec![known("cable")]);
+    press(&mut app, KeyCode::Char('y'));
+    // The list can come before the answer is known to be saved.
+    phones(&mut app, vec![phone("cable", ready())]);
+    said(&mut app, "a", Ok(DeviceId::stand_in("cable")));
+    assert!(app.is_usable(1));
+    let shown = app.panes[1].place.device();
+    assert_eq!(shown, Some(&DeviceId::stand_in("cable")));
+    assert!(!app.message.text.contains("disconnected"));
+
+    // The answer is taken back, and both are there.
+    let mut one = paired(1, "cable");
+    one.id = DeviceId::stand_in("a");
+    wireless(&mut app, vec![one.clone()]);
+    app.overlay = Some(Overlay::Wifi(Some(one.number)));
+    let result = Ok((vec![known("cable")], None));
+    app.handle(Event::Known {
+        paired: one,
+        result,
+    });
+    press(&mut app, KeyCode::Char('n'));
+    said(&mut app, "a", Ok(DeviceId::stand_in("a")));
+    let both = vec![phone("cable", ready()), phone("a", ready())];
+    phones(&mut app, both);
+    // They are two phones now, so the pane must not go from one to the other.
+    phones(&mut app, vec![phone("a", ready())]);
+    let shown = app.panes[1].place.device();
+    assert_eq!(shown, Some(&DeviceId::stand_in("cable")));
+}
+
+#[test]
+fn an_answer_about_one_phone_is_not_taken_for_another_one() {
+    let mut app = quick();
+    let one = paired(1, "b");
+    wireless(&mut app, vec![one.clone()]);
+    app.overlay = Some(Overlay::Wifi(Some(one.number)));
+    app.handle(Event::Known {
+        paired: one,
+        result: Ok((vec![known("other")], None)),
+    });
+    press(&mut app, KeyCode::Char('n'));
+    app.effects();
+    let first = import(&mut app);
+    found(&mut app, first, vec![known("cable")]);
+    press(&mut app, KeyCode::Char('y'));
+    assert!(app.effects().is_empty(), "the first answer is being saved");
+    assert!(matches!(app.overlay, Some(Overlay::Same(_))));
+    said(&mut app, "wifi 1", Ok(DeviceId::stand_in("wifi 1")));
+    assert!(matches!(app.overlay, Some(Overlay::Same(_))));
+    press(&mut app, KeyCode::Char('y'));
+    assert!(matches!(app.effects()[..], [Effect::SaySame { .. }]));
+}
+
+#[test]
+fn pairing_can_be_canceled_until_the_end_and_sleep_ends_it() {
+    let mut app = quick();
+    app.overlay = Some(Overlay::Pairing(Pairing::Saving { attempt: 1 }));
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.effects()[..], [Effect::EndPairing]));
+    app.overlay = Some(asked(1, Instant::now()));
+    news(&mut app, 1, PairingNews::Failed(PairingFailure::Lost));
+    assert!(matches!(app.effects()[..], [Effect::EndPairing]));
+    app.overlay = Some(asked(1, Instant::now()));
+    app.handle(Event::Slept);
+    assert!(matches!(pairing(&app), Pairing::Failed(_)));
 }

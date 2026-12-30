@@ -71,6 +71,15 @@ pub struct Offer {
     pub mac: String,
 }
 
+/// A phone is about to have another ID, because its owner has said whether it is another one.
+#[derive(Debug)]
+pub struct Renamed {
+    paired: DeviceId,
+    old: DeviceId,
+    new: DeviceId,
+    is_saved: bool,
+}
+
 /// Whether a phone over Wi-Fi is one of these.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Same {
@@ -82,6 +91,8 @@ pub struct Same {
     pub answer: Option<SamePhone>,
     /// It can come by itself.
     pub since: Instant,
+    /// The ID that the phone has now.
+    pub device: DeviceId,
     /// Goes on afterwards.
     pub import: Option<Box<Import>>,
 }
@@ -164,10 +175,6 @@ impl App {
         let paired = paired.clone();
         match code {
             KeyCode::Char('y' | 'Y') => {
-                let waiting = self.waiting_for(&paired);
-                if !waiting.is_empty() {
-                    self.effects.push(Effect::Cancel(waiting));
-                }
                 self.effects.push(Effect::Unpair(paired));
                 self.overlay = None;
             }
@@ -176,6 +183,20 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// The phone was removed, or that hasn't worked.
+    pub(super) fn unpaired(&mut self, paired: &Paired, is_gone: bool) {
+        if !is_gone {
+            self.say(Tone::Bad, words::unpaired(&paired.name, false));
+            return;
+        }
+        // Only now nothing can go on with them.
+        let waiting = self.waiting_for(paired);
+        if !waiting.is_empty() {
+            self.effects.push(Effect::Cancel(waiting));
+        }
+        self.say(Tone::Plain, words::unpaired(&paired.name, true));
     }
 
     // Adding
@@ -220,7 +241,11 @@ impl App {
                 name: words::phone_name(phone.name.as_deref()),
                 mac: self.mac_name.clone(),
             },
-            PairingNews::Failed(reason) => Pairing::Failed(words::not_added(reason)),
+            PairingNews::Failed(reason) => {
+                // Nobody can be added any more, so nothing has to listen for that.
+                self.effects.push(Effect::EndPairing);
+                Pairing::Failed(words::not_added(reason))
+            }
             // The old code is of no use in another network.
             PairingNews::Moved => return self.pair(had_code),
         };
@@ -234,6 +259,15 @@ impl App {
         {
             *pairing = Pairing::Failed(words::not_added(ferry_core::PairingFailure::TooLate));
             self.effects.push(Effect::EndPairing);
+        }
+    }
+
+    /// The Mac was asleep. Whoever has seen the code meanwhile must not use it.
+    pub(super) fn slept(&mut self) {
+        if let Some(Overlay::Pairing(pairing)) = &mut self.overlay
+            && !matches!(pairing, Pairing::Added { .. } | Pairing::Failed(_))
+        {
+            *pairing = Pairing::Failed(words::not_added(ferry_core::PairingFailure::TooLate));
         }
     }
 
@@ -274,6 +308,7 @@ impl App {
             (Pairing::Added { .. }, KeyCode::Enter)
             | (
                 Pairing::Starting { .. }
+                | Pairing::Saving { .. }
                 | Pairing::Offered(_)
                 | Pairing::Failed(_)
                 | Pairing::Added { .. },
@@ -303,6 +338,7 @@ impl App {
             }
             Ok((known, answer)) => {
                 self.overlay = Some(Overlay::Same(Same {
+                    device: paired.device,
                     paired: paired.id,
                     name: paired.name,
                     known,
@@ -328,7 +364,9 @@ impl App {
         if found.could_be.is_empty() || import.is_unsure {
             return;
         }
+        // The question only comes while the phone still has the ID that it has over Wi-Fi.
         self.overlay = Some(Overlay::Same(Same {
+            device: import.device.clone(),
             paired: import.device.clone(),
             name: self.name(&import.device),
             known: found.could_be.clone(),
@@ -373,37 +411,94 @@ impl App {
             }
             _ => return,
         };
+        if self.renamed.iter().any(|renamed| !renamed.is_saved) {
+            // One after the other, or an older answer could be the last one.
+            self.say(Tone::Bad, words::STILL_SAVING);
+            return;
+        }
+        let new = match &answer {
+            SamePhone::Yes { cable, .. } => cable.clone(),
+            _ => same.paired.clone(),
+        };
+        self.renamed.retain(|renamed| renamed.paired != same.paired);
+        self.renamed.push(Renamed {
+            paired: same.paired.clone(),
+            old: same.device,
+            new,
+            is_saved: false,
+        });
         self.effects.push(Effect::SaySame {
-            paired: same.paired,
+            paired: same.paired.clone(),
             answer,
         });
         self.overlay = same.import.map(|import| {
             Overlay::Import(Import {
                 search: Search::Running,
                 request: 0,
-                is_compared: true,
+                compared: Some(same.paired),
                 ..*import
             })
         });
     }
 
     /// The answer was saved, and `device` is the ID that the phone has now.
-    pub(super) fn said_same(&mut self, result: Result<DeviceId, String>) {
-        let import = self.import_mut().filter(|import| import.is_compared);
+    pub(super) fn said_same(&mut self, paired: &DeviceId, result: Result<DeviceId, String>) {
+        if result.is_ok() {
+            for renamed in &mut self.renamed {
+                renamed.is_saved |= renamed.paired == *paired;
+            }
+        } else {
+            self.renamed.retain(|renamed| renamed.paired != *paired);
+        }
+        let import = self.import_mut();
+        let import = import.filter(|import| import.compared.as_ref() == Some(paired));
         match (result, import) {
             (Ok(device), Some(import)) => {
                 import.device = device;
                 import.search = Search::Running;
+                import.compared = None;
                 import.is_awaited = true;
                 self.search_again();
             }
             (Ok(_), None) => self.say(Tone::Good, words::REMEMBERED),
             (Err(reason), Some(import)) => {
                 import.search = Search::Failed(reason);
-                import.is_compared = false;
+                import.compared = None;
             }
             (Err(reason), None) => self.say(Tone::Bad, reason),
         }
+    }
+
+    /// Panes go on with a phone that has another ID now. Returns the IDs that are gone for this
+    /// reason.
+    pub(super) fn follow_renamed(&mut self) -> Vec<DeviceId> {
+        let mut gone = Vec::new();
+        for renamed in std::mem::take(&mut self.renamed) {
+            let (has_old, has_new) = (
+                self.phone(&renamed.old).is_some(),
+                self.phone(&renamed.new).is_some(),
+            );
+            if renamed.old == renamed.new && renamed.is_saved {
+                continue;
+            }
+            if has_old || !has_new {
+                // Two different phones can both be here for good.
+                let is_other = renamed.new == renamed.paired;
+                if !(has_old && has_new && is_other && renamed.is_saved) {
+                    self.renamed.push(renamed);
+                }
+                continue;
+            }
+            for pane in &mut self.panes {
+                if let Place::Phone { device, .. } = &mut pane.place
+                    && *device == renamed.old
+                {
+                    device.clone_from(&renamed.new);
+                }
+            }
+            gone.push(renamed.old);
+        }
+        gone
     }
 
     /// Looks for photos again after an answer, as soon as the phone is there with its ID.
@@ -416,6 +511,13 @@ impl App {
         if self.phone(&device).is_some_and(is_ready) {
             self.search(device, by_day);
         }
+    }
+
+    /// The answer was saved, but the phone isn't there under its ID yet.
+    pub fn is_waiting_for_import(&self, import: &Import) -> bool {
+        let phone = self.phone(&import.device);
+        let is_ready = phone.is_some_and(|phone| matches!(phone.status, Status::Ready(_)));
+        import.is_awaited && !is_ready
     }
 
     // Phones that share only photos

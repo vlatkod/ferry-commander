@@ -28,6 +28,7 @@ pub use dialogs::{
     Change, Changed, Found, Import, Importing, Problem, Question, Search, Typed, Typing, What,
     import_folder,
 };
+use wireless::Renamed;
 pub use wireless::{Offer, Paired, Pairing, Same, Wireless, time_left};
 
 /// A connected phone.
@@ -163,16 +164,22 @@ pub enum Event {
         news: PairingNews,
     },
     Unpaired {
-        name: String,
+        paired: Paired,
         is_gone: bool,
     },
+    /// The Mac was asleep while a phone was being added.
+    Slept,
     /// An answer to [`Effect::AskSame`]: phones with a cable, and what was said before.
     Known {
         paired: Paired,
         result: Result<(Vec<KnownPhone>, Option<SamePhone>), String>,
     },
     /// An answer to [`Effect::SaySame`], with the ID that the phone has now.
-    SaidSame(Result<DeviceId, String>),
+    SaidSame {
+        /// The ID over Wi-Fi.
+        paired: DeviceId,
+        result: Result<DeviceId, String>,
+    },
     /// Someone has asked the program to end.
     Signal,
     /// The queue has finished everything after [`Effect::Quit`].
@@ -319,6 +326,8 @@ pub struct App {
     pub uses: HashMap<DeviceId, Use>,
     pub wireless: Wireless,
     mac_name: String,
+    /// Phones that are about to have another ID.
+    renamed: Vec<Renamed>,
     pub ending: Ending,
     /// The window is large enough. Without that, nobody sees what a key does.
     pub is_visible: bool,
@@ -379,6 +388,7 @@ impl App {
             uses: HashMap::new(),
             wireless: Wireless::default(),
             mac_name: String::new(),
+            renamed: Vec::new(),
             ending: Ending::No,
             is_visible: true,
             no_queue,
@@ -474,12 +484,10 @@ impl App {
             Event::Wireless(wireless) => self.wireless_changed(wireless),
             Event::Offered(offer) => self.offered(offer),
             Event::Pairing { attempt, news } => self.pairing_news(attempt, news),
-            Event::Unpaired { name, is_gone } => {
-                let tone = if is_gone { Tone::Plain } else { Tone::Bad };
-                self.say(tone, words::unpaired(&name, is_gone));
-            }
+            Event::Unpaired { paired, is_gone } => self.unpaired(&paired, is_gone),
+            Event::Slept => self.slept(),
             Event::Known { paired, result } => self.known(paired, result),
-            Event::SaidSame(result) => self.said_same(result),
+            Event::SaidSame { paired, result } => self.said_same(&paired, result),
             Event::Signal => {
                 // Closing the window sends one, also if this is ending already. Only another
                 // one means "at once".
@@ -1053,6 +1061,7 @@ impl App {
             self.names.insert(phone.id.clone(), phone.name.clone());
         }
         let old = std::mem::replace(&mut self.phones, phones);
+        let renamed = self.follow_renamed();
         let in_use: Vec<_> = (self.phones.iter())
             .filter(|phone| phone.status == Status::InUse)
             .map(|phone| phone.id.clone())
@@ -1065,7 +1074,8 @@ impl App {
             }
         }
         for gone in &old {
-            if self.phone(&gone.id).is_none() && gone.status != Status::Away {
+            let is_known = gone.status == Status::Away || renamed.contains(&gone.id);
+            if self.phone(&gone.id).is_none() && !is_known {
                 self.say(Tone::Bad, words::gone(&gone.name));
             }
         }
@@ -1080,7 +1090,7 @@ impl App {
             let Status::Ready(storages) = &phone.status else {
                 return None;
             };
-            let same = |s: &Storage| (s.id, s.name.clone(), s.capacity);
+            let same = |s: &Storage| (s.id, s.name.clone(), s.capacity, s.shares);
             Some((
                 phone.connections,
                 storages.iter().map(same).collect::<Vec<_>>(),

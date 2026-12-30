@@ -15,7 +15,7 @@ output. Messages and errors go to the error output.
 | `freight import --to ~/Pictures/Phone` | [Copies the photos and videos that haven't been imported yet](#importing) |
 | `freight pair` | [Adds a phone over Wi-Fi](#phones-over-wi-fi) |
 
-All of them accept these options:
+All of them except `pair` accept these options:
 
 | Option | Does |
 | --- | --- |
@@ -60,7 +60,9 @@ If the phone wasn't added, the exit code is 6.
 - **A cable comes first.** If the phone that a command needs has a cable, nothing listens in the
   network. Nothing ever does before a phone was added, or after the command has ended.
 - **One at a time:** only one `freight` can use Wi-Fi. Another one ends with code 5 if it needs a
-  phone over Wi-Fi.
+  phone over Wi-Fi. `freight devices --wait` waits for that too.
+- **If several phones were added** and none has a cable, `import` needs `--phone`. With `--wait` and
+  without `--phone`, it waits for a cable.
 - **A phone can share only its photos.** Then copying to it ends with code 7, and copying a folder
   from it can miss other files. The command says so.
 - **To remove a phone,** open the full-screen interface and press `w`.

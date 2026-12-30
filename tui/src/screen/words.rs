@@ -345,6 +345,7 @@ pub const SCAN: &str = "Scan this code with Freight Commander on your phone.";
 pub const NOT_PAIRED: &str = "The phone wasn't added.";
 pub const UNPAIR_TITLE: &str = "Remove this phone?";
 pub const SAME_TITLE: &str = "Is this the same phone?";
+pub const STILL_SAVING: &str = "Your last answer is still being saved. Try again in a moment.";
 pub const REMEMBERED: &str = "Your answer is remembered.";
 
 pub fn phone_name(model: Option<&str>) -> String {
@@ -415,7 +416,11 @@ pub fn pairing(pairing: &Pairing) -> Vec<String> {
             String::new(),
             "[y] yes, the same   [n] no".into(),
         ],
-        Pairing::Saving { .. } => vec!["Saving on both devices…".into()],
+        Pairing::Saving { .. } => vec![
+            "Now agree on the phone too. Then both devices save each other.".into(),
+            String::new(),
+            "[Esc] cancel".into(),
+        ],
         Pairing::Added { name, mac } => vec![
             format!("{} was added.", short(name)),
             String::new(),
@@ -1038,16 +1043,24 @@ fn kept_reason(reason: KeptReason) -> &'static str {
 
 pub const IMPORT_TITLE: &str = "Import photos and videos";
 pub const NO_READY_PHONE: &str = "No phone is ready. Connect one and unlock it first.";
-pub const IMPORT_PHONE_GONE: &str = "The phone isn't ready any more. Press s to look again.";
+pub const IMPORT_PHONE_GONE: &str =
+    "The phone isn't ready any more, or shares something else. Press s to look again.";
 
 pub const IMPORTING: &str =
     "The photos and videos are in the list of transfers. Press t to see them.";
 pub const NOT_NEW: &str = "They were all in the list of transfers already. Nothing was added.";
 
-pub fn import(import: &Import, phone: &str, into: &str) -> Vec<String> {
+pub fn import(
+    import: &Import,
+    phone: &str,
+    into: &str,
+    can_delete: bool,
+    waits: bool,
+) -> Vec<String> {
     let mut lines = vec![format!("From   {}", short(phone))];
     let mut can_begin = false;
     match &import.search {
+        Search::Running if waits => lines.push("New    waiting for the phone…".into()),
         Search::Running => lines.push("New    looking for photos…".into()),
         Search::Failed(reason) => lines.push(format!("! {reason}")),
         Search::Found(found) => {
@@ -1068,11 +1081,15 @@ pub fn import(import: &Import, phone: &str, into: &str) -> Vec<String> {
         "[f] ({}) one folder for each day",
         check(import.by_day)
     ));
-    let deletes = check(import.deletes);
-    lines.push(format!(
-        "[x] ({deletes}) delete from the phone after the import"
-    ));
-    if import.deletes {
+    if can_delete {
+        let deletes = check(import.deletes);
+        lines.push(format!(
+            "[x] ({deletes}) delete from the phone after the import"
+        ));
+    } else {
+        lines.push("The phone shares only photos, so nothing can be deleted there.".into());
+    }
+    if import.deletes && can_delete {
         lines.push(
             "! Each original is deleted once its copy is checked. It can't be recovered from the phone."
                 .into(),

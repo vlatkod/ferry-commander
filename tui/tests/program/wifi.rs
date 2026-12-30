@@ -376,3 +376,41 @@ fn a_phone_is_added_used_and_removed_in_the_full_screen_interface() {
     let list: Value = serde_json::from_slice(&fs::read(list).unwrap()).unwrap();
     assert_eq!(list["phones"], json!([]));
 }
+
+#[test]
+fn a_list_that_cannot_be_used_is_not_taken_for_an_empty_one() {
+    let setup = setup();
+    write(&setup.phone("DCIM/a.jpg"), "photo");
+    let folder = setup.support.path().join(FOLDER);
+    fs::create_dir_all(&folder).unwrap();
+    let list = folder.join("paired-phones.json");
+    fs::write(&list, "{").unwrap();
+    fs::set_permissions(&list, fs::Permissions::from_mode(0o600)).unwrap();
+    for args in [&["ls", "Pixel:/"][..], &["ls", "Pixel:/", "--wait"]] {
+        let ran = wireless(&setup, args).expect(1);
+        assert!(ran.err.contains("is damaged"), "{ran:?}");
+    }
+    let ran = wireless(&setup, &["devices"]);
+    assert!(ran.err.contains("is damaged"), "{ran:?}");
+    // It doesn't matter for a phone with a cable.
+    let ran = setup.run(["ls", "Pixel:/"]).expect(0);
+    assert!(!ran.err.contains("is damaged"), "{ran:?}");
+}
+
+#[test]
+fn waiting_for_any_phone_goes_on_once_another_freight_has_ended() {
+    let setup = setup();
+    let mut phone = Phone::new(&setup);
+    phone.pair(&setup);
+    phone.look();
+    let folder = setup.support.path().join(FOLDER);
+    let lock = fs::File::open(folder.join("wifi-lock")).unwrap();
+    lock.lock().unwrap();
+    let other = thread::spawn(move || {
+        thread::sleep(Duration::from_secs(1));
+        drop(lock);
+    });
+    let ran = wireless(&setup, &["devices", "--wait", "--json"]).expect(0);
+    assert_eq!(ran.lines()[0]["status"], "ready");
+    other.join().unwrap();
+}

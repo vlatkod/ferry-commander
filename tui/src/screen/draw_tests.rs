@@ -482,6 +482,7 @@ fn the_dialogs_for_wi_fi_fit() {
 
     whole(&mut app, Overlay::Unpair(other), &["[y] remove   [n] keep"]);
     let mut same = Same {
+        device: paired(1, "a").device,
         paired: paired(1, "a").id,
         name: long.clone(),
         known: vec![known("one")],
@@ -508,7 +509,7 @@ fn the_dialogs_for_wi_fi_fit() {
         (Pairing::Starting { with_code: true }, "[Esc] close"),
         (Pairing::Offered(offer(1, false)), "[b] show the code"),
         (asked, "[y] yes, the same   [n] no"),
-        (Pairing::Saving { attempt: 1 }, "Saving"),
+        (Pairing::Saving { attempt: 1 }, "[Esc] cancel"),
         (
             Pairing::Added {
                 name: long.clone(),

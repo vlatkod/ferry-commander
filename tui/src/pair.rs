@@ -14,7 +14,7 @@ use ferry_link::Code;
 
 use crate::ask::{Person, Typed};
 use crate::failure::{FAILED, Failure, NOT_PAIRED, WRONG_USE};
-use crate::wifi::{Wifi, mac_name};
+use crate::wifi::{Sleep, Wifi, mac_name};
 use crate::{Terminal, name};
 
 /// The code is drawn with these lines around it, and all of it has to be visible.
@@ -89,6 +89,7 @@ fn follow(
     terminal: &mut Terminal<'_>,
 ) -> Result<bool, Failure> {
     let start = Instant::now();
+    let sleep = Sleep::begin();
     let mut is_asking = false;
     loop {
         terminal.interrupt.check()?;
@@ -121,7 +122,7 @@ fn follow(
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => return Err(system()),
         }
-        if !is_asking && start.elapsed() >= offer.time {
+        if (!is_asking && start.elapsed() >= offer.time) || sleep.has_been() {
             return Err(Failure::new(NOT_PAIRED, why(PairingFailure::TooLate)));
         }
         match person.typed(Duration::from_millis(100)) {

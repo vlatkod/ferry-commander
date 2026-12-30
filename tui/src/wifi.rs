@@ -21,8 +21,11 @@ use ferry_core::{
     Announcement, DeskApp, DeviceId, DeviceManager, ImportHistory, PairingNews, PhoneDesk,
     PhoneRecord, SamePhone, WifiPhones, WifiProblem,
 };
-use ferry_link::{Fingerprint, KeyError, KeyFile, PrivateKey, SoftwareKey};
+use ferry_link::{
+    Fingerprint, KeyError, KeyFile, PrivateKey, SoftwareKey, clock, leave_out_of_backups,
+};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 use crate::failure::{FAILED, Failure, IN_USE};
 use crate::text::printable;
@@ -226,6 +229,8 @@ impl List {
             .mode(0o600)
             .open(&new)?;
         file.write_all(text.as_bytes())?;
+        // A backup must not bring back a phone that was removed.
+        leave_out_of_backups(&file)?;
         file.sync_all()?;
         std::fs::rename(&new, &self.0)?;
         if let Some(folder) = self.0.parent() {
@@ -449,6 +454,21 @@ impl Drop for Wifi {
     }
 }
 
+/// Notices that the Mac was asleep, which ends adding a phone.
+pub struct Sleep(Duration, Instant);
+
+impl Sleep {
+    pub fn begin() -> Self {
+        Self(clock::now(), Instant::now())
+    }
+
+    /// `Instant` stands still during sleep, and the clock of the connection doesn't.
+    pub fn has_been(&self) -> bool {
+        let all = clock::now().saturating_sub(self.0);
+        all > self.1.elapsed() + Duration::from_secs(2)
+    }
+}
+
 /// What phones call this Mac. Freight Commander for Mac is another entry in their list, so this one
 /// says what it is.
 pub fn mac_name() -> String {
@@ -492,6 +512,12 @@ mod tests {
         let mode = std::fs::metadata(&list.0).unwrap().mode();
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        #[cfg(target_os = "macos")]
+        {
+            let name = c"com.apple.metadata:com_apple_backup_excludeItem";
+            let mut mark = [0; 200];
+            assert!(rustix::fs::getxattr(&list.0, name, &mut mark).unwrap() > 0);
+        }
     }
 
     #[test]
