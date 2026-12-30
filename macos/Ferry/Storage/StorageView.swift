@@ -185,22 +185,22 @@ struct StorageView: View {
                 }
                 .help(Text(verbatim: item.shownName))
             }
-            .width(min: 120, ideal: 260)
+            .width(min: 100, ideal: 120)
             TableColumn(Text("Folder", bundle: #bundle, comment: "Kind of an item in the file list.")) { item in
                 let place = model.place(of: item)
                 Text(verbatim: place).lineLimit(1).truncationMode(.middle).help(Text(verbatim: place)).foregroundStyle(.secondary)
             }
-            .width(min: 80, ideal: 200)
+            .width(min: 70, ideal: 90)
             TableColumn(Text("Date Modified", bundle: #bundle, comment: "Column of the file list.")) { item in
                 Text(verbatim: format.date(item.entry.modified)).lineLimit(1).monospacedDigit().foregroundStyle(.secondary)
             }
-            .width(min: 80, ideal: 160)
+            .width(min: 70, ideal: 80)
             TableColumn(Text("Size", bundle: #bundle, comment: "Column of the file list.")) { item in
                 Text(verbatim: format.size(item.entry.kind))
                     .lineLimit(1).monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .width(min: 60, ideal: 90)
+            .width(min: 60, ideal: 64)
         }
         .contextMenu(forSelectionType: ItemID.self) { ids in
             // A click elsewhere has selected these already.
