@@ -227,6 +227,7 @@ fn foretell(place: &Place, target: &Path, preview: Result<PullPreview, Reason>) 
         .iter()
         .map(|folder| (&folder.folder, &folder.reason));
     records.extend(incomplete(folders, Outcome::WouldFail));
+    records.extend(not_shared(&preview.not_shared, Outcome::WouldLeaveOut));
     records
 }
 
@@ -286,7 +287,25 @@ fn done(place: &Place, target: &Path, result: Result<PullReport, PullError>) -> 
     let folders = report.incomplete_folders().iter();
     let folders = folders.map(|folder| (&folder.folder, &folder.reason));
     records.extend(incomplete(folders, Outcome::Failed));
+    records.extend(not_shared(report.not_shared(), Outcome::LeftOut));
     records
+}
+
+/// Folders that have more in them than the phone shares.
+fn not_shared(folders: &[DevicePath], result: Outcome) -> impl Iterator<Item = Record> {
+    folders.iter().map(move |folder| Record {
+        kind: Some(Kind::Folder),
+        name: folder.components().last().unwrap_or("/").into(),
+        bytes: None,
+        source: Some(folder.to_string()),
+        target: None,
+        result,
+        reason: Some(Reason::new(
+            "not_shared",
+            "it has more in it that the phone doesn't share",
+        )),
+        remembered: None,
+    })
 }
 
 pub fn incomplete<'a>(

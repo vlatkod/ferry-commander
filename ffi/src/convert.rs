@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::error::detail;
 use crate::types::{
     Abilities, Device, DeviceDate, DeviceId, DeviceSnapshot, DeviceStatus, DeviceStorage,
-    EntryKind, FolderEntry, StorageId,
+    EntryKind, FolderEntry, Shares, StorageId,
 };
 
 impl From<ferry_core::DeviceSnapshot> for DeviceSnapshot {
@@ -66,6 +66,11 @@ impl From<ferry_core::Storage> for DeviceStorage {
             is_removable: storage.removable,
             capacity: storage.capacity,
             free: storage.free,
+            shares: match storage.shares {
+                ferry_core::Shares::AllFiles => Shares::AllFiles,
+                ferry_core::Shares::Photos => Shares::Photos,
+                ferry_core::Shares::ChosenPhotos => Shares::ChosenPhotos,
+            },
         }
     }
 }

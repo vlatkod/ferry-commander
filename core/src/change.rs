@@ -420,7 +420,9 @@ impl Session {
         }
         if matches!(
             result,
-            Err(ChangeError::Failed(Error::NotFound | Error::AccessDenied))
+            Err(ChangeError::Failed(
+                Error::NotFound | Error::AccessDenied | Error::NotShared
+            ))
         ) {
             // A phone that was locked in the meantime may answer like this too.
             self.storages().await?;

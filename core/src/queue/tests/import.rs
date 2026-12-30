@@ -485,7 +485,7 @@ fn a_photo_is_not_remembered_because_of_an_equal_mark() {
 /// Queues saved before there were imports, and before complete copies had marks.
 #[test]
 fn older_versions_of_the_file_are_still_read() {
-    (1..=3).for_each(read_older_version);
+    (1..=4).for_each(read_older_version);
 }
 
 fn read_older_version(version: u32) {
@@ -502,7 +502,7 @@ fn read_older_version(version: u32) {
     let file = fs::read_to_string(world.queue_file()).unwrap();
     let old = file.lines().map(|line| {
         let Some((_, json)) = line.split_once(' ').filter(|_| !line.starts_with('{')) else {
-            return line.replace("\"version\":4", &format!("\"version\":{version}")) + "\n";
+            return line.replace("\"version\":5", &format!("\"version\":{version}")) + "\n";
         };
         let json = if version == 1 {
             json.replace(",\"import\":null", "")

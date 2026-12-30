@@ -525,7 +525,7 @@ impl Session {
     async fn check_target(self: &Arc<Self>, storage: StorageId) -> Result<bool, PushError> {
         let abilities = self.abilities(storage).await;
         let abilities = match abilities {
-            Err(Error::NotFound | Error::AccessDenied) => {
+            Err(Error::NotFound | Error::AccessDenied | Error::NotShared) => {
                 // A phone that was locked in the meantime may answer like this too.
                 self.storages().await?;
                 abilities?
@@ -1672,7 +1672,7 @@ impl Run<'_> {
         }
         let ends_everything = match &error {
             PushError::Stopped => true,
-            PushError::Device(error) => error.ends_everything(),
+            PushError::Device(error) => error.ends_changes(),
             _ => false,
         };
         if ends_everything {
@@ -1789,7 +1789,7 @@ impl Run<'_> {
         let compared = match self.compare(continues, (storage, seen), original).await {
             // It may work the next time, but not if the card is damaged there.
             Err(PushError::Device(error))
-                if !error.ends_everything() && self.follow.doubt(&name.1) =>
+                if !error.ends_changes() && self.follow.doubt(&name.1) =>
             {
                 None
             }
@@ -1986,7 +1986,7 @@ impl Run<'_> {
                 Err(SendError {
                     reason: SendFailure::Device(error),
                     ..
-                }) if error.ends_everything() => return Err((error.into(), size - sent)),
+                }) if error.ends_changes() => return Err((error.into(), size - sent)),
                 // It was finished already, and only the answer or the name is missing.
                 Err(SendError {
                     reason: SendFailure::Device(Error::AccessDenied),

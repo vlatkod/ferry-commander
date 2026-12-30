@@ -133,6 +133,7 @@ impl From<&Error> for Reason {
                 "access_denied",
                 "the phone doesn't allow access to it".into(),
             ),
+            Error::NotShared => ("not_shared", "the phone doesn't share it".into()),
             Error::Changed => ("changed", "it changed in the meantime".into()),
             Error::Discovery { detail } | Error::Device { detail } => (
                 "device_error",

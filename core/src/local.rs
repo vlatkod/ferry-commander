@@ -618,6 +618,7 @@ impl Connection for Local {
                     removable: root.storage.removable,
                     capacity: space.f_blocks.saturating_mul(space.f_frsize),
                     free: space.f_bavail.saturating_mul(space.f_frsize),
+                    shares: crate::Shares::AllFiles,
                 });
             }
             if storages.is_empty() && is_forbidden {

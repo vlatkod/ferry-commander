@@ -160,6 +160,8 @@ pub struct Transfer {
     pub failed: u64,
     /// Links and other things that are never copied.
     pub left_out: u64,
+    /// Folders on the phone from which something is missing, because the person doesn't share it.
+    pub not_shared: u64,
     /// Originals that stayed although they were to be moved.
     pub kept: u64,
     /// Files whose names are taken, while there is a question. The answer is for all.
@@ -223,6 +225,7 @@ impl Transfer {
             skipped: outcome.skipped as u64,
             failed: outcome.failed as u64,
             left_out: outcome.left_out as u64,
+            not_shared: outcome.not_shared as u64,
             kept: outcome.kept as u64,
             conflicts: outcome.conflicts as u64,
             first_conflict: first_conflict.map(|path| inside(&transfer.route, path)),
@@ -276,6 +279,8 @@ pub enum TransferState {
     Interrupted,
     /// The device is locked. Continues by itself.
     Locked,
+    /// The person shares less than this needs. Continues by itself once they share more.
+    NotShared,
     /// Something wasn't copied. `retry` tries only that again.
     Failed,
     /// Ended by the user.
@@ -297,6 +302,7 @@ impl From<ferry_core::TransferState> for TransferState {
             State::Paused => Self::Paused,
             State::Interrupted => Self::Interrupted,
             State::Locked => Self::Locked,
+            State::NotShared => Self::NotShared,
             State::Failed => Self::Failed,
             State::Canceled => Self::Canceled,
             State::Done => Self::Done,

@@ -124,6 +124,7 @@ fn everything_is_counted_by_its_type() {
         removable: false,
         capacity,
         free,
+        shares: crate::Shares::AllFiles,
     };
     assert_eq!(snapshot.rest(&storage(10_000, 3000)), 5358);
     // Phones round, or a file has disappeared by now.
@@ -486,7 +487,7 @@ fn new_numbers_change_nothing() {
             let new = |id: u64| id + 100;
             let renumber = |item: &Item| match item {
                 Item::Known(ObjectId(id), entry) => Item::Known(ObjectId(new(*id)), entry.clone()),
-                Item::Unreadable => Item::Unreadable,
+                Item::Unreadable | Item::NotShared => item.clone(),
             };
             let folders = state.folders.iter();
             let folders = folders.map(|(id, items)| (id.map(new), items.iter().map(renumber)));

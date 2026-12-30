@@ -221,6 +221,24 @@ pub struct Storage {
     pub capacity: u64,
     /// Free space in bytes.
     pub free: u64,
+    /// Which of its files can be used.
+    #[serde(default)]
+    pub shares: Shares,
+}
+
+/// Which files the person has shared. With less than all files, nothing can be changed on the
+/// phone, and folders list only what is shared.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+pub enum Shares {
+    /// Everything. Over the cable, that is always so.
+    #[default]
+    AllFiles,
+    /// All photos and videos.
+    Photos,
+    /// Only some photos and videos, which the person has chosen.
+    ChosenPhotos,
 }
 
 impl Storage {
@@ -255,6 +273,7 @@ mod tests {
             removable,
             capacity: 0,
             free: 0,
+            shares: crate::Shares::AllFiles,
         };
         let storages = [storage(1, true), storage(2, false)];
         assert_eq!(Storage::internal(&storages), Some(&storages[1]));

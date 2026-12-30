@@ -274,7 +274,7 @@ fn a_file_is_sent_under_a_temporary_name_and_then_renamed() {
         setup.on_send(|state, _| {
             let names = state.folders[&DCIM].iter().filter_map(|item| match item {
                 Item::Known(ObjectId(id), entry) => (*id != OLD).then(|| entry.name.clone()),
-                Item::Unreadable => None,
+                Item::Unreadable | Item::NotShared => None,
             });
             assert!(names.into_iter().all(|name| is_temporary(&name)));
         });

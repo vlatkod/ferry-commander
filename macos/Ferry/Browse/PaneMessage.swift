@@ -262,6 +262,8 @@ extension PaneMessage {
             String(localized: "This folder no longer exists", bundle: #bundle, comment: "Title in place of the file list.")
         case .AccessDenied:
             String(localized: "Android doesn’t give access to this folder", bundle: #bundle, comment: "Title in place of the file list.")
+        case .NotShared:
+            String(localized: "The phone doesn’t share this folder", bundle: #bundle, comment: "Title in place of the file list. The person shares only photos with the Mac.")
         case .DuplicateName, .InvalidPath:
             cannotOpen
         case .Discovery, .Disconnected, .NotReady, .InUse, .Changed, .Device, .Internal, .Away, .Reconnecting, .NotPaired,
@@ -289,7 +291,7 @@ extension PaneMessage {
             )
         case .Away, .Reconnecting, .NotPaired, .NetworkBlocked, .NotAllowed:
             ChangeWording.text(error, name: "")
-        case .NotFound, .NotAFolder, .AccessDenied, .InvalidPath, .Internal:
+        case .NotFound, .NotAFolder, .AccessDenied, .NotShared, .InvalidPath, .Internal:
             nil
         }
     }

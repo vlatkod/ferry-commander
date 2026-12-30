@@ -164,7 +164,7 @@ func transfer(
         deviceFolder: folder(deviceFolder).path, macFolder: macFolder, moves: moves, state: state,
         question: question.map { standInQuestion(transfer: id, number: $0) }, isStopping: isStopping,
         bytes: bytes, totalBytes: totalBytes, files: 0, totalFiles: totalFiles, speed: speed,
-        secondsLeft: secondsLeft, copied: copied, skipped: skipped, failed: failed, leftOut: 0, kept: kept,
+        secondsLeft: secondsLeft, copied: copied, skipped: skipped, failed: failed, leftOut: 0, notShared: 0, kept: kept,
         conflicts: conflicts, firstConflict: firstConflict, leftovers: leftovers, error: error
     )
 }

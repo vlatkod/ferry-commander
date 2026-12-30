@@ -353,7 +353,7 @@ impl Step<'_> {
         let file = match self.find(&slot).await {
             Ok(None) => return Ok(None),
             Ok(Some(file)) => file,
-            Err(error @ (Error::NotFound | Error::AccessDenied)) => {
+            Err(error @ (Error::NotFound | Error::AccessDenied | Error::NotShared)) => {
                 // A phone that was locked in the meantime may answer like this too.
                 self.session.storages().await?;
                 return Err(error.into());

@@ -843,14 +843,15 @@ ignored.
 
 | State | What can happen: what follows |
 |---|---|
-| Queued | Start: Running, Conflict: Asking, Miss: EarlierCopyMissing, Fail: Failed, Pause: Paused, Cancel: Canceled, Unplug: Interrupted, Lock: Locked |
+| Queued | Start: Running, Conflict: Asking, Miss: EarlierCopyMissing, Fail: Failed, Pause: Paused, Cancel: Canceled, Unplug: Interrupted, Lock: Locked, Withhold: NotShared |
 | Asking | Decide: Queued, Cancel: Canceled |
 | EarlierCopyMissing | Decide: Queued, Retry: Queued, Cancel: Canceled |
-| Running | Arrive: Verifying, Finish: Done, Fail: Failed, Conflict: Asking, Miss: EarlierCopyMissing, Pause: Paused, Cancel: Canceled, Unplug: Interrupted, Lock: Locked, Quit: Queued |
-| Verifying | Finish: Done, Fail: Failed, Conflict: Asking, Miss: EarlierCopyMissing, Pause: Paused, Cancel: Canceled, Unplug: Interrupted, Lock: Locked, Quit: Queued |
+| Running | Arrive: Verifying, Finish: Done, Fail: Failed, Conflict: Asking, Miss: EarlierCopyMissing, Pause: Paused, Cancel: Canceled, Unplug: Interrupted, Lock: Locked, Withhold: NotShared, Quit: Queued |
+| Verifying | Finish: Done, Fail: Failed, Conflict: Asking, Miss: EarlierCopyMissing, Pause: Paused, Cancel: Canceled, Unplug: Interrupted, Lock: Locked, Withhold: NotShared, Quit: Queued |
 | Paused | Resume: Queued, Cancel: Canceled |
-| Interrupted | Return: Queued, Pause: Paused, Cancel: Canceled, Lock: Locked |
-| Locked | Return: Queued, Pause: Paused, Cancel: Canceled, Unplug: Interrupted |
+| Interrupted | Return: Queued, Pause: Paused, Cancel: Canceled, Lock: Locked, Withhold: NotShared |
+| Locked | Return: Queued, Pause: Paused, Cancel: Canceled, Unplug: Interrupted, Withhold: NotShared |
+| NotShared | Return: Queued, Pause: Paused, Cancel: Canceled, Unplug: Interrupted |
 | Failed | Retry: Queued, Cancel: Canceled |
 | Canceled | None |
 | Done | None |
@@ -861,7 +862,7 @@ ignored.
 | `Conflict`, `Decide` | A name is taken and nobody has decided about it. The user has |
 | `Miss` | The user has said "Replace", but an earlier copy can't be looked up |
 | `Pause`, `Resume`, `Cancel`, `Retry` | What the user wants |
-| `Unplug`, `Lock`, `Return` | The device can't be used, is locked, or can be used again |
+| `Unplug`, `Lock`, `Withhold`, `Return` | The device can't be used, is locked, shares too little, or can be used again |
 | `Quit` | The app is quitting, or the user resumed before a pause had taken effect |
 
 A running transfer needs about two seconds to stop. Until then it keeps its state and
@@ -869,6 +870,11 @@ says that it is stopping. If it finishes in that time, it is done.
 
 - **Stopping** keeps what has arrived on the Mac, and a later start continues it. The same goes for
   a phone over Wi-Fi. Over the cable, a file that was being sent to the phone starts again.
+- **A phone that shares less** than when a transfer was added gets no requests from it. Moves and
+  copies to the phone need all files. A copy to the Mac needs what was shared when it was added,
+  because otherwise a folder would arrive with less in it than the user has seen. All of them go on
+  by themselves once enough is shared, or over the cable. If a phone refuses a file although as
+  much is shared as before, the original counts as missing: the phone doesn't say more.
 - **Canceling** removes the unfinished copy. On the Mac, that is a file with the right name
   *and* a note about its original. On the phone, it has a random name that the queue noted
   before sending, and the original has to be on the Mac still. If the phone is away, this

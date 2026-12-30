@@ -76,6 +76,8 @@ pub enum DeviceError {
     InvalidPath,
     /// The device refuses access to this item.
     AccessDenied,
+    /// The person doesn't share this with the Mac, or shares nothing that can be changed.
+    NotShared,
     /// The device's contents changed while they were being read. Trying again may
     /// work.
     Changed,
@@ -195,6 +197,7 @@ impl From<ferry_core::Error> for DeviceError {
             Error::DuplicateName => Self::DuplicateName,
             Error::InvalidPath => Self::InvalidPath,
             Error::AccessDenied => Self::AccessDenied,
+            Error::NotShared => Self::NotShared,
             Error::Changed => Self::Changed,
             Error::Device { detail: text } => Self::Device {
                 detail: detail(text),

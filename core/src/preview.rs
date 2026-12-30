@@ -21,6 +21,8 @@ pub struct PullPreview {
     pub files: Vec<PreviewedPull>,
     /// Like [`PullReport::incomplete_folders`](crate::PullReport::incomplete_folders).
     pub incomplete_folders: Vec<IncompleteFolder>,
+    /// Like [`PullReport::not_shared`](crate::PullReport::not_shared).
+    pub not_shared: Vec<DevicePath>,
     /// The space on the Mac.
     pub space: SpaceNeeded,
 }

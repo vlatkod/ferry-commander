@@ -16,7 +16,7 @@ use futures_executor::block_on;
 use super::board::{Block, Job, Prepared, Target, Task};
 use super::coordinator::Shared;
 use super::error::End;
-use super::record::{OriginalIs, SavedFile, Unfinished};
+use super::record::{OriginalIs, SavedFile, Unfinished, needs};
 use super::{QueueLeftover, Route, TransferError};
 use crate::follow::{Follow, Mark, Part, Stamp, Survey, Temporary, Version};
 use crate::guard::{
@@ -32,7 +32,7 @@ use crate::transport::BoxFuture;
 use crate::{
     DateTime, DeviceId, DevicePath, EntryKind, Error, FileResult, KeptReason, LeftOut, Leftover,
     LeftoverKind, MacFolder, OnConflict, Progress, PullError, PullRequest, PulledFile, PushRequest,
-    PushResult, PushedFile, Session, Storage, StorageId,
+    PushResult, PushedFile, Session, Shares, Storage, StorageId,
 };
 
 /// Works until there is nothing left to do for this device.
@@ -177,7 +177,13 @@ impl Worker<'_> {
                         continue;
                     }
                     let mut result = self.prepare(job).await;
-                    if let Err(error @ (End::Stopped | End::Unplugged | End::Locked)) = &result {
+                    if let Err(end) = result {
+                        result = Err(self.explain(job, end).await);
+                    }
+                    if let Err(
+                        error @ (End::Stopped | End::Unplugged | End::Locked | End::NotShared),
+                    ) = &result
+                    {
                         end = Some((job.id, error.clone()));
                         // Nothing was tried if the device is just gone.
                         if !self.is_connected {
@@ -194,7 +200,10 @@ impl Worker<'_> {
             }
             Task::Run(job) => {
                 let mut findings = Findings::default();
-                let end = self.run(&job, &mut findings).await;
+                let mut end = self.run(&job, &mut findings).await;
+                if let Err(error) = end {
+                    end = Err(self.explain(&job, error).await);
+                }
                 // What was sent to the device can still be on its way. If it has arrived, the next
                 // attempt notices.
                 let goes_on = matches!(*job.route, Route::ToMac { .. });
@@ -235,11 +244,30 @@ impl Worker<'_> {
         Ok(self.link.insert(Link { session, storages }).clone())
     }
 
+    /// The phone doesn't say whether something is gone or only not shared any more.
+    async fn explain(&self, job: &Job, end: End) -> End {
+        let needs = needs(&job.route, job.moves, &job.storage);
+        if end != End::NotShared || needs == Shares::AllFiles {
+            return end;
+        }
+        let Some(session) = self.in_use.as_ref().map(InUse::session) else {
+            return end;
+        };
+        match session.storages().await {
+            // As much is shared as before, so that isn't the reason.
+            Ok(storages) if storages.iter().all(|storage| storage.shares <= needs) => {
+                End::Failed(TransferError::OriginalMissing)
+            }
+            Ok(_) => end,
+            Err(error) => error.into(),
+        }
+    }
+
     /// Lets the queue know what a copy has found out about its device.
     fn report(&mut self, id: u64, end: &End) {
         let block = match end {
             End::Unplugged => Block::Connection(self.opens),
-            End::Locked => Block::Locked(self.shared.source.check_now()),
+            End::Locked | End::NotShared => Block::Locked(self.shared.source.check_now()),
             End::Stopped | End::Failed(_) => return,
         };
         self.link = None;
@@ -419,6 +447,7 @@ impl Worker<'_> {
             staying: Staying::default(),
             wrong_original: None,
             there: HashMap::new(),
+            not_shared: Vec::new(),
         };
         match &*job.route {
             Route::ToMac {
@@ -461,11 +490,23 @@ impl Worker<'_> {
                     };
                     self.shared.board().set_original(job.id, route);
                 }
+                let not_shared = report.not_shared().len();
+                self.shared
+                    .board()
+                    .note(job.id, |outcome| outcome.not_shared = not_shared);
                 for folder in report.incomplete_folders() {
                     follower.add_problem(folder.folder.to_string(), folder.reason.clone().into());
                 }
                 if let Some(error) = report.ended {
                     return Err(error.into());
+                }
+                if !follower.not_shared.is_empty() {
+                    let End::Failed(error) = self.explain(job, End::NotShared).await else {
+                        return Err(End::NotShared);
+                    };
+                    for path in std::mem::take(&mut follower.not_shared) {
+                        follower.note_failed(path, End::Failed(error.clone()));
+                    }
                 }
                 if job.moves {
                     let folders = folders.iter().map(ToString::to_string).collect();
@@ -824,6 +865,8 @@ struct Follower<'a> {
     wrong_original: Option<Version>,
     /// See [`begun_bytes`].
     there: HashMap<String, u64>,
+    /// Files that the phone has refused because they aren't shared, if they are there at all.
+    not_shared: Vec<String>,
 }
 
 /// The folders that something certainly stays in. They are not looked at again, and only
@@ -913,9 +956,13 @@ impl Follower<'_> {
     /// yet.
     fn note_failed(&mut self, path: String, error: End) {
         self.staying.add_parents(&path);
-        if let End::Failed(error) = error {
-            let mut board = self.shared.board();
-            board.note(self.job.id, |outcome| outcome.add_failure(path, error));
+        match error {
+            End::Failed(error) => {
+                let mut board = self.shared.board();
+                board.note(self.job.id, |outcome| outcome.add_failure(path, error));
+            }
+            End::NotShared => self.not_shared.push(path),
+            End::Stopped | End::Unplugged | End::Locked => {}
         }
     }
 
@@ -1203,7 +1250,13 @@ async fn plan_pull(
         // The copy itself asks for the file, so that isn't necessary now.
         return Ok(PullPlan::file(folder, name.into(), size, modified));
     }
-    Ok(session.plan_pull(storage, path, &job.stop).await?)
+    let plan = session.plan_pull(storage, path, &job.stop).await?;
+    let needs = needs(&job.route, job.moves, &job.storage);
+    if needs == Shares::AllFiles && !plan.not_shared().is_empty() {
+        // The person shares less since a moment ago.
+        return Err(End::NotShared);
+    }
+    Ok(plan)
 }
 
 /// How many bytes earlier attempts have sent, by the path of the original, if the device can go on
@@ -1388,6 +1441,7 @@ mod tests {
             removable: false,
             capacity: 100,
             free: id,
+            shares: Shares::AllFiles,
         };
         let found = |storages: &[Storage], wanted: &Storage| {
             find_storage(storages, wanted)

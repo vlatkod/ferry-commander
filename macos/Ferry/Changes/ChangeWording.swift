@@ -127,7 +127,7 @@ enum ChangeWording {
         switch error {
         case .Disconnected, .NotReady, .InUse, .Discovery, .Internal, .Away, .Reconnecting, .NotPaired, .NetworkBlocked, .NotAllowed:
             true
-        case .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .Changed, .Device: false
+        case .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .NotShared, .Changed, .Device: false
         }
     }
 
@@ -206,6 +206,8 @@ enum ChangeWording {
             String(localized: "The phone uses a name here that Freight Commander can’t work with.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed. “Freight Commander” is the app’s name.")
         case .AccessDenied:
             TransferWording().text(.accessDenied)
+        case .NotShared:
+            String(localized: "The phone doesn’t share this with the Mac.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed. The person shares only photos with the Mac.")
         case .Changed:
             String(localized: "Something in this folder changed at the same moment. Try again.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed.")
         case .Away:

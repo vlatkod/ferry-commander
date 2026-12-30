@@ -330,7 +330,10 @@ pub fn over(jobs: &[&Job]) -> Option<(Tone, String)> {
         return None;
     }
     let done = || jobs.iter().filter(|job| job.state == TransferState::Done);
-    let is_whole = |job: &Job| job.outcome.skipped + job.outcome.kept + job.outcome.left_out == 0;
+    let is_whole = |job: &Job| {
+        let outcome = &job.outcome;
+        outcome.skipped + outcome.kept + outcome.left_out + outcome.not_shared == 0
+    };
     let moved = done().filter(|job| job.moves && is_whole(job)).count();
     // An empty folder has no files, but was copied too.
     let copied = done().filter(|job| job.outcome.copied > 0 || job.outcome.skipped == 0);
@@ -352,6 +355,10 @@ pub fn over(jobs: &[&Job]) -> Option<(Tone, String)> {
         let links = plural(left_out, one, "links or special files were");
         parts.push(format!("{links} left out."));
     }
+    let not_shared = sum(|job| job.outcome.not_shared);
+    if not_shared > 0 {
+        parts.push(more_there(not_shared));
+    }
     if kept > 0 {
         let one = "original stayed where it was";
         let originals = plural(kept, one, "originals stayed where they were");
@@ -360,6 +367,11 @@ pub fn over(jobs: &[&Job]) -> Option<(Tone, String)> {
     let is_complete = done().all(|job| is_whole(job));
     let tone = if is_complete { Tone::Good } else { Tone::Plain };
     Some((tone, parts.join(" ")))
+}
+
+fn more_there(folders: usize) -> String {
+    let folders = plural(folders, "folder has", "folders have");
+    format!("{folders} more in it that the phone doesn't share.")
 }
 
 /// The state of a transfer in a word or two.
@@ -378,6 +390,7 @@ pub fn state(job: &Job) -> String {
         TransferState::Paused => "paused".into(),
         TransferState::Interrupted => "no phone".into(),
         TransferState::Locked => "locked".into(),
+        TransferState::NotShared => "not shared".into(),
         TransferState::Failed => "failed".into(),
         TransferState::Canceled => "canceled".into(),
         TransferState::Done => "done".into(),
@@ -768,6 +781,9 @@ pub fn transfer_details(job: &Job, to: &str) -> Vec<String> {
         let one = "link or special file was";
         let left_out = plural(outcome.left_out, one, "links or special files were");
         lines.push(format!("{left_out} left out."));
+    }
+    if outcome.not_shared > 0 {
+        lines.push(more_there(outcome.not_shared));
     }
     if outcome.kept > 0 {
         let one = "original stayed where it was";

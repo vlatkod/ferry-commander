@@ -224,7 +224,7 @@ impl Worker {
         // A phone that is locked, gone or hanging can answer like this too. Then every other
         // folder would fail, and the storage would seem to be full of apps.
         self.check_storage().await?;
-        let is_lost = matches!(error, Error::Changed | Error::NotFound);
+        let is_lost = matches!(error, Error::Changed | Error::NotFound | Error::NotShared);
         if let Some((parent, _)) = folder.path.split()
             && is_lost
             && !folder.is_retry
@@ -340,6 +340,8 @@ impl Worker {
                 match session.request_in_background(item).await {
                     Ok(Some(Item::Known(object, entry))) => page.push((object, entry)),
                     Ok(Some(Item::Unreadable)) => unreadable += 1,
+                    // The storage says that only some files are shared.
+                    Ok(Some(Item::NotShared)) => {}
                     Ok(None) => is_over = true,
                     Err(error) => return Ok(Err(error)),
                 }

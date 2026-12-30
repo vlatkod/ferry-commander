@@ -18804,6 +18804,53 @@
         }
       }
     },
+    "Some files were left out because the phone doesn’t share them" : {
+      "comment" : "Below a finished transfer. The person shares only photos with the Mac.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم استبعاد بعض الملفات لأن الهاتف لا يشاركها"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Dateien wurden ausgelassen, weil das Telefon sie nicht teilt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se excluyeron algunos archivos porque el teléfono no los comparte"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certains fichiers ont été laissés de côté, car le téléphone ne les partage pas"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンで共有されていない一部のファイルを除外しました"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguns arquivos foram deixados de fora porque o telefone não os compartilha"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已略过部分文件，因为手机未共享它们"
+          }
+        }
+      }
+    },
     "Some folders couldn’t be read, so there may be more new photos and videos." : {
       "comment" : "Warning in the import dialog.",
       "localizations" : {
@@ -21350,6 +21397,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手机不允许此操作。"
+          }
+        }
+      }
+    },
+    "The phone doesn’t share this folder" : {
+      "comment" : "Title in place of the file list. The person shares only photos with the Mac.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يشارك الهاتف هذا المجلد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Telefon teilt diesen Ordner nicht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El teléfono no comparte esta carpeta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le téléphone ne partage pas ce dossier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンはこのフォルダを共有していません"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O telefone não compartilha esta pasta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机未共享此文件夹"
+          }
+        }
+      }
+    },
+    "The phone doesn’t share this with the Mac." : {
+      "comment" : "Why something on a phone couldn’t be changed. The person shares only photos with the Mac.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يشارك الهاتف هذا مع الـ Mac."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Telefon teilt das nicht mit dem Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El teléfono no comparte esto con el Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le téléphone ne partage pas cela avec le Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォンはこれを Mac と共有していません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O telefone não compartilha isso com o Mac."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机未与 Mac 共享此内容。"
           }
         }
       }
@@ -25304,6 +25445,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待 — 连接“%@”以继续"
+          }
+        }
+      }
+    },
+    "Waiting — share all files on %@ to continue" : {
+      "comment" : "State of a transfer. The person shares only photos with the Mac. The variable is the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "في الانتظار — شارك جميع الملفات على %@ للمتابعة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet – teile auf „%@“ alle Dateien, um fortzufahren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En espera: comparte todos los archivos en %@ para continuar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente : partagez tous les fichiers sur « %@ » pour continuer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待機中 — %@ ですべてのファイルを共有してください"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aguardando — compartilhe todos os arquivos em %@ para continuar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 — 在“%@”上共享所有文件以继续"
           }
         }
       }

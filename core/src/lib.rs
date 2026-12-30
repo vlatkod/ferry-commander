@@ -64,7 +64,9 @@ mod watch;
 mod wifi;
 
 pub use change::{Abilities, ChangeError};
-pub use device::{ConnectedBy, Device, DeviceId, DeviceStatus, FoundDevice, Storage, StorageId};
+pub use device::{
+    ConnectedBy, Device, DeviceId, DeviceStatus, FoundDevice, Shares, Storage, StorageId,
+};
 pub use entry::{DateTime, Entry, EntryKind};
 pub use error::Error;
 pub use import::{

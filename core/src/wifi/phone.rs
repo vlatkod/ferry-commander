@@ -609,6 +609,7 @@ impl Visit<'_> {
             #[cfg(test)]
             let storage = crate::Storage {
                 free: self.server.free.lock().unwrap().unwrap_or(storage.free),
+                shares: crate::Shares::AllFiles,
                 ..storage
             };
             let can = access == Access::AllFiles && abilities.is_some_and(|can| !can.read_only);
