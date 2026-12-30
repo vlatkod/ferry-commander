@@ -9,15 +9,16 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use ferry_link::{Fingerprint, Link, LinkError, Receiver, Sender};
 use ferry_messages::{
-    Abilities, Access, Answer, BUSY_FOR, Date, Farewell, Folder, Item, ItemKind, MAX_ITEMS,
-    MAX_LISTS, MAX_STORAGES, Name, Object, PAGE_AFTER, Picture, Piece, Problem, Progress, Request,
-    Requests, StorageInfo, Text, WORKING_EVERY, take_page,
+    Abilities, Access, Answer, BUSY_FOR, Date, Farewell, Folder, Item, ItemKind, MAX_FOLDER,
+    MAX_ITEMS, MAX_LISTS, MAX_STORAGES, Name, Object, PAGE_AFTER, Picture, Piece, Problem,
+    Progress, Request, Requests, StorageInfo, Text, WORKING_EVERY, take_page,
 };
 use futures_util::FutureExt;
 
@@ -36,7 +37,8 @@ pub trait PhoneApp: Send + Sync + 'static {
     /// about every single request.
     fn access(&self) -> Access;
 
-    /// The storages that are there now. Call [`PhoneServer::changed`] when that changes.
+    /// The storages that are there now. Call [`PhoneServer::changed`] when that changes, but not
+    /// from here.
     fn storages(&self) -> Vec<LocalStorage>;
 
     /// The small picture of a photo or video from Android, encoded as an image, with a longer
@@ -67,8 +69,13 @@ pub struct PhoneServer {
     model: Text,
     begun: Begun,
     times: Times,
+    /// For all Macs together, so that connecting again and again doesn't start more of them.
+    pictures: Pictures,
     state: Mutex<State>,
     left: Condvar,
+    /// Held from asking the app for its storages until every connection has them, so that an
+    /// older answer never replaces a newer one.
+    storages: Mutex<()>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -105,7 +112,7 @@ struct Guest {
     local: Local,
     sender: Sender,
     pulse: Arc<Pulse>,
-    is_stopped: bool,
+    is_stopped: Arc<AtomicBool>,
 }
 
 impl PhoneServer {
@@ -129,8 +136,10 @@ impl PhoneServer {
             model: Text::new(model),
             begun: Begun::new(begun),
             times,
+            pictures: Pictures::default(),
             state: Mutex::default(),
             left: Condvar::new(),
+            storages: Mutex::default(),
         }
     }
 
@@ -159,15 +168,17 @@ impl PhoneServer {
 
     fn end(&self, why: Farewell, is_meant: impl Fn(&Guest) -> bool) {
         let mut senders = HashMap::new();
-        for (number, guest) in &mut self.state().open {
+        for (number, guest) in &self.state().open {
             if is_meant(guest) {
-                guest.is_stopped = true;
+                guest.is_stopped.store(true, Ordering::Release);
                 senders.insert(*number, guest.sender.clone());
             }
         }
-        for sender in senders.values() {
-            say_goodbye(sender, why);
-        }
+        thread::scope(|scope| {
+            for sender in senders.values() {
+                scope.spawn(|| say_goodbye(sender, why));
+            }
+        });
         // The Mac hangs up too then. Cutting the connection right away could lose the reason.
         let is_there = |state: &mut State| senders.keys().any(|one| state.open.contains_key(one));
         let time = Duration::from_secs(1);
@@ -180,12 +191,21 @@ impl PhoneServer {
     /// Call this when a card was put in or taken out, or the access has changed. The Macs learn
     /// that they should look again.
     pub fn changed(&self) {
-        // Not while the state is locked, because the app does the work.
+        let turn = self.storages.lock();
+        let turn = turn.unwrap_or_else(PoisonError::into_inner);
         let storages = self.app.storages();
-        for guest in self.state().open.values() {
-            guest.local.set_storages(storages.clone());
-            guest.pulse.tell_change();
+        let guests: Vec<_> = {
+            let state = self.state();
+            let guests = state.open.values();
+            let guests = guests.map(|guest| (guest.local.clone(), Arc::clone(&guest.pulse)));
+            guests.collect()
+        };
+        // Looking at a card that is broken can take long, and must not keep `stop` waiting.
+        for (local, pulse) in guests {
+            local.set_storages(storages.clone());
+            pulse.tell_change();
         }
+        drop(turn);
     }
 
     /// Whether a Mac is connected.
@@ -203,25 +223,27 @@ impl PhoneServer {
             ..
         } = link;
         let pulse = Arc::new(Pulse::new(sender.clone(), self.times.working));
+        let is_stopped = Arc::<AtomicBool>::default();
+        let turn = self.storages.lock();
+        let turn = turn.unwrap_or_else(PoisonError::into_inner);
         let local = Local::new(self.app.storages());
         let number = {
             let mut state = self.state();
             state.count += 1;
             let number = state.count;
-            if state.is_started {
-                let guest = Guest {
-                    mac: device,
-                    local: local.clone(),
-                    sender: sender.clone(),
-                    pulse: Arc::clone(&pulse),
-                    is_stopped: false,
-                };
+            let guest = Guest {
+                mac: device,
+                local: local.clone(),
+                sender: sender.clone(),
+                pulse: Arc::clone(&pulse),
+                is_stopped: Arc::clone(&is_stopped),
+            };
+            state.is_started.then(|| {
                 state.open.insert(number, guest);
-                Some(number)
-            } else {
-                None
-            }
+                number
+            })
         };
+        drop(turn);
         let Some(number) = number else {
             // The person has stopped it while the phone was still connecting.
             say_goodbye(&sender, Farewell::Stopped);
@@ -245,14 +267,16 @@ impl PhoneServer {
                 sending: None,
                 failed: None,
                 last_read: None,
-                pictures: Pictures::default(),
+                is_stopped: &is_stopped,
             };
             visit.run(receiver)
         });
-        self.app.show(device, None);
-        let is_stopped = leaving.leave();
+        if leaving.is_last_of(&device) {
+            self.app.show(device, None);
+        }
+        drop(leaving);
         match ended {
-            _ if is_stopped => ServeEnd::ByPhone,
+            _ if is_stopped.load(Ordering::Acquire) => ServeEnd::ByPhone,
             Ok(why) => ServeEnd::ByMac(why),
             Err(error) => ServeEnd::Lost(error),
         }
@@ -269,13 +293,11 @@ fn say_goodbye(sender: &Sender, why: Farewell) {
 struct Leaving<'a>(&'a PhoneServer, u64);
 
 impl Leaving<'_> {
-    /// Returns whether this side has ended it.
-    fn leave(self) -> bool {
+    /// Whether this Mac has no newer connection.
+    fn is_last_of(&self, mac: &Fingerprint) -> bool {
         let state = self.0.state();
-        state
-            .open
-            .get(&self.1)
-            .is_some_and(|guest| guest.is_stopped)
+        let mut others = state.open.iter().filter(|(number, _)| **number != self.1);
+        !others.any(|(_, guest)| guest.mac == *mac)
     }
 }
 
@@ -303,7 +325,7 @@ struct Visit<'a> {
     /// Why the part that is arriving is of no use.
     failed: Option<Problem>,
     last_read: Option<Instant>,
-    pictures: Pictures,
+    is_stopped: &'a AtomicBool,
 }
 
 /// The file that the Mac is sending.
@@ -324,8 +346,31 @@ impl Drop for Visit<'_> {
     fn drop(&mut self) {
         // The Mac continues it later.
         if let Some(sending) = self.sending.take() {
-            sending.upload.keep();
+            sending.keep();
         }
+    }
+}
+
+impl Sending {
+    /// Leaves what has arrived, so that it can be continued. Returns its ID if it is still there.
+    fn keep(self) -> Option<u64> {
+        let kept = self.upload.keep();
+        match kept {
+            Some((_, revision)) => self.claim.note(revision),
+            None => self.claim.forget(),
+        }
+        kept.map(|(object, _)| object)
+    }
+
+    /// Returns its ID if it can't be deleted. Then it can be continued too.
+    fn delete(self) -> Option<u64> {
+        let revision = self.upload.revision();
+        let left = self.upload.delete();
+        match (left, revision) {
+            (Some(_), Some(revision)) => self.claim.note(revision),
+            _ => self.claim.forget(),
+        }
+        left
     }
 }
 
@@ -334,6 +379,10 @@ impl Visit<'_> {
         loop {
             let body = receiver.receive()?;
             self.out.begin();
+            // The person has ended it, and the Mac doesn't know yet.
+            if self.is_stopped.load(Ordering::Acquire) {
+                return Err(LinkError::Closed);
+            }
             let request = Request::decode(&body).map_err(LinkError::Format)?;
             self.order.accept(&request).map_err(LinkError::Format)?;
             if let Request::Goodbye { reason } = request {
@@ -381,12 +430,18 @@ impl Visit<'_> {
         }
     }
 
-    fn open(&self, file: Object) -> Result<OpenFile, Problem> {
+    /// Also refuses numbers that nobody has, so that nobody can count hidden files.
+    fn check_file(&self, file: Object) -> Result<(), Problem> {
         self.check_look()?;
-        let name = self.local.name_of(file).ok_or(Problem::Changed)?;
-        if !self.is_shared(&name) {
-            return Err(Problem::NotShared);
+        match self.local.name_of(file) {
+            Some(name) if self.is_shared(&name) => Ok(()),
+            None if self.access == Access::AllFiles => Err(Problem::Changed),
+            _ => Err(Problem::NotShared),
         }
+    }
+
+    fn open(&self, file: Object) -> Result<OpenFile, Problem> {
+        self.check_file(file)?;
         self.local.open_shared(file)
     }
 
@@ -514,7 +569,11 @@ impl Visit<'_> {
     fn list(&mut self, folder: Folder) -> Result<Answer, Problem> {
         self.check_look()?;
         let items = self.local.items(folder)?;
-        if self.lists.len() >= MAX_LISTS {
+        let count = |lists: &[List]| lists.iter().map(|list| list.items.count()).sum::<usize>();
+        // Their names need memory.
+        while self.lists.len() >= MAX_LISTS
+            || (!self.lists.is_empty() && count(&self.lists) + items.count() > MAX_FOLDER)
+        {
             let oldest = self.lists.iter().map(|list| list.used).min();
             self.lists.retain(|list| Some(list.used) != oldest);
         }
@@ -576,7 +635,12 @@ impl Visit<'_> {
 
     fn child(&self, folder: Folder, object: u64) -> Result<Answer, Problem> {
         self.check_look()?;
-        let item = self.local.item_in(folder, object)?;
+        let item = self.local.item_in(folder, object);
+        if matches!(item, Err(Problem::Changed)) && self.access != Access::AllFiles {
+            // The same as for a hidden one.
+            return Err(Problem::NotShared);
+        }
+        let item = item?;
         if item.as_ref().is_some_and(|item| !self.can_see(item)) {
             return Err(Problem::NotShared);
         }
@@ -604,6 +668,10 @@ impl Visit<'_> {
                 return self.reply(Err(problem));
             }
             at += bytes.len() as u64;
+            self.look_at_access();
+            if let Err(problem) = self.check_file(file) {
+                return self.reply(Err(problem));
+            }
             // There is at least one byte.
             let Some(bytes) = Piece::new(bytes) else {
                 return self.reply(Err(Problem::Other));
@@ -622,18 +690,18 @@ impl Visit<'_> {
             self.sending.is_some() || self.last_read.is_some_and(|last| last.elapsed() < BUSY_FOR);
         let [quiet, copying] = self.server.times.picture;
         let app = Arc::clone(&self.server.app);
-        let key = (file.storage, file.object, revision, edge);
+        let key = (path.clone(), revision, edge);
         let patience = if is_copying { copying } else { quiet };
         let picture = self
+            .server
             .pictures
-            .get(key, patience, move || app.thumbnail(&path, edge));
+            .get(&key, patience, move || app.thumbnail(&path, edge));
         match picture {
             Made::Ready(picture) => {
                 let picture = picture.and_then(Picture::new);
                 Ok(picture.map_or(Answer::NoPicture, |bytes| Answer::Picture { bytes }))
             }
-            Made::NotYet if is_copying => Err(Problem::Busy),
-            Made::NotYet => Ok(Answer::NoPicture),
+            Made::NotYet => Err(Problem::Busy),
         }
     }
 
@@ -646,16 +714,17 @@ impl Visit<'_> {
         self.check_change()?;
         let way = self.local.way_to(folder, name.as_str());
         let way = way.ok_or(Problem::Changed)?;
-        // First of all, so that a file never stays without anybody knowing where it is from.
-        let claim = self.server.begun.add(&self.mac, folder.storage, way);
+        let claim = self.server.begun.claim(&self.mac, folder.storage, way);
         let claim = claim.ok_or(Problem::Busy)?;
-        match self.local.begin(folder, name, modified) {
-            Ok(upload) => Ok(Sending { upload, claim }),
-            Err(problem) => {
-                claim.undo();
-                Err(problem)
-            }
+        let upload = self.local.begin(folder, name, modified)?;
+        Ok(Self::noted(upload, claim))
+    }
+
+    fn noted(upload: SharedUpload, claim: Claim) -> Sending {
+        if let Some(revision) = upload.revision() {
+            claim.note(revision);
         }
+        Sending { upload, claim }
     }
 
     fn go_on(
@@ -667,14 +736,14 @@ impl Visit<'_> {
     ) -> Result<Sending, Problem> {
         self.check_change()?;
         let way = self.local.way_of(file).ok_or(Problem::Changed)?;
-        let begun = &self.server.begun;
-        if !begun.contains(&self.mac, file.storage, way.clone()) {
+        let claim = self.server.begun.claim(&self.mac, file.storage, way);
+        let claim = claim.ok_or(Problem::Busy)?;
+        if !claim.is_begun(revision) {
+            self.local.check_revision(file, revision)?;
             return Err(Problem::Denied);
         }
-        let claim = begun.add(&self.mac, file.storage, way);
-        let claim = claim.ok_or(Problem::Busy)?;
         let upload = self.local.go_on(file, revision, from, modified)?;
-        Ok(Sending { upload, claim })
+        Ok(Self::noted(upload, claim))
     }
 
     fn reply_to_begin(
@@ -688,7 +757,8 @@ impl Visit<'_> {
                 self.out.send(&Answer::Done)
             }
             Err(problem) => {
-                let is_there = |file: &Object| self.local.is_there(*file);
+                let is_allowed = self.check_change().is_ok();
+                let is_there = |file: &Object| is_allowed && self.local.is_there(*file);
                 self.not_sent(problem, file.filter(is_there).map(|file| file.object))
             }
         }
@@ -700,6 +770,10 @@ impl Visit<'_> {
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<(), LinkError> {
+        // The access can have become less since the part was announced.
+        if self.failed.is_none() {
+            self.failed = self.check_change().err();
+        }
         if self.failed.is_none() {
             let written = self.sending.as_mut().ok_or(Problem::Other);
             let written = written.and_then(|sending| sending.upload.write(bytes));
@@ -709,26 +783,25 @@ impl Visit<'_> {
             return Ok(());
         }
         match self.failed.take() {
-            None => self.out.send(&Answer::Done),
+            None => {
+                // So that it can be continued even if the app is killed. After the last part, it is
+                // complete in a moment.
+                if let Some(sending) = &self.sending
+                    && self.order.missing() > 0
+                    && let Some(revision) = sending.upload.revision()
+                {
+                    sending.claim.note(revision);
+                }
+                self.out.send(&Answer::Done)
+            }
             Some(problem) => self.give_up(problem),
         }
     }
 
-    /// Ends the sending. What has arrived stays if it can be continued.
+    /// Ends the sending. What has arrived stays, and the Mac decides what happens to it.
     fn give_up(&mut self, problem: Problem) -> Result<(), LinkError> {
-        let is_hopeless = matches!(problem, Problem::Full | Problem::FileTooLarge);
-        let left = self.stop_sending(!is_hopeless);
+        let left = self.sending.take().and_then(Sending::keep);
         self.not_sent(problem, left)
-    }
-
-    /// Returns the ID of the file if it is still there.
-    fn stop_sending(&mut self, keep: bool) -> Option<u64> {
-        let Sending { upload, claim } = self.sending.take()?;
-        let left = if keep { upload.keep() } else { upload.delete() };
-        if left.is_none() {
-            claim.finish();
-        }
-        left
     }
 
     fn finish(&mut self) -> Result<(), LinkError> {
@@ -739,7 +812,7 @@ impl Visit<'_> {
         match finished {
             Ok(object) => {
                 if let Some(sending) = self.sending.take() {
-                    sending.claim.finish();
+                    sending.claim.forget();
                 }
                 self.out.send(&Answer::Created { object })
             }
@@ -752,7 +825,8 @@ impl Visit<'_> {
             // Deleting it would be a change too.
             return self.give_up(problem);
         }
-        let left = self.stop_sending(keep);
+        let end = if keep { Sending::keep } else { Sending::delete };
+        let left = self.sending.take().and_then(end);
         self.out.send(&Answer::Canceled { left })
     }
 }

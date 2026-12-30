@@ -856,8 +856,20 @@ impl LocalUpload {
         let _ = self.modified.map(|date| self.file.set_modified(date));
         flush(&self.file)?;
         let _ = flush(&self.parent);
+        // Somebody else may have moved it away, or put another file there.
+        if !self.is_there() {
+            return Err(Errno::STALE);
+        }
         self.is_kept = true;
         Ok(self.id())
+    }
+
+    /// Whether this file still has its name.
+    fn is_there(&self) -> bool {
+        let ours = rustix::fs::fstat(&self.file);
+        let there = stat_at(&self.parent, OsStr::new(&self.name));
+        let is_same = |a: Stat, b: Stat| (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino);
+        matches!((ours, there), (Ok(ours), Ok(Some(there))) if is_same(ours, there))
     }
 
     fn id(&self) -> ObjectId {
@@ -910,15 +922,7 @@ fn wrong_size() -> SendError {
 
 impl Drop for LocalUpload {
     fn drop(&mut self) {
-        if self.is_kept {
-            return;
-        }
-        // Somebody else may have put another file there.
-        let ours = rustix::fs::fstat(&self.file);
-        let there = stat_at(&self.parent, OsStr::new(&self.name));
-        if let (Ok(ours), Ok(Some(there))) = (ours, there)
-            && (ours.st_dev, ours.st_ino) == (there.st_dev, there.st_ino)
-        {
+        if !self.is_kept && self.is_there() {
             let _ = rustix::fs::unlinkat(&self.parent, &*self.name, AtFlags::empty());
         }
     }

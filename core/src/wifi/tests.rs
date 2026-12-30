@@ -55,6 +55,8 @@ struct App {
     shown: Mutex<Vec<Option<Progress>>>,
     /// How long a picture takes.
     slow: Mutex<Duration>,
+    /// How long it takes to find the storages.
+    slow_storages: Mutex<Duration>,
     pictures: AtomicUsize,
 }
 
@@ -64,7 +66,10 @@ impl PhoneApp for App {
     }
 
     fn storages(&self) -> Vec<LocalStorage> {
-        self.storages.lock().unwrap().clone()
+        let storages = self.storages.lock().unwrap().clone();
+        let slow = *self.slow_storages.lock().unwrap();
+        thread::sleep(slow);
+        storages
     }
 
     fn thumbnail(&self, file: &Path, edge: u16) -> Option<Vec<u8>> {
@@ -115,6 +120,7 @@ impl Phone {
             storages: Mutex::new(vec![storage(1, &folder.path().join("files"))]),
             shown: Mutex::default(),
             slow: Mutex::default(),
+            slow_storages: Mutex::default(),
             pictures: AtomicUsize::new(0),
         });
         let server = server(&app, &folder, times);
@@ -699,7 +705,18 @@ fn with_less_access_nothing_else_is_shown_or_changed() {
             size: 5,
             modified: None,
         };
-        assert!(not_sent(&mac.ask(&resume)));
+        // Not even whether it is still there.
+        let problem = Problem::NotShared;
+        let nothing = Answer::NotSent {
+            problem,
+            left: None,
+        };
+        assert_eq!(mac.ask(&resume), nothing);
+        let unknown = Object {
+            storage: 1,
+            object: 999,
+        };
+        assert_eq!(mac.ask(&read(unknown, 0, 5)), hidden);
 
         assert_eq!(mac.ask(&read(secret, 0, 5)), hidden);
         assert_eq!(mac.ask(&thumbnail(secret, 9)), hidden);
@@ -708,6 +725,7 @@ fn with_less_access_nothing_else_is_shown_or_changed() {
             object: object.object,
         };
         assert_eq!(mac.ask(&child(secret)), hidden);
+        assert_eq!(mac.ask(&child(unknown)), hidden);
         if is_nothing {
             assert_eq!(mac.ask(&read(photo, 0, 5)), hidden);
             assert_eq!(mac.ask(&thumbnail(photo, 9)), hidden);
@@ -823,6 +841,376 @@ fn must_be_refused(request: &Request) -> bool {
         | Request::Progress { .. }
         | Request::Goodbye { .. } => false,
     }
+}
+
+/// The two Macs could otherwise mix their files, or cut off one of the person.
+#[test]
+fn only_the_very_file_that_was_begun_is_continued() {
+    let half = |phone: &Phone, mac: &mut Mac| {
+        assert_eq!(mac.ask(&begin("x", 9)), Answer::Done);
+        assert_eq!(mac.write(b"half"), Answer::Done);
+        mac.ask(&Request::Cancel { keep: true });
+        assert_eq!(fs::read(phone.path("x")).unwrap(), b"half");
+    };
+    let resume = |(file, revision)| Request::Resume {
+        file,
+        revision,
+        from: 0,
+        size: 9,
+        modified: None,
+    };
+    let ways: [fn(&Phone, &mut Mac); 3] = [
+        |phone, _| fs::remove_file(phone.path("x")).unwrap(),
+        |_, mac| {
+            let (item, _) = mac.find(TOP, "x");
+            let revision = None;
+            mac.ask(&Request::Delete { item, revision });
+        },
+        |_, mac| {
+            let (item, _) = mac.find(TOP, "x");
+            let (name, revision) = (name("y"), None);
+            mac.ask(&Request::Rename {
+                item,
+                name,
+                revision,
+            });
+        },
+    ];
+    for away in ways {
+        let mut phone = Phone::new();
+        let owner = key();
+        let mut mac = phone.connects_to(owner.clone());
+        half(&phone, &mut mac);
+        away(&phone, &mut mac);
+        mac.hangs_up();
+        phone.write("x", "of the person");
+        phone.restart();
+        let mut mac = phone.connects_to(owner);
+        let x = mac.find(TOP, "x");
+        assert_eq!(
+            mac.ask(&resume(x)),
+            Answer::NotSent {
+                problem: Problem::Denied,
+                left: Some(x.0.object)
+            }
+        );
+        assert_eq!(fs::read(phone.path("x")).unwrap(), b"of the person");
+    }
+
+    // Another Mac has the place now.
+    let phone = Phone::new();
+    let (mut first, mut second) = (phone.connects(), phone.connects());
+    half(&phone, &mut first);
+    fs::remove_file(phone.path("x")).unwrap();
+    assert_eq!(second.ask(&begin("x", 9)), Answer::Done);
+    let x = first.find(TOP, "x");
+    let answer = first.ask(&resume(x));
+    let problem = Problem::Busy;
+    assert!(matches!(answer, Answer::NotSent { problem: why, .. } if why == problem));
+    assert_eq!(second.write(b"123456789"), Answer::Done);
+    let created = second.ask(&Request::Finish);
+    assert!(matches!(created, Answer::Created { .. }));
+    assert_eq!(fs::read(phone.path("x")).unwrap(), b"123456789");
+}
+
+/// Somebody on the phone can do anything with a file while it is still arriving.
+#[test]
+fn a_file_that_takes_the_place_of_the_new_one_is_left_alone() {
+    for request in [
+        Request::Finish,
+        Request::Cancel { keep: true },
+        Request::Cancel { keep: false },
+    ] {
+        for is_replaced in [true, false] {
+            let phone = Phone::new();
+            let mut mac = phone.connects();
+            assert_eq!(mac.ask(&begin("x", 2)), Answer::Done);
+            assert_eq!(mac.write(b"12"), Answer::Done);
+            fs::rename(phone.path("x"), phone.path("moved")).unwrap();
+            if is_replaced {
+                phone.write("x", "of the person");
+            }
+            // Otherwise, a move would now delete the original on the Mac.
+            let expected = match request {
+                Request::Finish => Answer::NotSent {
+                    problem: Problem::Changed,
+                    left: None,
+                },
+                _ => Answer::Canceled { left: None },
+            };
+            assert_eq!(mac.ask(&request), expected);
+            assert_eq!(fs::read(phone.path("moved")).unwrap(), b"12");
+            if is_replaced {
+                assert_eq!(fs::read(phone.path("x")).unwrap(), b"of the person");
+            }
+            // Nobody remembers it.
+            let begun = fs::read(phone.folder.path().join("begun.json")).unwrap();
+            assert_eq!(begun, b"[]");
+        }
+    }
+}
+
+/// If the app is killed, it can't write down anything any more.
+#[test]
+fn what_a_killed_app_had_received_is_continued() {
+    let mut phone = Phone::new();
+    let owner = key();
+    let mut mac = phone.connects_to(owner.clone());
+    assert_eq!(mac.ask(&begin("x", 9)), Answer::Done);
+    assert_eq!(mac.write(b"1234"), Answer::Done);
+    let begun = phone.folder.path().join("begun.json");
+    let at_that_moment = fs::read(&begun).unwrap();
+    mac.hangs_up();
+    fs::write(begun, at_that_moment).unwrap();
+    phone.restart();
+    let mut mac = phone.connects_to(owner);
+    let (file, revision) = mac.find(TOP, "x");
+    let resume = Request::Resume {
+        file,
+        revision,
+        from: 4,
+        size: 9,
+        modified: None,
+    };
+    assert_eq!(mac.ask(&resume), Answer::Done);
+    assert_eq!(mac.write(b"56789"), Answer::Done);
+    mac.ask(&Request::Finish);
+    assert_eq!(fs::read(phone.path("x")).unwrap(), b"123456789");
+}
+
+#[test]
+fn the_phone_says_that_it_is_there_only_while_the_mac_waits() {
+    let phone = Phone::new();
+    let mut mac = phone.connects();
+    assert_eq!(mac.ask(&begin("x", 20)), Answer::Done);
+    let length = part(20);
+    mac.send(&Request::Write { length });
+    // The bytes come slowly, but never with a pause as long as the time after which the phone
+    // says something.
+    for _ in 0..20 {
+        thread::sleep(QUICK.working / 3);
+        let bytes = Piece::new(vec![1]).unwrap();
+        mac.send(&Request::Data { bytes });
+    }
+    assert_eq!(mac.hear(), Ok(Answer::Done));
+    assert!(mac.working >= 4, "{}", mac.working);
+    let before = mac.working;
+    thread::sleep(QUICK.working * 5);
+    assert_eq!(mac.ask(&Request::Ping), Answer::Done);
+    assert_eq!(mac.working, before);
+}
+
+#[test]
+fn bytes_of_a_part_are_not_written_once_the_access_is_gone() {
+    let phone = Phone::new();
+    let mut mac = phone.connects();
+    assert_eq!(mac.ask(&begin("x", 2)), Answer::Done);
+    mac.send(&Request::Write { length: part(2) });
+    let data = |byte| Request::Data {
+        bytes: Piece::new(vec![byte]).unwrap(),
+    };
+    mac.send(&data(1));
+    let start = Instant::now();
+    while fs::read(phone.path("x")).unwrap() != [1] {
+        assert!(start.elapsed() < TIME);
+        thread::yield_now();
+    }
+    phone.allow(Access::Photos);
+    mac.send(&data(2));
+    let answer = mac.hear().unwrap();
+    let problem = Problem::NotShared;
+    assert!(matches!(answer, Answer::NotSent { problem: why, .. } if why == problem));
+    assert_eq!(fs::read(phone.path("x")).unwrap(), [1]);
+}
+
+#[test]
+fn after_stop_nothing_is_done_any_more() {
+    let phone = Phone::new();
+    let mut macs = [phone.connects(), phone.connects(), phone.connects()];
+    for mac in &mut macs {
+        assert_eq!(mac.ask(&Request::Ping), Answer::Done);
+    }
+    let start = Instant::now();
+    thread::scope(|scope| {
+        scope.spawn(|| phone.server.stop(Farewell::Stopped));
+        let mac = &mut macs[0];
+        let goodbye = mac.hear();
+        assert!(matches!(goodbye, Ok(Answer::Goodbye { .. })));
+        let request = Request::CreateFolder {
+            folder: TOP,
+            name: name("too late"),
+        };
+        // It may have hung up already.
+        let _ = mac.link.sender.send(&request.encode().unwrap());
+    });
+    // The others didn't react at all. That takes no longer for two than for one.
+    assert!(start.elapsed() < Duration::from_secs(4));
+    for mac in macs {
+        assert_eq!(mac.hangs_up(), ServeEnd::ByPhone);
+    }
+    assert!(!phone.path("too late").exists());
+}
+
+#[test]
+fn items_that_wait_for_the_next_page_are_checked_again() {
+    let phone = Phone::new();
+    // So long that not all of them fit into one message.
+    let long = "写".repeat(if cfg!(target_os = "android") { 80 } else { 230 });
+    for number in 0..1_000 {
+        fs::write(phone.path(&format!("{long}{number}.pdf")), "").unwrap();
+    }
+    phone.write("a.jpg", "");
+    let mut mac = phone.connects();
+    let first = mac.ask(&Request::List { folder: TOP });
+    let Answer::Items {
+        items,
+        more: Some(list),
+        ..
+    } = first
+    else {
+        panic!("{first:?}");
+    };
+    assert_ne!(items, []);
+    phone.allow(Access::Photos);
+    let mut request = Request::More { list };
+    loop {
+        let Answer::Items {
+            items,
+            more,
+            has_hidden,
+            ..
+        } = mac.ask(&request)
+        else {
+            panic!("no page");
+        };
+        assert!(items.iter().all(|item| item.name.as_str() == "a.jpg"));
+        assert!(has_hidden || more.is_none());
+        match more {
+            Some(list) => request = Request::More { list },
+            None => break,
+        }
+    }
+}
+
+#[test]
+fn a_page_is_sent_before_it_is_full_if_that_takes_too_long() {
+    let phone = Phone::with_times(Times {
+        page: Duration::from_micros(200),
+        ..QUICK
+    });
+    for number in 0..2_000 {
+        fs::write(phone.path(&number.to_string()), "").unwrap();
+    }
+    let mut mac = phone.connects();
+    let Answer::Items { items, .. } = mac.ask(&Request::List { folder: TOP }) else {
+        panic!("no page");
+    };
+    assert!(items.len() < 1_000, "{}", items.len());
+    assert_eq!(mac.list(TOP).0.len(), 2_000);
+}
+
+#[cfg(not(target_os = "android"))]
+#[test]
+fn a_folder_that_cannot_be_deleted_completely_stays_complete() {
+    use std::os::unix::fs::PermissionsExt;
+    let phone = Phone::new();
+    phone.write("Trip/a", "a");
+    phone.write("Trip/locked/b", "b");
+    let set = |mode| {
+        let mode = fs::Permissions::from_mode(mode);
+        fs::set_permissions(phone.path("Trip/locked"), mode).unwrap();
+    };
+    set(0o000);
+    let mut mac = phone.connects();
+    let (item, _) = mac.find(TOP, "Trip");
+    let revision = None;
+    let answer = mac.ask(&Request::Delete { item, revision });
+    set(0o700);
+    assert_eq!(answer, failed(Problem::Denied));
+    assert!(phone.path("Trip/a").exists() && phone.path("Trip/locked/b").exists());
+}
+
+/// A file with two names could be one of the person.
+#[cfg(not(target_os = "android"))]
+#[test]
+fn a_file_with_a_second_name_is_not_continued() {
+    let phone = Phone::new();
+    let mut mac = phone.connects();
+    assert_eq!(mac.ask(&begin("x", 9)), Answer::Done);
+    // The link changes the revision too, so the phone has to note it after that.
+    fs::hard_link(phone.path("x"), phone.path("y")).unwrap();
+    mac.ask(&Request::Cancel { keep: true });
+    let (file, revision) = mac.find(TOP, "x");
+    let resume = Request::Resume {
+        file,
+        revision,
+        from: 0,
+        size: 9,
+        modified: None,
+    };
+    let answer = mac.ask(&resume);
+    let problem = Problem::Changed;
+    assert!(matches!(answer, Answer::NotSent { problem: why, .. } if why == problem));
+}
+
+#[test]
+fn a_new_connection_keeps_its_place_on_the_screen() {
+    let phone = Phone::new();
+    let owner = key();
+    let old = phone.connects_to(owner.clone());
+    let mut new = phone.connects_to(owner);
+    assert_eq!(new.ask(&Request::Ping), Answer::Done);
+    old.hangs_up();
+    assert_eq!(*phone.app.shown.lock().unwrap(), []);
+    new.hangs_up();
+    assert_eq!(*phone.app.shown.lock().unwrap(), [None]);
+}
+
+#[test]
+fn a_picture_that_takes_too_long_is_ready_later() {
+    let phone = Phone::with_times(Times {
+        picture: [Duration::from_millis(300); 2],
+        ..QUICK
+    });
+    phone.write("a.jpg", "a");
+    phone.write("b.jpg", "b");
+    let mut mac = phone.connects();
+    let (a, _) = mac.find(TOP, "a.jpg");
+    let (b, _) = mac.find(TOP, "b.jpg");
+    *phone.app.slow.lock().unwrap() = Duration::from_secs(2);
+    let busy = failed(Problem::Busy);
+    assert_eq!(mac.ask(&thumbnail(a, 9)), busy);
+    // Nobody waits again for one that is known to be slow.
+    let start = Instant::now();
+    assert_eq!(mac.ask(&thumbnail(b, 9)), busy);
+    assert_eq!(mac.ask(&thumbnail(a, 9)), busy);
+    assert!(start.elapsed() < Duration::from_millis(500));
+    *phone.app.slow.lock().unwrap() = Duration::ZERO;
+    loop {
+        let answer = mac.ask(&thumbnail(a, 9));
+        if answer != busy {
+            assert!(matches!(answer, Answer::Picture { .. }));
+            break;
+        }
+        assert!(start.elapsed() < TIME);
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(phone.app.pictures.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn slow_pictures_do_not_pile_up() {
+    let phone = Phone::new();
+    phone.write("a.jpg", "photo");
+    *phone.app.slow.lock().unwrap() = Duration::from_secs(1);
+    for edge in 1..6 {
+        let mut mac = phone.connects();
+        let (a, _) = mac.find(TOP, "a.jpg");
+        mac.send(&thumbnail(a, edge));
+        thread::sleep(Duration::from_millis(50));
+        mac.link.sender.close();
+    }
+    assert_eq!(phone.app.pictures.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -983,6 +1371,27 @@ fn a_card_comes_and_goes() {
     thread::sleep(Duration::from_millis(50));
     assert_eq!(mac.ask(&Request::Ping), Answer::Done);
     assert!(mac.changes >= 1);
+}
+
+#[test]
+fn a_card_that_comes_while_a_mac_connects_is_not_missed() {
+    let phone = Phone::new();
+    let card = tempfile::tempdir().unwrap();
+    *phone.app.slow_storages.lock().unwrap() = Duration::from_millis(200);
+    let mut mac = phone.connects();
+    thread::sleep(Duration::from_millis(100));
+    phone
+        .app
+        .storages
+        .lock()
+        .unwrap()
+        .push(storage(2, card.path()));
+    *phone.app.slow_storages.lock().unwrap() = Duration::ZERO;
+    phone.server.changed();
+    let Answer::Storages { storages, .. } = mac.ask(&Request::Storages) else {
+        panic!("no storages");
+    };
+    assert_eq!(storages.len(), 2);
 }
 
 #[test]

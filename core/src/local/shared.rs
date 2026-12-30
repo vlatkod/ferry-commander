@@ -61,6 +61,11 @@ impl FolderItems {
         Some(Ok(found.map_or(Found::Unreadable, Found::Item)))
     }
 
+    /// How many names were in the folder at the start.
+    pub(crate) fn count(&self) -> usize {
+        self.start.count
+    }
+
     /// Whether other names are in the folder now than at the start.
     pub(crate) fn has_changed(&self) -> bool {
         let (storage, folder) = (self.items.storage, self.items.folder);
@@ -193,38 +198,46 @@ impl SharedUpload {
 
     /// Everything has arrived. Returns the ID of the file once it is safe.
     pub(crate) fn finish(&mut self) -> Result<u64, Problem> {
-        if !self.is_there() {
-            return Err(Problem::Changed);
-        }
         self.0.complete().map(|id| id.0).map_err(refusal)
     }
 
-    /// Leaves on the phone what has arrived. Returns its ID if it is still there.
-    pub(crate) fn keep(mut self) -> Option<u64> {
+    /// Of what has arrived so far.
+    pub(crate) fn revision(&self) -> Option<u64> {
+        let stat = rustix::fs::fstat(&self.0.file).ok()?;
+        Some(revision(&stat))
+    }
+
+    /// Leaves on the phone what has arrived. Returns its ID and its revision if it is still
+    /// there.
+    pub(crate) fn keep(mut self) -> Option<(u64, u64)> {
         self.0.is_kept = true;
         let _ = flush(&self.0.file);
-        self.is_there().then(|| self.0.id().0)
+        if !self.0.is_there() {
+            return None;
+        }
+        let (object, storage) = (self.0.id(), self.0.storage);
+        let shared = Arc::clone(&self.0.shared);
+        // Some storages set the date only when the file is closed.
+        drop(self);
+        let (parent, name) = shared.open_parent(storage, object).ok()?;
+        Some((object.0, new_revision(&parent, &name)?))
     }
 
     /// Deletes what has arrived. Returns its ID if that isn't possible.
     pub(crate) fn delete(self) -> Option<u64> {
+        if !self.0.is_there() {
+            return None;
+        }
         let id = self.0.id();
         let shared = Arc::clone(&self.0.shared);
         let storage = self.0.storage;
         drop(self);
         let (parent, name) = shared.open_parent(storage, id).ok()?;
-        match stat_at(&parent, OsStr::new(&name)) {
-            Ok(None) => {
-                shared.known().forget(id);
-                None
-            }
-            _ => Some(id.0),
+        if let Ok(None) = stat_at(&parent, OsStr::new(&name)) {
+            shared.known().forget(id);
+            return None;
         }
-    }
-
-    fn is_there(&self) -> bool {
-        let there = stat_at(&self.0.parent, OsStr::new(&self.0.name));
-        there.is_ok_and(|there| there.is_some())
+        Some(id.0)
     }
 }
 
@@ -343,6 +356,11 @@ impl Local {
     pub(crate) fn way_of(&self, object: Object) -> Option<String> {
         let (storage, id) = item(object);
         Some(self.0.known().path(storage, id)?.join("/"))
+    }
+
+    /// Fails unless it is a file with this revision.
+    pub(crate) fn check_revision(&self, object: Object, revision: u64) -> Result<(), Problem> {
+        self.checked(object, Some(revision)).map(drop)
     }
 
     pub(crate) fn is_there(&self, object: Object) -> bool {

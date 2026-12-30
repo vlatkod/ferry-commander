@@ -79,9 +79,11 @@ impl Pulse {
         }
     }
 
-    /// A request has arrived. From now on, the Mac waits.
+    /// A request has arrived. From now on, the Mac waits. The bytes that follow a request don't
+    /// change when it has heard something last.
     pub(super) fn begin(&self) {
-        self.state().last = Some(Instant::now());
+        self.state().last.get_or_insert_with(Instant::now);
+        self.wake.notify_all();
     }
 
     /// The answer is complete.

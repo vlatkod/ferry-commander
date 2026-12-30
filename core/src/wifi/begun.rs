@@ -19,11 +19,16 @@ use serde::{Deserialize, Serialize};
 /// The oldest ones are forgotten.
 const MOST: usize = 500;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-struct Key {
+/// Where a file is: its storage, and the names on the way to it.
+type Place = (u64, String);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Entry {
+    place: Place,
     mac: String,
-    storage: u64,
-    path: String,
+    /// What the file was like when this side wrote to it last. Another file that has its place
+    /// by now, or one that somebody has changed, is different.
+    revision: u64,
 }
 
 #[derive(Clone)]
@@ -36,17 +41,18 @@ struct Inside {
 
 #[derive(Default)]
 struct State {
-    /// The newest one is the last.
-    files: Vec<Key>,
-    /// Those that are being written now.
-    in_use: HashSet<Key>,
+    /// The newest one is the last. No place is there twice.
+    files: Vec<Entry>,
+    /// Those that are being written now, whichever Mac sends them.
+    in_use: HashSet<Place>,
 }
 
-/// A file that is being written. As long as this exists, no other connection gets the file.
+/// A place where a file is being written. As long as this exists, no other connection can write
+/// there.
 pub(super) struct Claim {
     begun: Begun,
-    key: Key,
-    is_new: bool,
+    mac: String,
+    place: Place,
 }
 
 impl Begun {
@@ -68,75 +74,78 @@ impl Begun {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Before the file is created. Returns `None` if another connection is writing it.
-    pub(super) fn add(&self, mac: &Fingerprint, storage: u64, path: String) -> Option<Claim> {
-        let key = key(mac, storage, path);
-        let mut state = self.state();
-        let is_new = !state.files.contains(&key);
-        if !state.in_use.insert(key.clone()) {
-            return None;
-        }
-        if is_new {
-            let too_many = (state.files.len() + 1).saturating_sub(MOST);
-            state.files.drain(..too_many);
-            state.files.push(key.clone());
-            self.save(&state.files);
-        }
-        Some(Claim {
+    /// Returns `None` if another connection is writing there.
+    pub(super) fn claim(&self, mac: &Fingerprint, storage: u64, path: String) -> Option<Claim> {
+        let place = (storage, path);
+        let is_free = self.state().in_use.insert(place.clone());
+        is_free.then(|| Claim {
             begun: self.clone(),
-            key,
-            is_new,
+            mac: hex(mac),
+            place,
         })
     }
 
-    /// Whether this Mac has begun the file.
-    pub(super) fn contains(&self, mac: &Fingerprint, storage: u64, path: String) -> bool {
-        self.state().files.contains(&key(mac, storage, path))
-    }
-
-    /// Without waiting until the storage has it. That would slow down many small files, and the
-    /// file is only about continuing after the app was ended.
-    fn save(&self, files: &[Key]) {
+    /// Without waiting until the storage has it. That would slow down many small files, and
+    /// after the phone was cut off from its power, sending from the start is good enough.
+    fn save(&self, files: &[Entry]) {
         let _ = write(&self.0.file, files);
     }
 }
 
 impl Claim {
-    /// The file wasn't created after all. One with the same name can still be there.
-    pub(super) fn undo(self) {
-        if self.is_new {
-            self.finish();
+    /// Whether this Mac has begun the file with this revision, and nobody has touched it since.
+    pub(super) fn is_begun(&self, revision: u64) -> bool {
+        let state = self.begun.state();
+        let mut files = state.files.iter();
+        files.any(|file| {
+            (&file.place, &file.mac, file.revision) == (&self.place, &self.mac, revision)
+        })
+    }
+
+    /// This Mac's file is there now, and isn't complete.
+    pub(super) fn note(&self, revision: u64) {
+        let mut state = self.begun.state();
+        let State { files, in_use } = &mut *state;
+        files.retain(|file| file.place != self.place);
+        while files.len() >= MOST
+            && let Some(oldest) = files.iter().position(|file| !in_use.contains(&file.place))
+        {
+            files.remove(oldest);
         }
+        files.push(Entry {
+            place: self.place.clone(),
+            mac: self.mac.clone(),
+            revision,
+        });
+        self.begun.save(files);
     }
 
     /// The file is complete, or it is gone.
-    pub(super) fn finish(self) {
+    pub(super) fn forget(&self) {
         let mut state = self.begun.state();
-        state.files.retain(|key| *key != self.key);
-        self.begun.save(&state.files);
-        drop(state);
+        let count = state.files.len();
+        state.files.retain(|file| file.place != self.place);
+        if state.files.len() < count {
+            self.begun.save(&state.files);
+        }
     }
 }
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        self.begun.state().in_use.remove(&self.key);
+        self.begun.state().in_use.remove(&self.place);
     }
 }
 
-fn key(mac: &Fingerprint, storage: u64, path: String) -> Key {
+fn hex(mac: &Fingerprint) -> String {
     let mut hex = String::with_capacity(64);
     for byte in mac.as_bytes() {
         let _ = write!(hex, "{byte:02x}");
     }
-    Key {
-        mac: hex,
-        storage,
-        path,
-    }
+    hex
 }
 
-fn write(path: &Path, files: &[Key]) -> std::io::Result<()> {
+fn write(path: &Path, files: &[Entry]) -> std::io::Result<()> {
     let new = path.with_extension("new");
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true).mode(0o600);
@@ -144,4 +153,29 @@ fn write(path: &Path, files: &[Key]) -> std::io::Result<()> {
     file.write_all(&serde_json::to_vec(files)?)?;
     drop(file);
     std::fs::rename(new, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_newest_files_stay_but_never_without_one_in_use() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("begun.json");
+        let begun = Begun::new(file.clone());
+        let mac = Fingerprint::new([1; Fingerprint::LENGTH]);
+        let claim = |number: usize| begun.claim(&mac, 1, number.to_string()).unwrap();
+        let first = claim(0);
+        first.note(7);
+        for number in 1..MOST + 10 {
+            claim(number).note(7);
+        }
+        assert_eq!(begun.state().files.len(), MOST);
+        assert!(first.is_begun(7));
+        assert!(!claim(5).is_begun(7) && claim(MOST).is_begun(7));
+        // It is the same after a restart.
+        let again = Begun::new(file);
+        assert_eq!(again.state().files, begun.state().files);
+    }
 }

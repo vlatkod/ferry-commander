@@ -46,7 +46,8 @@ also if it isn't full or even empty.
   copy of the folder complete, it reads such a folder again.
 - After 1,000,000 items, the Mac stops and says that there are more.
 
-While a copy is running, the phone can answer a request for a preview with `Busy`.
+While a copy is running, or if a preview takes long, the phone can answer a request for a preview
+with `Busy`.
 
 **Whether it is still the same file.** Every part that is read begins with the size, the date and
 a `revision`, a number that is different once the file is another one. The Mac puts parts together
@@ -86,7 +87,10 @@ or for the bytes of a `Write`. While the phone answers, the Mac has nothing to s
 
 **An incomplete file** that is being sent stays on the phone if the connection is lost, if one side
 says `Goodbye`, and after `Cancel` with "keep". The Mac continues it later with `Resume`, or
-deletes it. The phone remembers which files a Mac has begun, also after the app was ended.
+deletes it. The phone remembers which files a Mac has begun, also after the app was ended, and
+what they were like when it wrote to them last. Another file with the same name, or one that was
+changed, can't be continued. If there was a problem, such as a full storage, what has arrived stays
+too, and the Mac decides whether to delete it.
 
 ## The form of a message
 
@@ -277,7 +281,7 @@ After `Goodbye` with "disconnected" or "removed", the phone doesn't connect agai
 | 10 | `Unsupported`: the phone can't do this |
 | 11 | `NotEmpty`: something is in the folder |
 | 12 | `PartlyDeleted`: something in the folder is gone, and something is left |
-| 13 | `Busy`: not now, because a copy is running |
+| 13 | `Busy`: not now, because a copy is running, or because a preview takes long |
 | 14 | `Other`: anything else |
 
 ## Tests

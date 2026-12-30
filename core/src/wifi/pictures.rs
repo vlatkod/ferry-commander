@@ -5,12 +5,14 @@
 //! Small pictures are made on a thread of their own, so that a copy doesn't have to wait for
 //! them.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Which picture: the storage, the file, its revision and the wanted size.
-type Key = (u64, u64, u64, u16);
+/// Which picture: the file, its revision and the wanted size. Not the number of the file, because
+/// every connection has its own numbers.
+type Key = (PathBuf, u64, u16);
 
 /// Makes one picture at a time, and keeps it until somebody asks for another one.
 #[derive(Clone, Default)]
@@ -18,6 +20,7 @@ pub(super) struct Pictures(Arc<(Mutex<Option<Job>>, Condvar)>);
 
 struct Job {
     key: Key,
+    since: Instant,
     state: State,
 }
 
@@ -54,10 +57,11 @@ impl Pictures {
         self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Waits for the picture, but not longer than `patience`.
+    /// Waits for the picture, but not longer than `patience`, and not for one that has taken
+    /// that long already. So one that is never ready costs this time only once.
     pub(super) fn get(
         &self,
-        key: Key,
+        key: &Key,
         patience: Duration,
         make: impl FnOnce() -> Option<Vec<u8>> + Send + 'static,
     ) -> Made {
@@ -69,11 +73,14 @@ impl Pictures {
                 Some(Job {
                     key: other,
                     state: State::Done(picture),
-                }) if *other == key => return Made::Ready(picture.clone()),
+                    ..
+                }) if other == key => return Made::Ready(picture.clone()),
                 Some(Job {
                     state: State::Running,
+                    since,
                     ..
                 }) => {
+                    let end = end.min(*since + patience);
                     let left = end.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         return Made::NotYet;
@@ -82,13 +89,13 @@ impl Pictures {
                     job = waited.unwrap_or_else(PoisonError::into_inner).0;
                 }
                 _ => {
-                    // It was made, and is another one already. That can't happen with one
-                    // thread that asks.
+                    // It was made, but another connection has asked for another one since.
                     let Some(make) = make.take() else {
                         return Made::NotYet;
                     };
                     *job = Some(Job {
-                        key,
+                        key: key.clone(),
+                        since: Instant::now(),
                         state: State::Running,
                     });
                     // If no thread can be started, dropping this ends the job.
