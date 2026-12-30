@@ -128,15 +128,18 @@ enum StorageText {
     }
 
     static func count(_ files: UInt64, _ size: UInt64, format: ItemFormat = ItemFormat()) -> String {
-        "\(PaneStatus.text(shown: Int(clamping: files), selected: 0, isReading: false, free: nil)) · \(format.bytes(size))"
+        "\(PaneStatus.text(shown: Int(clamping: files), selected: 0, isReading: false, free: nil))\(also(size, format))"
     }
+
+    /// Kept together, or Arabic turns it round.
+    private static func also(_ size: UInt64, _ format: ItemFormat) -> String { " · \u{2068}\(format.bytes(size))\u{2069}" }
 
     static func selected(_ items: [FileItem], of all: UInt64, format: ItemFormat = ItemFormat()) -> String {
         let size = items.reduce(UInt64(0)) { sum, item in
             if case .file(let size) = item.entry.kind { sum + size } else { sum }
         }
         let count = PaneStatus.text(shown: Int(clamping: all), selected: items.count, isReading: false, free: nil)
-        return "\(count) · \(format.bytes(size))"
+        return count + also(size, format)
     }
 
     static var nothingTitle: String {

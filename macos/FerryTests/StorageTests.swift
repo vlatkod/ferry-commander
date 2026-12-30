@@ -358,9 +358,9 @@ struct StorageTests {
             select(state == .complete ? ["a.mp4"] : [], in: model)
             model.quick = state == .reading ? .large : .old
             let view = StorageView(model: model, browser: browser).frame(width: size.width, height: size.height)
-            for scheme in [ColorScheme.light, .dark] {
-                let picture = try render(view.background(.background).environment(\.colorScheme, scheme), size: size)
-                try save(picture, "storage-\(Int(size.width))-\(state)-\(scheme)")
+            for (scheme, direction) in [(ColorScheme.light, LayoutDirection.leftToRight), (.dark, .leftToRight), (.light, .rightToLeft)] {
+                let shown = view.background(.background).environment(\.colorScheme, scheme).environment(\.layoutDirection, direction)
+                try save(try render(shown, size: size), "storage-\(Int(size.width))-\(state)-\(scheme)-\(direction)")
             }
         }
     }
@@ -382,7 +382,6 @@ struct StorageTests {
 
     private func save(_ picture: NSBitmapImageRep, _ name: String) throws {
         guard let folder = ProcessInfo.processInfo.environment["FERRY_PICTURES"] else { return }
-        let language = Bundle.main.preferredLocalizations.first ?? "en"
-        try picture.representation(using: .png, properties: [:])?.write(to: URL(filePath: "\(folder)/\(name)-\(language).png"))
+        try picture.representation(using: .png, properties: [:])?.write(to: URL(filePath: "\(folder)/\(name).png"))
     }
 }
