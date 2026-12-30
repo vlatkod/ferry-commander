@@ -12,10 +12,12 @@ use std::sync::Arc;
 use ferry_core::{
     DeviceManager, DevicePath, DeviceStatus, DeviceWatch, EntryKind, ImportHistory, NewOperation,
     OnConflict, Queue, QueueApp, QueueError, QueueOptions, QueueSnapshot, Route, TransferState,
-    WatchedDevice, register_virtual_device, unregister_virtual_device,
+    WatchedDevice, WifiPhones, register_virtual_device, unregister_virtual_device,
 };
 use futures_executor::block_on;
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
+
+mod network;
 
 /// Tells the test binary that it is the process that gets killed.
 const FOLDER: &str = "FERRY_TEST_QUEUE_FOLDER";
@@ -49,9 +51,9 @@ struct App {
 }
 
 #[expect(clippy::unwrap_used, reason = "a failed setup should fail the test")]
-fn open(folder: &Path) -> App {
+fn open(folder: &Path, phones: &WifiPhones) -> App {
     loop {
-        let devices = Arc::new(DeviceManager::for_virtual_phones());
+        let devices = Arc::new(DeviceManager::for_virtual_phones().with_wifi(phones.clone()));
         let watch = Arc::new(devices.watch().unwrap());
         let queue = Queue::open(QueueOptions {
             app: QueueApp::Mac,
@@ -152,13 +154,17 @@ fn is_done(snapshot: &QueueSnapshot, count: usize) -> bool {
 #[test]
 fn two_phones_are_emptied_at_the_same_time() {
     let folder = tempfile::tempdir().unwrap();
-    let names = ["queue-first", "queue-second"];
-    let phones = names.map(|name| {
-        let phone = folder.path().join(name);
-        fill(&phone);
-        register(name, &phone)
-    });
-    let app = open(folder.path());
+    let names = ["queue-cable", "queue-wifi"];
+    for name in names {
+        fill(&folder.path().join(name));
+    }
+    // Over Wi-Fi, nothing is deleted that was changed right before.
+    std::thread::sleep(std::time::Duration::from_millis(2_500));
+    let cable = register(names[0], &folder.path().join(names[0]));
+    let wifi = network::WifiPhone::new(1, &folder.path().join(names[1]));
+    let phones = WifiPhones::new([wifi.paired(names[1])]);
+    let app = open(folder.path(), &phones);
+    let connected = wifi.connect(&phones);
     for name in names {
         let into = folder.path().join(format!("{name}-mac"));
         fs::create_dir(&into).unwrap();
@@ -178,9 +184,8 @@ fn two_phones_are_emptied_at_the_same_time() {
             assert_eq!(fs::read(copy).unwrap(), contents(number));
         }
     }
-    for phone in phones {
-        unregister_virtual_device(phone);
-    }
+    unregister_virtual_device(cable);
+    connected.cut();
 }
 
 /// The process that [`a_killed_app_continues_its_move`] starts. Does nothing otherwise.
@@ -190,7 +195,7 @@ fn moves_until_it_is_killed() {
         return;
     };
     register("queue-killed", &folder.join("phone"));
-    let app = open(&folder);
+    let app = open(&folder, &WifiPhones::default());
     app.move_camera("queue-killed", folder.join("mac"));
     app.wait_for(|snapshot| is_done(snapshot, 1));
 }
@@ -239,7 +244,7 @@ fn a_killed_app_continues_its_move() {
     }
 
     let location = register("queue-killed", &phone);
-    let app = open(folder.path());
+    let app = open(folder.path(), &WifiPhones::default());
     let snapshot = app.wait_for(|snapshot| is_done(snapshot, 1));
     let outcome = &snapshot.transfers[0].outcome;
     assert_eq!((outcome.copied, outcome.skipped), (FILES, 0));

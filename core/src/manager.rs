@@ -136,6 +136,14 @@ impl DeviceManager {
         }
     }
 
+    /// Finds paired phones over Wi-Fi as well.
+    #[cfg(not(target_os = "android"))]
+    #[must_use]
+    pub fn with_wifi(mut self, phones: crate::WifiPhones) -> Self {
+        self.transports.push(Box::new(phones));
+        self
+    }
+
     /// As if the device were being opened, for as long as the result is kept.
     #[cfg(test)]
     pub(crate) fn hold_opening(&self, id: &DeviceId) -> impl Sized + use<> {

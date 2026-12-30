@@ -472,6 +472,7 @@ dependencies = [
  "ferry-core",
  "ferry-link",
  "ferry-messages",
+ "futures-channel",
  "futures-executor",
  "futures-util",
  "jiff",

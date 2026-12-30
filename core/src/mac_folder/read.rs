@@ -314,6 +314,12 @@ fn is_past(seconds: i64) -> bool {
 /// Whether a device that was given `sent` as a file's date has kept it.
 pub(crate) fn is_same_date(sent: DateTime, now: DateTime) -> bool {
     let zone = TimeZone::UTC;
+    if now.utc_offset_minutes.is_some() {
+        // Over Wi-Fi, phones tell their time zone, which can be another one.
+        let here = TimeZone::try_system().unwrap_or(TimeZone::UTC);
+        let times = (system_time(sent, &here), system_time(now, &here));
+        return matches!(times, (Some(sent), Some(now)) if is_close(sent, now));
+    }
     let clock = |date| {
         let date = DateTime {
             utc_offset_minutes: None,
@@ -324,6 +330,10 @@ pub(crate) fn is_same_date(sent: DateTime, now: DateTime) -> bool {
     let (Some(sent), Some(now)) = (clock(sent), clock(now)) else {
         return false;
     };
+    is_close(sent, now)
+}
+
+fn is_close(sent: SystemTime, now: SystemTime) -> bool {
     let distance = now
         .duration_since(sent)
         .or_else(|_| sent.duration_since(now));

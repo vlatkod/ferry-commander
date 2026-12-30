@@ -1003,10 +1003,10 @@ impl Run<'_> {
         if !expected.is_empty() {
             let from = partial.len() - expected.len() as u64;
             if let Some(mut contents) = self.open(object, size, modified, from).await? {
-                let proof = contents.proof();
                 let received = self
                     .receive_from(&mut *contents, size, partial, &expected)
                     .await;
+                let proof = contents.proof();
                 let ended = self.end(&mut *contents, received).await?;
                 if ended == Received::All {
                     return Ok(proof);
@@ -1018,8 +1018,8 @@ impl Run<'_> {
         let mut contents = contents.ok_or_else(|| Error::Device {
             detail: "the device can't read this file".into(),
         })?;
-        let proof = contents.proof();
         let received = self.receive_from(&mut *contents, size, partial, &[]).await;
+        let proof = contents.proof();
         self.end(&mut *contents, received).await?;
         Ok(proof)
     }

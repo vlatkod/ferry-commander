@@ -16,6 +16,7 @@ use mtp_rs::{
     MtpDeviceInfo, ObjectHandle, ObjectListing, StorageType, UsbSpeed,
 };
 
+use crate::stopwatch::Stopwatch;
 use crate::transport::{
     Address, BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId,
     Part, SendError, Transport, Upload,
@@ -176,29 +177,6 @@ impl From<Opened> for UsbConnection {
             opened: Mutex::new(Some(opened)),
             players: Arc::default(),
         }
-    }
-}
-
-/// Measures how fast bytes arrive. The first ones only start the clock: before them, `mtp-rs`
-/// waits until the device is free.
-#[derive(Default)]
-struct Stopwatch {
-    start: Option<Instant>,
-    timed: Option<(u64, Duration)>,
-}
-
-impl Stopwatch {
-    fn arrived(&mut self, bytes: usize, now: Instant) {
-        if let Some(start) = self.start {
-            let before = self.timed.map_or(0, |(bytes, _)| bytes);
-            self.timed = Some((before + bytes as u64, now.saturating_duration_since(start)));
-        } else {
-            self.start = Some(now);
-        }
-    }
-
-    fn timed(&self) -> Option<(u64, Duration)> {
-        self.timed
     }
 }
 

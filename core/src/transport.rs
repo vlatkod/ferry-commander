@@ -32,7 +32,10 @@ pub(crate) enum Address {
         expect(dead_code, reason = "phones don't look for others over USB")
     )]
     Cable(u64),
-    #[cfg_attr(not(test), expect(dead_code, reason = "only tests use it so far"))]
+    #[cfg_attr(
+        all(target_os = "android", not(test)),
+        expect(dead_code, reason = "phones don't look for others over Wi-Fi")
+    )]
     Wifi(u64),
 }
 
@@ -208,7 +211,8 @@ pub(crate) trait Contents: Send {
     /// The file's modification date when the reading started.
     fn modified(&self) -> Option<DateTime>;
 
-    /// How the device can recognise this file when it is asked to delete it.
+    /// How the device can recognise this file when it is asked to delete it. Only known for
+    /// sure once everything was read.
     fn proof(&self) -> Proof {
         Proof::Looks
     }

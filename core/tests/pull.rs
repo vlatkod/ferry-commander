@@ -18,6 +18,8 @@ use ferry_core::{
 use futures_executor::block_on;
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 
+mod network;
+
 const GIB: u64 = 1024 * 1024 * 1024;
 
 fn phone(serial: &str, folder: &Path) -> VirtualDeviceConfig {
@@ -33,6 +35,23 @@ fn phone(serial: &str, folder: &Path) -> VirtualDeviceConfig {
         watch_backing_dirs: false,
         dates_include_offset: true,
         ..Default::default()
+    }
+}
+
+/// The same phone with a cable and over Wi-Fi.
+fn both(config: VirtualDeviceConfig) -> [(VirtualDeviceConfig, bool); 2] {
+    [(config.clone(), false), (config, true)]
+}
+
+/// Connects a phone in one of these two ways.
+fn with(
+    (config, over_wifi): &(VirtualDeviceConfig, bool),
+    test: impl AsyncFnOnce(Arc<Session>, StorageId),
+) {
+    if *over_wifi {
+        network::with_wifi_phone(&config.storages[0].backing_dir, test);
+    } else {
+        with_phone(config, test);
     }
 }
 
@@ -105,7 +124,7 @@ fn hidden(folder: &Path) -> usize {
 
 #[test]
 fn copies_folders_with_structure_contents_and_dates() {
-    let (folder, mac) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let folder = tempfile::tempdir().unwrap();
     let camera = folder.path().join("DCIM/Camera");
     fs::create_dir_all(camera.join("写真 😀/empty")).unwrap();
     // More than the first two parts that are read at once.
@@ -114,8 +133,8 @@ fn copies_folders_with_structure_contents_and_dates() {
     write(&camera.join("写真 😀/a:b.jpg"), b"photo", date());
     write(&camera.join("写真 😀/nothing"), b"", date());
 
-    let config = phone("freight-pull-folder", folder.path());
-    with_phone(&config, async |session, storage| {
+    let test = async |session: Arc<Session>, storage| {
+        let mac = tempfile::tempdir().unwrap();
         let report = pull(&session, storage, "/DCIM/Camera", mac.path(), None).await;
         let report = report.unwrap();
         assert!(report.is_complete());
@@ -143,7 +162,10 @@ fn copies_folders_with_structure_contents_and_dates() {
         let report = pull(&session, storage, "/", top.path(), None).await;
         assert!(report.unwrap().is_complete());
         assert!(top.path().join("DCIM/Camera/video.mp4").exists());
-    });
+    };
+    for way in both(phone("freight-pull-folder", folder.path())) {
+        with(&way, test);
+    }
 }
 
 #[test]
@@ -156,8 +178,9 @@ fn a_stopped_copy_continues_and_the_phone_still_answers() {
         supports_partial_object_64: false,
         ..phone("freight-pull-whole", folder.path())
     };
-    for config in [phone("freight-pull-stop", folder.path()), whole_files_only] {
-        with_phone(&config, async |session, storage| {
+    let [cable, wifi] = both(phone("freight-pull-stop", folder.path()));
+    for way in [cable, wifi, (whole_files_only, false)] {
+        with(&way, async |session, storage| {
             let path = "/video.mp4";
             let report = pull(&session, storage, path, mac.path(), Some(1)).await;
             let report = report.unwrap();
@@ -191,53 +214,55 @@ fn a_file_over_4_gb_continues_after_4_gb() {
     original.write_all(b"end").unwrap();
     original.set_modified(date()).unwrap();
 
-    let config = phone("freight-pull-4gb", folder.path());
-    with_phone(&config, async |session, storage| {
-        let stopped = pull(&session, storage, "/film.mp4", mac.path(), Some(1)).await;
-        assert!(!stopped.unwrap().is_complete());
+    for way in both(phone("freight-pull-4gb", folder.path())) {
+        with(&way, async |session, storage| {
+            let stopped = pull(&session, storage, "/film.mp4", mac.path(), Some(1)).await;
+            assert!(!stopped.unwrap().is_complete());
 
-        // Copying 4 GB takes too long and too much space here. So the temporary
-        // file grows by a hole, and its note says that much has arrived.
-        let temporary = fs::read_dir(mac.path()).unwrap().next().unwrap();
-        let temporary = temporary.unwrap().path();
-        let file = File::options().write(true).open(&temporary).unwrap();
-        file.set_len(THERE).unwrap();
-        let mut note = [0; 256];
-        let attribute = if cfg!(target_vendor = "apple") {
-            "dev.ferry.unfinished-copy"
-        } else {
-            "user.dev.ferry.unfinished-copy"
-        };
-        let len = rustix::fs::fgetxattr(&file, attribute, &mut note).unwrap();
-        let note = String::from_utf8(note[..len].to_vec()).unwrap();
-        let mut parts: Vec<_> = note.split(' ').map(str::to_owned).collect();
-        parts[2] = THERE.to_string();
-        let note = parts.join(" ");
-        let flags = rustix::fs::XattrFlags::REPLACE;
-        rustix::fs::fsetxattr(&file, attribute, note.as_bytes(), flags).unwrap();
-        drop(file);
+            // Copying 4 GB takes too long and too much space here. So the temporary
+            // file grows by a hole, and its note says that much has arrived.
+            let temporary = fs::read_dir(mac.path()).unwrap().next().unwrap();
+            let temporary = temporary.unwrap().path();
+            let file = File::options().write(true).open(&temporary).unwrap();
+            file.set_len(THERE).unwrap();
+            let mut note = [0; 256];
+            let attribute = if cfg!(target_vendor = "apple") {
+                "dev.ferry.unfinished-copy"
+            } else {
+                "user.dev.ferry.unfinished-copy"
+            };
+            let len = rustix::fs::fgetxattr(&file, attribute, &mut note).unwrap();
+            let note = String::from_utf8(note[..len].to_vec()).unwrap();
+            let mut parts: Vec<_> = note.split(' ').map(str::to_owned).collect();
+            parts[2] = THERE.to_string();
+            let note = parts.join(" ");
+            let flags = rustix::fs::XattrFlags::REPLACE;
+            rustix::fs::fsetxattr(&file, attribute, note.as_bytes(), flags).unwrap();
+            drop(file);
 
-        let mut first = None;
-        let mut progress = |progress: Progress| {
-            first.get_or_insert(progress.bytes);
-        };
-        let request = PullRequest {
-            storage,
-            path: &DevicePath::new("/film.mp4").unwrap(),
-            into: &MacFolder::open(mac.path()).unwrap(),
-            on_conflict: OnConflict::Skip,
-        };
-        let report = session.pull(request, &Stop::new(), &mut progress).await;
-        assert!(report.unwrap().is_complete());
-        assert!(first.is_some_and(|first| first >= THERE));
+            let mut first = None;
+            let mut progress = |progress: Progress| {
+                first.get_or_insert(progress.bytes);
+            };
+            let request = PullRequest {
+                storage,
+                path: &DevicePath::new("/film.mp4").unwrap(),
+                into: &MacFolder::open(mac.path()).unwrap(),
+                on_conflict: OnConflict::Skip,
+            };
+            let report = session.pull(request, &Stop::new(), &mut progress).await;
+            assert!(report.unwrap().is_complete());
+            assert!(first.is_some_and(|first| first >= THERE));
 
-        let mut copy = File::open(mac.path().join("film.mp4")).unwrap();
-        assert_eq!(copy.metadata().unwrap().len(), SIZE);
-        copy.seek(SeekFrom::Start(SIZE - 3)).unwrap();
-        let mut end = String::new();
-        copy.read_to_string(&mut end).unwrap();
-        assert_eq!(end, "end");
-    });
+            let mut copy = File::open(mac.path().join("film.mp4")).unwrap();
+            assert_eq!(copy.metadata().unwrap().len(), SIZE);
+            copy.seek(SeekFrom::Start(SIZE - 3)).unwrap();
+            let mut end = String::new();
+            copy.read_to_string(&mut end).unwrap();
+            assert_eq!(end, "end");
+        });
+        fs::remove_file(mac.path().join("film.mp4")).unwrap();
+    }
 }
 
 const FILM: u64 = 3_000_000;
