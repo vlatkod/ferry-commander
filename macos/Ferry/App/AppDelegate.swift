@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var alert: QuitAlert?
 
     override init() {
+        // First of all, because macOS keeps the direction of the text from when it is asked first.
+        let language = AppLanguage(domain: Bundle.main.bundleIdentifier)
         // Exactly one, because a phone can be opened only once.
         let core = DeviceManager()
         let panel = FolderPanel()
@@ -23,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browser = BrowserModel(
             core: core, access: access, chooser: panel, defaults: .standard,
             queueFolder: folder.path(percentEncoded: false), notifications: notifications,
-            language: AppLanguage(domain: Bundle.main.bundleIdentifier), loginItem: MacLoginItem()
+            language: language, loginItem: MacLoginItem()
         ) { text in
             AccessibilityNotification.Announcement(text).post()
         }

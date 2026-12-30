@@ -154,6 +154,7 @@ struct SettingsTests {
         // Chosen in the System Settings while the app was closed.
         files.defaults.set(["ar-EG", "en"], forKey: "AppleLanguages")
         #expect(make().chosen == "ar" && saved() == true)
+        #expect(files.defaults.stringArray(forKey: "AppleLanguages") == ["ar-EG", "en"])
         files.defaults.set(["en"], forKey: "AppleLanguages")
         #expect(make().chosen == "en" && saved() == nil)
         files.defaults.set(true, forKey: "AppleTextDirection")
