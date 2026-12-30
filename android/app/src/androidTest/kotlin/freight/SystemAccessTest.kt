@@ -6,6 +6,7 @@ package freight
 
 import android.graphics.Bitmap
 import android.media.ExifInterface
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -14,14 +15,18 @@ import java.io.File
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
 
 /**
  * What Android itself does. Taking access away isn't here, because Android ends the app then, and
- * the tests with it.
+ * the tests with it. So the photo comes first by its name: with all files, it would prove nothing.
  */
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 @RunWith(AndroidJUnit4::class)
 class SystemAccessTest {
     private val tools = InstrumentationRegistry.getInstrumentation()
@@ -52,6 +57,7 @@ class SystemAccessTest {
      */
     @Test
     fun aPhotoKeepsThePlaceWhereItWasTaken() {
+        assertFalse("Install the app again: it may use all files", Environment.isExternalStorageManager())
         val own = File(checkNotNull(context.getExternalFilesDir(null)), "place.jpg")
         own.outputStream().use {
             Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)

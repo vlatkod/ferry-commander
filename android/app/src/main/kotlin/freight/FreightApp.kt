@@ -23,14 +23,14 @@ class FreightApp : Application() {
 }
 
 /** What the app remembers about its first steps. Nothing personal. */
-class Memory(context: Context, name: String = "start") {
+class Memory(context: Context, name: String = "start") : RefusalMemory {
     private val values = context.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     var isWelcomed: Boolean
         get() = values.getBoolean("welcomed", false)
         set(value) = values.edit { putBoolean("welcomed", value) }
 
-    var hasRefusedPhotos: Boolean
+    override var hasRefusedPhotos: Boolean
         get() = values.getBoolean("refused_photos", false)
         set(value) = values.edit { putBoolean("refused_photos", value) }
 }

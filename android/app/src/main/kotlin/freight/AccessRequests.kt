@@ -15,6 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 interface AccessRequests {
     /** How it ended the last time. */
     var refusal: Refusal
+
+    /** The person has just answered the question about photos and shares some. */
+    var isAccepted: Boolean
 
     /** Opens the page in Android's settings with the switch for all files. */
     fun openAllFiles()
@@ -43,6 +47,7 @@ fun rememberAccessRequests(access: AccessState, memory: Memory): AccessRequests 
     val activity = checkNotNull(LocalActivity.current)
     // Android can end the app while its settings are open.
     var refusal by rememberSaveable { mutableStateOf(Refusal.None) }
+    var isAccepted by rememberSaveable { mutableStateOf(false) }
     var wantedBefore by rememberSaveable { mutableStateOf(false) }
 
     val settings = rememberLauncherForActivityResult(StartActivityForResult()) {
@@ -55,14 +60,13 @@ fun rememberAccessRequests(access: AccessState, memory: Memory): AccessRequests 
     }
     val question = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
         access.refresh()
-        if (access.current != FileAccess.Nothing) {
-            refusal = Refusal.None
-            memory.hasRefusedPhotos = false
-        } else {
-            val wantsNow = activity.wantsExplanation()
-            refusal = refusal(wantedBefore, wantsNow, memory.hasRefusedPhotos)
-            if (wantsNow) memory.hasRefusedPhotos = true
-        }
+        // It may be the same access as before, with other photos.
+        isAccepted = access.current != FileAccess.Nothing
+        refusal = memory.answer(isAccepted, wantedBefore, activity.wantsExplanation())
+    }
+    LaunchedEffect(access.current) {
+        // Also if it was allowed in Android's settings. All files say nothing about photos.
+        if (access.current == FileAccess.Photos || access.current == FileAccess.ChosenPhotos) memory.hasRefusedPhotos = false
     }
     return remember(context, activity, settings, question) {
         object : AccessRequests {
@@ -70,6 +74,11 @@ fun rememberAccessRequests(access: AccessState, memory: Memory): AccessRequests 
                 get() = refusal
                 set(value) {
                     refusal = value
+                }
+            override var isAccepted: Boolean
+                get() = isAccepted
+                set(value) {
+                    isAccepted = value
                 }
 
             override fun openAllFiles() = open(

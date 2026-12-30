@@ -39,6 +39,7 @@ import kotlin.math.roundToInt
 @Composable
 fun WelcomeScreen(onStart: () -> Unit) {
     Step(
+        stringResource(R.string.welcome_title),
         topBar = {},
         actions = { Button(onStart, Modifier.fillMaxWidth()) { Text(stringResource(R.string.welcome_start)) } },
         centered = true,
@@ -77,6 +78,7 @@ private fun Logo() {
 fun AccessScreen(access: FileAccess, requests: AccessRequests, onBack: () -> Unit) {
     val refusal = requests.refusal
     Step(
+        stringResource(if (refusal == Refusal.None) R.string.access_title else R.string.no_access_title),
         topBar = {
             TopAppBar(
                 title = {},
@@ -90,10 +92,12 @@ fun AccessScreen(access: FileAccess, requests: AccessRequests, onBack: () -> Uni
         actions = {
             Button(requests::openAllFiles, Modifier.fillMaxWidth()) { Text(stringResource(R.string.access_open)) }
             when {
-                refusal == Refusal.ForGood -> Choice(R.string.access_app_settings, requests::openAppSettings)
+                refusal == Refusal.ForGood -> {}
                 access == FileAccess.Nothing -> Choice(R.string.access_photos, requests::askForPhotos)
                 access == FileAccess.ChosenPhotos -> Choice(R.string.access_other_photos, requests::askForPhotos)
             }
+            // Also if it could be asked again: a phone of a company may never show the question.
+            if (refusal != Refusal.None) Choice(R.string.access_app_settings, requests::openAppSettings)
         },
     ) {
         if (refusal == Refusal.None) {
@@ -131,6 +135,7 @@ private fun Point(@DrawableRes icon: Int, text: String) {
 fun FilesScreen(access: FileAccess, onChangeAccess: () -> Unit) {
     val hasNothing = access == FileAccess.Nothing
     Step(
+        stringResource(R.string.files),
         topBar = { TopAppBar(title = { Text(stringResource(R.string.files)) }) },
         actions = {
             if (hasNothing) {

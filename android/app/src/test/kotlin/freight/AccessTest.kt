@@ -44,14 +44,51 @@ class AccessTest {
         assertEquals(FileAccess.Nothing, access(33, permission.READ_EXTERNAL_STORAGE))
     }
 
+    private class Remembered(override var hasRefusedPhotos: Boolean = false) : RefusalMemory
+
+    /** Android as it is: it wants an explanation only between the first and the second refusal. */
+    private class Android(val memory: RefusalMemory) {
+        var refusals = 0
+
+        /** Asks. Android shows the question only if there were fewer than two refusals. */
+        fun ask(says: Boolean?): Refusal {
+            val wantedBefore = refusals == 1
+            val isShown = refusals < 2
+            val hasAccess = isShown && says == true
+            if (hasAccess) refusals = 0
+            if (isShown && says == false) refusals += 1
+            return memory.answer(hasAccess, wantedBefore, wantsNow = refusals == 1)
+        }
+    }
+
     @Test
     fun aRefusalForGoodIsNoticed() {
-        // The first refusal.
-        assertEquals(Refusal.Refused, refusal(wantedBefore = false, wantsNow = true, wasRefused = false))
-        // The second one is for good, and Android doesn't ask again after it.
-        assertEquals(Refusal.ForGood, refusal(wantedBefore = true, wantsNow = false, wasRefused = true))
-        assertEquals(Refusal.ForGood, refusal(wantedBefore = false, wantsNow = false, wasRefused = true))
-        // The person has tapped beside the first question. That is no answer.
-        assertEquals(Refusal.Refused, refusal(wantedBefore = false, wantsNow = false, wasRefused = false))
+        val android = Android(Remembered())
+        assertEquals(Refusal.Refused, android.ask(says = false))
+        assertEquals(Refusal.ForGood, android.ask(says = false))
+        // Now the question isn't shown any more, also after the next start.
+        assertEquals(Refusal.ForGood, android.ask(says = false))
+        assertEquals(Refusal.ForGood, android.ask(says = true))
+    }
+
+    @Test
+    fun closingTheQuestionIsNoRefusal() {
+        val android = Android(Remembered())
+        repeat(3) { assertEquals(Refusal.Refused, android.ask(says = null)) }
+        assertEquals(Refusal.None, android.ask(says = true))
+    }
+
+    /** That counts as the first refusal for Android, but the app wasn't there. */
+    @Test
+    fun aRefusalAfterAccessWasTakenBackIsRemembered() {
+        val android = Android(Remembered())
+        assertEquals(Refusal.None, android.ask(says = true))
+        android.refusals = 1
+        assertEquals(Refusal.ForGood, android.ask(says = false))
+        assertEquals(Refusal.ForGood, android.ask(says = false))
+        // Allowed in Android's settings, and taken back by asking anew.
+        android.refusals = 0
+        assertEquals(Refusal.None, android.ask(says = true))
+        assertEquals(Refusal.Refused, android.ask(says = false))
     }
 }

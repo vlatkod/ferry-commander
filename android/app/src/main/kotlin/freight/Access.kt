@@ -87,13 +87,28 @@ enum class Refusal {
     ForGood,
 }
 
+/** What the app remembers about Android's question about photos. */
+interface RefusalMemory {
+    /** The person has refused, also when the app ran the last time. */
+    var hasRefusedPhotos: Boolean
+}
+
 /**
+ * Says how the question about photos ended, and remembers it for the next time.
+ *
  * Android doesn't tell whether it has shown the question. It wants an explanation after the first
  * refusal only, so that is what tells them apart.
  *
  * @param wantedBefore whether Android wanted an explanation before the question
  * @param wantsNow whether it wants one now
- * @param wasRefused whether the person has refused before, also when the app ran the last time
  */
-fun refusal(wantedBefore: Boolean, wantsNow: Boolean, wasRefused: Boolean): Refusal =
-    if (!wantsNow && (wantedBefore || wasRefused)) Refusal.ForGood else Refusal.Refused
+fun RefusalMemory.answer(hasAccess: Boolean, wantedBefore: Boolean, wantsNow: Boolean): Refusal {
+    if (hasAccess) {
+        hasRefusedPhotos = false
+        return Refusal.None
+    }
+    val isForGood = !wantsNow && (wantedBefore || hasRefusedPhotos)
+    // Closing the question without an answer is no refusal.
+    if (wantedBefore || wantsNow) hasRefusedPhotos = true
+    return if (isForGood) Refusal.ForGood else Refusal.Refused
+}

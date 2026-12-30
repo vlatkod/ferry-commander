@@ -38,7 +38,15 @@ fun App(access: AccessState, memory: Memory, requests: AccessRequests) {
             BackHandler { page = Page.Files }
             LaunchedEffect(access.current) {
                 val now = access.current
+                // Android can end the app while its settings are open, so it may have been more.
+                if (now == FileAccess.Nothing) before = now
                 if (now == FileAccess.AllFiles || (now != FileAccess.Nothing && now != before)) page = Page.Files
+            }
+            LaunchedEffect(requests.isAccepted) {
+                if (requests.isAccepted) {
+                    requests.isAccepted = false
+                    page = Page.Files
+                }
             }
             AccessScreen(access.current, requests, onBack = { page = Page.Files })
         }

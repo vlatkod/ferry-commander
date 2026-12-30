@@ -34,6 +34,7 @@ class AccessScreensTest {
     /** Notes what the app asks for, and lets a test answer. */
     private val requests = object : AccessRequests {
         override var refusal by mutableStateOf(Refusal.None)
+        override var isAccepted by mutableStateOf(false)
         val asked = mutableListOf<String>()
 
         override fun openAllFiles() {
@@ -99,6 +100,7 @@ class AccessScreensTest {
         tap(R.string.access_photos)
         requests.refusal = Refusal.Refused
         text(R.string.no_access_title).assertIsDisplayed()
+        text(R.string.access_app_settings).assertIsDisplayed()
         // Asking again is up to the person.
         assertEquals(listOf("photos"), requests.asked)
         tap(R.string.access_photos)
@@ -136,6 +138,32 @@ class AccessScreensTest {
         share(FileAccess.Photos)
         text(R.string.only_photos).assertIsDisplayed()
         text(R.string.no_access_title).assertDoesNotExist()
+    }
+
+    /** The same kind of access, with other photos. */
+    @Test
+    fun choosingOtherPhotosLeadsBackToTheFiles() {
+        share(FileAccess.ChosenPhotos)
+        tap(R.string.welcome_start)
+        repeat(2) {
+            tap(R.string.change)
+            tap(R.string.access_other_photos)
+            requests.isAccepted = true
+            text(R.string.only_chosen).assertIsDisplayed()
+        }
+    }
+
+    /** The page was open meanwhile, and nothing was shared for a moment. */
+    @Test
+    fun theSameAccessAgainLeadsBackToTheFiles() {
+        share(FileAccess.Photos)
+        tap(R.string.welcome_start)
+        tap(R.string.change)
+        text(R.string.access_title).assertIsDisplayed()
+        share(FileAccess.Nothing)
+        text(R.string.access_title).assertIsDisplayed()
+        share(FileAccess.Photos)
+        text(R.string.only_photos).assertIsDisplayed()
     }
 
     @Test
