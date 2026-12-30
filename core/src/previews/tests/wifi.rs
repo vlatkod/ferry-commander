@@ -191,7 +191,7 @@ fn a_video_plays_from_anywhere_and_stops_with_the_connection() {
             let missing = u32::try_from(len - found.len()).unwrap();
             let at = (from + found.len()) as u64;
             let more = wait_for(stream.read(at, missing)).unwrap();
-            assert!(!more.is_empty());
+            assert_ne!(more, [] as [u8; 0]);
             found.extend(more);
         }
         assert!(found == video[from..from + len], "{from}");
@@ -236,7 +236,7 @@ fn what_previews_cost_a_copy_over_wifi() {
     air.phone
         .set_picture(&PICTURE.repeat(1500), Duration::from_millis(40));
     let first = air.put("a.jpg", &bytes(300_000));
-    let film = air.put("film.mp4", &bytes(60_000_000));
+    let movie = air.put("film.mp4", &bytes(60_000_000));
     block_on(air.session().close());
     let link = air.phone.slow_link_to(key(), SPEED);
     assert!(air.phones.connected(link));
@@ -261,11 +261,11 @@ fn what_previews_cost_a_copy_over_wifi() {
                 println!("  {} thumbnails", ready.count());
             }
             _ => {
-                let stream = air.previews.stream(&session, film.clone());
+                let stream = air.previews.stream(&session, movie.clone());
                 let (mut at, start) = (0, Instant::now());
                 // As fast as a video with 100 Mbit a second needs it.
                 while !is_over.load(Ordering::SeqCst) {
-                    at += wait_for(stream.read(at % film.size, 1 << 20))
+                    at += wait_for(stream.read(at % movie.size, 1 << 20))
                         .unwrap()
                         .len() as u64;
                     let due = Duration::from_millis(at / 12_500);

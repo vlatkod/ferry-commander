@@ -498,7 +498,6 @@ end of the name says what a file is.
   gives the pictures to ZXing in the memory. Both work without Google services. Dark codes on light
   and light codes on dark are read, because terminals show both. Without a camera, the page offers
   the address.
-- For now, connections end when the app leaves the screen. Staying connected is #129.
 
 ## Previews
 
@@ -538,6 +537,8 @@ wait until nobody else has asked the phone for 5 ms, but at most half a second.
 
 **Over Wi-Fi,** the phone can say that a thumbnail isn't ready yet. Then the request goes back to
 the board and is asked again after 0.2 seconds, at most ten times. Meanwhile, others get their turn.
+A short part of a file arrives too quickly to say how fast the network is. So parts double until one
+can be timed. Otherwise a video would stay at the shortest ones during a copy, and stutter.
 
 **Quitting and ejecting.** `stop` drops everything, and `stopped` waits for the one request that
 is with the phone. `shut_down` in `ffi/` does both.

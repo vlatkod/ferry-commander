@@ -106,6 +106,10 @@ pub(crate) enum Small {
     /// There is none.
     Nothing,
     /// It is still being made. Asking again a little later can find it.
+    #[cfg_attr(
+        target_os = "android",
+        expect(dead_code, reason = "phones don't ask others for pictures")
+    )]
     NotYet,
 }
 

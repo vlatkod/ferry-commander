@@ -74,6 +74,8 @@ pub(super) struct Board {
     turn: Option<(Instant, Instant)>,
     /// Bytes a second.
     speed: Option<u64>,
+    /// How many bytes to read next while the speed isn't known.
+    untimed: u64,
 }
 
 pub(super) enum Next {
@@ -92,6 +94,7 @@ impl Board {
             pace,
             turn: None,
             speed: None,
+            untimed: LEAST_PART,
         }
     }
 
@@ -182,6 +185,15 @@ impl Board {
         self.speed = Some(self.speed.map_or(speed, |old| u64::midpoint(old, speed)));
     }
 
+    /// So few bytes came that nobody can tell how fast. More will say it. Without that, a video over
+    /// Wi-Fi would stay at the shortest parts during a copy.
+    pub(super) fn could_not_learn(&mut self, bytes: u64) {
+        self.untimed = self
+            .untimed
+            .max(bytes.saturating_mul(2))
+            .min(FIRST_PART * 2);
+    }
+
     /// How many bytes to read at once.
     pub(super) fn part(&self, now: Instant, is_copying: bool, is_playing: bool) -> u32 {
         let time = if is_copying {
@@ -197,7 +209,11 @@ impl Board {
             self.pace.part
         };
         let millis = u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
-        let first = if is_copying { LEAST_PART } else { FIRST_PART };
+        let first = if is_copying {
+            self.untimed
+        } else {
+            self.untimed.max(FIRST_PART)
+        };
         let bytes = self
             .speed
             .map_or(first, |speed| speed.saturating_mul(millis) / 1000);

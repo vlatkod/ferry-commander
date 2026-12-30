@@ -287,9 +287,11 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
                 first: None,
                 part,
                 speed: None,
+                untimed: None,
             };
             let next = block_on(step.take(&mut job));
-            let (began, first, speed) = (step.began, step.first, step.speed);
+            let (began, first) = (step.began, step.first);
+            let (speed, untimed) = (step.speed, step.untimed);
             let mut state = shared.state();
             let Some(device) = state.device(session) else {
                 return;
@@ -300,6 +302,8 @@ fn work(shared: &Arc<Shared>, session: &Arc<Session>, alarm: &Arc<Alarm>) {
             }
             if let Some((bytes, time)) = speed {
                 device.board.learn(bytes, time);
+            } else if let Some(bytes) = untimed {
+                device.board.could_not_learn(bytes);
             }
             match next {
                 Ok(Some(next)) => {
@@ -343,6 +347,8 @@ struct Step<'a> {
     part: u32,
     /// The bytes that arrived and the time they took.
     speed: Option<(u64, Duration)>,
+    /// The bytes that arrived, if there were too few to tell the time.
+    untimed: Option<u64>,
 }
 
 impl Step<'_> {
@@ -509,6 +515,7 @@ impl Step<'_> {
             }));
         }
         self.speed = part.timed;
+        self.untimed = part.timed.is_none().then_some(part.bytes.len() as u64);
         Ok(Some(part.bytes))
     }
 
