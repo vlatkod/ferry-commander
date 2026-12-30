@@ -13,6 +13,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -62,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,6 +74,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -108,6 +113,7 @@ import kotlinx.coroutines.launch
 interface FilesOnScreen {
     val browser: Browser
     val details: Details
+    val changes: Changes
 
     /** Shows a file in another app. Returns what went wrong. */
     suspend fun open(context: Context, row: Entry): Event?
@@ -121,8 +127,12 @@ private const val SEARCH = "?"
 @Composable
 fun FilesScreen(files: FilesOnScreen, access: FileAccess, onChangeAccess: () -> Unit) {
     val browser = files.browser
+    val changes = files.changes
+    val worker = changes.worker
+    val canChange = access == FileAccess.AllFiles
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
     LifecycleResumeEffect(browser, access) {
         browser.refresh()
         onPauseOrDispose {}
@@ -135,11 +145,29 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, onChangeAccess: () -> 
             Event.NoAppToOpen -> resources.getString(R.string.open_no_app)
             Event.IsAnApp -> resources.getString(R.string.open_is_app)
             Event.FileGone -> resources.getString(R.string.open_gone)
+            Event.Busy -> resources.getString(R.string.busy)
+            Event.SameFolder -> resources.getString(R.string.same_folder)
+            Event.IntoItself -> resources.getString(R.string.into_itself)
         }
         snackbar.showSnackbar(text)
         browser.event = null
     }
+    LaunchedEffect(worker.outcome) {
+        val outcome = worker.outcome ?: return@LaunchedEffect
+        val text = shortText(outcome) ?: return@LaunchedEffect
+        // Said once, also if the phone is turned meanwhile.
+        worker.outcome = null
+        scope.launch { snackbar.showSnackbar(resources.getString(text)) }
+    }
+    var seen by rememberSaveable { mutableIntStateOf(worker.changes) }
+    LaunchedEffect(worker.changes) {
+        if (seen != worker.changes) browser.changed()
+        seen = worker.changes
+    }
+    LaunchedEffect(canChange) { if (!canChange) changes.endAll() }
     BackHandler(browser.place != null) { browser.back() }
+    // The last one that is there comes first.
+    BackHandler(changes.selected.isNotEmpty()) { changes.endSelection() }
     val note: (@Composable () -> Unit)? = when (access) {
         FileAccess.Photos -> R.string.only_photos
         FileAccess.ChosenPhotos -> R.string.only_chosen
@@ -147,19 +175,27 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, onChangeAccess: () -> 
     }?.let { text -> { Note(R.drawable.ic_photo, stringResource(text), R.string.change, onChangeAccess) } }
     val place = browser.place
     if (place == null) {
-        StartPage(browser, access, note, snackbar)
+        StartPage(browser, changes, access, note, snackbar)
     } else {
-        FolderPage(files, place, note, snackbar)
+        FolderPage(files, place, canChange, note, snackbar)
     }
+    ChangeDialogs(changes)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun StartPage(browser: Browser, access: FileAccess, note: (@Composable () -> Unit)?, snackbar: SnackbarHostState) {
+private fun StartPage(
+    browser: Browser,
+    changes: Changes,
+    access: FileAccess,
+    note: (@Composable () -> Unit)?,
+    snackbar: SnackbarHostState,
+) {
     val title = stringResource(R.string.files)
     Scaffold(
         Modifier.semantics { paneTitle = title },
         topBar = { TopAppBar(title = { Text(title) }) },
+        bottomBar = { ChangeBars(changes) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
         Column(
@@ -241,7 +277,7 @@ private fun StorageRow(storage: Storage, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun size(bytes: ULong): String = Formatter.formatShortFileSize(LocalContext.current, bytes.toLong())
+internal fun size(bytes: ULong): String = Formatter.formatShortFileSize(LocalContext.current, bytes.toLong())
 
 /** The day in the way that is usual where the person is. */
 @Composable
@@ -254,8 +290,16 @@ private fun rememberDays(): DateTimeFormatter {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FolderPage(files: FilesOnScreen, place: Place, note: (@Composable () -> Unit)?, snackbar: SnackbarHostState) {
+private fun FolderPage(
+    files: FilesOnScreen,
+    place: Place,
+    canChange: Boolean,
+    note: (@Composable () -> Unit)?,
+    snackbar: SnackbarHostState,
+) {
     val browser = files.browser
+    val changes = files.changes
+    val selected = changes.selected
     val context = LocalContext.current
     val storageName = browser.storage?.name.orEmpty()
     val title = place.names.lastOrNull() ?: storageName
@@ -265,7 +309,7 @@ private fun FolderPage(files: FilesOnScreen, place: Place, note: (@Composable ()
     val positions = rememberSaveableStateHolder()
     fun positionOf(place: Place) = "${place.storage}${place.path}|${browser.orderOf(place)}"
     val query = browser.query
-    val listed = if (query.isNullOrBlank()) browser.folder else browser.found ?: Listed(isLoading = true)
+    val listed = browser.listed
 
     LaunchedEffect(query == null) { if (query == null) positions.removeState(SEARCH) }
     val scope = rememberCoroutineScope()
@@ -283,7 +327,10 @@ private fun FolderPage(files: FilesOnScreen, place: Place, note: (@Composable ()
         Modifier.semantics { paneTitle = title },
         topBar = {
             Column {
-                if (query == null) {
+                if (selected.isNotEmpty()) {
+                    SelectionBar(changes, selected.size)
+                    if (query == null) Crumbs(place, storageName, isEnabled = false) {}
+                } else if (query == null) {
                     TopAppBar(
                         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         navigationIcon = { BackButton(browser) },
@@ -293,6 +340,11 @@ private fun FolderPage(files: FilesOnScreen, place: Place, note: (@Composable ()
                             }
                             IconButton({ isSorting = true }) {
                                 Icon(painterResource(R.drawable.ic_sort), stringResource(R.string.sort))
+                            }
+                            if (canChange) {
+                                IconButton(changes::askForFolder) {
+                                    Icon(painterResource(R.drawable.ic_new_folder), stringResource(R.string.new_folder))
+                                }
                             }
                         },
                     )
@@ -312,6 +364,7 @@ private fun FolderPage(files: FilesOnScreen, place: Place, note: (@Composable ()
                 }
             }
         },
+        bottomBar = { ChangeBars(changes) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
         val isSearch = !query.isNullOrBlank()
@@ -328,6 +381,7 @@ private fun FolderPage(files: FilesOnScreen, place: Place, note: (@Composable ()
                     onOpen = ::open,
                     onMenu = { menu = it },
                     onRetry = browser::refresh,
+                    changes = changes.takeIf { canChange },
                 )
             }
         }
@@ -339,7 +393,9 @@ private fun FolderPage(files: FilesOnScreen, place: Place, note: (@Composable ()
         }
     }
     menu?.let { row ->
-        RowMenu(row, isFound = !query.isNullOrBlank(), onClose = { menu = null }, onOpen = ::open) { browser.open(it) }
+        RowMenu(row, isFound = !query.isNullOrBlank(), changes.takeIf { canChange }, onClose = { menu = null }, onOpen = ::open) {
+            browser.open(it)
+        }
     }
 }
 
@@ -386,7 +442,7 @@ private fun SearchField(query: String, hint: String, onChange: (String) -> Unit)
 
 /** The way from the storage to the open folder. */
 @Composable
-private fun Crumbs(place: Place, storageName: String, onOpen: (Place) -> Unit) {
+private fun Crumbs(place: Place, storageName: String, isEnabled: Boolean = true, onOpen: (Place) -> Unit) {
     val scroll = rememberScrollState()
     LaunchedEffect(place, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     val label = stringResource(R.string.folder_path)
@@ -399,7 +455,7 @@ private fun Crumbs(place: Place, storageName: String, onOpen: (Place) -> Unit) {
         names.forEachIndexed { index, name ->
             if (index > 0) Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, Modifier.size(16.dp))
             // The last one is open already.
-            TextButton({ onOpen(place.upTo(index)) }, enabled = index < names.lastIndex, colors = colors) {
+            TextButton({ onOpen(place.upTo(index)) }, enabled = isEnabled && index < names.lastIndex, colors = colors) {
                 Text(name, maxLines = 1)
             }
         }
@@ -419,6 +475,7 @@ private fun Listing(
     onOpen: (Entry) -> Unit,
     onMenu: (Entry) -> Unit,
     onRetry: () -> Unit,
+    changes: Changes?,
 ) {
     if (listed.rows.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(insets).imePadding().verticalScroll(rememberScrollState())) {
@@ -444,6 +501,8 @@ private fun Listing(
         return
     }
     val days = rememberDays()
+    val selected = changes?.selected.orEmpty().mapTo(HashSet()) { it.place }
+    val clip = changes?.clip
     val list = rememberLazyListState()
     // The list follows its first row. Whoever is at the top wants to see what is first now.
     val shown = remember { ShownRows(listed.rows) }
@@ -457,7 +516,14 @@ private fun Listing(
         if (note != null) item("note", "note") { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { note() } }
         items(listed.rows, key = { it.place.path }, contentType = { "row" }) { row ->
             val folderName = if (isSearch) (listOf(storageName) + row.folder.names).joinToString(" › ") else null
-            FileRow(details, row, folderName, days, onOpen, onMenu)
+            val use = when {
+                selected.isNotEmpty() -> if (row.place in selected) RowUse.Selected else RowUse.NotSelected
+                clip == null -> RowUse.Open
+                // Only folders where the files can go.
+                row.item.isFolder && row.place !in clip.items -> RowUse.Target
+                else -> RowUse.Nothing
+            }
+            FileRow(details, row, folderName, days, use, onOpen, onMenu, onSelect = changes?.let { it::toggle })
         }
         if (listed.unreadable > 0uL) {
             item("unreadable", "unreadable") {
@@ -473,14 +539,19 @@ private fun Listing(
     }
 }
 
+/** What tapping a row does. */
+private enum class RowUse { Open, NotSelected, Selected, Target, Nothing }
+
 @Composable
 private fun FileRow(
     details: Details,
     row: Entry,
     folderName: String?,
     days: DateTimeFormatter,
+    use: RowUse,
     onOpen: (Entry) -> Unit,
     onMenu: (Entry) -> Unit,
+    onSelect: ((Entry) -> Unit)?,
 ) {
     val item = row.item
     val kind = remember(row) { kind(item, typeOf(item.name)) }
@@ -500,12 +571,25 @@ private fun FileRow(
             else -> {}
         }
     }
+    val isSelecting = use == RowUse.Selected || use == RowUse.NotSelected
+    val touch = when {
+        isSelecting && onSelect != null ->
+            Modifier.toggleable(use == RowUse.Selected, role = Role.Checkbox) { onSelect(row) }
+        use == RowUse.Open && onSelect != null -> Modifier.combinedClickable(
+            onLongClickLabel = stringResource(R.string.select),
+            onLongClick = { onSelect(row) },
+            onClick = { onOpen(row) },
+        )
+        else -> Modifier.clickable(enabled = use != RowUse.Nothing) { onOpen(row) }
+    }
+    val color = if (use == RowUse.Selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable { onOpen(row) }.padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).background(color).then(touch)
+            .alpha(if (use == RowUse.Nothing) 0.5f else 1f).padding(start = 16.dp, end = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Picture(kind, picture)
+        if (use == RowUse.Selected) Check() else Picture(kind, picture)
         Column(Modifier.weight(1f)) {
             Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             // Always as many lines, also before the count is there, so that all rows have the same height.
@@ -519,9 +603,23 @@ private fun FileRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        IconButton({ onMenu(row) }) {
-            Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more, item.name))
+        if (use == RowUse.Open) {
+            IconButton({ onMenu(row) }) {
+                Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more, item.name))
+            }
+        } else {
+            // The text stays where it is.
+            Spacer(Modifier.size(48.dp))
         }
+    }
+}
+
+/** Instead of the picture. */
+@Composable
+private fun Check() {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.size(48.dp).background(colors.primary, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = colors.onPrimary)
     }
 }
 
@@ -612,7 +710,14 @@ private fun SortDialog(order: SortOrder, onClose: () -> Unit, onChoose: (SortOrd
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RowMenu(row: Entry, isFound: Boolean, onClose: () -> Unit, onOpen: (Entry) -> Unit, onShow: (Place) -> Unit) {
+private fun RowMenu(
+    row: Entry,
+    isFound: Boolean,
+    changes: Changes?,
+    onClose: () -> Unit,
+    onOpen: (Entry) -> Unit,
+    onShow: (Place) -> Unit,
+) {
     val days = rememberDays()
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
@@ -635,6 +740,21 @@ private fun RowMenu(row: Entry, isFound: Boolean, onClose: () -> Unit, onOpen: (
                 MenuItem(R.drawable.ic_folder, R.string.show_in_folder) {
                     onClose()
                     onShow(row.folder)
+                }
+            }
+            if (changes != null) {
+                val actions = listOf(
+                    Triple(R.drawable.ic_check, R.string.select) { changes.toggle(row) },
+                    Triple(R.drawable.ic_rename, R.string.rename) { changes.askForName(row) },
+                    Triple(R.drawable.ic_move, R.string.move) { changes.pickUp(Task.Move, listOf(row)) },
+                    Triple(R.drawable.ic_copy, R.string.copy) { changes.pickUp(Task.Copy, listOf(row)) },
+                    Triple(R.drawable.ic_delete, R.string.delete) { changes.askToDelete(listOf(row)) },
+                )
+                for ((icon, text, act) in actions) {
+                    MenuItem(icon, text) {
+                        onClose()
+                        act()
+                    }
                 }
             }
         }

@@ -63,6 +63,11 @@ sealed interface Event {
     data object NoAppToOpen : Event
     data object IsAnApp : Event
     data object FileGone : Event
+
+    /** Only one job runs at a time. */
+    data object Busy : Event
+    data object SameFolder : Event
+    data object IntoItself : Event
 }
 
 /** What is open in the files. Used only on the main thread, and waits for nothing there. */
@@ -91,6 +96,9 @@ class Browser(
     var found by mutableStateOf<Listed?>(null)
         private set
     var event by mutableStateOf<Event?>(null)
+
+    /** The list on the screen: what was found, or what is in the folder. */
+    val listed: Listed get() = if (query.isNullOrBlank()) folder else found ?: Listed(isLoading = true)
     private var chosenOrder by mutableStateOf(memory.order)
 
     /** Folders that were open before, so that they appear at once. */
@@ -119,6 +127,12 @@ class Browser(
             // One that is still going on would only have to begin again.
             if (searching?.isActive != true) query?.let(::search)
         }
+    }
+
+    /** Files were changed. What other folders had doesn't count any more. */
+    fun changed() {
+        known.keys.retainAll { it == place }
+        refresh()
     }
 
     /** Also leaves the open folder if its storage is gone, and says so. */
@@ -303,7 +317,7 @@ class Browser(
         }
     }
 
-    private fun endSearch() {
+    fun endSearch() {
         searching?.cancel()
         searching = null
         query = null

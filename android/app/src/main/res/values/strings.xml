@@ -88,4 +88,94 @@
     <string name="open_no_app">No app on this phone can open this file</string>
     <string name="open_is_app">Freight Commander doesn\'t install apps</string>
     <string name="open_gone">This file isn’t there any more</string>
+
+    <!-- Changing files. -->
+    <string name="select">Select</string>
+    <string name="select_all">Select all</string>
+    <plurals name="selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="new_folder">New folder</string>
+    <string name="name">Name</string>
+    <string name="create">Create</string>
+    <string name="rename">Rename</string>
+    <string name="move">Move</string>
+    <string name="copy">Copy</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="move_here">Move here</string>
+    <string name="copy_here">Copy here</string>
+    <!-- Files were picked up. The person now goes to the folder where they should be. -->
+    <plurals name="picked">
+        <item quantity="one">%1$d item: open a folder</item>
+        <item quantity="other">%1$d items: open a folder</item>
+    </plurals>
+    <plurals name="picked_here">
+        <item quantity="one">%1$d item: use this folder or open another</item>
+        <item quantity="other">%1$d items: use this folder or open another</item>
+    </plurals>
+    <!-- %1$s is the name of a file or folder. -->
+    <string name="delete_one">Delete “%1$s”?</string>
+    <plurals name="delete_several">
+        <item quantity="one">Delete %1$d item?</item>
+        <item quantity="other">Delete %1$d items?</item>
+    </plurals>
+    <string name="delete_body">This can’t be undone. Deleted files are gone for good.</string>
+    <string name="copying">Copying…</string>
+    <string name="moving">Moving…</string>
+    <string name="deleting">Deleting…</string>
+    <string name="copied">Copied</string>
+    <string name="moved">Moved</string>
+    <string name="deleted">Deleted</string>
+    <string name="stopped">Stopped. What was finished stays that way.</string>
+    <string name="busy">Wait until the current job has finished</string>
+    <string name="same_folder">The files are already in this folder</string>
+    <string name="into_itself">A folder can’t go into itself</string>
+
+    <!-- What is wrong with a name. -->
+    <string name="name_empty">Enter a name</string>
+    <string name="name_taken">This name is already used here</string>
+    <string name="name_reserved">This name can’t be used</string>
+    <string name="name_hidden">A name can’t start with a dot</string>
+    <string name="name_end">A name can’t end with a dot or a space</string>
+    <string name="name_long">This name is too long</string>
+    <!-- %1$s is a single character. -->
+    <string name="name_character">A name can’t contain %1$s</string>
+    <string name="name_invisible">A name can’t contain invisible characters</string>
+
+    <!-- What went wrong while files were changed. -->
+    <string name="space_title">Not enough space</string>
+    <!-- %1$s and %2$s are sizes, such as 12 GB. -->
+    <string name="space_body">You need %1$s, but only %2$s is free here. Nothing was changed.</string>
+    <string name="not_copied">Not everything was copied</string>
+    <string name="not_moved">Not everything was moved</string>
+    <string name="not_deleted">Not everything was deleted</string>
+    <plurals name="left_copy">
+        <item quantity="one">%1$d item couldn’t be copied.</item>
+        <item quantity="other">%1$d items couldn’t be copied.</item>
+    </plurals>
+    <plurals name="left_move">
+        <item quantity="one">%1$d item couldn’t be moved. It’s still at its old place.</item>
+        <item quantity="other">%1$d items couldn’t be moved. They’re still at their old place.</item>
+    </plurals>
+    <plurals name="left_delete">
+        <item quantity="one">%1$d item couldn’t be deleted.</item>
+        <item quantity="other">%1$d items couldn’t be deleted.</item>
+    </plurals>
+    <!-- After copying to another storage. -->
+    <plurals name="kept">
+        <item quantity="one">%1$d original is still there, because it wasn’t certain that it could be deleted safely.</item>
+        <item quantity="other">%1$d originals are still there, because it wasn’t certain that they could be deleted safely.</item>
+    </plurals>
+    <string name="why_gone">Something isn’t there any more. Maybe it was moved, or the storage was taken out.</string>
+    <string name="why_denied">Android doesn’t allow this here.</string>
+    <string name="why_changed">Something changed in the meantime. Try again.</string>
+    <string name="why_storage">The storage may have a problem. Try again.</string>
+    <string name="why_full">The storage is full.</string>
+    <string name="why_partly">Some of what was in the folder is deleted.</string>
+    <string name="interrupted">Interrupted</string>
+    <string name="interrupted_copy">Android closed the app before everything was copied. Look at what is there, and copy the rest again.</string>
+    <string name="interrupted_move">Android closed the app before everything was moved. What is missing at the new place is still at the old one.</string>
+    <string name="interrupted_delete">Android closed the app before everything was deleted. The rest is still there.</string>
 </resources>

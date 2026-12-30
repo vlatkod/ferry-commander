@@ -105,6 +105,13 @@ between `start` and `stop`, which the person on the phone decides.
   doesn't rename, move or delete them or `Android` itself, and gives their names to nothing else:
   under another name, what is in them would be open.
 
+- `FileJob` (in `android/ffi/src/changes.rs`) does one thing to several items. It checks the space
+  for all of them together before it writes anything, and a problem with one doesn't stop the
+  others. In the app, `Worker` runs one job at a time. It belongs to the whole app, so turning the
+  phone or closing the screen doesn't end it. If Android ends the app, the next start says so.
+- Android's gallery notices by itself what is renamed, moved or deleted, but not copies that got
+  their final name. So the app reports those to it.
+
 `scripts/test-android-core.sh` runs the tests for this in an emulator, also in the shared
 storage.
 

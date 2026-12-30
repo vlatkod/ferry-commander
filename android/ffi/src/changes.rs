@@ -152,6 +152,9 @@ pub struct JobReport {
     pub kept: u32,
     /// Why, for the first of them.
     pub problem: Option<ChangeProblem>,
+    /// The names of the copies that are new in the folder. Android's gallery doesn't notice them
+    /// by itself.
+    pub arrived: Vec<String>,
 }
 
 impl JobReport {
@@ -383,6 +386,7 @@ impl FileJob {
 
 /// Notes the files that weren't copied. Returns whether there are none.
 fn note(copies: &PullReport, report: &mut JobReport) -> bool {
+    report.arrived.extend(copies.arrived().map(str::to_owned));
     for file in copies.files() {
         if let FileResult::NotCopied(error) = &file.result {
             report.fail(1, error.clone().into());

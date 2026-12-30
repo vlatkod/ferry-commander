@@ -56,9 +56,10 @@ fn all(top: &Path) -> Vec<String> {
     names
 }
 
-fn finished(count: u32) -> JobReport {
+fn finished(count: u32, arrived: &[&str]) -> JobReport {
     JobReport {
         finished: count,
+        arrived: arrived.iter().map(ToString::to_string).collect(),
         ..JobReport::default()
     }
 }
@@ -94,7 +95,7 @@ fn several_items_are_copied_and_nothing_is_replaced() {
         vec![at(1, "/a.txt"), at(1, "/Trip")],
     );
     assert_eq!(job.progress().total, 0);
-    assert_eq!(job.run(), Ok(finished(2)));
+    assert_eq!(job.run(), Ok(finished(2, &["a 2.txt", "Trip 2"])));
     assert_eq!(job.progress(), JobProgress { done: 6, total: 6 });
     assert_eq!(fs::read(card.join("a.txt")).unwrap(), b"old");
     assert_eq!(fs::read(card.join("a 2.txt")).unwrap(), b"new");
@@ -122,13 +123,13 @@ fn moving_leaves_nothing_behind() {
     let into = at(1, "/Target");
     let items = vec![at(1, "/a.txt"), at(1, "/Trip")];
     let job = files.job(FileTask::Move { into }, items);
-    assert_eq!(job.run(), Ok(finished(2)));
+    assert_eq!(job.run(), Ok(finished(2, &[])));
     assert_eq!(job.progress(), JobProgress { done: 2, total: 2 });
     // To the other one. An original that was touched just now would stay.
     std::thread::sleep(std::time::Duration::from_millis(3_200));
     let into = at(2, "/");
     let job = files.job(FileTask::Move { into }, vec![at(1, "/Target")]);
-    assert_eq!(job.run(), Ok(finished(1)));
+    assert_eq!(job.run(), Ok(finished(1, &["Target"])));
     assert_eq!(all(&top), Vec::<String>::new());
     let moved = [
         "Target",
