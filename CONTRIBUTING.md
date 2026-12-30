@@ -146,6 +146,32 @@ Open `macos/Ferry.xcodeproj`, choose the scheme `Ferry-AppStore` or
   fail. `python3 -I macos/check-translations.py` lists what is missing. If you don't
   speak a language, a machine translation is fine: say so in the pull request.
 
+## The Android app
+
+It is planned for version 1.1, and only its frame exists. You need a JDK (17 or later) and the
+Android SDK with the NDK that `android/app/build.gradle.kts` names. Android Studio installs them.
+Open the folder `android/` there, or build in a terminal:
+
+```sh
+cd android
+./gradlew -Pfreight.abis=arm64-v8a :app:installDebug   # arm64-v8a: most phones, and
+                                                       # emulators on Apple silicon
+```
+
+`scripts/check-android-app.sh` runs what the workflow runs, and `scripts/check-android-app.sh
+emulator` the tests on a connected phone or emulator. The build also compares the app with
+lists, so that nothing gets in unnoticed:
+
+- `app/permissions.txt`: what the app may do, and what other apps can reach.
+- `app/libraries.txt`: every library. After a change, run `./gradlew :app:writeLibraries`, then
+  `python3 -I scripts/licenses.py` in the main folder.
+- `gradle/verification-metadata.xml`: the checksum of every file that Gradle downloads.
+  `gradle/libs.versions.toml` says how to renew it. It needs the files for Linux too, such as
+  `aapt2-…-linux.jar`.
+
+What the app does belongs in Rust where possible. Kotlin does the screens and what only Android
+can do.
+
 ## The interface between Rust and Swift
 
 `ffi/` turns the core into Swift with [UniFFI](https://mozilla.github.io/uniffi-rs/).

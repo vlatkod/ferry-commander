@@ -1,0 +1,29 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+[package]
+name = "ferry-android"
+description = "The interface between the shared Rust code and the Android app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The generator of the Kotlin code. Never part of the library.
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen-kotlin"
+path = "src/bin/uniffi-bindgen-kotlin.rs"
+required-features = ["bindgen"]
+
+[dependencies]
+ferry-core.workspace = true
+uniffi.workspace = true
+
+[lints]
+workspace = true

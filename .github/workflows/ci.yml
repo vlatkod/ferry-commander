@@ -46,6 +46,7 @@ jobs:
       contents: read
     outputs:
       mac: ${{ steps.changes.outputs.mac }}
+      android: ${{ steps.changes.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +54,7 @@ jobs:
           # The next step compares with the commit before the push.
           fetch-depth: 0
 
-      - name: Check whether the Mac job is needed
+      - name: Check whether the jobs for the Mac and Android are needed
         id: changes
         env:
           # A pull request is checked out as a merge, whose first parent is main.
@@ -61,12 +62,19 @@ jobs:
         run: |
           # An error, such as an unknown base commit, also runs the Mac job.
           if git diff --quiet "$BASE" HEAD -- . \
-            ':(exclude)design' ':(exclude)docs' ':(exclude)site' \
+            ':(exclude)design' ':(exclude)docs' ':(exclude)site' ':(exclude)android' \
             ':(exclude)*.md' ':(exclude)LICENSE'
           then
             echo "mac=false" >> "$GITHUB_OUTPUT"
           else
             echo "mac=true" >> "$GITHUB_OUTPUT"
+          fi
+          if git diff --quiet "$BASE" HEAD -- android core .cargo Cargo.toml Cargo.lock \
+            rust-toolchain.toml scripts/check-android-app.sh .github/workflows/ci.yml
+          then
+            echo "android=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "android=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Install the Rust version from rust-toolchain.toml
@@ -124,6 +132,59 @@ jobs:
 
       - name: Check the App Store texts
         run: python3 -I scripts/check-listing.py
+
+  android:
+    name: Android app
+    needs: rust
+    if: needs.rust.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust version from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+
+      - name: Install the parts of the Android SDK
+        run: |
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/app/build.gradle.kts)
+          # The oldest Android that the app supports, without Google's services.
+          yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.1" "ndk;$ndk" emulator platform-tools \
+            "system-images;android-30;default;x86_64" >/dev/null || true
+          test -d "$ANDROID_HOME/ndk/$ndk"
+          test -d "$ANDROID_HOME/system-images/android-30/default/x86_64"
+
+      - name: Build the app, and run lint and the tests that need no phone
+        run: JAVA_HOME=$JAVA_HOME_21_X64 scripts/check-android-app.sh
+
+      # A release was tested when it was merged. A slow emulator must not hold up the Mac app.
+      - name: Run the tests in an emulator
+        if: github.ref_type != 'tag'
+        timeout-minutes: 15
+        env:
+          # Without it, the emulator looks in another place than avdmanager.
+          ANDROID_AVD_HOME: ${{ runner.temp }}/avd
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          sudo chmod a+rw /dev/kvm
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name test \
+            --package "system-images;android-30;default;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          if ! timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
+          then
+            cat "$RUNNER_TEMP/emulator.log"
+            echo "::error::The emulator didn't start."
+            exit 1
+          fi
+          scripts/check-android-app.sh emulator
 
   # Mac minutes cost ten times as much as Linux minutes, so this starts only
   # after the Linux checks pass. When it is skipped, GitHub counts it as passed.
