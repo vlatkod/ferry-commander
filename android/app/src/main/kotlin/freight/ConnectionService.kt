@@ -97,18 +97,21 @@ class ConnectionService : Service() {
     private val macs get() = (application as FreightApp).macs
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
     private val awake by lazy {
-        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "freight:copy")
+        power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "freight:copy")
             .apply { setReferenceCounted(false) }
     }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
-    private var isLocked by mutableStateOf(false)
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+    private var isHidden by mutableStateOf(false)
     private var scope: CoroutineScope? = null
     private var last = 0
 
     // Only Android itself can send this.
     private val changes = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            isLocked = keyguard.isKeyguardLocked
+            isHidden = hides()
+            // At once: somebody is about to look.
+            post(macs.macs.orEmpty().filter { it.isWanted })
             macs.signChanged()
         }
     }
@@ -118,7 +121,7 @@ class ConnectionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         last = startId
-        isLocked = keyguard.isKeyguardLocked
+        isHidden = hides()
         val mac = macs.macs?.toShow()
         try {
             // Android expects this after every start, even if the connection is over already.
@@ -134,7 +137,6 @@ class ConnectionService : Service() {
             hears = true
             val filter = IntentFilter(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
             filter.addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
-            // The phone can be locked only a moment after the screen is off, but before it is on again.
             filter.addAction(Intent.ACTION_SCREEN_OFF)
             filter.addAction(Intent.ACTION_SCREEN_ON)
             filter.addAction(Intent.ACTION_USER_PRESENT)
@@ -145,8 +147,16 @@ class ConnectionService : Service() {
         return START_NOT_STICKY
     }
 
+    /** With the screen off, too: the phone can be locked a moment later, and nothing says so. */
+    private fun hides() = !power.isInteractive || keyguard.isKeyguardLocked
+
+    private fun post(wanted: List<MacRow>) {
+        val mac = wanted.toShow() ?: return
+        manager.notify(ID, notification(mac, wanted.count { it.state == ConnectionState.Connected }))
+    }
+
     private suspend fun follow() {
-        snapshotFlow { macs.macs.orEmpty().filter { it.isWanted } to isLocked }.conflate().collect { (wanted, _) ->
+        snapshotFlow { macs.macs.orEmpty().filter { it.isWanted } to isHidden }.conflate().collect { (wanted, _) ->
             val mac = wanted.toShow()
             if (mac == null) {
                 // Not if the person has just connected again.
@@ -154,7 +164,7 @@ class ConnectionService : Service() {
                 return@collect
             }
             stayAwake(mac.isCopying && mac.state == ConnectionState.Connected)
-            manager.notify(ID, notification(mac, wanted.count { it.state == ConnectionState.Connected }))
+            post(wanted)
             // Nobody reads faster, and Android drops what comes too often.
             delay(PACE)
         }
@@ -179,8 +189,11 @@ class ConnectionService : Service() {
         // What everybody sees who picks up the locked phone: neither names nor numbers. Many people
         // let Android show everything there, so it isn't enough to call the rest private.
         val isConnected = mac == null || mac.state == ConnectionState.Connected
-        val public = builder(getString(if (isConnected) R.string.connection_to_mac else status(mac))).build()
-        if (isLocked) return public
+        val public = builder(getString(if (isConnected) R.string.connection_to_mac else status(mac)))
+            // Otherwise Android can hide this too.
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .build()
+        if (hides()) return public
         val title = getString(mac?.headline() ?: R.string.connection_to_mac, name)
         return builder(title).run {
             if (copy != null) {

@@ -121,6 +121,7 @@ class ConnectionServiceTest {
             assumeTrue("this phone has a lock", keyguard.isKeyguardLocked)
             until { title() == app.getString(R.string.connection_to_mac) }
             assertNull(shown()!!.text(Notification.EXTRA_TEXT))
+            assertEquals(Notification.VISIBILITY_PUBLIC, shown()!!.visibility)
         } finally {
             shell("wm dismiss-keyguard")
         }

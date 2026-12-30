@@ -96,15 +96,20 @@ fun rememberNotificationAccess(memory: Memory, macs: MacList): NotificationAcces
     var isAllowed by remember { mutableStateOf(sign.isVisible) }
     // The person has tapped on "Allow", and Android could explain why the app asks.
     var couldExplain by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // Without a sign, opening Android's settings ends the connection. With one, it comes back.
+    var interrupted by rememberSaveable { mutableStateOf<String?>(null) }
     fun look() {
         val before = isAllowed
         isAllowed = sign.isVisible
         // What was there already doesn't show by itself now.
         if (isAllowed && !before) macs.signAgain()
     }
-    fun openSettings() = context.startActivity(
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-    )
+    fun openSettings() {
+        interrupted = macs.macs.orEmpty().find { it.isWanted }?.id
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+        )
+    }
     fun canExplain() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         activity.shouldShowRequestPermissionRationale(permission.POST_NOTIFICATIONS)
     val question = rememberLauncherForActivityResult(RequestPermission()) { wasAllowed ->
@@ -116,6 +121,9 @@ fun rememberNotificationAccess(memory: Memory, macs: MacList): NotificationAcces
     }
     LifecycleResumeEffect(Unit) {
         look()
+        val mac = interrupted
+        interrupted = null
+        if (isAllowed && mac != null && macs.macs.orEmpty().any { it.id == mac && !it.isWanted }) macs.connect(mac)
         onPauseOrDispose {}
     }
     return remember(context, question) {
