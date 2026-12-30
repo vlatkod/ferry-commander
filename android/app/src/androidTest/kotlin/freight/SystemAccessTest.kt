@@ -71,7 +71,10 @@ class SystemAccessTest {
         }
         for (one in photoPermissions()) tools.uiAutomation.grantRuntimePermission(context.packageName, one)
         // The file must not belong to this app, because Android trusts an app with its own files.
+        // A new phone without a camera app doesn't have the folder yet.
+        shell("mkdir -p ${photo.parent}")
         shell("cp $own $photo")
+        assertEquals("$photo", shell("ls $photo").trim())
         assertNotNull(ExifInterface(own.path).latLong())
         assertNotNull("Android has taken out the place", ExifInterface(photo.path).latLong())
         assertArrayEquals(own.readBytes(), photo.readBytes())
