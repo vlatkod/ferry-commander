@@ -181,6 +181,31 @@ fn links_pipes_and_odd_names_are_counted_and_never_followed() {
 }
 
 #[test]
+fn the_folders_of_other_apps_are_closed_and_not_empty() {
+    let phone = Phone::new();
+    for path in ["Android/media/a", "Trip/Android/data/b", "data/c"] {
+        phone.write(&format!("internal/{path}"), "x");
+    }
+    for folder in ["data", "OBB"] {
+        fs::create_dir(phone.path("internal/Android").join(folder)).unwrap();
+    }
+    // They are there, and only what is in them is closed.
+    let (entries, _) = phone.list(INTERNAL, "/Android").unwrap();
+    assert_eq!(entries.len(), 3);
+    for folder in ["/Android/data", "/Android/OBB"] {
+        let list = phone.list(INTERNAL, folder);
+        assert_eq!(list.unwrap_err(), Error::AccessDenied);
+        let folder = at(folder);
+        let made = phone.files.session().create_folder(INTERNAL, &folder, "x");
+        let denied = crate::ChangeError::Failed(Error::AccessDenied);
+        assert_eq!(block_on(made), Err(denied));
+    }
+    for folder in ["/Android/media", "/Trip/Android/data", "/data"] {
+        assert_eq!(phone.list(INTERNAL, folder).unwrap().0.len(), 1);
+    }
+}
+
+#[test]
 fn a_link_that_replaces_a_folder_leads_nowhere() {
     let Some(phone) = Phone::with_links() else {
         return;

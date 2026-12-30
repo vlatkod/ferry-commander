@@ -25,7 +25,7 @@ tables below say which parts exist. The behaviour each part must have is in
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
 | `messages/` | What Mac and phone say to each other over Wi-Fi, see [wifi-messages.md](wifi-messages.md) | In progress for 1.1, not used by the apps yet |
 | `link/` | The encrypted connection over Wi-Fi, see [connection-security.md](connection-security.md) | In progress for 1.1, not used by the apps yet |
-| `android/` | The Android app: Kotlin and Jetpack Compose, on top of the core | Started. One screen that shows a text from Rust. `android/ffi/` is the Rust crate behind it |
+| `android/` | The Android app: Kotlin and Jetpack Compose, on top of the core | Started. Welcome and [access to files](#planned-for-version-11). `android/ffi/` is the Rust crate behind it |
 
 Releases to Homebrew go through a separate tap repository,
 `vlatkod/homebrew-tap` (planned).
@@ -100,6 +100,9 @@ between `start` and `stop`, which the person on the phone decides.
   the next copy of the same file into the same folder removes what was left. If a whole folder was
   being copied, the next copy gets another name, and what was left stays in the first one.
 
+- `Android/data` and `Android/obb` belong to other apps. Android closes them, but on some
+  versions they look empty. So the core never opens them and says that they are closed.
+
 `scripts/test-android-core.sh` runs the tests for this in an emulator, also in the shared
 storage.
 
@@ -120,6 +123,18 @@ Wi-Fi.
 - Parts are put together only if the phone says each time that it is the same file. An original is
   deleted after a move only with the revision that was copied, and never if it had been changed
   right before. The phone checks that in the same request.
+
+**Access on the phone:** `Access.kt` knows four states: all files, all photos, some photos that
+the person has picked, and nothing. The app always opens, also with nothing.
+
+- The app asks only after a tap, and never at the start. Android doesn't say whether it showed its
+  question about photos. After the second refusal it never shows it again, so the app then offers
+  Android's settings instead.
+- Access can change while the app is on the screen, so the app watches the switch for all files
+  and looks again whenever it comes back.
+- If only photos are shared, Android removes the place from every photo that is read, without
+  saying so, unless the app also has `ACCESS_MEDIA_LOCATION`. The size stays the same. With all
+  files, the place stays anyway. `SystemAccessTest` copies a photo on the system itself.
 
 The rules are in [requirements.md](requirements.md#version-11-planned).
 

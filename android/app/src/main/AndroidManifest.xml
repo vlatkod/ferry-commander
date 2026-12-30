@@ -7,9 +7,25 @@
 
     <!-- app/permissions.txt lists every permission of the finished app. -->
 
+    <!-- The app manages files. The person turns this on in Android's settings. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <!-- Or only photos and videos, or on Android 14 and later a selection of them. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <!-- Without it, Android takes the place out of every photo that is read, without a word. A
+         copy has to be the same as the original. -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+
     <!-- Nothing goes into a backup: later there are keys and paired Macs that belong to this
          device only. -->
     <application
+        android:name="freight.FreightApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"

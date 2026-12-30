@@ -4,9 +4,6 @@
 
 package freight
 
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import freight.core.NameProblem
@@ -14,21 +11,16 @@ import freight.core.coreVersion
 import freight.core.nameProblem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class StartTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-
+class LibraryTest {
     @Test
-    fun theScreenShowsTextFromRust() {
+    fun theLibraryBelongsToTheApp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
         assertEquals(version, coreVersion())
-        compose.onNodeWithText("Freight Commander").assertIsDisplayed()
-        compose.onNodeWithText(context.getString(freight.commander.R.string.version, version)).assertIsDisplayed()
     }
 
     @Test

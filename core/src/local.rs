@@ -328,6 +328,9 @@ impl Shared {
             return Ok(open);
         };
         let path = self.known().path(storage, folder).ok_or(Error::Changed)?;
+        if belongs_to_other_apps(&path) {
+            return Err(Error::AccessDenied);
+        }
         for name in path {
             let next = rustix::fs::openat(&open, &*name, FOLDER, Mode::empty());
             open = next.map_err(from_errno)?;
@@ -396,6 +399,16 @@ impl Shared {
         }
         Ok((File::from(file), stat))
     }
+}
+
+/// Whether a folder holds the private files of apps. Android closes these folders to every other
+/// app, but how that looks depends on its version. It can look as if they were empty.
+fn belongs_to_other_apps(path: &[String]) -> bool {
+    let is = |place: usize, wanted: &str| {
+        let name = path.get(place);
+        name.is_some_and(|name| name.eq_ignore_ascii_case(wanted))
+    };
+    is(0, "Android") && (is(1, "data") || is(1, "obb"))
 }
 
 /// Makes a change that affects one item, and says whether it was made.
