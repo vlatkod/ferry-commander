@@ -486,6 +486,7 @@ dependencies = [
 name = "ferry-core"
 version = "1.0.1"
 dependencies = [
+ "aws-lc-rs",
  "ferry-core",
  "ferry-link",
  "ferry-messages",

@@ -70,6 +70,15 @@ messages! {
         },
         /// There is no small picture of this file.
         0x97 NoPicture,
+        /// The checksum of a part of a file, for [`Request::Digest`](crate::Request::Digest).
+        0x98 Digest {
+            /// The revision of the file, as in [`Answer::Reading`].
+            revision: u64,
+            /// The byte after the last one that is in the checksum.
+            to: u64,
+            /// Its SHA-256.
+            sha256: [u8; 32],
+        },
         /// It was done. After [`Answer::Data`], it means that these were all the bytes, and that
         /// the file still has the same revision.
         0xa0 Done,

@@ -408,7 +408,14 @@ impl TransferOutcome {
     }
 
     pub(super) fn add_leftover(&mut self, leftover: QueueLeftover) {
-        if self.leftovers.len() < MAX_DETAILS && !self.leftovers.contains(&leftover) {
+        // The next attempt can find the same file again, and call it something else.
+        let is_known = self.leftovers.iter().any(|known| match (known, &leftover) {
+            (QueueLeftover::OnDevice { path: known, .. }, QueueLeftover::OnDevice { path, .. }) => {
+                known == path
+            }
+            (known, leftover) => known == leftover,
+        });
+        if self.leftovers.len() < MAX_DETAILS && !is_known {
             self.leftovers.push(leftover);
         }
     }
@@ -1610,7 +1617,14 @@ impl Board {
     }
 
     /// A transfer that had its turn is over, for now or for good.
-    pub(super) fn finish(&mut self, id: u64, end: Result<(), End>, findings: Findings) {
+    /// `goes_on` is whether the next attempt continues in the middle of a file.
+    pub(super) fn finish(
+        &mut self,
+        id: u64,
+        end: Result<(), End>,
+        findings: Findings,
+        goes_on: bool,
+    ) {
         self.read_progress(id, None);
         self.running.remove(&id);
         let Some(entry) = self.entry(id) else {
@@ -1620,9 +1634,7 @@ impl Board {
             return;
         };
         entry.prepared = None;
-        let has_advanced = entry.files.len() > run.files_before
-            // Only a copy to the Mac continues in the middle of a file.
-            || matches!(*entry.saved.route, Route::ToMac { .. }) && run.transferred > 0;
+        let has_advanced = entry.files.len() > run.files_before || goes_on && run.transferred > 0;
         entry.attempts = if has_advanced { 0 } else { entry.attempts + 1 };
         // With "Replace", only what the answer doesn't cover is skipped.
         let is_open = matches!(entry.saved.decision, None | Some(OnConflict::Replace));
@@ -1677,6 +1689,7 @@ impl Board {
                     *id,
                     Err(End::Failed(TransferError::Internal)),
                     Findings::default(),
+                    false,
                 );
                 continue;
             }
@@ -1859,8 +1872,14 @@ impl Entry {
         let mut copy = copy;
         // On the Mac, the name of the unfinished copy is the same each time, unless the device
         // has given its storage another number. Then the earlier one has to be removed too.
+        let unfinished = &mut self.saved.unfinished;
+        if let Temporary::Device { .. } = copy.temporary {
+            // It goes on under the same name.
+            unfinished.retain(|other| {
+                (&other.original.path, &other.temporary) != (&copy.original.path, &copy.temporary)
+            });
+        }
         if let Temporary::Mac { .. } = copy.temporary {
-            let unfinished = &mut self.saved.unfinished;
             unfinished.retain_mut(|other| {
                 if other.original.path != copy.original.path {
                     return true;

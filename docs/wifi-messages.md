@@ -186,6 +186,7 @@ The phone connects again, without wanting to pair, once both have said `Saved`.
 | `15` | `Thumbnail` | item, wanted length of the longer edge in pixels, not 0 (2) | `Picture` or `NoPicture` |
 | `16` | `More` | number of the list (4) | `Items` |
 | `17` | `CloseList` | number of the list (4) | none |
+| `18` | `Digest` | item, first byte (8), byte after the last one (8) | `Digest` |
 | `20` | `CreateFolder` | folder, name | `Done` |
 | `21` | `Rename` | item, name, optional revision (8) | `Renamed` |
 | `22` | `Move` | item, optional number of the new folder (8), optional revision (8) | `Renamed` |
@@ -214,8 +215,12 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
   `PartlyDeleted`.
 - Only one file is being sent at a time. `Write` can't go beyond its size, and `Finish` comes only
   when nothing is missing.
+- `Digest` tells what is in a part of a file without sending it. The part has at least one byte.
+  The phone stops after half a second or at the end of the file and says up to where it got, so that others get their turn. The Mac then
+  asks for the rest.
 - `Resume` is allowed only for a file that this Mac has begun to send and hasn't finished. The Mac
-  compares what is there with its original first, and sends the revision of what it has compared.
+  compares what is there with its original first, with `Digest`, and sends the revision of what it
+  has compared. It goes on where the two begin to differ.
   If that is another one by now, or the file is shorter than the first byte that would be sent, the
   phone answers with `NotSent` and `Changed`. A first byte beyond the size ends the connection.
 - After `Write`, the phone always waits for all the bytes before it answers.
@@ -231,6 +236,7 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
 | `95` | `Reading` | size (8), optional date, revision (8), whether it had just been changed |
 | `96` | `Picture` | bytes |
 | `97` | `NoPicture` | |
+| `98` | `Digest` | revision (8), byte after the last one in it (8), SHA-256 (32) |
 | `a0` | `Done` | |
 | `a1` | `Failed` | [problem](#numbers-with-a-meaning) (1) |
 | `a2` | `Renamed` | optional revision (8), only for a file |

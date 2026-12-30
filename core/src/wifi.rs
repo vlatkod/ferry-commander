@@ -20,7 +20,7 @@ mod pictures;
 mod pulse;
 mod search;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(target_os = "macos")]
 pub use dns_sd::DnsSd;

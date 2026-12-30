@@ -80,7 +80,19 @@ pub(crate) trait Follow<File>: Send + Sync {
     /// Whether an earlier run has copied this original. It is then left out.
     fn is_done(&self, original: &Version) -> bool;
 
-    /// A file is about to be created under a temporary name. Returns `false` if this
+    /// The folder and the name on the device of what an earlier attempt has sent of exactly this
+    /// original. It can be gone.
+    fn begun(&self, _: &Version) -> Option<(String, String)> {
+        None
+    }
+
+    /// Whether somebody goes on later with a file that is stopped now, or removes it.
+    fn goes_on_later(&self) -> bool {
+        false
+    }
+
+    /// A file is about to be created under a temporary name, or to be continued under the one that
+    /// it has. Returns `false` if this
     /// version of the original must not be copied.
     fn begin(&mut self, original: Version, temporary: Temporary) -> bool;
 

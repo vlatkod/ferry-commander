@@ -93,6 +93,11 @@ fn requests() -> Vec<Request> {
         },
         Request::More { list: 7 },
         Request::CloseList { list: 7 },
+        Request::Digest {
+            file: FILE,
+            from: 4,
+            to: 5,
+        },
         Request::CreateFolder {
             folder: TOP,
             name: name("New"),
@@ -205,6 +210,11 @@ fn answers() -> Vec<Answer> {
             bytes: Picture::new(vec![1, 2]).unwrap(),
         },
         Answer::NoPicture,
+        Answer::Digest {
+            revision: 6,
+            to: 5,
+            sha256: [7; 32],
+        },
         Answer::Renamed { revision: Some(6) },
         Answer::Renamed { revision: None },
         Answer::Done,
@@ -730,6 +740,16 @@ fn only_answers_that_fit_are_accepted() {
         problem: Problem::Full,
         left: None,
     };
+    let digest = Request::Digest {
+        file: FILE,
+        from: 4,
+        to: 9,
+    };
+    let digest_to = |to| Answer::Digest {
+        revision: 0,
+        to,
+        sha256: [0; 32],
+    };
     let list = Request::List { folder: TOP };
     let read_from = |from| Request::Read {
         file: FILE,
@@ -755,6 +775,9 @@ fn only_answers_that_fit_are_accepted() {
             vec![reading.clone(), data(1), Answer::Changed, failed.clone()],
         ),
         (&read, vec![failed.clone()]),
+        (&digest, vec![digest_to(5)]),
+        (&digest, vec![digest_to(9)]),
+        (&digest, vec![failed.clone()]),
         (&write(1), vec![Answer::Done]),
         (&write(1), vec![not_sent.clone()]),
         (&Request::Finish, vec![Answer::Created { object: 1 }]),
@@ -783,6 +806,9 @@ fn only_answers_that_fit_are_accepted() {
         (&list, vec![bye, Answer::Working]),
         (&read, vec![reading.clone(), data(5)]),
         (&read, vec![reading.clone(), reading]),
+        // Without a single byte, the Mac would ask again for ever.
+        (&digest, vec![digest_to(4)]),
+        (&digest, vec![digest_to(10)]),
         (&write(1), vec![failed]),
         (&Request::Finish, vec![Answer::Done]),
         (&Request::Storages, vec![Answer::Child { item: None }]),

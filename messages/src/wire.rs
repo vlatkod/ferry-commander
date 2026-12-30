@@ -106,6 +106,17 @@ macro_rules! numbers {
 
 numbers!(u8, u16, u32, u64, i16, i64);
 
+impl<const LENGTH: usize> Field for [u8; LENGTH] {
+    fn write(&self, to: &mut Writer) {
+        to.put(self);
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, FormatError> {
+        let bytes = from.take(LENGTH)?;
+        bytes.try_into().map_err(|_| FormatError::Invalid)
+    }
+}
+
 impl Field for bool {
     fn write(&self, to: &mut Writer) {
         u8::from(*self).write(to);

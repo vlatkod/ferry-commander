@@ -34,7 +34,7 @@ struct Remains {
 ///
 /// `cp` could do that too. But a program that is just being started holds all locks of
 /// this one for a moment, so other tests would find their unfinished copies in use.
-fn copy_folder(from: &Path, to: &Path) {
+pub(super) fn copy_folder(from: &Path, to: &Path) {
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
         let (from, to) = (entry.path(), to.join(entry.file_name()));
@@ -68,7 +68,7 @@ fn copy_attributes(from: &Path, to: &Path) {
 }
 
 /// The numbers of everything below a folder, with the paths from there.
-fn numbers(folder: &Path) -> HashMap<u64, PathBuf> {
+pub(super) fn numbers(folder: &Path) -> HashMap<u64, PathBuf> {
     let mut found = HashMap::new();
     let mut waiting = vec![PathBuf::new()];
     while let Some(path) = waiting.pop() {
@@ -85,17 +85,15 @@ fn numbers(folder: &Path) -> HashMap<u64, PathBuf> {
 
 /// A crash changes no number, but putting the files back does. So the queue's file gets
 /// the new ones.
-fn renumber(world: &World, remains: &Remains) {
-    let files = world.files.path();
+pub(super) fn renumber(files: &Path, name: &str, numbers: &HashMap<u64, PathBuf>, step: &str) {
     let change = |number: u64| {
-        let path = remains.numbers.get(&number);
+        let path = numbers.get(&number);
         path.map_or(number, |path| {
             fs::symlink_metadata(files.join(path)).unwrap().ino()
         })
     };
-    let name = world.app.file_name();
     let (mut journal, loaded) = Journal::open(&files.join("queue"), name).unwrap();
-    assert_eq!(loaded.damaged, None, "{}", remains.step);
+    assert_eq!(loaded.damaged, None, "{step}");
     let change_mark = |mark: &mut Mark| {
         if let Mark::Mac { folder, file } = mark {
             (*folder, *file) = (change(*folder), change(*file));
@@ -143,7 +141,8 @@ fn restore(world: &World, remains: &Remains) {
         fs::remove_dir_all(files.join(folder)).unwrap();
     }
     copy_folder(remains.files.path(), files);
-    renumber(world, remains);
+    let name = world.app.file_name();
+    renumber(files, name, &remains.numbers, remains.step);
     {
         let mut state = world.state();
         state.folders.clone_from(&remains.folders);

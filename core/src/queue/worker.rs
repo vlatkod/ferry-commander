@@ -148,10 +148,13 @@ impl Worker<'_> {
             Task::Run(job) => {
                 let mut findings = Findings::default();
                 let end = self.run(&job, &mut findings).await;
+                // Over the cable, only a copy to the Mac continues in the middle of a file.
+                let goes_on = matches!(*job.route, Route::ToMac { .. })
+                    || self.link.as_ref().is_some_and(|l| l.session.can_go_on());
                 if let Err(end) = &end {
                     self.report(job.id, end);
                 }
-                self.shared.board().finish(job.id, end, findings);
+                self.shared.board().finish(job.id, end, findings, goes_on);
                 if job.import.is_some() {
                     // If it doesn't work, the coordinator tries it again.
                     self.shared.remember_photo(job.id);
@@ -295,11 +298,13 @@ impl Worker<'_> {
                 })
             }
             Route::ToDevice { original, into } => {
+                // What is there already is used, or it is removed first.
+                let there = begun_bytes(&link.session, storage.id, job).await?;
                 let prepared = |survey, total, findings| Prepared {
                     survey,
                     total,
                     target: Target::Device(self.device.clone(), storage.id),
-                    free: storage.free,
+                    free: storage.free.saturating_add(there),
                     findings,
                 };
                 let is_done = |file: &Version| is_same(job.files.get(&file.path), file);
@@ -558,7 +563,7 @@ impl Worker<'_> {
     async fn clean(&mut self, job: &Job) {
         let mut done = Vec::new();
         let mut leftovers = Vec::new();
-        for copy in &job.unfinished {
+        for (index, copy) in job.unfinished.iter().enumerate() {
             match (&copy.temporary, &*job.route) {
                 (Temporary::Mac { place }, Route::ToMac { original, into, .. }) => {
                     // The next attempt continues it.
@@ -590,11 +595,18 @@ impl Worker<'_> {
                     done.push(copy.clone());
                 }
                 (Temporary::Device { folder, name }, Route::ToDevice { original, .. }) => {
-                    let removed = self.clean_device(job, copy, original, folder, name).await;
-                    match removed {
-                        Ok(leftover) => {
+                    // The next attempt continues the last one of each original.
+                    let mut later = job.unfinished[index + 1..].iter();
+                    let goes_on = !job.is_over
+                        && !later.any(|later| later.original.path == copy.original.path);
+                    let place = (folder.as_str(), name.as_str());
+                    let cleaned = self.clean_device(job, copy, original, place, goes_on);
+                    match cleaned.await {
+                        Ok((leftover, stays)) => {
                             leftovers.extend(leftover);
-                            done.push(copy.clone());
+                            if !stays {
+                                done.push(copy.clone());
+                            }
                         }
                         Err(End::Failed(_)) => {}
                         Err(end) => {
@@ -617,15 +629,16 @@ impl Worker<'_> {
     }
 
     /// Removes an upload that was interrupted, and gives a file that it was to replace its
-    /// name back. Returns what is left.
+    /// name back. If the next attempt `goes_on` with the upload and the device can do that, the
+    /// upload stays. Returns what is left, and whether it stays.
     async fn clean_device(
         &mut self,
         job: &Job,
         copy: &Unfinished,
         original: &Path,
-        folder: &str,
-        name: &str,
-    ) -> Result<Vec<QueueLeftover>, End> {
+        (folder, name): (&str, &str),
+        goes_on: bool,
+    ) -> Result<(Vec<QueueLeftover>, bool), End> {
         let link = self.link().await?;
         let storage = find_storage(&link.storages, &job.storage)?.id;
         let into = DevicePath::new(folder)?;
@@ -638,6 +651,7 @@ impl Worker<'_> {
         let old = job.answer.get(&copy.original.path);
         let old = old.filter(|_| job.decision == Some(OnConflict::Replace));
         let mut left = Vec::new();
+        let mut stays = false;
         let there = match link.session.find_folder(storage, &into).await {
             Ok(there) => link.session.names(there).await?,
             // `remove_unfinished` finds out whether that is true.
@@ -645,6 +659,7 @@ impl Worker<'_> {
             Err(error) => return Err(error.into()),
         };
         let has_original = self.has_mac_original(original, &copy.original);
+        let can_go_on = goes_on && there.is_some() && link.session.can_go_on();
         if let Some(names) = there
             && !names.contains_key(name)
         {
@@ -684,6 +699,8 @@ impl Worker<'_> {
                 ledger.add_on_device(&place, copied);
                 self.add_settled(job, copy, path, (None, seen.modified));
             }
+        } else if has_original && can_go_on {
+            stays = true;
         } else if has_original {
             self.known = None;
             let removed = link.session.remove_unfinished(storage, &into, name).await?;
@@ -700,7 +717,7 @@ impl Worker<'_> {
                 .await?;
             left.extend(others.into_iter().map(QueueLeftover::from));
         }
-        Ok(left)
+        Ok((left, stays))
     }
 
     /// Whether the Mac still has an original as it was.
@@ -961,6 +978,19 @@ impl Follow<PushedFile> for Follower<'_> {
         is_same(self.job.files.get(&original.path), original)
     }
 
+    fn begun(&self, original: &Version) -> Option<(String, String)> {
+        let mut unfinished = self.job.unfinished.iter().rev();
+        let is_same = |copy: &&Unfinished| is_same(Some(&copy.original), original);
+        match &unfinished.find(is_same)?.temporary {
+            Temporary::Device { folder, name } => Some((folder.clone(), name.clone())),
+            Temporary::Mac { .. } => None,
+        }
+    }
+
+    fn goes_on_later(&self) -> bool {
+        true
+    }
+
     fn begin(&mut self, original: Version, temporary: Temporary) -> bool {
         self.note_begin(original, temporary);
         true
@@ -1064,6 +1094,33 @@ async fn plan_pull(
         return Ok(PullPlan::file(folder, name.into(), size, modified));
     }
     Ok(session.plan_pull(storage, path, &job.stop).await?)
+}
+
+/// How many bytes earlier attempts have sent of files that can go on.
+async fn begun_bytes(session: &Arc<Session>, storage: StorageId, job: &Job) -> Result<u64, End> {
+    if !session.can_go_on() {
+        return Ok(0);
+    }
+    let mut folders: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for copy in &job.unfinished {
+        if let Temporary::Device { folder, name } = &copy.temporary {
+            folders.entry(folder).or_default().insert(name);
+        }
+    }
+    let mut bytes = 0_u64;
+    for (folder, wanted) in folders {
+        let names = match session
+            .find_folder(storage, &DevicePath::new(folder)?)
+            .await
+        {
+            Ok(folder) => session.names(folder).await?,
+            Err(Error::NotFound | Error::NotAFolder) => None,
+            Err(error) => return Err(error.into()),
+        };
+        let seen = wanted.iter().filter_map(|name| names.as_ref()?.get(*name));
+        bytes = seen.fold(bytes, |bytes, seen| bytes.saturating_add(seen.size));
+    }
+    Ok(bytes)
 }
 
 /// Finds the storage that a transfer is about. Devices may number them anew.

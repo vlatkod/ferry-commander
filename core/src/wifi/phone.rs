@@ -15,6 +15,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use aws_lc_rs::digest::{Context, SHA256};
 use ferry_link::{Fingerprint, Link, LinkError, Receiver, Sender};
 use ferry_messages::{
     Abilities, Access, Answer, BUSY_FOR, Date, Farewell, Folder, Item, ItemKind, MAX_FOLDER,
@@ -32,6 +33,9 @@ use crate::local::shared::{FolderItems, Found, Left, OpenFile, SharedUpload};
 use crate::local::{Local, LocalStorage};
 use crate::transport::Connection;
 
+/// How much of a file is read at once for a checksum.
+const DIGEST_PIECE: usize = 1024 * 1024;
+
 /// What the server needs of the app. Called from any thread.
 pub trait PhoneApp: Send + Sync + 'static {
     /// What the person shares now. Ask Android each time, and don't remember it: this decides
@@ -45,6 +49,10 @@ pub trait PhoneApp: Send + Sync + 'static {
     /// The small picture of a photo or video from Android, encoded as an image, with a longer
     /// edge of about so many pixels. `None` if there is none.
     fn thumbnail(&self, file: &Path, edge: u16) -> Option<Vec<u8>>;
+
+    /// A file has got this path, for example because a copy is complete. Android doesn't always
+    /// notice that by itself, so tell its gallery. Return quickly.
+    fn named(&self, file: &Path);
 
     /// What the Mac says about its copies, for the screen, or `None` if there is none. The name
     /// comes from the Mac, so show it without control characters, and not on the locked screen. Return quickly: the
@@ -180,7 +188,7 @@ impl PhoneServer {
     }
 
     /// Ends all connections that there are now, but new ones are possible.
-    pub(super) fn end_all(&self, why: Farewell) {
+    pub(crate) fn end_all(&self, why: Farewell) {
         self.end(why, |_| true);
     }
 
@@ -506,6 +514,7 @@ impl Visit<'_> {
             Request::Child { folder, object } => self.child(folder, object),
             Request::Read { file, from, length } => return self.read(file, from, length.get()),
             Request::Thumbnail { file, edge } => self.thumbnail(file, edge.get()),
+            Request::Digest { file, from, to } => self.digest(file, from, to),
             Request::CreateFolder { folder, name } => self
                 .check_change()
                 .and_then(|()| self.local.new_folder(folder, &name))
@@ -517,11 +526,11 @@ impl Visit<'_> {
             } => self
                 .check_change()
                 .and_then(|()| self.local.rename_shared(item, &name, revision))
-                .map(|revision| Answer::Renamed { revision }),
+                .map(|revision| self.named(item, revision)),
             Request::Move { item, to, revision } => self
                 .check_change()
                 .and_then(|()| self.local.move_shared(item, to, revision))
-                .map(|revision| Answer::Renamed { revision }),
+                .map(|revision| self.named(item, revision)),
             Request::Delete { item, revision } => self
                 .check_change()
                 .and_then(|()| self.local.delete_shared(item, revision))
@@ -723,6 +732,47 @@ impl Visit<'_> {
         self.last_read = Some(Instant::now());
         let is_same = open.is_same();
         self.reply(is_same.then_some(Answer::Done).ok_or(Problem::Changed))
+    }
+
+    /// Only files have a revision.
+    fn named(&self, item: Object, revision: Option<u64>) -> Answer {
+        if revision.is_some()
+            && let Some(path) = self.local.real_path(item)
+        {
+            self.server.app.named(&path);
+        }
+        Answer::Renamed { revision }
+    }
+
+    fn digest(&mut self, file: Object, from: u64, to: u64) -> Result<Answer, Problem> {
+        let open = self.open(file)?;
+        let start = Instant::now();
+        let end = open.size().min(to);
+        if end <= from {
+            // The Mac has seen more of it.
+            return Err(Problem::Changed);
+        }
+        let mut hash = Context::new(&SHA256);
+        let mut at = from;
+        while at < end && (at == from || start.elapsed() < self.server.times.page) {
+            let count = usize::try_from(end - at).unwrap_or(usize::MAX);
+            let mut bytes = vec![0; count.min(DIGEST_PIECE)];
+            open.read(at, &mut bytes)?;
+            hash.update(&bytes);
+            at += bytes.len() as u64;
+            self.look_at_access();
+            self.check_file(file)?;
+        }
+        self.last_read = Some(Instant::now());
+        if !open.is_same() {
+            return Err(Problem::Changed);
+        }
+        let hash = hash.finish();
+        Ok(Answer::Digest {
+            revision: open.revision(),
+            to: at,
+            sha256: hash.as_ref().try_into().map_err(|_| Problem::Other)?,
+        })
     }
 
     fn thumbnail(&self, file: Object, edge: u16) -> Result<Answer, Problem> {

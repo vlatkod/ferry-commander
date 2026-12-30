@@ -6,7 +6,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -233,6 +233,12 @@ impl Original {
         let read = (&self.file).take(len).read_to_end(&mut bytes);
         read.map_err(|error| errno(&error))?;
         Ok(bytes)
+    }
+
+    /// The next [`read`](Self::read) begins at this byte.
+    pub(crate) fn go_to(&mut self, byte: u64) -> Result<(), Errno> {
+        let moved = (&self.file).seek(SeekFrom::Start(byte));
+        moved.map(drop).map_err(|error| errno(&error))
     }
 
     /// Whether the file is still what it was when it was opened, in the same place.

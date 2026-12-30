@@ -26,6 +26,7 @@ mod import;
 mod random;
 mod replace;
 mod trouble;
+mod wifi;
 
 const CAMERA: Option<u64> = Some(2);
 const GIB: u64 = 1 << 30;
