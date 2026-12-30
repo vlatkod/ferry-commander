@@ -18804,53 +18804,6 @@
         }
       }
     },
-    "Some files were left out because the phone doesn’t share them" : {
-      "comment" : "Below a finished transfer. The person shares only photos with the Mac.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم استبعاد بعض الملفات لأن الهاتف لا يشاركها"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einige Dateien wurden ausgelassen, weil das Telefon sie nicht teilt"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se excluyeron algunos archivos porque el teléfono no los comparte"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certains fichiers ont été laissés de côté, car le téléphone ne les partage pas"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スマートフォンで共有されていない一部のファイルを除外しました"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alguns arquivos foram deixados de fora porque o telefone não os compartilha"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已略过部分文件，因为手机未共享它们"
-          }
-        }
-      }
-    },
     "Some folders couldn’t be read, so there may be more new photos and videos." : {
       "comment" : "Warning in the import dialog.",
       "localizations" : {
@@ -20645,6 +20598,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用于存放拷贝的文件夹已不存在。"
+          }
+        }
+      }
+    },
+    "The folder may have other files in it, which the phone doesn’t share" : {
+      "comment" : "Below a finished transfer. The person shares only photos with the Mac.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قد يحتوي المجلد على ملفات أخرى لا يشاركها الهاتف"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Ordner kann weitere Dateien enthalten, die das Telefon nicht teilt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La carpeta puede tener otros archivos que el teléfono no comparte"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le dossier contient peut-être d’autres fichiers que le téléphone ne partage pas"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダには、スマートフォンが共有していないほかのファイルがある可能性があります"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A pasta pode conter outros arquivos que o telefone não compartilha"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹中可能还有手机未共享的其他文件"
           }
         }
       }
@@ -25473,7 +25473,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En attente : partagez tous les fichiers sur « %@ » pour continuer"
+            "value" : "En attente : partagez tous les fichiers sur « %@ » pour continuer"
           }
         },
         "ja" : {
