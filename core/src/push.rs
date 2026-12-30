@@ -1368,6 +1368,21 @@ impl Begun<'_> {
     }
 }
 
+impl Begun<'_> {
+    /// Asks for the revision once more. The device can also refuse to go on because somebody has
+    /// just written to the file.
+    async fn is_still_the_same(
+        &self,
+        session: &Session,
+        continues: &dyn Continues,
+        storage: StorageId,
+    ) -> bool {
+        let digest = continues.digest(storage, self.seen.object, self.same - 1, self.same);
+        let digest = session.request(digest).await;
+        digest.is_ok_and(|digest| digest.revision == self.revision)
+    }
+}
+
 impl<'a> Sending<'a> {
     fn new(session: &'a Session) -> Self {
         Self::with_name(session, temporary_name())
@@ -1766,7 +1781,15 @@ impl Run<'_> {
         let Some((name, seen)) = newest else {
             return Ok(None);
         };
-        let compared = self.compare(continues, (storage, seen), original).await?;
+        let compared = match self.compare(continues, (storage, seen), original).await {
+            // It may work the next time, but not if the card is damaged there.
+            Err(PushError::Device(error))
+                if !error.ends_everything() && self.follow.doubt(&name.1) =>
+            {
+                None
+            }
+            compared => compared?,
+        };
         if let Some((revision, same)) = compared {
             original.go_to(same)?;
             return Ok(Some(Begun {
@@ -1820,7 +1843,6 @@ impl Run<'_> {
             let digest = match session.request(digest).await {
                 Ok(digest) => digest,
                 Err(Error::Changed | Error::NotFound) => return Ok(None),
-                // It may work the next time.
                 Err(error) => return Err(error.into()),
             };
             if *revision.get_or_insert(digest.revision) != digest.revision {
@@ -1913,11 +1935,15 @@ impl Run<'_> {
         };
         if std::mem::take(&mut self.is_first) && !is_reported {
             let sending = lock(&session.sending);
-            let is_nobodys =
-                |name: &&String| !sending.contains(*name) && !self.follow.is_noted(name);
-            let others = names.keys().filter(is_nobodys);
-            self.found
-                .extend(others.filter_map(|name| leftover(into, name, recognise(name)?)));
+            for name in names.keys() {
+                // Only a few names say something, and only for those is it worth to ask.
+                if let Some(kind) = recognise(name)
+                    && !sending.contains(name)
+                    && !self.follow.is_noted(name)
+                {
+                    self.found.extend(leftover(into, name, kind));
+                }
+            }
         }
         self.known = Some(Known {
             is_reported: true,
@@ -1957,7 +1983,13 @@ impl Run<'_> {
                     ..
                 }) if error.ends_everything() => return Err((error.into(), size - sent)),
                 // It was finished already, and only the answer or the name is missing.
-                Err(_) if sent == size && begun.is_finished(size, date) => {
+                Err(SendError {
+                    reason: SendFailure::Device(Error::AccessDenied),
+                    ..
+                }) if sent == size
+                    && begun.is_finished(size, date)
+                    && begun.is_still_the_same(session, continues, storage).await =>
+                {
                     match original.is_unchanged(from, &file.name) {
                         Ok(true) => {}
                         Ok(false) => return Err(nothing_sent(PushError::OriginalChanged)),
@@ -1974,8 +2006,15 @@ impl Run<'_> {
                     });
                     return Ok(Some(true));
                 }
-                // The device doesn't know it any more, for example.
-                Err(_) => {
+                // The device doesn't know it any more, for example. Anything else may pass.
+                Err(SendError { reason, .. }) => {
+                    let is_gone = matches!(
+                        reason,
+                        SendFailure::Device(Error::Changed | Error::NotFound | Error::AccessDenied)
+                    );
+                    if !is_gone && !self.follow.doubt(&begun.name.1) {
+                        return Err((reason.into(), size - sent));
+                    }
                     drop(changing);
                     let removed = self.remove_begun(original, into, begun.name).await;
                     removed.map_err(nothing_sent)?;

@@ -90,6 +90,8 @@ pub struct PhoneServer {
     /// What tests say instead of the real one.
     #[cfg(test)]
     pub(super) free: Mutex<Option<u64>>,
+    #[cfg(test)]
+    pub(super) digests: super::tests::Digests,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -160,6 +162,8 @@ impl PhoneServer {
             showing: Mutex::default(),
             #[cfg(test)]
             free: Mutex::default(),
+            #[cfg(test)]
+            digests: super::tests::Digests::default(),
         }
     }
 
@@ -778,6 +782,8 @@ impl Visit<'_> {
             return Err(Problem::Changed);
         }
         let hash = hash.finish();
+        #[cfg(test)]
+        self.server.digests.pass()?;
         Ok(Answer::Digest {
             revision: open.revision(),
             to: at,

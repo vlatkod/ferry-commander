@@ -1624,11 +1624,31 @@ impl Board {
         let copy = copies.find(
             |copy| matches!(&copy.temporary, Temporary::Device { name, .. } if name == wanted),
         );
-        if let Some(copy) = copy.filter(|copy| arrived > copy.arrived) {
+        let Some(copy) = copy else { return };
+        let was_doubted = std::mem::take(&mut copy.is_doubted);
+        let has_more = arrived > copy.arrived;
+        if has_more {
             copy.arrived = arrived;
             entry.attempts = 0;
+        }
+        if has_more || was_doubted {
             self.save_entries(&[id]);
         }
+    }
+
+    /// Notes that a device can't go on with a file. Returns whether that was noted already.
+    pub(super) fn doubt(&mut self, id: u64, wanted: &str) -> bool {
+        let entry = self.entry(id);
+        let copy = entry.and_then(|entry| {
+            let mut copies = entry.saved.unfinished.iter_mut();
+            copies.find(
+                |copy| matches!(&copy.temporary, Temporary::Device { name, .. } if name == wanted),
+            )
+        });
+        let Some(copy) = copy else { return true };
+        let was_doubted = std::mem::replace(&mut copy.is_doubted, true);
+        self.save_entries(&[id]);
+        was_doubted
     }
 
     /// None of the unfinished copies of this original has got its final name. A mark that

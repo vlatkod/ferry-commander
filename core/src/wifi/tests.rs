@@ -44,6 +44,19 @@ impl KeyStore for InMemory {
     }
 }
 
+type Check = Box<dyn FnMut() -> Result<(), Problem> + Send>;
+
+/// What a test does whenever the phone has read a part of a file to compare it.
+#[derive(Default)]
+pub(super) struct Digests(Mutex<Option<Check>>);
+
+impl Digests {
+    pub(super) fn pass(&self) -> Result<(), Problem> {
+        let mut check = self.0.lock().unwrap();
+        check.as_mut().map_or(Ok(()), |check| check())
+    }
+}
+
 pub(crate) fn key() -> Arc<SoftwareKey> {
     SoftwareKey::load_or_make(&InMemory::default()).unwrap()
 }
@@ -176,6 +189,11 @@ impl Phone {
     /// From now on, it says that so many bytes are free.
     pub(crate) fn set_free(&self, bytes: u64) {
         *self.server.free.lock().unwrap() = Some(bytes);
+    }
+
+    /// Runs after each comparison, before the Mac hears about it.
+    pub(crate) fn on_digest(&self, check: impl FnMut() -> Result<(), Problem> + Send + 'static) {
+        *self.server.digests.0.lock().unwrap() = Some(Box::new(check));
     }
 
     /// Where the phone notes which files were begun.

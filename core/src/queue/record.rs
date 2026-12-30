@@ -94,6 +94,9 @@ pub(super) struct Unfinished {
     /// So many bytes on the device were right when the last attempt went on with them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(super) arrived: u64,
+    /// The last attempt couldn't go on with it, although the device has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) is_doubted: bool,
 }
 
 #[expect(

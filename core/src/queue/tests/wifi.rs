@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 
 use ferry_link::SoftwareKey;
-use ferry_messages::Farewell;
+use ferry_messages::{Farewell, Problem};
 
 use super::super::journal::Journal;
 use super::super::record::Record;
@@ -380,13 +380,13 @@ fn pausing_keeps_the_part_and_canceling_removes_it() {
 /// A part is compared before it goes on. Whenever that ends, nobody may lose sight of it.
 #[test]
 fn a_part_is_never_forgotten_while_it_is_compared() {
-    for (delay, cuts, cancels) in [
-        (0, false, true),
-        (10, false, false),
-        (25, true, true),
-        (40, true, false),
-        (60, false, true),
-        (90, true, false),
+    for (nth, cuts, cancels) in [
+        (1, false, true),
+        (1, false, false),
+        (1, true, true),
+        (2, true, false),
+        (3, false, true),
+        (3, true, false),
     ] {
         let air = Air::new();
         air.write("video.mp4", noise(1, LARGE));
@@ -396,9 +396,19 @@ fn a_part_is_never_forgotten_while_it_is_compared() {
         let (_, number) = air.wait_for_more_than(LARGE as u64 / 2);
         queue.pause(&queue.ids());
         queue.wait_for_all(TransferState::Paused);
+        // The phone takes its time with one of the answers.
+        let (tell, compares) = std::sync::mpsc::channel();
+        let mut count = 0;
+        air.phone.on_digest(move || {
+            count += 1;
+            if count == nth {
+                tell.send(()).unwrap();
+                thread::sleep(Duration::from_millis(300));
+            }
+            Ok(())
+        });
         queue.resume(&queue.ids());
-        queue.wait_for(|s| s.transfers[0].state == TransferState::Running);
-        thread::sleep(Duration::from_millis(delay));
+        compares.recv_timeout(LIMIT).unwrap();
         if cuts {
             air.cut();
             queue.wait_for_all(TransferState::Interrupted);
@@ -498,16 +508,21 @@ fn a_file_that_never_gets_further_fails_in_the_end() {
     let queue = air.open();
     let items = vec![air.to_phone("video.mp4")];
     queue.add(air.operation(false, items)).unwrap();
-    let mut before = 0;
+    let mut before = PathBuf::new();
     for attempt in 1.. {
         assert!(attempt < 10, "it goes on for ever");
         // Until this attempt has sent something itself.
         let start = Instant::now();
-        while air.wait_for_part().1 == before {
+        loop {
+            // Not its number, which a new file can get again.
+            let (part, _) = air.wait_for_part();
+            if part != before {
+                before = part;
+                break;
+            }
             assert!(start.elapsed() < LIMIT);
             air.report();
         }
-        before = air.wait_for_part().1;
         air.cut();
         let is_waiting = |s: &QueueSnapshot| s.transfers[0].state != TransferState::Running;
         let snapshot = queue.wait_for(is_waiting);
@@ -642,6 +657,69 @@ fn a_copy_goes_on_at_the_first_byte_that_is_different() {
     queue.wait_for_all(TransferState::Done);
     assert_is_complete(&air);
     assert_eq!(number_of(&air.phone.path("DCIM/Camera/video.mp4")), number);
+    queue.end();
+}
+
+/// Everything has arrived and only the name is missing. If another app writes to the file after
+/// it was compared, nobody may take it for the copy, and least of all delete the original.
+#[test]
+fn a_file_that_changes_after_the_comparison_gets_no_name() {
+    for changes in [false, true] {
+        let air = Air::new();
+        air.write("video.mp4", noise(1, LARGE));
+        thread::sleep(Duration::from_millis(3200));
+        let queue = air.open();
+        let items = vec![air.to_phone("video.mp4")];
+        queue.add(air.operation(true, items)).unwrap();
+        let (_, number) = air.wait_for_part();
+        queue.pause(&queue.ids());
+        queue.wait_for_all(TransferState::Paused);
+        let part = air.part().unwrap();
+        fs::write(&part, noise(1, LARGE)).unwrap();
+        let file = fs::File::options().write(true).open(&part).unwrap();
+        let modified = air.mac("video.mp4").metadata().unwrap().modified().unwrap();
+        file.set_modified(modified).unwrap();
+        let compared = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&compared);
+        air.phone.on_digest(move || {
+            // Only the last one, which the Mac still finds to be right.
+            if count.fetch_add(1, Ordering::Relaxed) + 1 == LARGE.div_ceil(16 << 20) && changes {
+                std::os::unix::fs::FileExt::write_all_at(&file, b"other bytes", 1000).unwrap();
+            }
+            Ok(())
+        });
+        queue.resume(&queue.ids());
+        queue.wait_for_all(TransferState::Done);
+        assert!(compared.load(Ordering::Relaxed) >= LARGE.div_ceil(16 << 20));
+        assert_is_complete(&air);
+        let is_same = number_of(&air.phone.path("DCIM/Camera/video.mp4")) == number;
+        assert_eq!(is_same, !changes);
+        assert_eq!(queue.leftovers(), []);
+        queue.end();
+    }
+}
+
+/// A damaged card can't read what it has written. That may pass, but the file doesn't wait for it
+/// for ever.
+#[test]
+fn a_part_that_can_not_be_read_is_given_up_in_the_end() {
+    let air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let items = vec![air.to_phone("video.mp4")];
+    queue.add(air.operation(false, items)).unwrap();
+    air.wait_for_part();
+    queue.pause(&queue.ids());
+    queue.wait_for_all(TransferState::Paused);
+    air.phone.on_digest(|| Err(Problem::Other));
+    queue.resume(&queue.ids());
+    queue.wait_for_all(TransferState::Failed);
+    assert!(air.part().is_some());
+    queue.retry(&queue.ids());
+    queue.wait_for_all(TransferState::Done);
+    air.wait_until_clean();
+    assert_is_complete(&air);
+    assert_eq!(queue.leftovers(), []);
     queue.end();
 }
 

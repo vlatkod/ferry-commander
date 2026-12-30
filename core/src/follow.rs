@@ -97,6 +97,12 @@ pub(crate) trait Follow<File>: Send + Sync {
         false
     }
 
+    /// Something about the file with this temporary name doesn't work. Returns whether that has
+    /// happened before, since the device last went on with it.
+    fn doubt(&mut self, _: &str) -> bool {
+        true
+    }
+
     /// The device goes on with the file that has this temporary name, after so many bytes that are
     /// right.
     fn went_on(&mut self, _: &str, _: u64) {}

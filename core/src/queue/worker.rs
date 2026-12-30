@@ -807,6 +807,7 @@ impl Follower<'_> {
             is_repeated: false,
             mark: None,
             arrived: 0,
+            is_doubted: false,
         };
         self.shared.board().begin(self.job.id, copy);
     }
@@ -1013,6 +1014,10 @@ impl Follow<PushedFile> for Follower<'_> {
         self.shared.board().is_noted(name)
     }
 
+    fn doubt(&mut self, name: &str) -> bool {
+        self.shared.board().doubt(self.job.id, name)
+    }
+
     fn went_on(&mut self, name: &str, arrived: u64) {
         self.shared.board().went_on(self.job.id, name, arrived);
     }
@@ -1035,7 +1040,17 @@ impl Follow<PushedFile> for Follower<'_> {
             let path = file.original.to_string_lossy().into_owned();
             let is_complete = matches!(file.result, PushResult::Complete(_));
             let goes_on = self.session.can_go_on();
-            if !is_complete {
+            if is_complete {
+                // What is left of earlier attempts is removed at the end.
+                self.forget_unfinished(&path, |temporary| match temporary {
+                    Temporary::Device { name, .. } => file.removed.contains(name),
+                    Temporary::Mac { .. } => true,
+                });
+                let mut board = self.shared.board();
+                if board.has_unfinished(self.job.id, &path) {
+                    board.keep_unfinished(self.job.id, &path);
+                }
+            } else {
                 // An upload that may still be there goes on or is removed later.
                 let is_left = |folder: &str, name: &str| {
                     let mut left = file.leftovers.iter();
@@ -1055,10 +1070,18 @@ impl Follow<PushedFile> for Follower<'_> {
             // The queue takes care of the incomplete ones, and says so if it can't. If the next
             // attempt can go on, that is true for everything.
             let is_noted = goes_on && self.shared.board().has_unfinished(self.job.id, &path);
-            let others = file
+            let is_known = |left: &Leftover| {
+                let name = left.path.split().map(|(_, name)| name.to_string());
+                name.is_some_and(|name| self.shared.board().is_noted(&name))
+            };
+            let others: Vec<_> = file
                 .leftovers
                 .iter()
-                .filter(|left| is_complete || !is_noted && left.kind != LeftoverKind::Incomplete);
+                .filter(|left| match left.kind {
+                    LeftoverKind::Incomplete => is_complete && !is_known(left),
+                    _ => is_complete || !is_noted,
+                })
+                .collect();
             self.shared.board().note(self.job.id, |outcome| {
                 for leftover in others {
                     outcome.add_leftover(leftover.clone().into());
