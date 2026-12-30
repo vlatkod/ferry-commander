@@ -420,7 +420,7 @@ A release runs the checks, waits for approval, and then:
 |---|---|
 | WEB-1 | A static site in `site/` with the pitch, screenshots, the App Store link, both Homebrew commands, a direct download, help for connection problems and a link to the source. |
 | WEB-2 | It hosts the privacy policy and support page that the App Store listing needs, so it must be live before the first submission. |
-| WEB-3 | No trackers, matching the promise in the app. The version number comes from the latest release. |
+| WEB-3 | No trackers, matching the promise in the app. The version number comes from the latest release. What the site says about a new version is published together with that version. |
 | WEB-4 | On GitHub's free plan, Pages works only for public repositories, so the repository is public before the website goes live, unless the site has its own public repository. |
 | WEB-5 | The default address is `https://vlatkod.github.io/freight-commander/`, so links and images must work from a subfolder. A custom domain, if any, is set up before the App Store submission, because the listing links to it. |
 

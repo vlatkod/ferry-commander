@@ -107,6 +107,9 @@ versions keep working.
    - For a version without a suffix, write what is new for people in
      `docs/release-notes/1.2.3.md`. It becomes the text of the GitHub Release. The workflow
      stops without it. A candidate can do without
+
+   Nothing about the new version may reach `main` before this, because the website is published
+   from there. While `main` has another version than the latest release, it waits for the release.
 2. Run the [dry run](#dry-run) and merge the pull request.
 3. Do the [hardware checklist](#hardware-checklist) with a build of that commit.
 4. **Tag** the commit on `main`:

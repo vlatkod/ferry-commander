@@ -11,6 +11,10 @@
 # The release workflow runs this one by hand with `gh workflow run pages.yml
 # --ref main` after a release, so the site shows the newest version. The
 # workflow then only publishes when the ref is main.
+#
+# What the site says about a version must not be public before that version is. So a
+# push to main publishes only if main has the version of the latest release. The release
+# itself publishes the rest.
 name: Pages
 
 on:
@@ -66,6 +70,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +119,20 @@ jobs:
             find _site -name '*.html' -exec sed -i "s|<!-- ferry-version -->|<span> Version $VERSION.</span>|" {} +
           fi
 
+      - name: Wait for the release, if main is ahead of it
+        id: release
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          main=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ "$EVENT" = push ] && [ -n "$VERSION" ] && [ "$main" != "$VERSION" ]; then
+            echo "::notice::main has version $main, and $VERSION is the latest release. The release publishes the site."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
@@ -124,7 +144,7 @@ jobs:
     # one is private the job is skipped rather than failed. To publish, the owner
     # makes the repository public (WEB-4), sets Settings > Pages > Source to
     # "GitHub Actions", and then runs this workflow by hand on main.
-    if: ${{ github.ref == 'refs/heads/main' && !github.event.repository.private }}
+    if: ${{ github.ref == 'refs/heads/main' && !github.event.repository.private && needs.build.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

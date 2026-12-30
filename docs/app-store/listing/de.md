@@ -8,7 +8,7 @@ Android-Dateien auf dem Mac
 
 ## Promotional Text
 
-Kopiere Fotos, Videos und Ordner per USB-Kabel zwischen Android-Telefon und Mac. Kostenlos, ohne Konto, ohne Werbung und ohne Tracking.
+Kopiere Fotos, Videos und Ordner per USB-Kabel oder WLAN zwischen Android-Telefon und Mac. Kostenlos, ohne Konto, ohne Werbung und ohne Tracking.
 
 ## Keywords
 
@@ -16,7 +16,7 @@ Kopiere Fotos, Videos und Ordner per USB-Kabel zwischen Android-Telefon und Mac.
 
 ## Description
 
-Freight Commander überträgt Dateien per USB-Kabel zwischen deinem Android-Telefon und deinem Mac. Schließe das Telefon an, entsperre es und wähle „Dateiübertragung“. Seine Ordner öffnen sich dann in einem Fenster, das sich so bedienen lässt, wie du es vom Mac kennst.
+Freight Commander überträgt Dateien per USB-Kabel oder WLAN zwischen deinem Android-Telefon und deinem Mac. Schließe das Telefon an, entsperre es und wähle „Dateiübertragung“. Seine Ordner öffnen sich dann in einem Fenster, das sich so bedienen lässt, wie du es vom Mac kennst.
 
 DURCHSUCHEN UND KOPIEREN
 • Ordner des Telefons als Liste oder als Symbole anzeigen und eine Datei vor dem Kopieren ansehen
@@ -25,6 +25,11 @@ DURCHSUCHEN UND KOPIEREN
 • Dateien umbenennen und löschen, neue Ordner anlegen
 • Unterstützte Videos direkt vom Telefon abspielen, ohne sie vorher zu kopieren
 
+OHNE KABEL
+• Das Telefon einmal hinzufügen, indem du mit der kostenlosen Freight-Commander-App für Android einen Code scannst
+• Telefon und Mac sprechen in deinem eigenen Netzwerk direkt miteinander, verschlüsselt und ohne Server
+• Du wählst, welche Dateien das Telefon freigibt, und kannst es jederzeit entfernen
+
 FOTOS UND VIDEOS IMPORTIEREN
 • Fotos und Videos im Kameraordner finden, die du noch nicht importiert hast
 • Auf Wunsch in einen Ordner pro Tag einsortieren
@@ -32,15 +37,15 @@ FOTOS UND VIDEOS IMPORTIEREN
 
 SORGSAM MIT DEINEN DATEIEN
 • Jede Kopie wird geprüft, bevor ein Original entfernt wird
-• Löst sich das Kabel, wartet die Übertragung und läuft weiter, sobald du es wieder anschließt
+• Bricht die Verbindung ab, wartet die Übertragung und läuft weiter, sobald das Telefon wieder da ist
 • Dateien, die du auf dem Mac löschst, kommen in den Papierkorb
 
 PRIVAT UND KOSTENLOS
-• Dateien gehen direkt über das Kabel. Nichts wird hochgeladen
+• Dateien gehen direkt von einem Gerät zum anderen. Nichts wird hochgeladen
 • Kein Konto, keine Werbung, kein Tracking und keine In-App-Käufe
 • Der Quellcode ist öffentlich
 
 WAS DU BRAUCHST
-Ein Android-Telefon oder -Tablet, das Dateiübertragung (MTP) anbietet, und ein USB-Kabel, das Daten überträgt. Manche Kabel laden nur. Immer nur eine App kann das Telefon verwenden. Beende deshalb vorher „Fotos“ und „Digitale Bilder“.
+Ein Android-Telefon oder -Tablet, das Dateiübertragung (MTP) anbietet, und ein USB-Kabel, das Daten überträgt. Manche Kabel laden nur. Für WLAN brauchst du die Freight-Commander-App auf einem Telefon mit Android 11 oder neuer, im selben Netzwerk wie der Mac. Über das Kabel kann immer nur eine App das Telefon verwenden. Beende deshalb vorher „Fotos“ und „Digitale Bilder“.
 
 Android ist eine Marke von Google LLC. Freight Commander ist ein unabhängiges Projekt und steht in keiner Verbindung zu Google.
