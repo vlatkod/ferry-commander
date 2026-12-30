@@ -26,7 +26,7 @@ use crate::import::{Photo, Place};
 use crate::name::fold;
 use crate::{
     DateTime, DeviceId, DevicePath, DeviceSnapshot, DeviceStatus, Direction, EntryKind, ImportItem,
-    ImportPlan, KeptReason, LeftoverKind, MacProgress, OnConflict, Progress, Stop, Storage,
+    ImportPlan, KeptReason, LeftoverKind, MacProgress, OnConflict, Progress, Shares, Stop, Storage,
     StorageId,
 };
 
@@ -123,7 +123,9 @@ struct Link {
     block: Option<Block>,
     /// Until when the device is left alone, and what its transfers were told.
     rest: Option<(Instant, Event)>,
-    was_ready: bool,
+    /// What was shared when it could be used the last time, if that is still so.
+    was_ready: Option<Shares>,
+    shares: Shares,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -309,7 +311,10 @@ impl Entry {
     fn is_waiting(&self) -> bool {
         matches!(
             self.state,
-            TransferState::Queued | TransferState::Interrupted | TransferState::Locked
+            TransferState::Queued
+                | TransferState::Interrupted
+                | TransferState::Locked
+                | TransferState::NotShared
         )
     }
 
@@ -451,8 +456,9 @@ impl Link {
         }
     }
 
-    /// The event that a waiting transfer gets.
-    fn event(&self, device_name: Option<&String>) -> Event {
+    /// The event that this transfer gets while it waits.
+    fn event(&self, saved: &Saved) -> Event {
+        let device_name = saved.device_name.as_ref();
         // A device with the same ID can still be another one. See `DeviceId`.
         let is_other = self
             .name
@@ -464,6 +470,8 @@ impl Link {
             _ if is_other => Event::Unplug,
             (_, Some(Block::Connection(_))) => Event::Unplug,
             (LinkStatus::Locked, _) | (_, Some(Block::Locked(_))) => Event::Lock,
+            // It isn't tried: a folder would arrive with less in it than the person has seen.
+            _ if self.shares > saved.needs() => Event::Withhold,
             (LinkStatus::Ready, None) => self.rest.map_or(Event::Return, |(_, event)| event),
         }
     }
@@ -719,14 +727,13 @@ impl Board {
             return;
         };
         let link = self.links.get(&entry.saved.device);
-        let name = entry.saved.device_name.as_ref();
-        let event = link.map_or(Event::Unplug, |link| link.event(name));
+        let event = link.map_or(Event::Unplug, |link| link.event(&entry.saved));
         self.apply(id, event);
     }
 
     fn is_usable(&self, entry: &Entry) -> bool {
         let link = self.links.get(&entry.saved.device);
-        link.is_some_and(|link| link.event(entry.saved.device_name.as_ref()) == Event::Return)
+        link.is_some_and(|link| link.event(&entry.saved) == Event::Return)
     }
 
     /// Takes over what the watch says.
@@ -742,6 +749,10 @@ impl Board {
                 DeviceStatus::NotReady | DeviceStatus::NotAllowed => LinkStatus::Locked,
                 _ => LinkStatus::Away,
             };
+            if let DeviceStatus::Ready { storages } = &watched.device.status {
+                let shares = storages.iter().map(|storage| storage.shares);
+                link.shares = shares.max().unwrap_or_default();
+            }
             link.connections = watched.connections;
             link.checks = watched.checks;
             link.check_block();
@@ -754,10 +765,11 @@ impl Board {
         for (device, link) in &mut self.links {
             let is_ready =
                 link.status == LinkStatus::Ready && link.block.is_none() && link.rest.is_none();
-            if is_ready && !std::mem::replace(&mut link.was_ready, is_ready) {
+            let now = is_ready.then_some(link.shares);
+            if now.is_some() && link.was_ready != now {
                 is_back.insert(device.clone());
             }
-            link.was_ready = is_ready;
+            link.was_ready = now;
         }
         for id in self.entries.keys().copied().collect::<Vec<_>>() {
             self.follow_link(id);
@@ -1353,7 +1365,7 @@ impl Board {
             Err(End::Failed(error)) => return self.fail(id, error),
             // It has another turn once the device can be used.
             Err(End::Stopped) => return false,
-            Err(End::Unplugged | End::Locked) => {
+            Err(End::Unplugged | End::Locked | End::NotShared) => {
                 let attempts = self.entries.get_mut(&id).map_or(0, |entry| {
                     entry.attempts += 1;
                     entry.attempts
@@ -1733,18 +1745,21 @@ impl Board {
                 Event::Fail
             }
             Err(End::Stopped) => Event::Quit,
-            Err(End::Unplugged | End::Locked) if attempts >= MAX_ATTEMPTS => {
+            Err(End::Unplugged | End::Locked | End::NotShared) if attempts >= MAX_ATTEMPTS => {
                 outcome.error = Some(TransferError::ConnectionEnds);
                 Event::Fail
             }
             Err(End::Unplugged) => Event::Unplug,
             Err(End::Locked) => Event::Lock,
+            Err(End::NotShared) => Event::Withhold,
         };
         // What the user wanted comes first, unless everything is done anyway.
         let event = match (run.wish, event) {
             (_, Event::Finish) => Event::Finish,
             (Some(Wish::Cancel), _) => Event::Cancel,
-            (Some(Wish::Pause), Event::Quit | Event::Unplug | Event::Lock) => Event::Pause,
+            (Some(Wish::Pause), Event::Quit | Event::Unplug | Event::Lock | Event::Withhold) => {
+                Event::Pause
+            }
             (_, event) => event,
         };
         match event {

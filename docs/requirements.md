@@ -143,6 +143,7 @@ leaves the file list.
 | Paused | Stopped by the user | Continues only when the user resumes |
 | Interrupted | Device unplugged | Queued again after reconnecting |
 | Locked | Device locked | Queued again after unlocking |
+| Not shared | The phone shares less than this needs, for example only photos | Queued again once all files are shared, or over the cable |
 | Failed | An error occurred | Retry. Other files continue |
 | Done, canceled | Finished | Can be cleared from the list |
 

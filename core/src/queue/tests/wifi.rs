@@ -8,13 +8,13 @@ use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 
 use ferry_link::SoftwareKey;
-use ferry_messages::{Farewell, Problem};
+use ferry_messages::{Access as Shared, Farewell, Problem};
 
 use super::super::journal::Journal;
 use super::super::record::Record;
 use super::*;
 use crate::wifi::tests::{Phone, key};
-use crate::{Direction, MacProgress, PairedPhone, WifiPhones};
+use crate::{Direction, MacProgress, PairedPhone, Shares, WifiPhones};
 
 /// So large that a copy can be cut off before it is done.
 const LARGE: usize = 96 * 1024 * 1024;
@@ -1196,4 +1196,163 @@ fn very_large_and_very_many_files_arrive() {
     std::os::unix::fs::FileExt::read_exact_at(&copy, &mut end, size - 3).unwrap();
     assert_eq!(&end, b"end");
     queue.end();
+}
+
+/// The queue waits until all files are shared again. It never copies only a part of a folder that
+/// was added when more was shared, and says so instead of failing.
+#[test]
+fn what_needs_all_files_waits_until_they_are_shared_again() {
+    for access in [Shared::Photos, Shared::ChosenPhotos] {
+        let air = Air::new();
+        air.phone.write("DCIM/Trip/a.jpg", noise(1, 100));
+        air.phone.write("DCIM/Trip/notes.pdf", noise(2, 100));
+        air.phone.write("DCIM/Moved/b.jpg", noise(3, 100));
+        air.write("Out/c.txt", noise(4, 100));
+        thread::sleep(Duration::from_millis(3200));
+        let queue = air.open();
+        let copies = vec![air.folder_to_mac("/DCIM/Trip"), air.to_phone("Out")];
+        let copies = air.operation(false, copies);
+        let moves = air.operation(true, vec![air.folder_to_mac("/DCIM/Moved")]);
+        // The queue doesn't know about the change yet, so it finds out by itself.
+        air.phone.allow(access);
+        queue.add(copies).unwrap();
+        queue.add(moves).unwrap();
+        for _ in 0..20 {
+            air.report();
+            thread::sleep(Duration::from_millis(5));
+        }
+        let waiting = queue.wait_for_all(TransferState::NotShared);
+        for transfer in &waiting {
+            assert_eq!((transfer.outcome.copied, transfer.outcome.failed), (0, 0));
+        }
+        assert_eq!(air.on_mac().keys().collect::<Vec<_>>(), ["Out/c.txt"]);
+
+        air.phone.allow(Shared::AllFiles);
+        air.report();
+        let done = queue.wait_for_all(TransferState::Done);
+        assert!(done.iter().all(|transfer| transfer.outcome.not_shared == 0));
+        let mac = air.on_mac();
+        let names = ["Moved/b.jpg", "Out/c.txt", "Trip/a.jpg", "Trip/notes.pdf"];
+        assert_eq!(mac.keys().collect::<Vec<_>>(), names);
+        assert!(air.phone.path("DCIM/Camera/Out/c.txt").exists());
+        assert!(!air.phone.path("DCIM/Moved").exists());
+        queue.end();
+    }
+}
+
+/// Even in the middle of a file nothing is lost, and the copy goes on.
+#[test]
+fn an_upload_goes_on_after_the_access_was_gone() {
+    let air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let operation = air.operation(false, vec![air.to_phone("video.mp4")]);
+    queue.add(operation).unwrap();
+    air.wait_for_part();
+    air.phone.allow(Shared::Photos);
+    let start = Instant::now();
+    while queue.wait_for(|_| true).transfers[0].state != TransferState::NotShared {
+        assert!(start.elapsed() < LIMIT, "{:?}", queue.wait_for(|_| true));
+        air.report();
+        thread::sleep(Duration::from_millis(5));
+    }
+    air.phone.allow(Shared::AllFiles);
+    air.wait_until_done(&queue);
+    assert_is_complete(&air);
+    queue.end();
+}
+
+/// With only photos shared, those arrive, and the user hears that there is more.
+#[test]
+fn a_folder_with_only_photos_shared_says_that_something_is_missing() {
+    let air = Air::new();
+    air.phone.write("DCIM/Trip/a.jpg", noise(1, 100));
+    air.phone.write("DCIM/Trip/notes.pdf", noise(2, 100));
+    air.phone.write("DCIM/Trip/In/b.jpg", noise(3, 100));
+    air.phone.allow(Shared::Photos);
+    air.report();
+    let queue = air.open();
+    let gone = Route::ToMac {
+        original: device_path("/DCIM/Trip/In/gone.jpg"),
+        kind: EntryKind::File { size: 100 },
+        modified: None,
+        into: air.mac(""),
+    };
+    let items = vec![air.folder_to_mac("/DCIM/Trip"), gone];
+    queue.add(air.operation(false, items)).unwrap();
+    let snapshot = queue.wait_for(|snapshot| {
+        let mut transfers = snapshot.transfers.iter();
+        transfers.all(|transfer| transfer.state.is_finished())
+    });
+    let [folder, gone] = &snapshot.transfers[..] else {
+        panic!("{snapshot:?}");
+    };
+    let outcome = &folder.outcome;
+    assert_eq!(folder.state, TransferState::Done);
+    assert_eq!((outcome.copied, outcome.failed), (2, 0));
+    assert_eq!((outcome.not_shared, outcome.left_out), (1, 0));
+    // The phone doesn't say whether it was there. As much is shared as before, so waiting is
+    // no use.
+    assert_eq!(gone.state, TransferState::Failed);
+    let failure = &gone.outcome.failures[0];
+    assert_eq!(failure.error, TransferError::OriginalMissing);
+    assert_eq!(
+        air.on_mac().keys().collect::<Vec<_>>(),
+        ["Trip/In/b.jpg", "Trip/a.jpg"]
+    );
+    queue.end();
+}
+
+/// What the apps hear, whatever they try.
+#[test]
+fn a_session_says_what_is_shared_and_changes_nothing_else() {
+    for (access, shares) in [
+        (Shared::Photos, Shares::Photos),
+        (Shared::ChosenPhotos, Shares::ChosenPhotos),
+    ] {
+        let air = Air::new();
+        air.phone.write("DCIM/Trip/a.jpg", noise(1, 100));
+        air.phone.write("DCIM/Trip/notes.pdf", noise(2, 100));
+        air.phone.write("Papers/secret.pdf", noise(3, 100));
+        let session = block_on(air.manager.open(&paired_id())).unwrap();
+        let storage = one(block_on(session.storages()).unwrap());
+        assert_eq!(storage.shares, Shares::AllFiles);
+        let id = storage.id;
+        let (photo, hidden) = ("/DCIM/Trip/a.jpg", "/DCIM/Trip/notes.pdf");
+        // The session remembers the names from before.
+        let names = |path: &str| {
+            let mut listing = block_on(session.list(id, &device_path(path)))?;
+            let mut names = Vec::new();
+            while let Some(page) = block_on(listing.next_page())? {
+                names.extend(page.into_iter().map(|entry| entry.name));
+            }
+            names.sort();
+            Ok::<_, Error>((names, listing.has_unshared()))
+        };
+        let both = vec!["a.jpg".to_owned(), "notes.pdf".into()];
+        assert_eq!(names("/DCIM/Trip"), Ok((both, false)));
+        let before = air.on_phone();
+
+        air.phone.allow(access);
+        assert_eq!(one(block_on(session.storages()).unwrap()).shares, shares);
+        assert!(block_on(session.abilities(id)).unwrap().read_only);
+        assert_eq!(names("/DCIM/Trip"), Ok((vec!["a.jpg".into()], true)));
+        assert_eq!(names("/Papers"), Ok((vec![], true)));
+        for path in [photo, hidden, "/DCIM/Trip/unknown.pdf"] {
+            let path = device_path(path);
+            let error = block_on(session.rename(id, &path, "new.jpg")).unwrap_err();
+            assert!(!error.to_string().contains("notes"), "{error}");
+            block_on(session.delete(id, &path)).unwrap_err();
+        }
+        block_on(session.create_folder(id, &device_path("/DCIM"), "New")).unwrap_err();
+        // Whether it is there or not, the answer is the same.
+        for path in [hidden, "/DCIM/Trip/unknown.pdf"] {
+            assert_eq!(names(path), Err(Error::NotShared), "{path}");
+        }
+
+        air.phone.allow(Shared::Nothing);
+        assert_eq!(block_on(session.storages()), Err(Error::NotAllowed));
+        assert_eq!(names("/DCIM/Trip"), Err(Error::NotAllowed));
+        assert_eq!(air.on_phone(), before);
+    }
 }

@@ -226,7 +226,7 @@ struct PaneModelTests {
     func cardSwappedWhileLocked(name: String, capacity: UInt64, isSame: Bool) async throws {
         func ready(_ name: String, _ capacity: UInt64, free: UInt64) -> Device {
             let card = DeviceStorage(
-                id: storage(2).id, name: name, isRemovable: true, capacity: capacity, free: free
+                id: storage(2).id, name: name, isRemovable: true, capacity: capacity, free: free, shares: .allFiles
             )
             return phone(.ready(storages: [storage(), card]))
         }

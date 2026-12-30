@@ -66,7 +66,7 @@ private extension Transfer {
             deviceFolder: deviceFolder, macFolder: macFolder, moves: moves, state: state, question: question,
             isStopping: isStopping, bytes: bytes, totalBytes: totalBytes, files: files, totalFiles: totalFiles,
             speed: speed, secondsLeft: secondsLeft, copied: copied, skipped: skipped, failed: failed,
-            leftOut: leftOut, kept: kept, conflicts: conflicts, firstConflict: firstConflict,
+            leftOut: leftOut, notShared: notShared, kept: kept, conflicts: conflicts, firstConflict: firstConflict,
             leftovers: leftovers, error: error
         )
     }
@@ -98,7 +98,7 @@ extension Transfer {
 
     var canPause: Bool {
         switch state {
-        case .queued, .running, .interrupted, .locked: true
+        case .queued, .running, .interrupted, .locked, .notShared: true
         // The queue can't stop the last step of a dragged one.
         case .verifying: !isDragged
         default: false

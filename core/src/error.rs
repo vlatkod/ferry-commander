@@ -54,6 +54,10 @@ pub enum Error {
     /// The device refuses access to this item.
     #[error("access denied by the device")]
     AccessDenied,
+    /// The person doesn't share this with the Mac, or shares nothing that can be changed. See
+    /// [`Shares`](crate::Shares).
+    #[error("not shared by the phone")]
+    NotShared,
     /// The device's contents changed while they were being read. Trying again may
     /// work.
     #[error("contents changed while being read")]
@@ -86,9 +90,15 @@ impl Error {
             | Self::DuplicateName
             | Self::InvalidPath
             | Self::AccessDenied
+            | Self::NotShared
             | Self::Changed
             | Self::Device { .. } => false,
         }
+    }
+
+    /// Like [`ends_everything`](Self::ends_everything), but for changes on the device.
+    pub(crate) fn ends_changes(&self) -> bool {
+        self.ends_everything() || *self == Self::NotShared
     }
 
     /// For requests about the device as a whole. There, "access denied" means

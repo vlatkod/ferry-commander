@@ -26,6 +26,7 @@ fn transfer(id: u64, original: &str) -> Record {
             removable: false,
             capacity: 1,
             free: 1,
+            shares: crate::Shares::AllFiles,
         },
         route: Arc::new(Route::ToDevice {
             original: original.into(),
@@ -152,7 +153,7 @@ fn paths_that_lead_elsewhere_are_not_used() {
 fn a_newer_file_is_not_touched() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join(NAME);
-    let contents = b"{\"format\":\"ferry-queue\",\"version\":5,\"new\":[]}\nsomething new\n";
+    let contents = b"{\"format\":\"ferry-queue\",\"version\":6,\"new\":[]}\nsomething new\n";
     fs::write(&path, contents).unwrap();
     assert_eq!(open(folder.path()).err(), Some(QueueError::Newer));
     assert_eq!(fs::read(&path).unwrap(), contents);
@@ -247,14 +248,14 @@ fn the_format_stays_the_same() {
     let mut lines = all.lines();
     assert_eq!(
         lines.next(),
-        Some(r#"{"format":"ferry-queue","version":4}"#)
+        Some(r#"{"format":"ferry-queue","version":5}"#)
     );
     let expected = concat!(
         r#"{"Transfer":{"id":1,"operation":1,"device":"serial-number","device_name":null,"#,
-        r#""storage":{"id":1,"name":"Internal","removable":false,"capacity":1,"free":1},"#,
+        r#""storage":{"id":1,"name":"Internal","removable":false,"capacity":1,"free":1,"shares":"AllFiles"},"#,
         r#""route":{"ToDevice":{"original":"/a","into":"/"}},"moves":false,"asks":true,"#,
         r#""decision":null,"asked":0,"state":"Waiting","unfinished":[],"outcome":"#,
-        r#"{"copied":0,"skipped":0,"failed":0,"left_out":0,"kept":0,"conflicts":0,"#,
+        r#"{"copied":0,"skipped":0,"failed":0,"left_out":0,"not_shared":0,"kept":0,"conflicts":0,"#,
         r#""first_conflict":null,"error":null,"failures":[],"kept_originals":[],"#,
         r#""leftovers":[]},"total_files":0,"total_bytes":0,"is_emptied":false,"#,
         r#""is_cleared":false,"is_forgotten":false,"import":null}}"#

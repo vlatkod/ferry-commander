@@ -113,6 +113,12 @@ impl Failure {
             Error::AccessDenied => {
                 Self::new(FAILED, format!("{phone} doesn't allow access to {folder}."))
             }
+            Error::NotShared => Self::new(
+                FAILED,
+                format!(
+                    "{phone} doesn't share {folder}. Share all files in Freight Commander on the phone, or use a cable."
+                ),
+            ),
             Error::Changed => Self::new(
                 FAILED,
                 format!("{folder} on {phone} changed while it was being read. Try again."),

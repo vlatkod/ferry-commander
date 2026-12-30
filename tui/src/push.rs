@@ -253,7 +253,8 @@ fn check_target(
             error @ (Error::NotFound
             | Error::NotAFolder
             | Error::DuplicateName
-            | Error::AccessDenied),
+            | Error::AccessDenied
+            | Error::NotShared),
         )) => Err(Failure::from_core(error, &phone.name, Some(into))),
         _ => Ok(()),
     }

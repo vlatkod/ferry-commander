@@ -361,4 +361,6 @@ pub(crate) enum Item {
     Known(ObjectId, Entry),
     /// Something the device listed but couldn't describe.
     Unreadable,
+    /// The folder has more that the person doesn't share. At most once.
+    NotShared,
 }

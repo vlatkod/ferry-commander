@@ -317,6 +317,10 @@ pub struct TransferOutcome {
     pub failed: usize,
     /// Links and other things that are never copied, without what only macOS uses.
     pub left_out: usize,
+    /// Folders on the phone from which something is missing, because the person doesn't share it.
+    /// The phone doesn't say what that is. This is no failure.
+    #[serde(default)]
+    pub not_shared: usize,
     /// Originals that stayed although they were copied and were to be moved.
     pub kept: usize,
     /// Names that are taken, while the state [wants an answer](TransferState::wants_answer).

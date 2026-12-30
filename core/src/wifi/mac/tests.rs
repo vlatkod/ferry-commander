@@ -553,6 +553,7 @@ fn names(items: Vec<Result<Item, Error>>) -> Vec<Result<String, Error>> {
     let name = |item| match item {
         Item::Known(_, entry) => entry.name,
         Item::Unreadable => "?".into(),
+        Item::NotShared => "hidden".into(),
     };
     items.into_iter().map(|item| item.map(name)).collect()
 }

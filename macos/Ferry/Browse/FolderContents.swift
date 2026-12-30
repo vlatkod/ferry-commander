@@ -287,7 +287,7 @@ final class FolderContents {
     private func fail(_ error: DeviceError) {
         incoming = nil
         switch error {
-        case .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied:
+        case .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .NotShared:
             // The folder can't be opened, so nothing can be said about what is in it.
             forget(keepingPlace: false)
         case .Discovery, .Disconnected, .NotReady, .InUse, .Changed, .Device, .Internal, .Away, .Reconnecting, .NotPaired,

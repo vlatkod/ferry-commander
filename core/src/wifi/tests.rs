@@ -219,7 +219,7 @@ impl Phone {
         fs::write(self.path(path), bytes).unwrap();
     }
 
-    fn allow(&self, access: Access) {
+    pub(crate) fn allow(&self, access: Access) {
         *self.app.access.lock().unwrap() = access;
     }
 

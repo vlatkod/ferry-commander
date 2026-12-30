@@ -304,7 +304,10 @@ impl Session {
             Ok(folder) => self.start(folder).await,
             Err(error) => Err(error),
         };
-        if matches!(listing, Err(Error::NotFound | Error::AccessDenied)) {
+        if matches!(
+            listing,
+            Err(Error::NotFound | Error::AccessDenied | Error::NotShared)
+        ) {
             // A phone that was locked in the meantime may answer like this too.
             self.storages().await?;
         }
@@ -382,12 +385,15 @@ impl Session {
             Some(seen) if seen.is_duplicate => Err(Error::DuplicateName),
             Some(seen) => Ok(*seen),
             None if listing.unreadable() > 0 => Err(unreadable()),
+            // It can be there. The phone doesn't say.
+            None if listing.has_unshared() => Err(Error::NotShared),
             None => Err(Error::NotFound),
         }
     }
 
     /// The names in a folder, read from the device now. `None` if the device
-    /// couldn't describe every item, so that any name might be missing.
+    /// couldn't describe every item, or doesn't share every one, so that any name might be
+    /// missing.
     pub(crate) async fn names(
         self: &Arc<Self>,
         folder: Folder,
@@ -401,7 +407,8 @@ impl Session {
                 Err(error) => return Err(error),
             }
         }
-        Ok((listing.unreadable() == 0).then(|| Arc::clone(&listing.names)))
+        let is_complete = listing.unreadable() == 0 && !listing.has_unshared();
+        Ok(is_complete.then(|| Arc::clone(&listing.names)))
     }
 
     /// Forgets all remembered names, when IDs turn out to be out of date.
@@ -429,6 +436,7 @@ impl Session {
             state: State::Reading(items),
             names: Arc::default(),
             unreadable: 0,
+            hides: false,
         })
     }
 
@@ -525,6 +533,7 @@ pub struct Listing {
     /// Everything read so far. The session gets it only once it is complete.
     names: Arc<Names>,
     unreadable: usize,
+    hides: bool,
 }
 
 enum State {
@@ -571,6 +580,7 @@ impl Listing {
                     page.push(entry);
                 }
                 Ok(Some(Item::Unreadable)) => self.unreadable += 1,
+                Ok(Some(Item::NotShared)) => self.hides = true,
                 // Showing this as an empty folder would look like data loss.
                 Ok(None) if self.names.is_empty() && self.unreadable > 0 => {
                     return State::Failed(unreadable());
@@ -605,6 +615,13 @@ impl Listing {
     #[must_use]
     pub fn unreadable(&self) -> usize {
         self.unreadable
+    }
+
+    /// Whether the folder has more that the person doesn't share, as far as it was read. The phone
+    /// doesn't say what that is.
+    #[must_use]
+    pub fn has_unshared(&self) -> bool {
+        self.hides
     }
 }
 

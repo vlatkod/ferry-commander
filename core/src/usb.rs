@@ -547,6 +547,7 @@ fn storage(storage: &mtp_rs::Storage) -> Storage {
         removable: is_removable(info.storage_type),
         capacity: info.total_capacity,
         free: info.free_space,
+        shares: crate::Shares::AllFiles,
     }
 }
 
