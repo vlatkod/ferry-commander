@@ -1311,7 +1311,8 @@ fn a_move_waits_as_soon_as_originals_cannot_be_deleted() {
     let air = Air::new();
     for number in 0..60 {
         let name = format!("DCIM/Trip/{number:02}.jpg");
-        air.phone.write(&name, noise(number, 20_000));
+        // So large that some are left when the access changes, also on a busy computer.
+        air.phone.write(&name, noise(number, 1_000_000));
     }
     thread::sleep(Duration::from_millis(3200));
     let queue = air.open();
