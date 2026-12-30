@@ -44,8 +44,23 @@ impl KeyStore for InMemory {
     }
 }
 
-fn key() -> Arc<SoftwareKey> {
+pub(super) fn key() -> Arc<SoftwareKey> {
     SoftwareKey::load_or_make(&InMemory::default()).unwrap()
+}
+
+/// Both ends of a connection, first that of the Mac.
+pub(super) fn links(mac: Arc<SoftwareKey>, phone: Arc<SoftwareKey>) -> (Link, Link) {
+    let phones = Devices::new([phone.public_key().fingerprint()]);
+    let macs = Devices::new([mac.public_key().fingerprint()]);
+    let door = Door::new(mac, phones, Limits::default()).unwrap();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let visitor = door.enter(listener.accept().unwrap().0).unwrap();
+    let connecting = thread::spawn(move || connect(socket, phone, &macs, TIME).unwrap());
+    let Met::Known(link) = visitor.meet().unwrap() else {
+        panic!("the phone is known");
+    };
+    (link, connecting.join().unwrap())
 }
 
 /// The app on the phone.
@@ -92,11 +107,11 @@ impl PhoneApp for App {
     }
 }
 
-struct Phone {
+pub(super) struct Phone {
     folder: TempDir,
     app: Arc<App>,
-    server: Arc<PhoneServer>,
-    key: Arc<SoftwareKey>,
+    pub(super) server: Arc<PhoneServer>,
+    pub(super) key: Arc<SoftwareKey>,
 }
 
 /// The Mac's end, which knows nothing but the messages.
@@ -115,7 +130,7 @@ const QUICK: Times = Times {
 };
 
 impl Phone {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::with_times(QUICK)
     }
 
@@ -147,11 +162,11 @@ impl Phone {
         self.server.start();
     }
 
-    fn path(&self, path: &str) -> PathBuf {
+    pub(super) fn path(&self, path: &str) -> PathBuf {
         self.folder.path().join("files").join(path)
     }
 
-    fn write(&self, path: &str, bytes: impl AsRef<[u8]>) {
+    pub(super) fn write(&self, path: &str, bytes: impl AsRef<[u8]>) {
         fs::create_dir_all(self.path(path).parent().unwrap()).unwrap();
         fs::write(self.path(path), bytes).unwrap();
     }
@@ -164,21 +179,15 @@ impl Phone {
         self.connects_to(key())
     }
 
+    /// The Mac's end, while the phone answers on a thread.
+    pub(super) fn links_to(&self, mac: Arc<SoftwareKey>) -> (Link, JoinHandle<ServeEnd>) {
+        let (link, of_phone) = links(mac, self.key.clone());
+        let server = Arc::clone(&self.server);
+        (link, thread::spawn(move || server.serve(of_phone)))
+    }
+
     fn connects_to(&self, mac: Arc<SoftwareKey>) -> Mac {
-        let phones = Devices::new([self.key.public_key().fingerprint()]);
-        let macs = Devices::new([mac.public_key().fingerprint()]);
-        let door = Door::new(mac, phones, Limits::default()).unwrap();
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let visitor = door.enter(listener.accept().unwrap().0).unwrap();
-        let (key, server) = (self.key.clone(), Arc::clone(&self.server));
-        let phone = thread::spawn(move || {
-            let link = connect(socket, key, &macs, TIME).unwrap();
-            server.serve(link)
-        });
-        let Met::Known(link) = visitor.meet().unwrap() else {
-            panic!("the phone is known");
-        };
+        let (link, phone) = self.links_to(mac);
         Mac {
             link,
             phone,

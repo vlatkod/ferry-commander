@@ -14,11 +14,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ferry_link::{Link, LinkError, Receiver, Sender};
-use ferry_messages::{
-    Answer, Answers, BUSY_FOR, Farewell, LONGEST_ANSWER, PING_EVERY, Piece, Problem, Request,
-};
+use ferry_messages::{Answer, Answers, Farewell, Piece, Problem, Request};
 use futures_channel::oneshot;
 
+use super::Patience;
 use crate::Error;
 use crate::stopwatch::Stopwatch;
 
@@ -37,6 +36,7 @@ pub(super) struct Line {
     /// Held while a file is being sent, because the phone takes one at a time.
     pub(super) sending: Arc<futures_util::lock::Mutex<()>>,
     sender: Sender,
+    patience: Patience,
     state: Mutex<State>,
     wake: Condvar,
 }
@@ -96,7 +96,11 @@ pub(super) fn unexpected() -> Error {
 impl Line {
     /// Starts both threads. `ended` is called once, on one of them, after everybody who waits
     /// has got an error. Returns `None` if the system has no more threads.
-    pub(super) fn start(link: Link, ended: impl FnOnce(End) + Send + 'static) -> Option<Arc<Self>> {
+    pub(super) fn start(
+        link: Link,
+        patience: Patience,
+        ended: impl FnOnce(End) + Send + 'static,
+    ) -> Option<Arc<Self>> {
         let Link {
             sender,
             mut receiver,
@@ -105,6 +109,7 @@ impl Line {
         let line = Arc::new(Self {
             sending: Arc::default(),
             sender,
+            patience,
             state: Mutex::default(),
             wake: Condvar::new(),
         });
@@ -235,7 +240,7 @@ impl Line {
             let is_due = |job: &Job| job.not_before.is_none_or(|time| time <= now);
             let place = state.waiting.iter().position(is_due);
             let mut job = place.and_then(|place| state.waiting.remove(place));
-            if job.is_none() && quiet.elapsed() >= PING_EVERY {
+            if job.is_none() && quiet.elapsed() >= self.patience.ping {
                 job = Some(Job {
                     request: Request::Ping,
                     bytes: Vec::new(),
@@ -247,7 +252,7 @@ impl Line {
             let Some(mut job) = job else {
                 let times = state.waiting.iter().filter_map(|job| job.not_before);
                 let times = times.map(|time| time.saturating_duration_since(now));
-                let ping = PING_EVERY.saturating_sub(quiet.elapsed());
+                let ping = self.patience.ping.saturating_sub(quiet.elapsed());
                 let wait = times.min().unwrap_or(ping).min(ping);
                 let waited = self.wake.wait_timeout(state, wait);
                 state = waited.unwrap_or_else(PoisonError::into_inner).0;
@@ -289,9 +294,8 @@ impl Line {
     /// Returns `false` if it takes too long.
     fn wait_for_answer(&self) -> bool {
         let is_missing = |state: &mut State| state.current.is_some() && !state.is_over;
-        let waited = self
-            .wake
-            .wait_timeout_while(self.state(), LONGEST_ANSWER, is_missing);
+        let time = self.patience.longest_answer;
+        let waited = self.wake.wait_timeout_while(self.state(), time, is_missing);
         !waited.unwrap_or_else(PoisonError::into_inner).1.timed_out()
     }
 
@@ -301,7 +305,11 @@ impl Line {
                 .receive()
                 .and_then(|body| Answer::decode(&body).map_err(LinkError::Format));
             match heard {
-                Ok(Answer::Goodbye { reason }) => return End::Goodbye(reason),
+                Ok(Answer::Goodbye { reason }) => {
+                    // The phone waits for this, also while somebody still holds the connection.
+                    self.sender.close();
+                    return End::Goodbye(reason);
+                }
                 // The phone is asked for its storages every few seconds anyway.
                 Ok(Answer::Working | Answer::Changed) => {}
                 Ok(answer) => {
@@ -361,7 +369,7 @@ impl Line {
         );
         if is_busy && job.tries < TRIES && only_looks(&job.request) {
             job.tries += 1;
-            job.not_before = Some(Instant::now() + BUSY_FOR);
+            job.not_before = Some(Instant::now() + self.patience.busy);
             state.waiting.push_back(job);
         } else if let Some(reply) = job.reply {
             drop(state);

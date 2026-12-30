@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use ferry_link::{Fingerprint, Link};
-use ferry_messages::Farewell;
+use ferry_messages::{BUSY_FOR, Farewell, LONGEST_ANSWER, PING_EVERY};
 use futures_channel::mpsc;
 
 use crate::transport::{Address, BoxFuture, Change, Changes, Connection, Discovered, Transport};
@@ -19,10 +19,33 @@ use line::{End, Line};
 
 mod connection;
 mod line;
+#[cfg(test)]
+mod tests;
 mod upload;
 
-/// How long a phone that was lost is expected back. After that, its owner has to do something.
-const BACK_SOON: Duration = Duration::from_mins(1);
+/// How long this side waits. Only tests have other times.
+#[derive(Clone, Copy)]
+struct Patience {
+    /// Until a phone that was lost isn't expected back any more. Then its owner has to do
+    /// something.
+    back_soon: Duration,
+    /// Until a phone that was busy is asked again.
+    busy: Duration,
+    /// Until a phone is asked for nothing, only so that both sides know they are there.
+    ping: Duration,
+    longest_answer: Duration,
+}
+
+impl Default for Patience {
+    fn default() -> Self {
+        Self {
+            back_soon: Duration::from_mins(1),
+            busy: BUSY_FOR,
+            ping: PING_EVERY,
+            longest_answer: LONGEST_ANSWER,
+        }
+    }
+}
 
 /// A phone that this Mac was paired with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +69,7 @@ pub struct WifiPhones(Arc<Inside>);
 
 #[derive(Default)]
 struct Inside {
+    patience: Patience,
     state: Mutex<State>,
 }
 
@@ -91,7 +115,14 @@ impl WifiPhones {
     /// The phones that this Mac was paired with before.
     #[must_use]
     pub fn new(phones: impl IntoIterator<Item = PairedPhone>) -> Self {
-        let this = Self::default();
+        Self::with_patience(phones, Patience::default())
+    }
+
+    fn with_patience(phones: impl IntoIterator<Item = PairedPhone>, patience: Patience) -> Self {
+        let this = Self(Arc::new(Inside {
+            patience,
+            state: Mutex::default(),
+        }));
         for phone in phones {
             this.add(phone);
         }
@@ -179,7 +210,9 @@ impl WifiPhones {
             let number = state.connections;
             let inside = Arc::downgrade(&self.0);
             // It can't end before it is noted here, because that needs the lock.
-            let line = Line::start(link, move |end| Inside::ended(&inside, &id, number, end));
+            let line = Line::start(link, self.0.patience, move |end| {
+                Inside::ended(&inside, &id, number, end)
+            });
             let phone = &mut state.phones[place];
             phone.address = number;
             phone.line = line;
@@ -209,8 +242,10 @@ impl Inside {
             End::Goodbye(Farewell::Removed) => Error::NotPaired,
         };
         let is_this_one = |phone: &&mut Phone| phone.address == number;
+        let back_soon;
         {
             let Some(this) = this.upgrade() else { return };
+            back_soon = this.patience.back_soon;
             let mut state = this.state();
             let phone = state.phone(id).filter(is_this_one);
             // Otherwise it was ended here, or the phone has a newer one.
@@ -222,7 +257,7 @@ impl Inside {
         if absent != Error::Reconnecting {
             return;
         }
-        thread::sleep(BACK_SOON);
+        thread::sleep(back_soon);
         let Some(this) = this.upgrade() else { return };
         let mut state = this.state();
         let phone = state.phone(id).filter(is_this_one);
