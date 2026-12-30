@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import CryptoKit
+import CryptoTokenKit
 import Foundation
 import Testing
 
@@ -21,6 +22,11 @@ struct InstallationKeyTests {
 
         func storeFirst(_ key: Data) throws(KeyProblem) {
             if self.key == nil { self.key = other ?? key }
+        }
+
+        func replace(with key: Data) throws(KeyProblem) {
+            if let problem { throw problem }
+            self.key = key
         }
     }
 
@@ -52,23 +58,43 @@ struct InstallationKeyTests {
         #expect(throws: locked) { try InstallationKey(from: storage) }
         storage.problem = nil
         #expect(storage.key == stored)
-        // Damaged, of an unknown kind, or nothing at all.
-        for damaged in [stored.dropLast(), Data([9]) + stored.dropFirst(), Data()] {
-            storage.key = Data(damaged)
+    }
+
+    /// The check comes before the Secure Enclave, which can end the app if it gets such a key.
+    @Test(arguments: [false, true])
+    func everyDamageIsNoticed(hasSecureEnclave: Bool) throws {
+        guard !hasSecureEnclave || SecureEnclave.isAvailable else { return }
+        let storage = Storage()
+        _ = try InstallationKey(from: storage, hasSecureEnclave: hasSecureEnclave)
+        let stored = try #require(storage.key)
+        var damaged = stored.indices.map { place in
+            var key = stored
+            key[place] ^= 1
+            return key
+        }
+        damaged += (0..<stored.count).map { stored.prefix($0) } + [stored + [0]]
+        for key in damaged {
+            storage.key = key
             #expect(throws: KeyProblem.Damaged) { try InstallationKey(from: storage) }
-            #expect(storage.key == Data(damaged))
+            #expect(storage.key == key)
         }
     }
 
-    /// The Secure Enclave opens some of these without a word.
-    @Test(.enabled(if: SecureEnclave.isAvailable))
-    func aDamagedKeyOfTheSecureEnclaveIsNoticed() throws {
+    @Test
+    func onlyThePersonReplacesAKey() throws {
         let storage = Storage()
-        _ = try InstallationKey(from: storage)
-        storage.key![storage.key!.count / 2] ^= 1
-        #expect(throws: KeyProblem.self) {
-            try CoreKey(key: InstallationKey(from: storage))
-        }
+        let old = try InstallationKey(from: storage, hasSecureEnclave: false)
+        storage.key = Data("damaged".utf8)
+        let new = try InstallationKey(replacingTheOneIn: storage, hasSecureEnclave: false)
+        #expect(new.publicInfo() != old.publicInfo())
+        #expect(try InstallationKey(from: storage).publicInfo() == new.publicInfo())
+    }
+
+    @Test
+    func whatMayWorkLaterIsNotCalledDamaged() {
+        func isDamaged(_ code: TKError.Code) -> Bool { InstallationKey.problem(TKError(code)) == .Damaged }
+        #expect(isDamaged(.corruptedData) && isDamaged(.objectNotFound))
+        #expect(!isDamaged(.communicationError) && !isDamaged(.authenticationFailed))
     }
 
     @Test

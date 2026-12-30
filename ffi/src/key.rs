@@ -39,7 +39,9 @@ pub trait MacKey: Send + Sync {
     fn public_info(&self) -> Vec<u8>;
 
     /// Signs with ECDSA and SHA-256, and returns the signature in ASN.1. The message isn't hashed
-    /// yet. Called on any thread, also several at once.
+    /// yet. Called on any thread, also several at once. The Secure Enclave can keep it waiting for
+    /// as long as it wants, so nothing that has to go on may wait for it, such as the main thread
+    /// or whoever accepts other connections.
     ///
     /// # Errors
     ///
@@ -57,7 +59,7 @@ pub struct CoreKey {
 #[uniffi::export]
 impl CoreKey {
     /// Signs something once and checks it, so that a damaged key is noticed before a phone
-    /// refuses it. Can take some milliseconds.
+    /// refuses it. Can block, see [`MacKey::sign`].
     ///
     /// # Errors
     ///

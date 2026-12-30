@@ -145,9 +145,12 @@ messages of up to 64 bytes.
 
 A key from the Secure Enclave is never in the memory of the app. The others are while they are in
 use. A key that can't be read is never replaced, because no phone would know the Mac any more: the
-app says so instead. The Secure Enclave opens some damaged keys and refuses only to sign with
-them, so the app signs something once before it relies on its key. The App Store version and the
-Homebrew version have different keys, so a phone has to be paired with each.
+app says so instead, and only the person can decide to make a new one and pair the phones again.
+That is needed after everything was moved to a new Mac, whose Secure Enclave can't open the old
+key. A check value is stored with the key, because CryptoKit ends the app for some damaged ones.
+The Secure Enclave opens others and refuses only to sign with them, so the app also signs something
+once before it relies on its key. The App Store version and the Homebrew version have different
+keys, and each looks only in its own keychain, so a phone has to be paired with each.
 
 **What is announced.** Bonjour shows a random name and the port, as the service
 `_freightcmdr._tcp`. The name changes with every

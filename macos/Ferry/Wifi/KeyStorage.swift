@@ -12,6 +12,9 @@ protocol KeyStorage {
 
     /// Stores the first key. Never replaces one that is there.
     func storeFirst(_ key: Data) throws(KeyProblem)
+
+    /// Stores a key also if there is one. The old one is gone then.
+    func replace(with key: Data) throws(KeyProblem)
 }
 
 /// The Keychain of macOS. The key stays on this Mac: it isn't synchronised, and neither is it of
@@ -19,13 +22,20 @@ protocol KeyStorage {
 ///
 /// There are two. The newer one, called data protection keychain, belongs to the app alone, but
 /// only apps with a provisioning profile may use it. That is the App Store version. The Homebrew
-/// version has none and gets `errSecMissingEntitlement`, so its key is in the login keychain.
-/// There, macOS asks the person if another program wants to read it.
+/// version has none, so its key is in the login keychain. There, macOS asks the person if another
+/// program wants to read it. Each version looks only in its own, so they never share a key.
 struct Keychain: KeyStorage {
     private static let service = "Freight Commander"
     private static let account = "key-of-this-mac"
 
-    private func query(isProtected: Bool) -> [CFString: Any] {
+    /// Asked of the app itself. Looking for a key in the wrong keychain gives no error: it just
+    /// isn't found, and a second one would be made.
+    private let isProtected: Bool = {
+        guard let app = SecTaskCreateFromSelf(nil) else { return false }
+        return SecTaskCopyValueForEntitlement(app, "com.apple.application-identifier" as CFString, nil) != nil
+    }()
+
+    private var query: [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: Self.service,
@@ -35,45 +45,42 @@ struct Keychain: KeyStorage {
     }
 
     func load() throws(KeyProblem) -> Data? {
-        // A key that is in the other one isn't lost if the app gets a profile, or loses it.
-        for isProtected in [true, false] {
-            var query = query(isProtected: isProtected)
-            query[kSecReturnData] = true
-            var found: CFTypeRef?
-            switch SecItemCopyMatching(query as CFDictionary, &found) {
-            case errSecSuccess:
-                guard let key = found as? Data else { throw .Damaged }
-                return key
-            case errSecItemNotFound:
-                continue
-            case errSecMissingEntitlement where isProtected:
-                continue
-            case let status:
-                throw Self.problem(status)
-            }
+        var query = query
+        query[kSecReturnData] = true
+        var found: CFTypeRef?
+        switch SecItemCopyMatching(query as CFDictionary, &found) {
+        case errSecSuccess:
+            guard let key = found as? Data else { throw .Damaged }
+            return key
+        case errSecItemNotFound:
+            return nil
+        case let status:
+            throw Self.problem(status)
         }
-        return nil
     }
 
     func storeFirst(_ key: Data) throws(KeyProblem) {
-        for isProtected in [true, false] {
-            var item = query(isProtected: isProtected)
-            item[kSecValueData] = key
-            item[kSecAttrLabel] = Self.service
-            item[kSecAttrSynchronizable] = false
-            if isProtected {
-                // Not before the Mac was unlocked for the first time, and never in a backup for
-                // another one.
-                item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            }
-            switch SecItemAdd(item as CFDictionary, nil) {
-            case errSecSuccess, errSecDuplicateItem:
-                return
-            case errSecMissingEntitlement where isProtected:
-                continue
-            case let status:
-                throw Self.problem(status)
-            }
+        var item = query
+        item[kSecValueData] = key
+        item[kSecAttrLabel] = Self.service
+        item[kSecAttrSynchronizable] = false
+        if isProtected {
+            // Not before the Mac was unlocked for the first time, and never in a backup for
+            // another one.
+            item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        }
+        let status = SecItemAdd(item as CFDictionary, nil)
+        guard status == errSecSuccess || status == errSecDuplicateItem else { throw Self.problem(status) }
+    }
+
+    func replace(with key: Data) throws(KeyProblem) {
+        switch SecItemUpdate(query as CFDictionary, [kSecValueData: key] as CFDictionary) {
+        case errSecSuccess:
+            return
+        case errSecItemNotFound:
+            try storeFirst(key)
+        case let status:
+            throw Self.problem(status)
         }
     }
 

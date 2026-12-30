@@ -71,41 +71,9 @@ do
   if grep -qxF -- "$name" <<<"$store_imports"; then wrong "the App Store version uses $name."; fi
 done
 
-# What the App Sandbox lets the app do. Anything more needs a reason, and a line here.
-expected="com.apple.security.app-sandbox
-com.apple.security.device.usb
-com.apple.security.files.user-selected.read-write
-com.apple.security.network.client
-com.apple.security.network.server"
-# The names of the entitlements that are switched on, one per line. Everything else makes this
-# fail, so that a value of another kind isn't overlooked.
-rights() {
-  python3 -I -c '
-import plistlib, sys
-data = sys.stdin.buffer.read()
-for name, value in sorted((plistlib.loads(data) if data else {}).items()):
-    # Apple adds these to every app with a profile, and Xcode the last one to test builds.
-    if name in ("com.apple.application-identifier", "com.apple.developer.team-identifier",
-                "com.apple.security.get-task-allow"):
-        continue
-    if value is not True:
-        sys.exit(f"{name} is {value!r}")
-    print(name)'
-}
-project=$(rights <"$(dirname "$0")/Config/AppStore.entitlements") || fail "the entitlements can't be read."
-[[ $project == "$expected" ]] || wrong "AppStore.entitlements isn't the list in this script."
-is_signed() { codesign --verify "$1" 2>/dev/null; }
-# Test builds aren't signed, and then they have none.
-if is_signed "$app_store"; then
-  found=$(codesign --display --entitlements - --xml "$app_store" 2>/dev/null | rights) ||
-    fail "the entitlements of the App Store version can't be read."
-  [[ $found == "$expected" ]] || wrong "the App Store version may do this: $found"
-fi
-if is_signed "$homebrew"; then
-  found=$(codesign --display --entitlements - --xml "$homebrew" 2>/dev/null | rights) ||
-    fail "the entitlements of the Homebrew version can't be read."
-  [[ -z $found ]] || wrong "the Homebrew version should need no entitlements, but has: $found"
-fi
+here=$(dirname "$0")
+"$here/check-entitlements.sh" "$app_store" "$here/Config/AppStore.entitlements" || result=1
+"$here/check-entitlements.sh" "$homebrew" || result=1
 
 # Without the first two, macOS refuses the local network. Without the texts, it asks in English.
 reason=NSLocalNetworkUsageDescription

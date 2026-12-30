@@ -358,14 +358,14 @@ end of the name says what a file is.
   The Homebrew version runs outside the App Sandbox and needs none.
 - **The question of macOS.** Since macOS 15, macOS asks once whether an app may use the local
   network. `macos/Config/App-Info.plist` has the reason in English and the name of the Bonjour
-  service, and `InfoPlist.xcstrings` the reason in the other languages. The app opens nothing in
-  the network before a person wants to add a phone or has one, so the question never comes as a
+  service, and `InfoPlist.xcstrings` the reason in the other languages. Nothing may be opened in the
+  network before a person wants to add a phone or has one, so that the question never comes as a
   surprise.
-- **If something is blocked.** If the person refuses, announcing the service fails with
-  `kDNSServiceErr_PolicyDenied` (-65570), and the app shows the way to System Settings, Privacy &
-  Security, Local Network. The firewall can't be asked: an app only sees that nothing arrives. So
-  if no phone comes within ten seconds, the screen adds what usually helps: the same Wi-Fi, the
-  firewall, a VPN, or a cable.
+- **If something is blocked** (planned, #127). If the person refuses, announcing the service fails
+  with `kDNSServiceErr_PolicyDenied` (-65570). Then the app will show the way to System Settings,
+  Privacy & Security, Local Network. The firewall can't be asked: an app only sees that nothing
+  arrives. So if no phone comes within ten seconds, the screen will add what usually helps: the
+  same Wi-Fi, the firewall, a VPN, or a cable.
 - **The key** of this Mac is an `InstallationKey` in `macos/Ferry/Wifi/`. `CoreKey` checks it before
   the core uses it. [connection-security.md](connection-security.md) says where it is kept.
 
