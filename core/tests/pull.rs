@@ -213,6 +213,8 @@ fn a_file_over_4_gb_continues_after_4_gb() {
     original.seek(SeekFrom::Start(SIZE - 3)).unwrap();
     original.write_all(b"end").unwrap();
     original.set_modified(date()).unwrap();
+    // Over Wi-Fi, a file that was changed right before is copied from the start.
+    std::thread::sleep(std::time::Duration::from_millis(3_200));
 
     for way in both(phone("freight-pull-4gb", folder.path())) {
         with(&way, async |session, storage| {
