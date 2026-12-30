@@ -568,7 +568,12 @@ impl Run {
         }
         let count = |files: &[Vec<u8>]| files.iter().filter(|file| *file == contents).count();
         // Another one that wasn't moved still has to stay.
-        let is_last = count(&self.files()) <= count(&self.moves).max(1);
+        // A crash can leave an unfinished copy, which may have everything but isn't one.
+        let unfinished = self.world.mac_files().into_iter();
+        let unfinished = unfinished.filter(|(path, _)| path.contains("/.ferry-"));
+        let unfinished: Vec<_> = unfinished.map(|(_, contents)| contents).collect();
+        let copies = count(&self.files()) - count(&unfinished);
+        let is_last = copies <= count(&self.moves).max(1);
         let index = self
             .expected
             .iter()
