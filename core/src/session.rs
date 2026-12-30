@@ -39,6 +39,8 @@ pub struct Session {
     users: AtomicUsize,
     /// Requests being made right now.
     pub(crate) requests: AtomicUsize,
+    /// Those that others may overtake.
+    pub(crate) in_background: AtomicUsize,
     /// The storages as last read, unless the device wasn't ready.
     storages: Mutex<Option<Vec<Storage>>>,
     /// The items of folders that were read to the end, so that a path is looked
@@ -132,6 +134,7 @@ impl Session {
             leaving: AtomicBool::new(false),
             users: AtomicUsize::new(0),
             requests: AtomicUsize::new(0),
+            in_background: AtomicUsize::new(0),
             storages: Mutex::default(),
             seen: Mutex::default(),
             changing: futures_util::lock::Mutex::default(),
@@ -184,13 +187,13 @@ impl Session {
     /// Whether somebody would notice if it ended now: during a request, a copy or a video.
     pub(crate) fn is_in_use(&self) -> bool {
         let has_users = !matches!(self.users.load(Ordering::Acquire), 0 | ENDED);
-        self.is_asked() || self.is_playing() || has_users
+        self.is_asked() || self.is_read() || self.is_playing() || has_users
     }
 
     /// Ends it if nobody would notice, and returns whether that is so. No operation can
     /// [begin](Self::hold) in between.
     pub(crate) fn end_if_unused(&self) -> bool {
-        if self.is_asked() || self.is_playing() {
+        if self.is_asked() || self.is_read() || self.is_playing() {
             return false;
         }
         let (old, new) = (Ordering::AcqRel, Ordering::Acquire);
@@ -276,7 +279,7 @@ impl Session {
     /// One of them can take minutes, such as sending a large file, so the
     /// storages as last read are returned instead.
     pub(crate) async fn storages_without_waiting(&self) -> Result<Vec<Storage>, Error> {
-        if self.requests.load(Ordering::Acquire) > 0 {
+        if self.requests.load(Ordering::Acquire) > 0 || self.is_read() {
             let known = lock(&self.storages).clone();
             if let Some(storages) = known {
                 return Ok(storages);
@@ -427,6 +430,24 @@ impl Session {
             names: Arc::default(),
             unreadable: 0,
         })
+    }
+
+    fn is_read(&self) -> bool {
+        self.in_background.load(Ordering::Acquire) > 0
+    }
+
+    /// Like [`request`](Self::request), for something that everybody else may overtake. So it
+    /// doesn't count for [`is_asked`](Self::is_asked).
+    pub(crate) async fn request_in_background<T>(
+        &self,
+        request: impl Future<Output = Result<T, Error>>,
+    ) -> Result<T, Error> {
+        let _running = Running::new(&self.in_background);
+        let result = request.await;
+        if matches!(result, Err(Error::Disconnected)) {
+            self.abandon();
+        }
+        result
     }
 
     /// Makes a request. If the device turns out to be gone, ends the session so

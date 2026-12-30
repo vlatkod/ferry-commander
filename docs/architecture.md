@@ -312,6 +312,27 @@ That is as safe as a crash: no incomplete file has its final name.
 `main.rs` only calls the library. So the example `ferry-with-virtual-phone` is the same
 program with virtual phones, and `tests/program.rs` runs it with real signals and pipes.
 
+## What fills a phone
+
+`StorageUsage` in the core adds up the files of one storage by type, and knows the largest ones. It
+works over cable and Wi-Fi, because it only reads folders through a session. No file is opened: the
+end of the name says what a file is.
+
+- A thread reads one folder after another. It waits as long as something is copied or a video is
+  played, and lets listings and previews go first. It looks again after every 200 files. Phones that
+  describe a whole folder at once can't be interrupted within one.
+- It doesn't keep a connection that is to be replaced by a better one, because copies wait for that.
+- Stopping takes effect at once. Only the folder that was just being read is read again later, so
+  nothing is missing and nothing counts twice. That also holds after a lost connection: the numbers
+  of the folders can belong to others then, so they are looked up by name again. Within a
+  connection, the name of each folder is compared before it is read.
+- Hidden files count, such as photos in Android's trash. Folders that belong to other apps are
+  closed. They are part of "Apps and system", which is the used space that is in none of the files.
+- A folder that was changed while it was read is read once more. If something still can't be read,
+  the app is told how much, because the rest is too large then. A card that was taken out is an
+  error and not an empty card.
+- The list of files stays in memory. 300,000 files take 5 to 30 ms to filter and sort on a Mac.
+
 ## Previews
 
 `Previews` in `core/src/previews.rs` loads them, and `CorePreviews` passes them to Swift. The
