@@ -59,6 +59,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +68,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -406,6 +406,8 @@ private fun Crumbs(place: Place, storageName: String, onOpen: (Place) -> Unit) {
     }
 }
 
+private class ShownRows(var rows: List<Entry>)
+
 @Composable
 private fun Listing(
     details: Details,
@@ -444,10 +446,12 @@ private fun Listing(
     val days = rememberDays()
     val list = rememberLazyListState()
     // The list follows its first row. Whoever is at the top wants to see what is first now.
-    remember(listed.rows) {
-        Snapshot.withoutReadObservation {
-            if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
-        }
+    val shown = remember { ShownRows(listed.rows) }
+    SideEffect {
+        // Before the list is laid out with the new rows.
+        val isAtTop = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
+        if (shown.rows !== listed.rows && isAtTop) list.requestScrollToItem(0)
+        shown.rows = listed.rows
     }
     LazyColumn(Modifier.fillMaxSize().imePadding(), list, contentPadding = insets) {
         if (note != null) item("note", "note") { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { note() } }
