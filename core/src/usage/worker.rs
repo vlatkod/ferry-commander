@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
 
-use super::{Shared, State, UsageState, Waiting};
+use super::{Shared, State, Subfolders, UsageState, Waiting};
 use crate::pull::MAX_DEPTH;
 use crate::transport::{Item, ObjectId};
 use crate::{DevicePath, Entry, EntryKind, Error, Session};
@@ -36,7 +36,7 @@ enum End {
     Failed(Error),
 }
 
-struct Worker {
+pub(super) struct Worker {
     shared: Arc<Shared>,
     session: Arc<Session>,
     run: u64,
@@ -85,6 +85,39 @@ pub(super) fn start(shared: &Arc<Shared>, session: &Arc<Session>) {
     }
 }
 
+/// Without a thread, so that a test can go step by step.
+#[cfg(test)]
+pub(super) fn by_hand(shared: &Arc<Shared>, session: &Arc<Session>) -> Worker {
+    let run = shared.change(|state| {
+        state.session = Some(Arc::clone(session));
+        state.progress = UsageState::Reading;
+        state.run += 1;
+        Some(state.run)
+    });
+    Worker {
+        shared: Arc::clone(shared),
+        session: Arc::clone(session),
+        run: run.unwrap_or(0),
+    }
+}
+
+#[cfg(test)]
+impl Worker {
+    /// Takes the next folder.
+    pub(super) fn begin(&self) -> Waiting {
+        let next = self.change(|state| self.next_folder(state));
+        next.ok().flatten().expect("a folder")
+    }
+
+    /// Reads so many folders.
+    pub(super) fn read_some(&self, count: usize) {
+        for _ in 0..count {
+            let folder = self.begin();
+            assert!(block_on(self.read_folder(&folder)).is_ok());
+        }
+    }
+}
+
 fn internal() -> Error {
     Error::Device {
         detail: "internal error".into(),
@@ -103,13 +136,36 @@ impl Worker {
     async fn read(&self) -> Result<(), End> {
         self.give_way()?;
         self.check_storage().await?;
-        while let Some(folder) = self.change(State::next_folder)? {
-            self.read_folder(&folder).await?;
+        while let Some(folder) = self.change(|state| self.next_folder(state))? {
+            let Some((parent, _)) = folder.path.split() else {
+                self.read_folder(&folder).await?;
+                continue;
+            };
+            if folder.visit == self.session.visit {
+                self.read_folder(&folder).await?;
+                continue;
+            }
+            // Its number is from an earlier connection, and can belong to another folder now.
+            self.change(State::put_back)?;
+            self.look_again(&parent).await?;
+            self.change(|state| state.skip_unknown(&folder.path, self.session.visit))?;
         }
         self.change(|state| {
             state.progress = UsageState::Complete;
             state.session = None;
         })
+    }
+
+    /// The top has no number, so it is the same in every session.
+    fn next_folder(&self, state: &mut State) -> Option<Waiting> {
+        if let Some(top) = state
+            .waiting
+            .last_mut()
+            .filter(|next| next.object.is_none())
+        {
+            top.visit = self.session.visit;
+        }
+        state.next_folder()
     }
 
     /// A locked phone can look as if it were empty, and a card that was taken out as if all its
@@ -138,10 +194,19 @@ impl Worker {
             });
         }
         let add = |page| self.change(|state| state.add(page));
-        let error = match self.read_items(folder.object, add).await? {
+        let read = match self.check_number(folder).await {
+            Ok(()) => self.read_items(folder.object, add).await?,
+            Err(error) => Err(error),
+        };
+        let error = match read {
             Ok(0) => return self.change(|state| state.current = None),
             // Files that were deleted meanwhile look like this too.
-            Ok(_) if !folder.is_retry => return self.change(State::try_again),
+            Ok(_) if !folder.is_retry => {
+                return self.change(|state| {
+                    state.put_back();
+                    state.note_retry(&folder.path);
+                });
+            }
             Ok(unreadable) => {
                 return self.change(|state| {
                     state.miss(unreadable);
@@ -162,8 +227,9 @@ impl Worker {
             && !folder.is_retry
         {
             // It was deleted, or the phone has given everything new numbers.
-            self.change(State::try_again)?;
-            return self.look_again(&parent).await;
+            self.change(State::put_back)?;
+            self.look_again(&parent).await?;
+            return self.change(|state| state.note_retry(&folder.path));
         }
         self.change(|state| {
             // Folders that belong to other apps are closed. They count as apps.
@@ -174,8 +240,21 @@ impl Worker {
         })
     }
 
-    /// Finds out the numbers of the folders in this folder, from the top on. If that fails, they
-    /// stay as they are, and reading them will fail too.
+    /// A phone can give everything new numbers at any time, so that this one belongs to another
+    /// folder now.
+    async fn check_number(&self, folder: &Waiting) -> Result<(), Error> {
+        let (Some(object), Some((_, name))) = (folder.object, folder.path.split()) else {
+            return Ok(());
+        };
+        let connection = self.session.connection();
+        let child = connection.child(self.shared.storage, folder.parent, object);
+        let found = self.session.request_in_background(child).await?;
+        let is_it = found.is_some_and(|now| now.kind == EntryKind::Folder && now.name == name);
+        is_it.then_some(()).ok_or(Error::Changed)
+    }
+
+    /// Finds out the numbers of the folders in this folder, from the top on. Those that aren't
+    /// found keep their old ones.
     async fn look_again(&self, wanted: &DevicePath) -> Result<(), End> {
         let mut names = wanted.components();
         let (mut path, mut object) = (DevicePath::top(), None);
@@ -189,26 +268,36 @@ impl Worker {
                 }
                 Ok(())
             };
-            match self.read_items(object, add).await? {
-                Ok(0) => {}
+            let is_complete = match self.read_items(object, add).await? {
+                Ok(unreadable) => unreadable == 0,
                 Err(error) if error.ends_everything() => return Err(End::Failed(error)),
-                // One of those that wait may only be hidden.
-                _ => return Ok(()),
-            }
-            self.change(|state| state.renumber(&path, &folders))?;
+                Err(_) => return Ok(()),
+            };
+            let now = Subfolders {
+                path: &path,
+                object,
+                visit: self.session.visit,
+                folders: &folders,
+                is_complete,
+            };
+            self.change(|state| state.renumber(&now))?;
             let Some(name) = names.next() else {
                 return Ok(());
             };
             let Ok(next) = path.child(name) else {
                 return Ok(());
             };
-            object = folders.get(name).and_then(|all| all.first().copied());
             path = next;
-            if object.is_none() {
-                // With everything in it.
-                return self
-                    .change(|state| state.waiting.retain(|one| !super::is_in(&one.path, &path)));
-            }
+            object = match folders.get(name).map(Vec::as_slice) {
+                Some([one]) => Some(*one),
+                None | Some([]) if is_complete => {
+                    // It is gone with everything in it.
+                    let is_gone = |one: &Waiting| super::is_in(&one.path, &path);
+                    return self.change(|state| state.waiting.retain(|one| !is_gone(one)));
+                }
+                // Hidden, or nobody can say which one of several it was.
+                _ => return Ok(()),
+            };
         }
     }
 

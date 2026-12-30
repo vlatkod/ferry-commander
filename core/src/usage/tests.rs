@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
+use futures_util::FutureExt;
 
 use super::*;
 use crate::DeviceManager;
@@ -499,6 +500,144 @@ fn new_numbers_change_nothing() {
     }
 }
 
+/// Three folders at the top with 100, 200 and 400 bytes, where the last one is read first.
+fn three(numbers: [u64; 3]) -> HashMap<Option<u64>, Vec<Item>> {
+    let all = [("A", 100), ("B", 200), ("C", 400)];
+    let top = numbers
+        .iter()
+        .zip(all)
+        .map(|(id, (name, _))| folder(*id, name));
+    let mut folders = HashMap::from([(None, top.collect())]);
+    for (id, (name, size)) in numbers.into_iter().zip(all) {
+        folders.insert(
+            Some(id),
+            vec![sized(id + 10, &format!("{name}.x"), size, None)],
+        );
+    }
+    folders
+}
+
+fn check_three(usage: &StorageUsage) {
+    let snapshot = wait_for(usage, &UsageState::Complete);
+    assert_eq!((snapshot.size(), snapshot.unreadable), (700, 0));
+    let files = usage.files(&UsageFilter::default(), 9);
+    assert_eq!(names(&files), ["/C/C.x", "/B/B.x", "/A/A.x"]);
+}
+
+/// Then every number is still known, but it belongs to another folder.
+#[test]
+fn numbers_that_are_swapped_change_nothing() {
+    for reads_before in 1..4 {
+        let phone = FakePhone::default();
+        {
+            let mut state = phone.state();
+            state.folders = three([1, 2, 3]);
+            state.folders_later = Some(three([3, 1, 2]));
+            state.reads_before_later = reads_before;
+        }
+        let usage = StorageUsage::new(STORAGE);
+        usage.read(&connect(&phone));
+        check_three(&usage);
+    }
+}
+
+#[test]
+fn another_connection_can_have_other_numbers() {
+    for done in 1..4 {
+        let phone = FakePhone::default();
+        phone.state().folders = three([1, 2, 3]);
+        let usage = StorageUsage::new(STORAGE);
+        // Stops after so many folders, as if the connection had ended there.
+        let session = connect(&phone);
+        worker::by_hand(&usage.0, &session).read_some(done);
+        usage.pause();
+        block_on(session.close());
+        phone.state().folders = three([3, 1, 2]);
+        usage.read(&connect(&phone));
+        check_three(&usage);
+    }
+}
+
+#[test]
+fn folders_with_the_same_name_are_all_read() {
+    let twins = |ids: [u64; 2]| {
+        HashMap::from([
+            (None, ids.map(|id| folder(id, "A")).to_vec()),
+            (Some(ids[0]), vec![sized(11, "a.x", 100, None)]),
+            (Some(ids[1]), vec![sized(12, "b.x", 200, None)]),
+        ])
+    };
+    // Stopped after the top or after the first of them, in the middle of the next one. Then it
+    // goes on with the same connection, or with one that has other numbers.
+    let later = [None, Some([1, 2]), Some([2, 1]), Some([5, 6])];
+    for (done, later) in [1, 2]
+        .into_iter()
+        .flat_map(|done| later.map(|later| (done, later)))
+    {
+        let phone = FakePhone::default();
+        phone.state().folders = twins([1, 2]);
+        let usage = StorageUsage::new(STORAGE);
+        let session = connect(&phone);
+        let worker = worker::by_hand(&usage.0, &session);
+        worker.read_some(done);
+        worker.begin();
+        usage.pause();
+        drop(worker);
+        if let Some(later) = later {
+            block_on(session.close());
+            phone.state().folders = twins(later);
+            usage.read(&connect(&phone));
+        } else {
+            usage.read(&session);
+        }
+        let snapshot = wait_for(&usage, &UsageState::Complete);
+        assert_eq!(
+            (snapshot.size(), snapshot.unreadable),
+            (300, 0),
+            "{later:?}"
+        );
+    }
+}
+
+/// What can't be found after a new connection is counted, and doesn't take others with it.
+#[test]
+fn a_folder_that_hides_after_a_new_connection_is_noted() {
+    let phone = FakePhone::default();
+    phone.state().folders = three([1, 2, 3]);
+    let usage = StorageUsage::new(STORAGE);
+    let session = connect(&phone);
+    worker::by_hand(&usage.0, &session).read_some(1);
+    usage.pause();
+    block_on(session.close());
+    let mut later = three([3, 1, 2]);
+    later.get_mut(&None).unwrap()[1] = Item::Unreadable;
+    phone.state().folders = later;
+    usage.read(&connect(&phone));
+    let snapshot = wait_for(&usage, &UsageState::Complete);
+    assert_eq!((snapshot.size(), snapshot.unreadable), (500, 1));
+}
+
+/// The same with the folder that it is in.
+#[test]
+fn what_is_in_a_folder_that_hides_is_noted_too() {
+    let phone = FakePhone::default();
+    phone.state().folders = HashMap::from([
+        (None, vec![folder(1, "A")]),
+        (Some(1), vec![folder(2, "B"), sized(11, "a", 50, None)]),
+        (Some(2), vec![sized(12, "b", 100, None)]),
+    ]);
+    let usage = StorageUsage::new(STORAGE);
+    let session = connect(&phone);
+    worker::by_hand(&usage.0, &session).read_some(2);
+    usage.pause();
+    block_on(session.close());
+    let top = vec![Item::Unreadable];
+    phone.state().folders.insert(None, top);
+    usage.read(&connect(&phone));
+    let snapshot = wait_for(&usage, &UsageState::Complete);
+    assert_eq!((snapshot.size(), snapshot.unreadable), (50, 1));
+}
+
 /// A folder is gone together with the one that it was in.
 #[test]
 fn a_deleted_tree_is_no_problem() {
@@ -650,6 +789,18 @@ fn it_does_not_count_as_somebody_who_waits() {
 }
 
 /// An app may do that after every change, and would never end otherwise.
+/// Whoever shows the devices doesn't wait for a phone that describes a huge folder.
+#[test]
+fn the_storages_are_known_meanwhile() {
+    let phone = phone();
+    let session = connect(&phone);
+    block_on(session.storages()).unwrap();
+    let _reading = Running::new(&session.in_background);
+    phone.state().stuck_after = Some(0);
+    let storages = session.storages_without_waiting().now_or_never();
+    assert_eq!(storages.unwrap().unwrap().len(), 1);
+}
+
 #[test]
 fn what_changes_nothing_is_not_reported() {
     let phone = phone();
@@ -670,7 +821,9 @@ fn unknown_sizes_are_noted() {
     let phone = FakePhone::default();
     let top = vec![sized(1, "a.mp4", u32::MAX.into(), None)];
     phone.state().folders.insert(None, top);
-    let (_, snapshot) = read(&phone);
+    let (usage, snapshot) = read(&phone);
     assert_eq!(amounts(&snapshot)[1], (1, u32::MAX.into()));
     assert_eq!(snapshot.unreadable, 1);
+    usage.forget(&[path("/a.mp4")]);
+    assert_eq!(usage.snapshot().unreadable, 0);
 }

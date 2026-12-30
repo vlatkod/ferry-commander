@@ -40,7 +40,7 @@ pub struct Session {
     /// Requests being made right now.
     pub(crate) requests: AtomicUsize,
     /// Those that others may overtake.
-    in_background: AtomicUsize,
+    pub(crate) in_background: AtomicUsize,
     /// The storages as last read, unless the device wasn't ready.
     storages: Mutex<Option<Vec<Storage>>>,
     /// The items of folders that were read to the end, so that a path is looked
@@ -279,7 +279,7 @@ impl Session {
     /// One of them can take minutes, such as sending a large file, so the
     /// storages as last read are returned instead.
     pub(crate) async fn storages_without_waiting(&self) -> Result<Vec<Storage>, Error> {
-        if self.requests.load(Ordering::Acquire) > 0 {
+        if self.requests.load(Ordering::Acquire) > 0 || self.is_read() {
             let known = lock(&self.storages).clone();
             if let Some(storages) = known {
                 return Ok(storages);

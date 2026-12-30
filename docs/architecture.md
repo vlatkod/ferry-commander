@@ -306,7 +306,9 @@ end of the name says what a file is.
   describe a whole folder at once can't be interrupted within one.
 - It doesn't keep a connection that is to be replaced by a better one, because copies wait for that.
 - Stopping takes effect at once. Only the folder that was just being read is read again later, so
-  nothing is missing and nothing counts twice. That also holds after a lost connection.
+  nothing is missing and nothing counts twice. That also holds after a lost connection: the numbers
+  of the folders can belong to others then, so they are looked up by name again. Within a
+  connection, the name of each folder is compared before it is read.
 - Hidden files count, such as photos in Android's trash. Folders that belong to other apps are
   closed. They are part of "Apps and system", which is the used space that is in none of the files.
 - A folder that was changed while it was read is read once more. If something still can't be read,

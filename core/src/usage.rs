@@ -131,6 +131,8 @@ pub enum UsageState {
     /// The device can't be used, or not over this connection any more. What was read is kept, and
     /// [`StorageUsage::read`] goes on. [`Error::NotFound`] says that the storage is gone, for
     /// example because a card was taken out. After [`Error::Disconnected`], it needs a new session.
+    /// If a better connection is about to replace this one, that takes a moment, so wait until the
+    /// device says that it was connected again.
     Failed(Error),
 }
 
@@ -227,7 +229,7 @@ impl StorageUsage {
                 progress: UsageState::Paused,
                 session: None,
                 run: 0,
-                waiting: vec![Waiting::new(DevicePath::top(), None)],
+                waiting: vec![Waiting::top()],
                 gone: HashSet::new(),
                 current: None,
                 folders: Vec::new(),
@@ -362,21 +364,38 @@ struct State {
     readers: Vec<Waker>,
 }
 
+/// The folders in a folder, by name.
+struct Subfolders<'a> {
+    path: &'a DevicePath,
+    object: Option<ObjectId>,
+    visit: u64,
+    folders: &'a HashMap<String, Vec<ObjectId>>,
+    /// Everything in it could be read.
+    is_complete: bool,
+}
+
 /// A folder that wasn't read yet.
 #[derive(Clone)]
 struct Waiting {
     path: DevicePath,
     /// `None` for the top.
     object: Option<ObjectId>,
+    /// The number of the folder that it is in.
+    parent: Option<ObjectId>,
+    /// The [`Session::visit`] that both numbers are from. In another one, they can belong to
+    /// other folders.
+    visit: u64,
     /// It wasn't read completely, or its number wasn't right any more. This is the last try.
     is_retry: bool,
 }
 
 impl Waiting {
-    fn new(path: DevicePath, object: Option<ObjectId>) -> Self {
+    fn top() -> Self {
         Self {
-            path,
-            object,
+            path: DevicePath::top(),
+            object: None,
+            parent: None,
+            visit: 0,
             is_retry: false,
         }
     }
@@ -436,6 +455,7 @@ impl State {
             return;
         };
         let (number, path) = (*number, folder.path.clone());
+        let (parent, visit) = (folder.object, folder.visit);
         let files = self.files.entry(number).or_default();
         let mut folders = Vec::new();
         let mut unreadable = 0;
@@ -450,7 +470,13 @@ impl State {
             let size = match entry.kind {
                 EntryKind::Folder => {
                     match place {
-                        Some(place) => folders.push(Waiting::new(place, Some(object))),
+                        Some(path) => folders.push(Waiting {
+                            path,
+                            object: Some(object),
+                            parent,
+                            visit,
+                            is_retry: false,
+                        }),
                         None => unreadable += 1,
                     }
                     continue;
@@ -494,40 +520,54 @@ impl State {
     fn put_back(&mut self) {
         if let Some((number, folder)) = self.current.take() {
             self.clear(number);
-            // What is in it is found again.
-            self.waiting
-                .retain(|other| !is_in(&other.path, &folder.path));
+            // What is in it is found again. Another one can have the same name.
+            self.waiting.retain(|other| {
+                let is_other = other.path == folder.path && other.object != folder.object;
+                is_other || !is_in(&other.path, &folder.path)
+            });
             self.waiting.push(folder);
         }
     }
 
-    /// The same, but this was the only other try.
-    fn try_again(&mut self) {
-        if let Some((_, folder)) = &mut self.current {
-            folder.is_retry = true;
+    /// The folder that was put back gets only one more try.
+    fn note_retry(&mut self, path: &DevicePath) {
+        if let Some(next) = self.waiting.last_mut().filter(|next| next.path == *path) {
+            next.is_retry = true;
         }
-        self.put_back();
     }
 
-    /// These are the folders in a folder now. Those that wait may have other numbers by now, or
-    /// be gone.
-    fn renumber(&mut self, parent: &DevicePath, folders: &HashMap<String, Vec<ObjectId>>) {
+    /// Leaves out the folder that was put back if nobody knows its number in this session.
+    fn skip_unknown(&mut self, path: &DevicePath, visit: u64) {
+        let next = self.waiting.last();
+        if next.is_some_and(|next| next.path == *path && next.visit != visit) {
+            self.next_folder();
+            self.miss(1);
+            self.current = None;
+        }
+    }
+
+    /// Gives those that wait the numbers that they have now. What isn't there any more doesn't
+    /// have to be read.
+    fn renumber(&mut self, now: &Subfolders<'_>) {
+        // If several have the same name, they still wait in the order in which they were listed.
+        let mut used: HashMap<String, usize> = HashMap::new();
         self.waiting.retain_mut(|folder| {
             let Some((place, name)) = folder.path.split() else {
                 return true;
             };
-            if place != *parent {
+            if place != *now.path {
                 return true;
             }
-            let Some(objects) = folders.get(name) else {
-                return false;
+            let used = used.entry(name.to_owned()).or_default();
+            let object = now.folders.get(name).and_then(|all| all.get(*used));
+            *used += 1;
+            let Some(object) = object else {
+                // It may only be hidden.
+                return !now.is_complete;
             };
-            if folder
-                .object
-                .is_none_or(|object| !objects.contains(&object))
-            {
-                folder.object = objects.first().copied();
-            }
+            folder.object = Some(*object);
+            folder.parent = now.object;
+            folder.visit = now.visit;
             true
         });
     }
@@ -563,15 +603,19 @@ impl State {
             files.entry(parent).or_default().insert(name);
         }
         for number in 0..self.folders.len() {
-            let path = &self.folders[number].path;
-            if let Some(names) = files.get(path)
+            let is_gone = is_gone(&self.folders[number].path);
+            if let Some(names) = files.get(&self.folders[number].path)
                 && let Some(found) = self.files.get_mut(&number)
             {
                 for file in found.extract_if(.., |file| names.contains(&*file.name)) {
                     amount(&mut self.types, file.file_type).remove(file.size);
+                    if file.size == UNKNOWN_SIZE {
+                        self.folders[number].unreadable -= 1;
+                        self.unreadable -= 1;
+                    }
                 }
             }
-            if self.files.contains_key(&number) && is_gone(path) {
+            if is_gone && self.files.contains_key(&number) {
                 self.clear(number);
             }
         }
