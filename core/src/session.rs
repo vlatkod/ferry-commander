@@ -183,6 +183,14 @@ impl Session {
         &self.own
     }
 
+    /// The ID from pairing if this connection is one over Wi-Fi, also for a phone that counts as
+    /// the one with a cable. [`ImportHistory::set_same_phone`](crate::ImportHistory::set_same_phone)
+    /// needs it.
+    #[must_use]
+    pub fn paired_id(&self) -> Option<&DeviceId> {
+        Some(&self.own).filter(|own| own.is_paired())
+    }
+
     /// Marks the session as busy for as long as the result is kept, for an
     /// operation that consists of many requests.
     pub(crate) fn busy(&self) -> impl Sized + '_ {

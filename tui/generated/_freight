@@ -75,10 +75,18 @@ keep-both\:"Keep the old file, and give the copy a number"))' \
 _arguments "${_arguments_options[@]}" : \
 '--to=[The folder on the Mac to copy them into. It must exist]:MAC FOLDER:_files -/' \
 '--phone=[The phone to import from, by its name or ID. Needed if several are connected]:NAME OR ID:' \
+'(--dry-run)--same-phone=[Whether this phone over Wi-Fi is the one that you used with a cable\: yes, no, or its ID. The answer is remembered]:ANSWER:' \
 '--by-day[Make one folder per day]' \
 '--dry-run[Only say what would be copied, and change nothing]' \
 '--json[Print one JSON object per line]' \
 '--wait[Wait for the phone to be connected or unlocked]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+'--address[Show an address to type instead of a code to scan]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -115,6 +123,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -136,6 +148,7 @@ _freight_commands() {
 'pull:Copy files and folders from a phone to the Mac' \
 'push:Copy files and folders from the Mac to a phone' \
 'import:Copy photos and videos that haven'\''t been imported yet' \
+'pair:Add a phone over Wi-Fi' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'freight commands' commands "$@"
@@ -153,6 +166,7 @@ _freight__subcmd__help_commands() {
 'pull:Copy files and folders from a phone to the Mac' \
 'push:Copy files and folders from the Mac to a phone' \
 'import:Copy photos and videos that haven'\''t been imported yet' \
+'pair:Add a phone over Wi-Fi' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'freight help commands' commands "$@"
@@ -177,6 +191,11 @@ _freight__subcmd__help__subcmd__ls_commands() {
     local commands; commands=()
     _describe -t commands 'freight help ls commands' commands "$@"
 }
+(( $+functions[_freight__subcmd__help__subcmd__pair_commands] )) ||
+_freight__subcmd__help__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'freight help pair commands' commands "$@"
+}
 (( $+functions[_freight__subcmd__help__subcmd__pull_commands] )) ||
 _freight__subcmd__help__subcmd__pull_commands() {
     local commands; commands=()
@@ -196,6 +215,11 @@ _freight__subcmd__import_commands() {
 _freight__subcmd__ls_commands() {
     local commands; commands=()
     _describe -t commands 'freight ls commands' commands "$@"
+}
+(( $+functions[_freight__subcmd__pair_commands] )) ||
+_freight__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'freight pair commands' commands "$@"
 }
 (( $+functions[_freight__subcmd__pull_commands] )) ||
 _freight__subcmd__pull_commands() {

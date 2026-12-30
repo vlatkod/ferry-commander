@@ -1,0 +1,42 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH freight-pair 1 "" "Freight Commander" "Freight Commander"
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+freight\-pair \- Add a phone over Wi\-Fi
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBfreight pair\fR [OPTIONS]
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Add a phone over Wi\-Fi
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-\-address\fR
+Show an address to type instead of a code to scan
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NOTES
+Shows a code. Scan it with Freight Commander on the phone, then compare the six digits on
+both screens. This is needed once for each phone. After that, open Freight Commander on
+the phone and choose this Mac, and use the other commands as with a cable.
+
+Both devices have to be in the same network. The connection is encrypted, and nobody else
+can use the code. To remove a phone, run freight without a command and press w. Freight
+Commander for Mac has a list of its own.
+
+Exit codes:
+    0  The phone was added
+    1  This Mac can\*(Aqt listen, or can\*(Aqt save the phone
+    2  Wrong option, or no terminal
+    5  Another freight is using Wi\-Fi
+    6  The phone wasn\*(Aqt added
+  130  Stopped with Control\-C

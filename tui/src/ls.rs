@@ -4,29 +4,28 @@
 
 //! `freight ls`
 
-use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ferry_core::{DeviceManager, Entry, EntryKind};
+use ferry_core::{Entry, EntryKind};
 
 use crate::failure::{FAILED, Failure};
 use crate::interrupt::Interrupt;
 use crate::phone::Connector;
 use crate::text::{self, printable};
-use crate::wait::Meant;
+use crate::wait::{Meant, Phones};
 use crate::{Options, Terminal, json, wait};
 
 pub async fn run(
-    manager: &Arc<DeviceManager>,
+    phones: &Phones,
     path: &String,
     options: &Options,
     terminal: &mut Terminal<'_>,
 ) -> Result<(), Failure> {
     let paths = std::slice::from_ref(path);
-    let mut connector = Connector::new(manager);
+    let mut connector = Connector::new(phones);
     let interrupt = terminal.interrupt.clone();
     let result = wait::repeat(
-        manager,
+        phones,
         Meant::Paths(paths),
         options.wait,
         terminal,
@@ -60,7 +59,7 @@ pub async fn run(
 
 /// Reads the whole folder, and counts the items that couldn't be read.
 async fn read(
-    connector: &mut Connector,
+    connector: &mut Connector<'_>,
     paths: &[String],
     interrupt: &Interrupt,
 ) -> Result<(Vec<Entry>, usize), Failure> {

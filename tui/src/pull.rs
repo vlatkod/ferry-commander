@@ -5,11 +5,10 @@
 //! `freight pull`
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use ferry_core::{
-    DeviceManager, DevicePath, FileResult, MacFolder, Planned, PullError, PullPreview, PullReport,
-    PullRequest, mac_name_key,
+    DevicePath, FileResult, MacFolder, Planned, PullError, PullPreview, PullReport, PullRequest,
+    mac_name_key,
 };
 
 use crate::copy::{self, Foretold, Together};
@@ -19,21 +18,21 @@ use crate::progress::Meter;
 use crate::reason::Reason;
 use crate::report::{Kind, Outcome, Record, Report};
 use crate::text::printable;
-use crate::wait::Meant;
+use crate::wait::{Meant, Phones};
 use crate::{CopyOptions, OnTaken, Terminal, wait};
 
 pub async fn run(
-    manager: &Arc<DeviceManager>,
+    phones: &Phones,
     sources: &[String],
     target: &Path,
     options: &CopyOptions,
     terminal: &mut Terminal<'_>,
 ) -> Result<(), Failure> {
     let into = open_target(target)?;
-    let mut connector = Connector::new(manager);
+    let mut connector = Connector::new(phones);
     let result = async {
         let wait = options.common.wait;
-        let phone = wait::repeat(manager, Meant::Paths(sources), wait, terminal, async || {
+        let phone = wait::repeat(phones, Meant::Paths(sources), wait, terminal, async || {
             connector.connect(sources).await
         });
         let phone = phone.await?;

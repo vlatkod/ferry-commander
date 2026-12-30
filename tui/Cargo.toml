@@ -27,22 +27,22 @@ crossterm.workspace = true
 futures-executor.workspace = true
 jiff.workspace = true
 ratatui.workspace = true
-rustix = { workspace = true, features = ["process"] }
+rustix = { workspace = true, features = ["event", "fs", "process", "termios"] }
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
 ferry-core.workspace = true
+ferry-link.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
 clap_complete.workspace = true
 clap_mangen.workspace = true
 mtp-rs.workspace = true
-rustix = { workspace = true, features = ["pty", "termios"] }
+rustix = { workspace = true, features = ["pty"] }
 tempfile.workspace = true
 ferry-core = { workspace = true, features = ["stand-ins"] }
 # For the phone over Wi-Fi of the core's tests.
-ferry-link.workspace = true
 zeroize.workspace = true
 
 [lints]

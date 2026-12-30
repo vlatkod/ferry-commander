@@ -1757,3 +1757,9 @@ fn without_a_terminal_or_a_command_there_is_only_help() {
     assert!(ran.err.contains("Usage: freight"), "{ran:?}");
     assert!(ran.err.contains("needs a terminal"), "{ran:?}");
 }
+
+#[path = "../../core/tests/network/mod.rs"]
+mod network;
+
+#[path = "program/wifi.rs"]
+mod wifi;

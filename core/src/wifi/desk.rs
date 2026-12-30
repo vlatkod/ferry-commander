@@ -38,7 +38,9 @@ impl PhoneRecord {
         DeviceId::paired(self.number)
     }
 
-    fn for_list(&self) -> PairedPhone {
+    /// For [`WifiPhones`].
+    #[must_use]
+    pub fn for_list(&self) -> PairedPhone {
         PairedPhone {
             id: self.id(),
             fingerprint: self.fingerprint,

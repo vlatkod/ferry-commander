@@ -18,6 +18,10 @@ pub const NO_PHONE: u8 = 3;
 pub const NOT_READY: u8 = 4;
 /// Another app is using the phone.
 pub const IN_USE: u8 = 5;
+/// A phone wasn't added.
+pub const NOT_PAIRED: u8 = 6;
+/// The phone shares less than the command needs.
+pub const NOT_SHARED: u8 = 7;
 /// Stopped with Control-C.
 pub const STOPPED: u8 = 130;
 
@@ -40,7 +44,7 @@ impl Failure {
     pub fn no_phone() -> Self {
         Self::new(
             NO_PHONE,
-            "no phone found. Connect the cable, unlock the phone and choose File transfer.",
+            "no phone found. Connect the cable, unlock the phone and choose File transfer. To use Wi-Fi, run `freight pair`.",
         )
     }
 
@@ -96,7 +100,9 @@ impl Failure {
             ),
             Error::NotPaired => Self::new(
                 FAILED,
-                format!("{phone} has to be paired with this Mac again."),
+                format!(
+                    "{phone} doesn't know this Mac any more. Run `freight pair` to add it again."
+                ),
             ),
             Error::NotAllowed => Self::new(
                 NOT_READY,
@@ -114,7 +120,7 @@ impl Failure {
                 Self::new(FAILED, format!("{phone} doesn't allow access to {folder}."))
             }
             Error::NotShared => Self::new(
-                FAILED,
+                NOT_SHARED,
                 format!(
                     "{phone} doesn't share {folder}. Share all files in Freight Commander on the phone, or use a cable."
                 ),
@@ -157,6 +163,7 @@ mod tests {
             (Error::NetworkBlocked, 3),
             (Error::NotPaired, 1),
             (Error::NotAllowed, 4),
+            (Error::NotShared, 7),
         ];
         for (error, code) in cases {
             assert_eq!(Failure::from_core(&error, "Pixel", None).code, code);
