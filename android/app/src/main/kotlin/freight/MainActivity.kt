@@ -10,35 +10,30 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as FreightApp
     private val files: FilesModel by viewModels()
+    private var wish by mutableStateOf<Wish?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // After turning the phone, it was done already.
-        if (savedInstanceState == null) follow(intent)
+        if (savedInstanceState == null) wish = Wish.read(intent)
         setContent {
             FreightTheme {
-                App(app.access, app.memory, rememberAccessRequests(app.access, app.memory), files, app.macs, rememberCameraAccess(), rememberNotificationAccess(app.memory, app.macs))
+                App(app.access, app.memory, rememberAccessRequests(app.access, app.memory), files, app.macs, rememberCameraAccess(), rememberNotificationAccess(app.memory, app.macs), wish) { wish = null }
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        follow(intent)
-    }
-
-    /** Every app can open this one, but only the notification knows how to say more. */
-    private fun follow(intent: Intent) {
-        when (FromNotification.read(intent)) {
-            FromNotification.Show -> app.macs.open(app.macs.macs?.toShow()?.id)
-            FromNotification.Stop -> app.macs.leaveAll()
-            null -> {}
-        }
+        Wish.read(intent)?.let { wish = it }
     }
 
     override fun onStart() {

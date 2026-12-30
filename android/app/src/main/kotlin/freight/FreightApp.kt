@@ -6,13 +6,16 @@ package freight
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 
 class FreightApp : Application() {
+    /** Only tests replace this and the list of Macs. */
     lateinit var access: AccessState
-        private set
     lateinit var memory: Memory
         private set
 
@@ -21,9 +24,8 @@ class FreightApp : Application() {
 
     private var list: MacList? = null
 
-    /** Only tests bring one of their own. */
     var macs: MacList
-        get() = list ?: MacList(MainScope(), Dispatchers.IO, ConnectionNotification(this)) { events -> PhoneMacs(this, events) }
+        get() = list ?: MacList(MainScope(), Dispatchers.IO, ConnectionNotification(this), memory) { events -> PhoneMacs(this, events) }
             .also { list = it }
         set(value) {
             list = value
@@ -31,14 +33,25 @@ class FreightApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        tellAboutChanges()
         access = AccessState(changed = { macs.accessChanged() }) { fileAccess() }
         memory = Memory(this)
         watchAllFilesAccess { access.refresh() }
     }
 }
 
-/** What the app remembers about its first steps. Nothing personal. */
-class Memory(context: Context, name: String = "start") : RefusalMemory {
+/**
+ * Compose tells about changes only once a screen was shown. The notification and the button in the
+ * quick settings also need that if the person never opens the app.
+ */
+private fun tellAboutChanges() {
+    val changes = Channel<Unit>(Channel.CONFLATED)
+    MainScope().launch { for (change in changes) Snapshot.sendApplyNotifications() }
+    Snapshot.registerGlobalWriteObserver { changes.trySend(Unit) }
+}
+
+/** What the app remembers about its first steps, and which Mac it was connected to. No names. */
+class Memory(context: Context, name: String = "start") : RefusalMemory, LastMac {
     private val values = context.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     var isWelcomed: Boolean
@@ -49,6 +62,10 @@ class Memory(context: Context, name: String = "start") : RefusalMemory {
     var hasAskedForNotifications: Boolean
         get() = values.getBoolean("asked_notifications", false)
         set(value) = values.edit { putBoolean("asked_notifications", value) }
+
+    override var lastMac: String?
+        get() = values.getString("last_mac", null)
+        set(value) = values.edit { putString("last_mac", value) }
 
     override var hasRefusedPhotos: Boolean
         get() = values.getBoolean("refused_photos", false)

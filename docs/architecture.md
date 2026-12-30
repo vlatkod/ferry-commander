@@ -171,6 +171,10 @@ phone, Android looks for announcements, and `MacSearch` (`wifi/search.rs`) does 
 - Only while something is copied does the phone stay awake, and never longer than ten minutes after
   the last word of the Mac. During Doze, Android neither blocks the network of the service nor ignores
   its wake lock. That was checked in an emulator, not with a real phone.
+- **The button in the quick settings** (`ConnectionTile.kt`) looks at the same list as the app, so both
+  show the same. It connects to the Mac that was used last, without opening the app. If something is
+  missing, a copy is running, or nothing would show the connection, it opens the app at that step. On
+  a locked phone, it names no Mac and asks to unlock first. Only Android itself may use it.
 - **How far a copy is** comes from the Mac (`Progress`), because only it knows the whole list. "All
   copied" shows only if the Mac says that everything is complete. A Mac can say it as often as it
   likes: the app looks at the last one, five times a second, and the notification changes once a second.

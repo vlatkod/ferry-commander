@@ -112,6 +112,9 @@ class MacListTest {
     }
 
     private val sign = FakeSign()
+    private val memory = object : LastMac {
+        override var lastMac: String? = null
+    }
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(main + SupervisorJob())
     private val studio = KnownMac("1", "Studio")
@@ -126,7 +129,7 @@ class MacListTest {
     private fun test(vararg known: KnownMac, run: suspend (MacList, FakeCore) -> Unit) = runBlocking {
         withContext(main) {
             lateinit var core: FakeCore
-            val list = MacList(scope, Dispatchers.IO, sign) { events -> FakeCore(events).also { core = it; it.known = known.toList() } }
+            val list = MacList(scope, Dispatchers.IO, sign, memory) { events -> FakeCore(events).also { core = it; it.known = known.toList() } }
             until { list.macs != null }
             run(list, core)
         }
@@ -299,6 +302,43 @@ class MacListTest {
         until { list.macs?.first { it.id == "1" }?.state == ConnectionState.Connected }
         until { core.calls.size == 3 }
         core.calls.clear()
+    }
+
+    /** The button in the quick settings can be tapped while the app isn't on the screen. */
+    @Test
+    fun outsideTheAppItConnectsOnlyIfThatIsSeen() = test(studio, air) { list, core ->
+        assertEquals("the one that was added last", "2", list.last()?.id)
+        sign.isVisible = false
+        assertFalse(list.connect("1"))
+        assertEquals(TileStep.Open(Wish.Connect), tileStep(list, FileAccess.AllFiles))
+        sign.isVisible = true
+        sign.isAllowed = false
+        assertFalse(list.connect("1"))
+        core.didNothing()
+        assertTrue(list.macs!!.none { it.isWanted })
+        assertNull(memory.lastMac)
+        sign.isAllowed = true
+        assertTrue(list.connect("1"))
+        until { "connect 1" in core.calls }
+        assertEquals("1", list.last()?.id)
+        until { list.macs?.any { it.isWanted } == true }
+        assertEquals(TileStep.Disconnect, tileStep(list, FileAccess.AllFiles))
+        core.events.show("1", ConnectionState.Connected)
+        core.events.copying("1", copy(2))
+        until { list.macs!!.any { it.isCopying } }
+        assertEquals(TileStep.Open(Wish.Stop), tileStep(list, FileAccess.AllFiles))
+        core.events.show("1", ConnectionState.Ended(ConnectionEnd.HERE))
+        until { list.macs!!.none { it.isWanted } }
+        assertEquals(TileStep.Connect("1"), tileStep(list, FileAccess.Photos))
+        assertEquals(TileStep.Open(Wish.Access), tileStep(list, FileAccess.Nothing))
+        assertEquals("1", memory.lastMac)
+        list.remove(list.last()!!)
+        until { list.macs?.size == 1 }
+        assertEquals(TileStep.Connect("2"), tileStep(list, FileAccess.AllFiles))
+        until { memory.lastMac == null }
+        list.remove(list.last()!!)
+        until { list.macs?.isEmpty() == true }
+        assertEquals(TileStep.Open(Wish.Add), tileStep(list, FileAccess.AllFiles))
     }
 
     private fun copy(done: Int, isComplete: Boolean = false) =

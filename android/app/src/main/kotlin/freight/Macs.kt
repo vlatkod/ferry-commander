@@ -85,6 +85,11 @@ interface ConnectionSign {
     fun show(): Boolean
 }
 
+/** Which Mac the person was connected to, also after the app was ended. */
+interface LastMac {
+    var lastMac: String?
+}
+
 /** A Mac in the list. */
 data class MacRow(
     val id: String,
@@ -135,6 +140,7 @@ class MacList(
     private val scope: CoroutineScope,
     private val background: CoroutineDispatcher,
     private val sign: ConnectionSign,
+    private val memory: LastMac,
     core: (MacEvents) -> MacCore,
 ) : MacEvents {
     /** Nothing until the list was read. */
@@ -285,13 +291,19 @@ class MacList(
 
     // Connections
 
-    fun connect(mac: String) {
+    /** Whether the person would see that they are connected. */
+    val isSeen: Boolean get() = isInFront || sign.isVisible
+
+    /** Returns `false` if nothing would show the connection. Then the person has to open the app first. */
+    fun connect(mac: String): Boolean {
         // The core says nothing if nothing changes.
-        if (macs.orEmpty().any { it.id == mac && it.isWanted }) return
+        if (macs.orEmpty().any { it.id == mac && it.isWanted }) return true
+        // Only while the app is on the screen, or after a tap on its button, does Android allow this.
+        isSigned = isSeen && sign.show()
+        if (!isSigned && !isInFront) return false
+        memory.lastMac = mac
         change(mac) { it.copy(state = ConnectionState.Looking(again = false, trouble = null), copy = null) }
         opened = mac
-        // Only while the app is on the screen does Android allow this.
-        isSigned = sign.show()
         scope.launch(connections) {
             try {
                 core.connect(mac)
@@ -299,7 +311,11 @@ class MacList(
                 show(mac, ConnectionState.Ended(ConnectionEnd.KEY))
             }
         }
+        return true
     }
+
+    /** The one that the person has used last. Without one, the one that was added last. */
+    fun last(): MacRow? = macs.orEmpty().let { macs -> macs.find { it.id == memory.lastMac } ?: macs.firstOrNull() }
 
     fun disconnect(mac: String) {
         if (leaving == mac) leaving = null
@@ -345,6 +361,7 @@ class MacList(
     fun remove(mac: MacRow) {
         scope.launch {
             val isGone = withContext(connections) { core.remove(mac.id) }
+            if (isGone && memory.lastMac == mac.id) memory.lastMac = null
             news = if (isGone) MacNews.Removed(mac.name) else MacNews.NotRemoved(mac.name)
             reload()
         }

@@ -18,6 +18,10 @@ import kotlinx.coroutines.SupervisorJob
 
 /** Macs that are only in the memory. */
 class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList(), sign: ConnectionSign = NoSign) {
+    private class NoMemory : LastMac {
+        override var lastMac: String? = null
+    }
+
     private object NoSign : ConnectionSign {
         override val isVisible = true
         override fun show() = true
@@ -30,7 +34,7 @@ class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList(), sign: 
     @Volatile var problem: PairingProblem? = null
     private lateinit var events: MacEvents
 
-    val list = MacList(CoroutineScope(Dispatchers.Main + SupervisorJob()), Dispatchers.IO, sign) {
+    val list = MacList(CoroutineScope(Dispatchers.Main + SupervisorJob()), Dispatchers.IO, sign, NoMemory()) {
         events = it
         Core()
     }
