@@ -79,13 +79,13 @@ impl CoreUsage {
     /// The largest files that fit, as far as they were read, but at most `most`. With hundreds of
     /// thousands of files, this takes longer than the main thread should be busy.
     #[must_use]
-    #[expect(clippy::needless_pass_by_value, reason = "Swift passes a copy anyway")]
     pub fn files(&self, filter: UsageFilter, most: u32) -> UsageFiles {
         let most = usize::try_from(most).unwrap_or(usize::MAX);
         self.usage.files(&filter.into(), most).into()
     }
 
     /// These were deleted. Can take as long as `files`.
+    #[expect(clippy::needless_pass_by_value, reason = "Swift passes a copy anyway")]
     pub fn forget(&self, paths: Vec<Arc<DevicePath>>) {
         let paths: Vec<_> = paths.iter().map(|path| path.0.clone()).collect();
         self.usage.forget(&paths);
