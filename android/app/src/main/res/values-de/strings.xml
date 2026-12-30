@@ -37,6 +37,7 @@
     <string name="shortcut_music">Musik</string>
     <string name="storage_none">Android zeigt gerade keinen Speicher an. Versuche es gleich noch einmal.</string>
     <string name="folder_path">Ordnerpfad</string>
+    <string name="folder">Ordner</string>
     <string name="folder_loading">Ordner wird geladen</string>
     <string name="folder_empty">Dieser Ordner ist leer</string>
     <string name="folder_denied">Android lässt Apps diesen Ordner nicht öffnen</string>
@@ -206,6 +207,7 @@
     <string name="mac_connecting">Wird verbunden …</string>
     <string name="mac_reconnecting">Wird neu verbunden …</string>
     <string name="mac_ended">Am Mac getrennt</string>
+    <string name="mac_left">Getrennt, weil du die App verlassen hast</string>
     <string name="mac_forgotten">Dieser Mac kennt dein Telefon nicht mehr. Scanne seinen Code noch einmal.</string>
     <string name="mac_update_phone">Aktualisiere diese App, um dich zu verbinden</string>
     <string name="mac_update_mac">Aktualisiere Freight Commander am Mac, um dich zu verbinden</string>
@@ -256,6 +258,7 @@
     <string name="compare_body">Sind die Zahlen verschieden, brich ab. Vielleicht ist es ein anderes Gerät.</string>
     <string name="compare_yes">Sie stimmen überein</string>
     <string name="compare_no">Sie sind verschieden</string>
+    <string name="waiting">Warten</string>
     <string name="allow_title">Wähle am Mac „Erlauben“</string>
     <string name="allow_body">Dein Mac zeigt diese Zahl auch und fragt, ob sich dieses Telefon verbinden darf.</string>
     <string name="expired_title">Dieser Code ist abgelaufen</string>

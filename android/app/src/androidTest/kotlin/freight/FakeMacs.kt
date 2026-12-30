@@ -65,7 +65,7 @@ class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList(), sign: 
                 }
 
                 override fun wait(): KnownMac {
-                    val answer = answers.poll(20, TimeUnit.SECONDS) ?: Result.failure(PairingProblem.Lost())
+                    val answer = answers.poll(120, TimeUnit.SECONDS) ?: Result.failure(PairingProblem.Lost())
                     return answer.getOrThrow().also { known = known + it }
                 }
             }

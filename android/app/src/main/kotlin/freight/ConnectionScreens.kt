@@ -359,9 +359,13 @@ private fun Link(copy: MacCopy?, isConnected: Boolean) {
     }
 }
 
-/** While a Mac is connected, this is above the tabs on every page. */
+/**
+ * While a Mac is connected, this is above the tabs on every page.
+ *
+ * @param isInList whether the list of the Macs is on the screen, which also says how the Mac is
+ */
 @Composable
-fun ConnectionBar(mac: MacRow, isLast: Boolean, onOpen: () -> Unit) {
+fun ConnectionBar(mac: MacRow, isLast: Boolean, isInList: Boolean, onOpen: () -> Unit) {
     val copy = mac.copy.takeIf { mac.isCopying }
     val text = stringResource(mac.headline(), mac.shownName())
     Column(
@@ -385,7 +389,7 @@ fun ConnectionBar(mac: MacRow, isLast: Boolean, onOpen: () -> Unit) {
             Text(
                 text,
                 // Spoken whenever it changes, on every page. TalkBack only notices that on the text itself, not on the row.
-                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                Modifier.weight(1f).semantics { if (!isInList || mac.copy != null) liveRegion = LiveRegionMode.Polite },
                 color = color,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

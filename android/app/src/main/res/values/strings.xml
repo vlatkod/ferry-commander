@@ -49,6 +49,8 @@
 
     <!-- A folder. -->
     <string name="folder_path">Folder path</string>
+    <!-- Spoken before the name of a folder. -->
+    <string name="folder">Folder</string>
     <string name="folder_loading">Loading folder</string>
     <string name="folder_empty">This folder is empty</string>
     <string name="folder_denied">Android doesn’t let apps open this folder</string>
@@ -248,6 +250,8 @@
     <string name="mac_connecting">Connecting…</string>
     <string name="mac_reconnecting">Reconnecting…</string>
     <string name="mac_ended">Disconnected on your Mac</string>
+    <!-- Comes after the name of the Mac. Without notifications, a connection ends when the app is left. -->
+    <string name="mac_left">Disconnected because you left the app</string>
     <string name="mac_forgotten">This Mac doesn’t know your phone any more. Scan its code again.</string>
     <string name="mac_update_phone">Update this app to connect</string>
     <string name="mac_update_mac">Update Freight Commander on your Mac to connect</string>
@@ -308,6 +312,8 @@
     <string name="compare_body">If the numbers are different, stop. You may be connecting to another device.</string>
     <string name="compare_yes">They match</string>
     <string name="compare_no">They’re different</string>
+    <!-- Spoken for the turning circle while the Mac has not answered. -->
+    <string name="waiting">Waiting</string>
     <string name="allow_title">Choose Allow on your Mac</string>
     <string name="allow_body">Your Mac shows this number too, and asks whether this phone may connect.</string>
 

@@ -62,30 +62,38 @@ import freight.core.ConnectionEnd
 import freight.core.ConnectionState
 import freight.core.ConnectionTrouble
 
-/** The Macs that the person has added. One tap connects. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Says the news about the Macs, on whatever page the person is. */
 @Composable
-fun MacsScreen(macs: MacList, access: FileAccess, onChangeAccess: () -> Unit) {
-    val title = stringResource(R.string.macs_title)
-    val snackbar = remember { SnackbarHostState() }
+fun News(macs: MacList, snackbar: SnackbarHostState) {
     val resources = LocalResources.current
-    val unnamed = stringResource(R.string.mac_unnamed)
-    DisposableEffect(macs) {
-        macs.shown(true)
-        onDispose { macs.shown(false) }
-    }
     LaunchedEffect(macs.news) {
         val news = macs.news ?: return@LaunchedEffect
-        fun say(@StringRes text: Int, name: String) = resources.getString(text, name.ifEmpty { unnamed })
+        fun say(@StringRes text: Int, name: String, vararg more: String) =
+            resources.getString(text, name.ifEmpty { resources.getString(R.string.mac_unnamed) }, *more)
         val text = when (news) {
             is MacNews.Added -> say(R.string.mac_added, news.name)
             is MacNews.Removed -> say(R.string.mac_removed, news.name)
             is MacNews.NotRemoved -> say(R.string.mac_not_removed, news.name)
             MacNews.NoKey -> resources.getString(R.string.mac_no_key)
+            is MacNews.Ended -> {
+                val why = resources.getString(if (news.hasLeft) R.string.mac_left else status(news.mac))
+                say(R.string.mac_action, news.mac.name, why)
+            }
         }
-        val isLong = news is MacNews.NotRemoved || news == MacNews.NoKey
-        snackbar.showSnackbar(text, duration = if (isLong) SnackbarDuration.Long else SnackbarDuration.Short)
-        if (macs.news == news) macs.news = null
+        val isShort = news is MacNews.Added || news is MacNews.Removed
+        snackbar.showSnackbar(text, duration = if (isShort) SnackbarDuration.Short else SnackbarDuration.Long)
+        macs.wasSaid(news)
+    }
+}
+
+/** The Macs that the person has added. One tap connects. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
+    val title = stringResource(R.string.macs_title)
+    DisposableEffect(macs) {
+        macs.shown(true)
+        onDispose { macs.shown(false) }
     }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val rows = macs.macs
@@ -264,7 +272,7 @@ internal fun Help(trouble: ConnectionTrouble, name: String) {
 @Composable
 internal fun Points(points: List<Int>) {
     points.forEachIndexed { index, point ->
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (points.size > 1) Text("${number((index + 1).toULong())}.", style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(point), style = MaterialTheme.typography.bodyMedium)
         }

@@ -129,14 +129,12 @@ private const val SEARCH = "?"
 
 /** The first tab. */
 @Composable
-fun FilesScreen(files: FilesOnScreen, access: FileAccess, onChangeAccess: () -> Unit) {
+fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
     val browser = files.browser
     val changes = files.changes
     val worker = changes.worker
     val canChange = access == FileAccess.AllFiles
-    val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
     LifecycleResumeEffect(browser, access) {
         browser.refresh()
         onPauseOrDispose {}
@@ -156,13 +154,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, onChangeAccess: () -> 
         snackbar.showSnackbar(text)
         browser.event = null
     }
-    LaunchedEffect(worker.outcome) {
-        val outcome = worker.outcome ?: return@LaunchedEffect
-        val text = shortText(outcome) ?: return@LaunchedEffect
-        // Said once, also if the phone is turned meanwhile.
-        worker.outcome = null
-        scope.launch { snackbar.showSnackbar(resources.getString(text)) }
-    }
+    FinishedJob(changes, snackbar)
     var seen by rememberSaveable { mutableIntStateOf(worker.changes) }
     LaunchedEffect(worker.changes) {
         if (seen != worker.changes) browser.changed()
@@ -424,7 +416,8 @@ private fun SearchField(query: String, hint: String, onChange: (String) -> Unit)
             text = it
             onChange(it)
         },
-        Modifier.fillMaxWidth().focusRequester(focus),
+        // The hint disappears with the first letter.
+        Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint },
         textStyle = typedStyle(),
         placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         trailingIcon = {
@@ -522,6 +515,18 @@ private fun Listing(
     }
     LazyColumn(Modifier.fillMaxSize().imePadding(), list, contentPadding = insets) {
         if (note != null) item("note", "note") { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { note() } }
+        if (isSearch) {
+            item("found", "found") {
+                // Spoken once everything is found. The place is there before, so that nothing jumps.
+                val count = listed.rows.size
+                Text(
+                    if (listed.isLoading) "" else pluralStringResource(R.plurals.items, count, count),
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         items(listed.rows, key = { it.place.path }, contentType = { "row" }) { row ->
             val folderName = if (isSearch) (listOf(storageName) + row.folder.names).map { shown(it) }.joinToString(" › ") else null
             val use = when {
@@ -600,7 +605,7 @@ private fun FileRow(
         if (use == RowUse.Selected) Check() else Picture(kind, picture)
         Column(Modifier.weight(1f)) {
             Text(shown(item.name), maxLines = if (isLargeText()) 2 else 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            // Always as many lines, also before the count is there, so that all rows have the same height.
+            // Always as many lines, also before the count is there, so that the row keeps its height.
             val lines = if (isLargeText()) 2 else 1
             Text(
                 folderName ?: facts(row, days, count),
@@ -664,7 +669,8 @@ private fun Picture(kind: Kind, picture: Bitmap?) {
                         Kind.Document -> R.drawable.ic_document
                     },
                 ),
-                contentDescription = null,
+                // Only this tells a folder from a file.
+                contentDescription = if (kind == Kind.Folder) stringResource(R.string.folder) else null,
                 tint = when {
                     picture != null -> Color.White
                     kind == Kind.Folder -> colors.onPrimaryContainer

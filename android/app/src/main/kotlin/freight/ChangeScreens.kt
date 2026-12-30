@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -65,6 +68,7 @@ import freight.core.ChangeProblem
 import freight.core.FileProblem
 import freight.core.NameProblem
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Instead of the title, while something is selected. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -222,6 +226,25 @@ fun ChangeDialogs(changes: Changes) {
             },
         )
     }
+    FailedJob(changes)
+}
+
+/** Says shortly how a job has ended. What needs an explanation gets a dialog. */
+@Composable
+fun FinishedJob(changes: Changes, snackbar: SnackbarHostState) {
+    val worker = changes.worker
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(worker.outcome) {
+        val text = shortText(worker.outcome ?: return@LaunchedEffect) ?: return@LaunchedEffect
+        // Said once, also if the phone is turned meanwhile.
+        worker.outcome = null
+        scope.launch { snackbar.showSnackbar(resources.getString(text)) }
+    }
+}
+
+@Composable
+fun FailedJob(changes: Changes) {
     val outcome = changes.worker.outcome
     if (outcome != null && shortText(outcome) == null) {
         AlertDialog(

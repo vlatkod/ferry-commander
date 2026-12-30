@@ -17,7 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,8 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import freight.commander.R
-import freight.core.ConnectionEnd
-import freight.core.ConnectionState
 
 private enum class Page { Welcome, Access, Main }
 
@@ -116,32 +113,22 @@ fun App(
             BackHandler(tab == Tab.Macs) { tab = Tab.Files }
             // The buttons for selected files take the place of the tabs.
             val hasActions = tab == Tab.Files && (files.changes.selected.isNotEmpty() || files.changes.clip != null)
+            // One for all, so that no message covers another one. Each page has a place for it above its own bars.
             val snackbar = remember { SnackbarHostState() }
-            // The list of the Macs says it itself.
-            if (tab == Tab.Files) Ending(macs.macs.orEmpty(), snackbar)
-            Tabs(tab, isShown = !hasActions, onChoose = { tab = it }, macs.macs?.toShow(), { macs.open(it) }, snackbar) {
+            News(macs, snackbar)
+            // The files say it themselves.
+            if (tab == Tab.Macs) {
+                FinishedJob(files.changes, snackbar)
+                FailedJob(files.changes)
+            }
+            Tabs(tab, isShown = !hasActions, onChoose = { tab = it }, macs.macs?.toShow(), { macs.open(it) }) {
                 when {
-                    tab == Tab.Macs -> MacsScreen(macs, access.current, onChangeAccess = ::change)
-                    access.current == FileAccess.Nothing -> NoAccessScreen(onChangeAccess = ::change)
-                    else -> FilesScreen(files, access.current, onChangeAccess = ::change)
+                    tab == Tab.Macs -> MacsScreen(macs, access.current, snackbar, onChangeAccess = ::change)
+                    access.current == FileAccess.Nothing -> NoAccessScreen(snackbar, onChangeAccess = ::change)
+                    else -> FilesScreen(files, access.current, snackbar, onChangeAccess = ::change)
                 }
             }
         }
-    }
-}
-
-/** Says why a connection has ended. Otherwise the bar with it would only disappear. */
-@Composable
-private fun Ending(macs: List<MacRow>, snackbar: SnackbarHostState) {
-    var last by remember { mutableStateOf<String?>(null) }
-    val wanted = macs.find { it.isWanted }?.id
-    LaunchedEffect(wanted) { if (wanted != null) last = wanted }
-    val mac = macs.find { it.id == last && it.state is ConnectionState.Ended } ?: return
-    val text = stringResource(status(mac))
-    LaunchedEffect(mac.id, mac.state) {
-        // Whoever has ended it here knows.
-        if (mac.state != ConnectionState.Ended(ConnectionEnd.HERE)) snackbar.showSnackbar(text)
-        last = null
     }
 }
 
@@ -152,14 +139,12 @@ private fun Tabs(
     onChoose: (Tab) -> Unit,
     mac: MacRow?,
     onOpen: (String) -> Unit,
-    snackbar: SnackbarHostState,
     content: @Composable () -> Unit,
 ) {
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             Column {
-                if (mac != null) ConnectionBar(mac, isLast = !isShown) { onOpen(mac.id) }
+                if (mac != null) ConnectionBar(mac, isLast = !isShown, isInList = tab == Tab.Macs) { onOpen(mac.id) }
                 if (isShown) TabBar(tab, onChoose)
             }
         },

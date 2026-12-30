@@ -56,6 +56,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -91,7 +92,7 @@ fun AddMacScreen(macs: MacList, access: FileAccess, camera: CameraAccess) {
 @Composable
 private fun CloseBar(onClose: () -> Unit, title: String = "") {
     TopAppBar(
-        title = { Text(title) },
+        title = { if (title.isNotEmpty()) Text(title, Modifier.semantics { heading() }) },
         navigationIcon = {
             IconButton(onClose) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close)) }
         },
@@ -140,15 +141,18 @@ private fun ScanPage(macs: MacList, camera: CameraAccess) {
         return
     }
     val title = stringResource(R.string.scan_title)
+    val isLarge = isLargeText()
     Scaffold(
         Modifier.keepScreenOn().semantics { paneTitle = title },
-        topBar = { CloseBar(macs::close, title) },
+        // The bar has only room for one line.
+        topBar = { CloseBar(macs::close, if (isLarge) "" else title) },
     ) { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (isLarge) Title(title, centered = true)
             Box(
                 Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.Black),
                 contentAlignment = Alignment.Center,
@@ -294,7 +298,8 @@ private fun Waiting(macs: MacList, title: String, digits: String?, body: String?
         Title(title, centered = true)
         if (digits != null) Digits(digits)
         if (body != null) Explanation(body, centered = true)
-        CircularProgressIndicator(Modifier.size(40.dp))
+        val waiting = stringResource(R.string.waiting)
+        CircularProgressIndicator(Modifier.size(40.dp).semantics { contentDescription = waiting })
     }
 }
 

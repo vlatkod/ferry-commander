@@ -37,6 +37,7 @@
     <string name="shortcut_music">الموسيقى</string>
     <string name="storage_none">لا يعرض أندرويد أي وحدة تخزين الآن. حاول مجددًا بعد قليل.</string>
     <string name="folder_path">مسار المجلد</string>
+    <string name="folder">مجلد</string>
     <string name="folder_loading">جارٍ تحميل المجلد</string>
     <string name="folder_empty">هذا المجلد فارغ</string>
     <string name="folder_denied">لا يسمح أندرويد للتطبيقات بفتح هذا المجلد</string>
@@ -254,6 +255,7 @@
     <string name="mac_connecting">جارٍ الاتصال…</string>
     <string name="mac_reconnecting">جارٍ إعادة الاتصال…</string>
     <string name="mac_ended">قُطع الاتصال من جهاز Mac</string>
+    <string name="mac_left">قُطع الاتصال لأنك غادرت التطبيق</string>
     <string name="mac_forgotten">لم يعد هذا الجهاز يعرف هاتفك. امسح رمزه ضوئيًا مجددًا.</string>
     <string name="mac_update_phone">حدّث هذا التطبيق للاتصال</string>
     <string name="mac_update_mac">حدّث Freight Commander على Mac للاتصال</string>
@@ -304,6 +306,7 @@
     <string name="compare_body">إذا اختلف الرقمان فتوقف، فقد تكون متصلًا بجهاز آخر.</string>
     <string name="compare_yes">متطابقان</string>
     <string name="compare_no">مختلفان</string>
+    <string name="waiting">قيد الانتظار</string>
     <string name="allow_title">اختر «السماح» على Mac</string>
     <string name="allow_body">يعرض جهاز Mac هذا الرقم أيضًا، ويسأل عمّا إذا كان يُسمح لهذا الهاتف بالاتصال.</string>
     <string name="expired_title">انتهت صلاحية هذا الرمز</string>

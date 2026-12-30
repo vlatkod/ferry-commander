@@ -215,9 +215,56 @@ class MacsScreensTest {
         wait(spoken and hasText(string(R.string.copy_paused)))
         // Then the bar disappears, so something else has to say it.
         macs.show("1", ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
-        wait(hasText(string(R.string.mac_ended)))
-        val message = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and hasAnyDescendant(hasText(string(R.string.mac_ended)))
+        val said = hasText(string(R.string.mac_action, "Studio Mac", string(R.string.mac_ended)))
+        wait(said)
+        val message = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and hasAnyDescendant(said)
         compose.onNode(message, useUnmergedTree = true).assertExists()
+    }
+
+    /** Also with several Macs, whichever of them comes first in the list, and whatever page is open. */
+    @Test
+    fun everyEndIsSaid() {
+        show(studio, KnownMac("2", "Air"))
+        wait(hasText("Studio Mac"))
+        for (mac in listOf("1", "2")) {
+            compose.runOnUiThread { macs.list.connect(mac) }
+            macs.show(mac, ConnectionState.Connected)
+        }
+        macs.list.open(null)
+        // The list says how each Mac is, so the bar must not say it again.
+        wait(hasText(string(R.string.mac_connected)))
+        val spoken = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+        val bar = hasText(string(R.string.connection_to, "Studio Mac")) or hasText(string(R.string.connection_to, "Air"))
+        wait(bar)
+        compose.onNode(spoken and bar, useUnmergedTree = true).assertDoesNotExist()
+        // The name of a Mac and how it is belong together.
+        macs.show("2", ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        wait(hasText("Air") and hasText(string(R.string.mac_ended)))
+        compose.runOnUiThread { macs.list.connect("2") }
+        macs.show("2", ConnectionState.Connected)
+        macs.list.open(null)
+        tap(R.string.files)
+        // The list is really gone.
+        compose.waitForIdle()
+        fun said(name: String) = hasText(string(R.string.mac_action, name, string(R.string.mac_ended)))
+        for (mac in listOf("1", "2")) macs.show(mac, ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        wait(said("Studio Mac"))
+        compose.mainClock.advanceTimeBy(11_000)
+        wait(said("Air"))
+        compose.mainClock.advanceTimeBy(11_000)
+        assertNull(macs.list.news)
+        // On another page, it waits.
+        compose.runOnUiThread { macs.list.connect("1") }
+        macs.show("1", ConnectionState.Connected)
+        compose.runOnUiThread {
+            macs.list.open(null)
+            macs.list.add()
+        }
+        macs.show("1", ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        compose.waitUntil(5_000) { macs.list.news != null }
+        compose.mainClock.advanceTimeBy(11_000)
+        compose.runOnUiThread { macs.list.close() }
+        wait(said("Studio Mac"))
     }
 
     @Test

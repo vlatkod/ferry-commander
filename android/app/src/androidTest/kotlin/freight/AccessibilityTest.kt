@@ -7,6 +7,9 @@ package freight
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -17,14 +20,17 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import freight.commander.R
 import freight.core.ConnectionEnd
@@ -56,8 +62,9 @@ class AccessibilityTest {
     private lateinit var files: FakeFiles
     private var shared = FileAccess.AllFiles
     private var before: Configuration? = null
+    private var language = Locale.GERMAN
     private val camera = object : CameraAccess {
-        override var state = CameraState.Refused
+        override var state by mutableStateOf(CameraState.Refused)
         override fun ask() = Unit
         override fun failed() = Unit
     }
@@ -84,15 +91,15 @@ class AccessibilityTest {
         files.folders[top.child("Urlaubsfotos")] = emptyList()
         compose.runOnUiThread {
             list.list.inFront(true)
-            makeLargeAndGerman()
+            makeLarge()
             compose.activity.setContent { FreightTheme { App(access, memory, requests, files, list.list, camera, notifications) } }
         }
     }
 
     /** For the whole activity. What Compose offers for tests has no effect in dialogs. */
-    private fun makeLargeAndGerman() {
+    private fun makeLarge() {
         before = Configuration(compose.activity.resources.configuration)
-        use(Configuration(before).apply { setLocale(Locale.GERMAN) }, scale = 2f)
+        use(Configuration(before).apply { setLocale(language) }, scale = 2f)
     }
 
     /** The other tests run in the same process. */
@@ -137,8 +144,10 @@ class AccessibilityTest {
             fun note(problem: String) = problems.add("$screen: \"$name\" $problem")
             if (config.contains(SemanticsActions.OnClick) && !config.contains(SemanticsProperties.EditableText)) {
                 val size = with(compose.density) { node.touchBoundsInRoot.size.toDpSize() }
-                // In a list, the rest may be outside of the screen.
                 if (!isScrolled && (size.width < 47.5.dp || size.height < 47.5.dp)) note("is too small to tap: $size")
+                // In a list, a part may be outside of the screen. Material leaves room around its own buttons, which are 32 dp or more.
+                val whole = with(compose.density) { node.size.toSize().toDpSize() }
+                if (isScrolled && (whole.width < 31.5.dp || whole.height < 31.5.dp)) note("is too small to tap: $whole")
             }
             // TalkBack only notices a change on the text itself, not on what is around it.
             if (config.contains(SemanticsProperties.LiveRegion) && !config.contains(SemanticsProperties.Text)) note("isn't spoken when it changes")
@@ -158,13 +167,17 @@ class AccessibilityTest {
         // What can be tapped takes its name from what is in it, so these are looked at once more.
         fun named(node: SemanticsNode) {
             if (node.config.contains(SemanticsActions.OnClick)) {
-                val isNamed = listOf(SemanticsProperties.ContentDescription, SemanticsProperties.Text, SemanticsProperties.EditableText)
+                val isNamed = listOf(SemanticsProperties.ContentDescription, SemanticsProperties.Text)
                     .any { node.config.contains(it) }
                 if (!isNamed) problems.add("$screen: something without a name can be tapped at ${node.boundsInRoot}")
             }
             node.children.forEach(::named)
         }
         compose.onAllNodes(isRoot()).fetchSemanticsNodes().forEach(::named)
+        // Whoever can't see the page goes from heading to heading. Dialogs and menus are short.
+        val isPage = compose.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1
+        val isFree = compose.onAllNodes(isHeading(), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        if (isPage && isFree && screen !in WITHOUT_HEADING) problems.add("$screen: has no heading")
     }
 
     private fun nothingIsWrong() = assertEquals("", problems.joinToString("\n"))
@@ -190,6 +203,8 @@ class AccessibilityTest {
         tap(hasText("Internal storage") and hasClickAction())
         wait(hasText("Steuererklärung 2026.pdf"))
         look("folder")
+        // Nothing else says that it is one.
+        compose.onNode(hasText("Urlaubsfotos") and hasContentDescription(string(R.string.folder))).assertExists()
         tapIcon(R.string.sort)
         look("sort")
         tap(R.string.close)
@@ -244,12 +259,17 @@ class AccessibilityTest {
         look("no Mac")
         tap(R.string.macs_scan)
         look("no camera")
+        // Without a picture, because the test has no camera.
+        camera.state = CameraState.NotAsked
+        wait(hasText(string(R.string.scan_title)))
+        look("scan")
+        camera.state = CameraState.Refused
         tap(R.string.scan_type)
         look("address")
         compose.onNode(hasSetTextAction()).performTextInput("1")
         tap(R.string.next)
         look("wrong address")
-        compose.onNode(hasSetTextAction()).performTextInput("92.168.1.20:50123")
+        compose.onNode(hasSetTextAction()).performTextReplacement("192.168.1.20:50123")
         tap(R.string.next)
         look("agree")
         tap(R.string.agree_yes)
@@ -295,7 +315,22 @@ class AccessibilityTest {
         nothingIsWrong()
     }
 
+    /** From right to left, and with other digits. */
+    @Test
+    fun filesCanBeUsedInArabic() {
+        language = Locale.forLanguageTag("ar")
+        filesCanBeUsedWithLargeText()
+    }
+
+    @Test
+    fun aConnectionCanBeUsedInArabic() {
+        language = Locale.forLanguageTag("ar")
+        aConnectionCanBeUsedWithLargeText()
+    }
+
     private companion object {
+        // The bar for selected files and the search field are there instead.
+        val WITHOUT_HEADING = listOf("selection", "search", "nothing found")
         val NAMES = listOf("Studio Mac", "MacBook", "Steuer", "Urlaub", "20261230", "Internal storage")
     }
 }

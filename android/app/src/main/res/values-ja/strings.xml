@@ -37,6 +37,7 @@
     <string name="shortcut_music">音楽</string>
     <string name="storage_none">現在、Android にストレージが表示されていません。しばらくしてからもう一度お試しください。</string>
     <string name="folder_path">フォルダのパス</string>
+    <string name="folder">フォルダ</string>
     <string name="folder_loading">フォルダを読み込み中</string>
     <string name="folder_empty">このフォルダは空です</string>
     <string name="folder_denied">Android の制限により、アプリはこのフォルダを開けません</string>
@@ -194,6 +195,7 @@
     <string name="mac_connecting">接続しています…</string>
     <string name="mac_reconnecting">再接続中…</string>
     <string name="mac_ended">Mac 側で接続が解除されました</string>
+    <string name="mac_left">アプリを離れたため、接続を解除しました</string>
     <string name="mac_forgotten">この Mac には、このスマートフォンの登録がもうありません。もう一度コードをスキャンしてください。</string>
     <string name="mac_update_phone">接続するにはこのアプリをアップデートしてください</string>
     <string name="mac_update_mac">接続するには Mac の Freight Commander をアップデートしてください</string>
@@ -244,6 +246,7 @@
     <string name="compare_body">番号が違う場合は中止してください。別のデバイスに接続している可能性があります。</string>
     <string name="compare_yes">一致します</string>
     <string name="compare_no">違います</string>
+    <string name="waiting">待機中</string>
     <string name="allow_title">Mac で「許可」を選んでください</string>
     <string name="allow_body">Mac にも同じ番号が表示され、このスマートフォンの接続を許可するか確認されます。</string>
     <string name="expired_title">コードの有効期限が切れています</string>
