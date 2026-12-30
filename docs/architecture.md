@@ -413,6 +413,25 @@ end of the name says what a file is.
   error and not an empty card.
 - The list of files stays in memory. 300,000 files take 5 to 30 ms to filter and sort on a Mac.
 
+### In the Mac app
+
+`macos/Ferry/Storage/` shows this in place of the panes (⌘3, or a click on the meter in the
+sidebar). There is one `StorageModel` for each storage that was looked at.
+
+- It reads only while the view is open, and keeps what it has found until the phone is gone or
+  something is changed on it in another way. The view asks for a new state at most 5 times in a
+  second. The files are looked up away from the main thread, and only the latest answer counts.
+- After a lost connection it goes on by itself once the phone is connected again. After any other
+  error the user has to continue, or it could try for ever. Another card, or another choice of what
+  the phone shares, begins from nothing.
+- The panes stay as they are, but they are covered: no command may be about files that nobody sees
+  (`PaneModel.isCovered`). `BrowserModel` passes on to the view what works there too: deleting,
+  copying to the Mac, searching and reading again.
+- Each file knows its own folder, so one question can be about files of several folders (`Seen`). The
+  list can change while the question is open. So the question closes only if the phone, the card or
+  what is shared has changed, and the core compares size and date of each file before it deletes it.
+- Below 5% of free space, a strip above the files and the sidebar say so (`DeviceStorage.isLow`).
+
 ## The Mac app in the local network
 
 - **Permissions.** The App Store version may open and accept connections, and nothing else was
@@ -622,6 +641,7 @@ The models get the core as a `PhoneCore`, so tests can use a stand-in.
 | `FolderContents` | One visit to a folder: items, order, search, selection, scroll position, and whether it was read completely |
 | `TransferList` | All transfers, their totals, and the buttons. Each row is a `TransferItem` of its own, so progress redraws only that row |
 | `TransferQuestions` | Which question about existing files is on the screen |
+| `StorageModel` | [What fills a storage](#what-fills-a-phone), its largest files, and which of them are shown and selected |
 | `SamePhones` | What the user has said about phones [with two connections](#the-same-phone) |
 | `CopyStarter` | Starting copies with commands and by dragging, and asking for the folder on the Mac |
 | `Quitting` | Waiting for the phones before the app quits |

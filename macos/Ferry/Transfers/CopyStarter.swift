@@ -88,8 +88,9 @@ final class CopyStarter {
         NewTransfers(
             device: folder.device, storage: folder.storage, moves: moves,
             items: try items.map { item in
+                // Each can be in a folder of its own, see `StorageModel`.
                 .toMac(
-                    original: try folder.path.child(name: item.entry.name), kind: item.entry.kind,
+                    original: try (item.id.place.phone?.path ?? folder.path).child(name: item.entry.name), kind: item.entry.kind,
                     modified: item.entry.modified, folder: path
                 )
             },
