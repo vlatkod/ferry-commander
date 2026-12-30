@@ -9,9 +9,11 @@ use std::net::{IpAddr, TcpStream};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use ferry_messages::{Farewell, Hello, Request};
 use rustls::ServerConfig;
 
 use crate::link::{Greeted, Link, Stranger, greet};
+use crate::pairing::{self, Refusal};
 use crate::{Devices, LinkError, PrivateKey, tls};
 
 /// Protects the Mac from too many and too slow connections.
@@ -206,18 +208,39 @@ impl Visitor {
         let inside = &self.door.0;
         let connection = tls::accept(Arc::clone(&inside.config))?;
         let end = self.since + inside.limits.handshake;
-        let greeted = greet(socket, connection, end)?;
-        match Link::register(greeted, &inside.devices) {
-            Ok(link) => Ok(Met::Known(link)),
-            Err(greeted) => self.stranger(*greeted),
+        let greeted = greet(socket, connection, Hello::OURS, end)?;
+        if greeted.wants_to_pair {
+            return self.stranger(*greeted);
         }
+        let link = Link::register(greeted, &inside.devices);
+        link.map(Met::Known).map_err(|greeted| {
+            // It was removed after the handshake, or the screen for pairing is open, but the
+            // phone still thinks that it is known.
+            let stranger = Stranger::new(*greeted, None);
+            let removed = Request::Goodbye {
+                reason: Farewell::Removed,
+            };
+            let _ = removed.encode().map(|bytes| stranger.send(&bytes));
+            stranger.sender().end();
+            LinkError::NotRecognised
+        })
     }
 
     fn stranger(&self, greeted: Greeted) -> Result<Met, LinkError> {
-        // The screen could have been closed since the handshake.
-        self.door.0.devices.check_stranger()?;
-        let place = Place::take(&self.door, self.address).ok_or(LinkError::TooMany)?;
-        Ok(Met::Stranger(Stranger::new(greeted, Some(place))))
+        let place = Place::take(&self.door, self.address);
+        let is_full = place.is_none();
+        let stranger = Stranger::new(greeted, place);
+        // A phone that the Mac knows gets this far, and the screen could have been closed since
+        // the handshake.
+        if let Err(error) = self.door.0.devices.check_stranger() {
+            pairing::refuse(&stranger, Refusal::NotOpen);
+            return Err(error);
+        }
+        if is_full {
+            pairing::refuse(&stranger, Refusal::Busy);
+            return Err(LinkError::TooMany);
+        }
+        Ok(Met::Stranger(stranger))
     }
 }
 

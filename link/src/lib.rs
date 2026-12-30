@@ -16,6 +16,7 @@ mod key;
 #[cfg(not(target_os = "android"))]
 mod key_file;
 mod link;
+mod pairing;
 #[cfg(test)]
 mod tests;
 mod tls;
@@ -30,6 +31,10 @@ pub use key::{Fingerprint, KeyError, KeyStore, PrivateKey, PublicKey, SoftwareKe
 #[cfg(not(target_os = "android"))]
 pub use key_file::KeyFile;
 pub use link::{Link, Receiver, Sender, Stranger, connect, connect_to_pair};
+pub use pairing::{
+    Answerer, Code, Digits, MacPairing, Offer, Paired, PairingError, PhonePairing, Question,
+    Refusal, Way,
+};
 pub use tls::WhichMac;
 
 /// Why there is no connection any more, or none at all.

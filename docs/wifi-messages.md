@@ -126,14 +126,46 @@ Messages have no lists inside lists, so there is no depth to limit.
 
 ## Hello
 
-Both sides send it right after the encryption is ready, without waiting for each other: a length of 8, the four letters `Frgt`,
-the oldest and the newest version they understand, with 2 bytes each. The oldest is at least 1. Both use the newest version
-that both know. If there is none, the side with the lower number needs an update, and both say so.
+Both sides send it right after the encryption is ready, without waiting for each other:
 
-The first 8 bytes stay the same for ever. Later versions may add something after them, up to 64
-bytes in total, which older ones ignore.
+- a length of 9
+- the four letters `Frgt`
+- the oldest and the newest version they understand, with 2 bytes each. The oldest is at least 1.
+- whether the phone wants to pair. The Mac always says no.
 
-Numbers from `60` to `7f` and from `e0` to `ff` are reserved for pairing.
+Both use the newest version that both know. If there is none, the side with the lower number needs
+an update, and both say so.
+
+These 9 bytes stay the same for ever. Later versions may add something after them, up to 64 bytes
+in total, which older ones ignore.
+
+## Pairing
+
+If the phone wants to pair, only these messages follow, with up to 64 bytes each. Numbers from `60`
+to `7f` and from `e0` to `ff` belong to them. How pairing works, and why, is in
+[connection-security.md](connection-security.md#decisions).
+
+| Step | Mac | Phone | Message | Fields |
+|---|---|---|---|---|
+| 1 | | `e0` | `StartWithCode` | the key from the code (16) |
+| 1 | | `e1` | `StartWithAddress` | |
+| 2 | `60` | | `Commit` | commitment to the Mac's random number (32) |
+| 3 | `61` | `e2` | `Number` | own random number (16). First the phone, then the Mac |
+| 4 | `62` | `e3` | `Equal` | The person has confirmed the digits |
+| 5 | `63` | `e4` | `Name` | up to 60 bytes in UTF-8. Only after both have said `Equal` |
+| 6 | `64` | `e5` | `Saved` | This side has saved the other one. Only after its name |
+| any | `6f` | `ef` | `No` | why (1). Ends the connection |
+
+| Why | |
+|---|---|
+| 0 | `NotOpen`: the Mac doesn't show the screen for pairing, or its time is over |
+| 1 | `OtherWay`: the Mac shows an address and not a code, or the other way round |
+| 2 | `WrongKey`: the key of the code is wrong or was used before |
+| 3 | `Busy`: the Mac is pairing with another phone |
+| 4 | `Declined`: the person said that the digits are different, or cancelled |
+| 5 | `NotSaved`: this side couldn't save the other one |
+
+The phone connects again, without wanting to pair, once both have said `Saved`.
 
 ## What the Mac says
 

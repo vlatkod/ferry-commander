@@ -97,7 +97,9 @@ part H, "Simple Pairing"):
 | Commitment | SHA-256 of: the label for commitments, the version, the kind of pairing, the fingerprint of the Mac, the fingerprint of the phone, the exporter value of this TLS connection, the Mac's number |
 | Digits | The first 32 bits of SHA-256 of: the label for digits, the same fields, the phone's number. Modulo 1,000,000, with leading zeros |
 
-Every field has a fixed length. The fingerprints are those of this handshake, never those from
+The labels have 32 bytes: "Freight Commander, commitment v1" and "Freight Commander, six digits v1".
+The version has 2 bytes, the highest first, and the kind 1 byte: 1 for the code and 2 for the
+address. Every field has a fixed length. The fingerprints are those of this handshake, never those from
 a message. The Mac accepts only the kind of pairing that its screen shows. Neither side stores
 anything before both have confirmed.
 
@@ -106,7 +108,8 @@ knowing the digits, so an attempt succeeds once in a million. For that, no attem
 silent:
 
 - An attempt has failed, **on both sides**, if the exchange of random numbers began and didn't
-  end with two confirmations. A connection that just ends counts too.
+  end with two confirmations. A connection that just ends counts too, and so does a Mac that
+  says "no" after it has seen the number of the phone, because by then it can know the digits.
 - The phone never tries again by itself. After three failures, each side needs a new start by
   its user.
 - Only one pairing runs at a time. If the key of a code arrives a second time while the question

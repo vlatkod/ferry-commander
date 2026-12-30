@@ -25,6 +25,7 @@ const MARK: [u8; 4] = *b"Frgt";
 pub struct Hello {
     oldest: u16,
     newest: u16,
+    wants_to_pair: bool,
 }
 
 /// What two [`Hello`] have in common.
@@ -46,25 +47,45 @@ impl Hello {
     pub const OURS: Self = Self {
         oldest: OLDEST,
         newest: NEWEST,
+        wants_to_pair: false,
     };
+
+    /// The same, from a phone that wants to pair.
+    #[must_use]
+    pub const fn to_pair(self) -> Self {
+        Self {
+            wants_to_pair: true,
+            ..self
+        }
+    }
+
+    /// Whether the phone wants to pair, even if both know each other already. A Mac never says
+    /// so.
+    #[must_use]
+    pub const fn wants_to_pair(self) -> bool {
+        self.wants_to_pair
+    }
 
     /// Returns `None` if the oldest version is newer than the newest one, or 0.
     #[must_use]
     pub fn new(oldest: u16, newest: u16) -> Option<Self> {
-        (1..=newest)
-            .contains(&oldest)
-            .then_some(Self { oldest, newest })
+        (1..=newest).contains(&oldest).then_some(Self {
+            oldest,
+            newest,
+            wants_to_pair: false,
+        })
     }
 
     /// The bytes of this message, with its length in front.
     #[must_use]
     pub fn encode(self) -> Vec<u8> {
         let mut to = Writer::default();
-        let length: u32 = 8;
+        let length: u32 = 9;
         length.write(&mut to);
         to.put(&MARK);
         self.oldest.write(&mut to);
         self.newest.write(&mut to);
+        self.wants_to_pair.write(&mut to);
         to.into_bytes()
     }
 
@@ -82,7 +103,12 @@ impl Hello {
             return Err(FormatError::Unknown);
         }
         let (oldest, newest) = (u16::read(&mut from)?, u16::read(&mut from)?);
-        Self::new(oldest, newest).ok_or(FormatError::Invalid)
+        let wants_to_pair = bool::read(&mut from)?;
+        let hello = Self::new(oldest, newest).ok_or(FormatError::Invalid)?;
+        Ok(Self {
+            wants_to_pair,
+            ..hello
+        })
     }
 
     /// Chooses the newest version that both understand. Both sides get the same result.

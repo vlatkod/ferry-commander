@@ -19,7 +19,8 @@ use crate::door::Place;
 use crate::tls::{self, Expected, WhichMac};
 use crate::{Devices, Fingerprint, LinkError, PrivateKey, PublicKey};
 
-/// How long a [`Stranger`] can stay. Pairing has two minutes, and a little more for the way.
+/// How long a [`Stranger`] can stay, also if nobody says anything: two persons are comparing
+/// digits.
 const STRANGER_STAYS: Duration = Duration::from_mins(3);
 /// So many bytes are encrypted at once, so that a large message isn't in memory twice.
 const PORTION: usize = 64 * 1024;
@@ -278,7 +279,7 @@ impl Receiver {
                 });
             }
             if let Some(until) = self.until {
-                let left = left(until)?.min(LOST_AFTER);
+                let left = left(until)?;
                 self.wire.socket.set_read_timeout(Some(left))?;
             }
             let count = match (&self.wire.socket).read(&mut self.buffer) {
@@ -385,20 +386,22 @@ pub(crate) struct Greeted {
     other: Fingerprint,
     binding: [u8; 32],
     version: u16,
+    pub(crate) wants_to_pair: bool,
 }
 
 /// Encrypts the connection and exchanges the versions, until `end` at the latest.
 pub(crate) fn greet(
     socket: TcpStream,
     mut tls: Connection,
+    hello: Hello,
     end: Instant,
 ) -> Result<Box<Greeted>, LinkError> {
     // Small messages go back and forth, so waiting for more would slow everything down.
     socket.set_nodelay(true)?;
     // On a Mac, it is as its listener was.
     socket.set_nonblocking(false)?;
-    let greeted = shake_hands(&socket, &mut tls, end);
-    let (frames, other, binding, version) = match greeted {
+    let greeted = shake_hands(&socket, &mut tls, hello, end);
+    let (frames, other, binding, version, wants_to_pair) = match greeted {
         Ok(greeted) => greeted,
         Err(error) => {
             // The reason, for the other side.
@@ -425,14 +428,16 @@ pub(crate) fn greet(
         other,
         binding,
         version,
+        wants_to_pair,
     }))
 }
 
 fn shake_hands(
     socket: &TcpStream,
     tls: &mut Connection,
+    ours: Hello,
     end: Instant,
-) -> Result<(Frames, Fingerprint, [u8; 32], u16), LinkError> {
+) -> Result<(Frames, Fingerprint, [u8; 32], u16, bool), LinkError> {
     let mut until = Until(socket, end);
     // `send` limits its portions itself.
     tls.set_buffer_limit(None);
@@ -453,7 +458,7 @@ fn shake_hands(
 
     // The phone learns only from the first message whether the Mac has accepted its key.
     let mut bytes = Vec::new();
-    tls.writer().write_all(&Hello::OURS.encode())?;
+    tls.writer().write_all(&ours.encode())?;
     encrypted(tls, &mut bytes)?;
     until.write_all(&bytes)?;
     let mut frames = Frames::new(Hello::MAX);
@@ -474,12 +479,12 @@ fn shake_hands(
         }
         has_ended = decrypt(tls, &buffer[..count], &mut frames)?;
     };
-    let version = match Hello::OURS.agree(hello) {
+    let version = match ours.agree(hello) {
         Agreement::Version(version) => version,
         Agreement::UpdateThis => return Err(LinkError::UpdateThis),
         Agreement::UpdateOther => return Err(LinkError::UpdateOther),
     };
-    Ok((frames, other, binding, version))
+    Ok((frames, other, binding, version, hello.wants_to_pair()))
 }
 
 /// Gives the other side time to read why it was refused. If this side just closed the socket,
@@ -593,10 +598,15 @@ impl Stranger {
         self.receiver.receive()
     }
 
-    /// Something that can end this connection from elsewhere, for example with a button.
-    pub fn closer(&self) -> impl Fn() + Send + Sync + 'static {
-        let sender = self.sender.clone();
-        move || sender.close()
+    /// The same connection, for sending from elsewhere or closing it.
+    #[must_use]
+    pub fn sender(&self) -> Sender {
+        self.sender.clone()
+    }
+
+    /// From now on, the connection lasts only for this time.
+    pub(crate) fn limit(&mut self, time: Duration) {
+        self.receiver.until = Some(Instant::now() + time);
     }
 }
 
@@ -613,7 +623,7 @@ pub fn connect(
     time: Duration,
 ) -> Result<Link, LinkError> {
     let tls = tls::client(key, Expected::KnownMac(macs.clone()))?;
-    let greeted = greet(socket, tls, Instant::now() + time)?;
+    let greeted = greet(socket, tls, Hello::OURS, Instant::now() + time)?;
     Link::register(greeted, macs).map_err(|_| LinkError::NotRecognised)
 }
 
@@ -631,5 +641,7 @@ pub fn connect_to_pair(
     time: Duration,
 ) -> Result<Stranger, LinkError> {
     let tls = tls::client(key, Expected::Mac(mac))?;
-    greet(socket, tls, Instant::now() + time).map(|greeted| Stranger::new(*greeted, None))
+    let hello = Hello::OURS.to_pair();
+    let greeted = greet(socket, tls, hello, Instant::now() + time)?;
+    Ok(Stranger::new(*greeted, None))
 }

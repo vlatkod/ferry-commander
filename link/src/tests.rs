@@ -30,11 +30,11 @@ impl KeyStore for Nowhere {
     }
 }
 
-fn key() -> Arc<SoftwareKey> {
+pub(crate) fn key() -> Arc<SoftwareKey> {
     SoftwareKey::load_or_make(&Nowhere(None.into())).unwrap()
 }
 
-fn sockets() -> (TcpStream, TcpStream) {
+pub(crate) fn sockets() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let phone = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     (listener.accept().unwrap().0, phone)
@@ -446,7 +446,13 @@ fn connect_with(
     change(&mut config);
     let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
     let connection = rustls::ClientConnection::new(Arc::new(config), name)?;
-    link::greet(socket, connection.into(), Instant::now() + TIME).map(|_| ())
+    link::greet(
+        socket,
+        connection.into(),
+        ferry_messages::Hello::OURS.to_pair(),
+        Instant::now() + TIME,
+    )
+    .map(|_| ())
 }
 
 #[test]
@@ -647,6 +653,20 @@ fn an_answer_that_is_no_hello_ends_the_connection() {
         );
         assert!(refused == error || is_format, "{refused:?}");
     }
+}
+
+/// The phone was removed on the Mac, but doesn't know it. Even while others can pair, it learns
+/// that, and gets no place.
+#[test]
+fn a_removed_phone_learns_it_while_pairing_is_open() {
+    let pair = Pair::known();
+    pair.phones.remove(&pair.phone.public_key().fingerprint());
+    pair.phones.let_strangers_in(true);
+    let (mac, phone) = pair.meet();
+    assert_eq!(mac.unwrap_err(), LinkError::NotRecognised);
+    let goodbye = Request::decode(&phone.unwrap().receiver.receive().unwrap());
+    let reason = ferry_messages::Farewell::Removed;
+    assert_eq!(goodbye, Ok(Request::Goodbye { reason }));
 }
 
 /// What the other side has said before it went is still heard, and a send that fails doesn't look

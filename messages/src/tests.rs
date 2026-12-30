@@ -320,7 +320,10 @@ fn version_1_stays_as_it_is() {
         });
         let _ = writeln!(text, "{side} {hex}");
     }
-    let _ = writeln!(text, "hello {:02x?}", Hello::new(1, 1).unwrap().encode());
+    let hello = Hello::new(1, 1).unwrap();
+    for hello in [hello, hello.to_pair()] {
+        let _ = writeln!(text, "hello {:02x?}", hello.encode());
+    }
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/version-1.txt");
     if std::env::var_os("WRITE_VERSION_1").is_some() {
         std::fs::write(path, &text).unwrap();
@@ -584,11 +587,17 @@ fn the_hello_of_a_later_version_can_be_read() {
     let mut body = bytes[HEADER..].to_vec();
     body.extend(b"something new");
     assert_eq!(Hello::decode(&body), Ok(Hello::new(1, 2).unwrap()));
+    let to_pair = Hello::OURS.to_pair().encode();
+    assert!(Hello::decode(&to_pair[HEADER..]).unwrap().wants_to_pair());
+    assert_ne!(Hello::decode(&to_pair[HEADER..]), Ok(Hello::OURS));
 
     body.resize(Hello::MAX + 1, 0);
     assert_eq!(Hello::decode(&body), Err(FormatError::TooLarge));
     assert_eq!(Hello::decode(b"HTTP/1.1"), Err(FormatError::Unknown));
-    assert_eq!(Hello::decode(b"Frgt\0\0\0\x01"), Err(FormatError::Invalid));
+    assert_eq!(
+        Hello::decode(b"Frgt\0\0\0\x01\0"),
+        Err(FormatError::Invalid)
+    );
     assert_eq!(Hello::decode(&bytes[HEADER..10]), Err(FormatError::Invalid));
 }
 
