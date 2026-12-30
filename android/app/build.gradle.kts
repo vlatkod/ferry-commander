@@ -74,6 +74,10 @@ android {
         localeFilters += listOf("en", "de", "es", "ja", "ar")
     }
 
+    // Otherwise a store would leave out the languages that the phone itself doesn't use, although
+    // the person can choose them for this app.
+    bundle { language { enableSplit = false } }
+
     // Which libraries are in the app is no secret, but the block that says so is encrypted for Google.
     dependenciesInfo {
         includeInApk = false

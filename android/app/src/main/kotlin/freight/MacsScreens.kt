@@ -256,7 +256,7 @@ internal fun Help(trouble: ConnectionTrouble, name: String) {
 internal fun Points(points: List<Int>) {
     points.forEachIndexed { index, point ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (points.size > 1) Text("${index + 1}.", style = MaterialTheme.typography.bodyMedium)
+            if (points.size > 1) Text("${number((index + 1).toULong())}.", style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(point), style = MaterialTheme.typography.bodyMedium)
         }
     }

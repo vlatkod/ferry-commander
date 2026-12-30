@@ -453,7 +453,7 @@ class MacList(
 
     /** Returns `false` if this isn't an address. */
     fun typed(text: String): Boolean {
-        val target = core.readAddress(text) ?: return false
+        val target = core.readAddress(plainDigits(text)) ?: return false
         if (adding == Adding.Type) adding = Adding.Agree(target)
         return true
     }
@@ -525,3 +525,13 @@ class MacList(
         const val PACE = 200L
     }
 }
+
+/** Arabic and Japanese keyboards also type other digits, and wide points and colons. */
+internal fun plainDigits(text: String): String = text.map { letter ->
+    when {
+        letter.isDigit() -> '0' + letter.digitToInt()
+        letter == '\uFF1A' -> ':'
+        letter == '\uFF0E' || letter == '\u3002' || letter == '\u066B' -> '.'
+        else -> letter
+    }
+}.joinToString("")

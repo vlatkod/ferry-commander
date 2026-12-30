@@ -23,7 +23,7 @@
     <string name="access_app_settings">فتح أذونات التطبيق</string>
     <string name="no_access_title">لا يمكن لـ Freight Commander عرض أي ملفات بعد</string>
     <string name="no_access_body">ما زال الوصول متوقفًا. فعّله أو شارك الصور والفيديو فقط.</string>
-    <string name="no_access_for_good">ما زال الوصول متوقفًا، ولن يسأل أندرويد عن الصور مرة أخرى. فعّل كل الملفات، أو افتح أذونات التطبيق واسمح فيها بالصور والفيديو.</string>
+    <string name="no_access_for_good">ما زال الوصول متوقفًا، ولن يسأل أندرويد عن الصور مرة أخرى. فعّل الوصول إلى كل الملفات، أو افتح أذونات التطبيق واسمح فيها بالصور والفيديو.</string>
     <string name="no_access_fix">تفعيل</string>
     <string name="only_photos">يرى Freight Commander الصور والفيديو فقط. اسمح بكل الملفات لإدارتها هنا.</string>
     <string name="only_chosen">يرى Freight Commander الصور ومقاطع الفيديو التي اخترتها فقط. اسمح بكل الملفات لإدارتها هنا.</string>
@@ -234,7 +234,7 @@
         <item quantity="many">⁨%1$s⁩ ملفًا، ⁨%2$s⁩، تم التحقق</item>
         <item quantity="other">⁨%1$s⁩ ملف، ⁨%2$s⁩، تم التحقق</item>
     </plurals>
-    <string name="copy_charge">اشحن الهاتف عند النسخ الطويل. قد يوقفه أندرويد عند استخدام البطارية.</string>
+    <string name="copy_charge">اشحن الهاتف عند النسخ الطويل. قد يوقفه أندرويد مؤقتًا عند استخدام البطارية.</string>
     <string name="sees">ما يراه ⁨%1$s⁩</string>
     <string name="sees_all">كل الملفات</string>
     <string name="sees_photos">الصور والفيديو</string>
@@ -254,7 +254,7 @@
     <string name="mac_connecting">جارٍ الاتصال…</string>
     <string name="mac_reconnecting">جارٍ إعادة الاتصال…</string>
     <string name="mac_ended">قُطع الاتصال من جهاز Mac</string>
-    <string name="mac_forgotten">لم يعد هذا الجهاز يعرف هاتفك. امسح رمزه مجددًا.</string>
+    <string name="mac_forgotten">لم يعد هذا الجهاز يعرف هاتفك. امسح رمزه ضوئيًا مجددًا.</string>
     <string name="mac_update_phone">حدّث هذا التطبيق للاتصال</string>
     <string name="mac_update_mac">حدّث Freight Commander على Mac للاتصال</string>
     <string name="mac_no_key">لا يمكن استخدام مفتاح هاتفك الآن. أعد تشغيل الهاتف ثم حاول مجددًا. إذا لم ينفع ذلك، فثبّت التطبيق من جديد وأضف أجهزة Mac مرة أخرى.</string>
@@ -262,7 +262,7 @@
     <string name="mac_remove_title">إزالة ⁨%1$s⁩؟</string>
     <string name="mac_remove_body">للاتصال مجددًا، ستحتاج إلى مسح رمز جديد.</string>
     <string name="mac_removed">تمت إزالة ⁨%1$s⁩</string>
-    <string name="mac_not_removed">لا يمكن لـ ⁨%1$s⁩ الاتصال الآن، لكن تعذّر حذفه من القائمة. تأكد من وجود مساحة خالية في الهاتف، ثم أزله مجددًا.</string>
+    <string name="mac_not_removed">لم يعد بإمكان ⁨%1$s⁩ الاتصال، لكن تعذّر حذفه من القائمة. تأكد من وجود مساحة خالية في الهاتف، ثم أزله مجددًا.</string>
     <string name="mac_added">تمت إضافة ⁨%1$s⁩</string>
     <string name="mac_more">المزيد لـ ⁨%1$s⁩</string>
     <string name="blocked_title">هذه الشبكة تعزل الأجهزة عن بعضها</string>
@@ -271,12 +271,12 @@
     <string name="blocked_other">صِل الجهازين بشبكة Wi‑Fi أخرى.</string>
     <string name="blocked_vpn">أوقف VPN إن كنت تستخدمه. تحقق أيضًا من جدار الحماية على Mac.</string>
     <string name="missing_title">تعذّر العثور على ⁨%1$s⁩</string>
-    <string name="missing_awake">هل Mac قيد التشغيل و Freight Commander مفتوح؟</string>
+    <string name="missing_awake">هل جهاز Mac نشط وليس في وضع السكون، و Freight Commander مفتوح؟</string>
     <string name="missing_network">هل الجهازان على شبكة Wi‑Fi نفسها؟ قد تعزلهما شبكات الضيوف والفنادق.</string>
     <string name="missing_scan">لم ينجح؟ استخدم كابلًا، أو امسح الرمز على Mac مرة أخرى.</string>
     <string name="offline_title">هاتفك غير متصل بأي شبكة</string>
     <string name="offline_body">صِله بشبكة Wi‑Fi نفسها التي يتصل بها جهاز Mac.</string>
-    <string name="scan_title">امسح الرمز على Mac</string>
+    <string name="scan_title">امسح الرمز ضوئيًا على Mac</string>
     <string name="scan_hint">اجعل الرمز داخل الإطار.</string>
     <string name="scan_cant">تعذّر المسح؟</string>
     <string name="scan_off">الكاميرا غير مسموح بها لـ Freight Commander. اكتب عنوان Mac أو اسمح باستخدام الكاميرا.</string>
@@ -288,9 +288,9 @@
     <string name="address_body">على Mac، اختر «تعذّر المسح؟» لرؤيته.</string>
     <string name="address_label">العنوان</string>
     <string name="address_help">مثال: ⁦192.168.1.20:50123⁩</string>
-    <string name="address_wrong">أدخل العنوان كاملًا مع النقطتين والرقم الذي بعدهما، مثل ⁦192.168.1.20:50123⁩.</string>
+    <string name="address_wrong">أدخل العنوان كاملًا مع النقطتين الرأسيتين (:) والرقم الذي بعدهما، مثل ⁦192.168.1.20:50123⁩.</string>
     <string name="next">متابعة</string>
-    <string name="agree_all">هل تريد منح جهاز Mac هذا الوصول إلى كل الملفات؟</string>
+    <string name="agree_all">هل تريد السماح لجهاز Mac هذا بالوصول إلى كل الملفات؟</string>
     <string name="agree_photos">هل تريد السماح لجهاز Mac هذا برؤية صورك ومقاطع الفيديو؟</string>
     <string name="agree_chosen">هل تريد السماح لجهاز Mac هذا برؤية الصور ومقاطع الفيديو التي اخترتها؟</string>
     <string name="agree_nothing">هل تريد إضافة جهاز Mac هذا؟</string>

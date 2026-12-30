@@ -55,15 +55,21 @@ private val LowestWithButtons = 480.dp
 
 /**
  * A name of a file, folder or device next to text in the language of the app. Without this, a name
- * such as "photo (1).jpg" would get another order between Arabic texts.
+ * such as "photo (1).jpg" would get another order between Arabic texts, and an Arabic name with a
+ * number everywhere else.
  */
 @Composable
 fun shown(name: String): String =
-    if (LocalLayoutDirection.current == LayoutDirection.Rtl) "\u2068$name\u2069" else name
+    if (LocalLayoutDirection.current == LayoutDirection.Rtl || name.any(::isRightToLeft)) "\u2068$name\u2069" else name
+
+private fun isRightToLeft(letter: Char): Boolean = when (letter.directionality) {
+    CharDirectionality.RIGHT_TO_LEFT, CharDirectionality.RIGHT_TO_LEFT_ARABIC -> true
+    else -> false
+}
 
 /** For a name that is being typed. Its first letter says in which direction it runs. */
 @Composable
-fun typedStyle(): TextStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content)
+fun typedStyle(): TextStyle = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrLtr)
 
 /** Whether the text is so large that things next to each other get too narrow. */
 @Composable

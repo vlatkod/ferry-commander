@@ -104,6 +104,7 @@ import freight.core.FileProblem
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DecimalStyle
 import java.time.format.FormatStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -284,7 +285,10 @@ internal fun size(bytes: ULong): String = Formatter.formatShortFileSize(LocalCon
 private fun rememberDays(): DateTimeFormatter {
     val configuration = LocalConfiguration.current
     return remember(configuration) {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(configuration.locales[0]).withZone(ZoneId.systemDefault())
+        val locale = configuration.locales[0]
+        // Some languages have digits of their own. Sizes and counts use them too.
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+            .withDecimalStyle(DecimalStyle.of(locale)).withZone(ZoneId.systemDefault())
     }
 }
 

@@ -588,4 +588,13 @@ class MacListTest {
         delay(50)
         assertEquals(listOf("2"), list.macs?.map { it.id })
     }
+
+    @Test
+    fun addressesCanBeTypedWithTheDigitsOfEveryKeyboard() {
+        val address = "192.168.1.20:50123"
+        for (typed in listOf(address, "١٩٢.١٦٨.١.٢٠:٥٠١٢٣", "１９２．１６８．１．２０：５０１２３", "۱۹۲.۱۶۸.۱.۲۰:۵۰۱۲۳")) {
+            assertEquals(address, plainDigits(typed))
+        }
+        assertEquals("nonsense", plainDigits("nonsense"))
+    }
 }

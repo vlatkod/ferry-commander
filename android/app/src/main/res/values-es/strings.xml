@@ -23,7 +23,7 @@
     <string name="access_app_settings">Abrir los permisos de la app</string>
     <string name="no_access_title">Freight Commander aún no puede mostrar archivos</string>
     <string name="no_access_body">El acceso sigue desactivado. Actívalo o comparte solo fotos y vídeos.</string>
-    <string name="no_access_for_good">El acceso sigue desactivado y Android no vuelve a preguntar por las fotos. Activa todos los archivos o abre los permisos de la app y permite allí las fotos y los vídeos.</string>
+    <string name="no_access_for_good">El acceso sigue desactivado y Android no vuelve a preguntar por las fotos. Activa el acceso a todos los archivos o abre los permisos de la app y permite allí las fotos y los vídeos.</string>
     <string name="no_access_fix">Activar</string>
     <string name="only_photos">Freight Commander solo ve fotos y vídeos. Permite todos los archivos para gestionarlos aquí.</string>
     <string name="only_chosen">Freight Commander solo ve las fotos y los vídeos que has elegido. Permite todos los archivos para gestionarlos aquí.</string>
@@ -167,7 +167,7 @@
     <string name="macs_no_access">Tus Mac no pueden ver ningún archivo.</string>
     <string name="mac_unnamed">Mac</string>
     <string name="mac_nearby">Cerca</string>
-    <string name="mac_away">No está en esta red</string>
+    <string name="mac_away">No se ha encontrado en esta red</string>
     <string name="mac_connect">Conectar</string>
     <string name="mac_disconnect">Desconectar</string>
     <string name="mac_action">%1$s: %2$s</string>

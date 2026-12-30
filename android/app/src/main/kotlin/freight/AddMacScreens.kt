@@ -25,6 +25,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import freight.commander.R
@@ -193,30 +195,29 @@ private fun AddressPage(macs: MacList) {
     ) {
         Title(stringResource(R.string.address_title))
         Explanation(stringResource(R.string.address_body))
-        // Numbers with points are read from the left in every language.
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            OutlinedTextField(
-                text,
-                {
-                    text = it
-                    isWrong = false
-                },
-                Modifier.fillMaxWidth().focusRequester(focus),
-                label = { Text(stringResource(R.string.address_label)) },
-                supportingText = {
-                    Text(stringResource(if (isWrong) R.string.address_wrong else R.string.address_help))
-                },
-                isError = isWrong,
-                singleLine = true,
-                // The usual keyboard for numbers has no colon on many phones.
-                keyboardOptions = KeyboardOptions(
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { done() }),
-            )
-        }
+        OutlinedTextField(
+            text,
+            {
+                text = it
+                isWrong = false
+            },
+            Modifier.fillMaxWidth().focusRequester(focus),
+            // Numbers with points are read from the left in every language. The texts around them aren't.
+            textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+            label = { Text(stringResource(R.string.address_label)) },
+            supportingText = {
+                Text(stringResource(if (isWrong) R.string.address_wrong else R.string.address_help))
+            },
+            isError = isWrong,
+            singleLine = true,
+            // The usual keyboard for numbers has no colon on many phones.
+            keyboardOptions = KeyboardOptions(
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { done() }),
+        )
     }
 }
 
