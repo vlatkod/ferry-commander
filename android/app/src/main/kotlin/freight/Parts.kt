@@ -48,7 +48,7 @@ private val LowestWithButtons = 480.dp
 
 /** Whether the text is so large that things next to each other get too narrow. */
 @Composable
-private fun isLargeText(): Boolean = LocalDensity.current.fontScale >= 1.5f
+fun isLargeText(): Boolean = LocalDensity.current.fontScale >= 1.5f
 
 /**
  * One thing to read, and what to do next below it. The text scrolls if it is long.

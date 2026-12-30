@@ -33,7 +33,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import freight.commander.R
-import freight.core.coreVersion
 import kotlin.math.roundToInt
 
 @Composable
@@ -129,38 +128,18 @@ private fun Point(@DrawableRes icon: Int, text: String) {
     }
 }
 
-/** The first tab. The files themselves come later. */
+/** The files, as long as nothing is shared. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FilesScreen(access: FileAccess, onChangeAccess: () -> Unit) {
-    val hasNothing = access == FileAccess.Nothing
+fun NoAccessScreen(onChangeAccess: () -> Unit) {
     Step(
         stringResource(R.string.files),
         topBar = { TopAppBar(title = { Text(stringResource(R.string.files)) }) },
-        actions = {
-            if (hasNothing) {
-                Button(onChangeAccess, Modifier.fillMaxWidth()) { Text(stringResource(R.string.no_access_fix)) }
-            }
-        },
-        centered = hasNothing,
+        actions = { Button(onChangeAccess, Modifier.fillMaxWidth()) { Text(stringResource(R.string.no_access_fix)) } },
+        centered = true,
     ) {
-        when (access) {
-            FileAccess.Nothing -> {
-                Badge(R.drawable.ic_lock, isWarning = true)
-                Title(stringResource(R.string.no_access_title), centered = true)
-                Explanation(stringResource(R.string.no_access_body), centered = true)
-            }
-            FileAccess.Photos ->
-                Note(R.drawable.ic_photo, stringResource(R.string.only_photos), R.string.change, onChangeAccess)
-            FileAccess.ChosenPhotos ->
-                Note(R.drawable.ic_photo, stringResource(R.string.only_chosen), R.string.change, onChangeAccess)
-            FileAccess.AllFiles -> {}
-        }
-        if (!hasNothing) Explanation(stringResource(R.string.early))
-        Text(
-            stringResource(R.string.version, coreVersion()),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Badge(R.drawable.ic_lock, isWarning = true)
+        Title(stringResource(R.string.no_access_title), centered = true)
+        Explanation(stringResource(R.string.no_access_body), centered = true)
     }
 }

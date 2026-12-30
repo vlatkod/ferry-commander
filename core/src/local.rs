@@ -75,6 +75,12 @@ pub struct LocalStorage {
 }
 
 impl LocalStorage {
+    /// How [`Session`](crate::Session) calls this storage.
+    #[must_use]
+    pub fn storage_id(&self) -> StorageId {
+        StorageId(self.id)
+    }
+
     /// The number for a storage: 1 for the internal one, and otherwise from its UUID. If
     /// Android doesn't know that, its path has to do.
     #[must_use]

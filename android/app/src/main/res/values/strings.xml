@@ -4,9 +4,9 @@
      file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
 <resources>
     <string name="app_name" translatable="false">Freight</string>
-    <string name="early">This app is being built. It can\'t do anything yet.</string>
     <string name="back">Back</string>
     <string name="change">Change</string>
+    <string name="close">Close</string>
     <string name="files">Files</string>
 
     <!-- The first screen. -->
@@ -34,6 +34,58 @@
     <string name="only_photos">Freight Commander can see only photos and videos. Allow all files to manage them here.</string>
     <!-- The person has picked some photos in Android\'s question. -->
     <string name="only_chosen">Freight Commander can see only the photos and videos you chose. Allow all files to manage them here.</string>
-    <!-- %1$s is a version number, such as 1.1.0. -->
-    <string name="version">Version %1$s</string>
+
+    <!-- The first page of the files. -->
+    <string name="storage_internal">Internal storage</string>
+    <!-- %1$s and %2$s are sizes, such as 12 GB. -->
+    <string name="storage_free">%1$s of %2$s free</string>
+    <string name="shortcuts">Shortcuts</string>
+    <string name="shortcut_camera">Camera</string>
+    <string name="shortcut_downloads">Downloads</string>
+    <string name="shortcut_screenshots">Screenshots</string>
+    <string name="shortcut_documents">Documents</string>
+    <string name="shortcut_music">Music</string>
+    <string name="storage_none">Android shows no storage right now. Try again in a moment.</string>
+
+    <!-- A folder. -->
+    <string name="folder_path">Folder path</string>
+    <string name="folder_loading">Loading folder</string>
+    <string name="folder_empty">This folder is empty</string>
+    <string name="folder_denied">Android doesn’t let apps open this folder</string>
+    <string name="folder_problem">This folder can’t be read</string>
+    <string name="folder_problem_body">The storage may have a problem. Try again.</string>
+    <string name="try_again">Try again</string>
+    <plurals name="folder_unreadable">
+        <item quantity="one">%1$d item can’t be shown because it can’t be read.</item>
+        <item quantity="other">%1$d items can’t be shown because they can’t be read.</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <!-- %1$s is the name of a file or folder. A screen reader reads it for the button with the dots. -->
+    <string name="more">More for %1$s</string>
+    <string name="open">Open</string>
+    <!-- Opens the folder in which something was found. -->
+    <string name="show_in_folder">Show in folder</string>
+
+    <string name="sort">Sort by</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_newest">Newest first</string>
+    <string name="sort_largest">Largest first</string>
+
+    <string name="search">Search</string>
+    <!-- %1$s is the name of a folder or storage. -->
+    <string name="search_in">Search in %1$s</string>
+    <string name="search_running">Searching</string>
+    <string name="search_nothing">Nothing found</string>
+    <string name="search_nothing_body">Check the spelling, or search in another folder.</string>
+    <string name="clear">Clear</string>
+
+    <!-- %1$s is what Android calls the storage, such as SD card. -->
+    <string name="storage_removed">%1$s was removed</string>
+    <string name="folder_gone">This folder isn’t there any more</string>
+    <string name="open_no_app">No app on this phone can open this file</string>
+    <string name="open_is_app">Freight Commander doesn\'t install apps</string>
+    <string name="open_gone">This file isn’t there any more</string>
 </resources>

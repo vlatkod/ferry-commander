@@ -12,6 +12,13 @@
 #[cfg(panic = "abort")]
 compile_error!("a panic must not end the app, so this crate needs panic = \"unwind\"");
 
+mod files;
+
+pub use files::{
+    FileItem, FileProblem, FileSearch, Files, FolderReader, FoundItem, StoragePlace, StorageSpace,
+    storage_id,
+};
+
 uniffi::setup_scaffolding!();
 
 /// The version of the shared code. It has to be the one of the app.

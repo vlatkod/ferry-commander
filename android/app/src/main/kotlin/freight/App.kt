@@ -16,7 +16,7 @@ private enum class Page { Welcome, Access, Files }
 
 /** Everything on the screen. */
 @Composable
-fun App(access: AccessState, memory: Memory, requests: AccessRequests) {
+fun App(access: AccessState, memory: Memory, requests: AccessRequests, files: FilesOnScreen) {
     var page by rememberSaveable { mutableStateOf(if (memory.isWelcomed) Page.Files else Page.Welcome) }
     // What was shared when the person opened the page about access.
     var before by rememberSaveable { mutableStateOf(FileAccess.Nothing) }
@@ -52,6 +52,11 @@ fun App(access: AccessState, memory: Memory, requests: AccessRequests) {
             }
             AccessScreen(access.current, requests, onBack = { page = Page.Files })
         }
-        Page.Files -> FilesScreen(access.current, onChangeAccess = ::change)
+        Page.Files ->
+            if (access.current == FileAccess.Nothing) {
+                NoAccessScreen(onChangeAccess = ::change)
+            } else {
+                FilesScreen(files, access.current, onChangeAccess = ::change)
+            }
     }
 }

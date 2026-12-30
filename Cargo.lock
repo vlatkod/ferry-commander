@@ -441,6 +441,11 @@ name = "ferry-android"
 version = "1.0.1"
 dependencies = [
  "ferry-core",
+ "futures-executor",
+ "jiff",
+ "tempfile",
+ "thiserror",
+ "unicode-normalization",
  "uniffi",
 ]
 

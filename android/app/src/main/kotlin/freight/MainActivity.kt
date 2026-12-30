@@ -8,15 +8,17 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as FreightApp
+    private val files: FilesModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            FreightTheme { App(app.access, app.memory, rememberAccessRequests(app.access, app.memory)) }
+            FreightTheme { App(app.access, app.memory, rememberAccessRequests(app.access, app.memory), files) }
         }
     }
 
