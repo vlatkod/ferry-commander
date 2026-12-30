@@ -13,6 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::{Route, TransferOutcome, TransferState};
 use crate::follow::{Mark, Temporary, Version};
 use crate::guard::{Answer, Numbers};
+use crate::import::media_kind;
 use crate::{DateTime, DeviceId, EntryKind, KeptReason, OnConflict, Shares, Storage};
 
 /// One line of the file.
@@ -158,10 +159,22 @@ pub(super) enum OriginalIs {
 }
 
 /// What the person has to share for a transfer. Anything that changes the phone needs all files.
-/// Otherwise it is what was shared when it was added: with less, something would be missing.
+/// Otherwise it is what was shared when it was added: with less, something would be missing from a
+/// folder. A single photo can always be copied while photos are shared.
 pub(super) fn needs(route: &Route, moves: bool, storage: &Storage) -> Shares {
     if moves || matches!(route, Route::ToDevice { .. }) {
         Shares::AllFiles
+    } else if let Route::ToMac {
+        original,
+        kind: EntryKind::File { .. },
+        ..
+    } = route
+        && original
+            .components()
+            .last()
+            .is_some_and(|name| media_kind(name).is_some())
+    {
+        storage.shares.max(Shares::Photos)
     } else {
         storage.shares
     }

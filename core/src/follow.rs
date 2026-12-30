@@ -112,6 +112,11 @@ pub(crate) trait Follow<File>: Send + Sync {
         false
     }
 
+    /// Whether the rest has to wait, because the person doesn't share all files any more.
+    fn is_withheld(&self) -> bool {
+        false
+    }
+
     /// A file is about to be created under a temporary name, or to be continued under the one that
     /// it has. Returns `false` if this
     /// version of the original must not be copied.

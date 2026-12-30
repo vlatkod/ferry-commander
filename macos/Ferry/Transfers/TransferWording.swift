@@ -157,7 +157,7 @@ struct TransferWording {
             notes.append(String(localized: "\(Int(clamping: transfer.leftOut)) links or special files left out", bundle: #bundle, comment: "Below a finished transfer. Links to other files are never copied."))
         }
         if transfer.notShared > 0 {
-            notes.append(String(localized: "Some files were left out because the phone doesn’t share them", bundle: #bundle, comment: "Below a finished transfer. The person shares only photos with the Mac."))
+            notes.append(String(localized: "The folder may have other files in it, which the phone doesn’t share", bundle: #bundle, comment: "Below a finished transfer. The person shares only photos with the Mac."))
         }
         if transfer.kept > 0 {
             notes.append(Self.kept(Int(clamping: transfer.kept)))

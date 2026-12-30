@@ -448,6 +448,7 @@ impl Worker<'_> {
             wrong_original: None,
             there: HashMap::new(),
             not_shared: Vec::new(),
+            is_withheld: false,
         };
         match &*job.route {
             Route::ToMac {
@@ -507,6 +508,9 @@ impl Worker<'_> {
                     for path in std::mem::take(&mut follower.not_shared) {
                         follower.note_failed(path, End::Failed(error.clone()));
                     }
+                }
+                if follower.is_withheld && !folders.is_empty() {
+                    return Err(End::NotShared);
                 }
                 if job.moves {
                     let folders = folders.iter().map(ToString::to_string).collect();
@@ -867,6 +871,9 @@ struct Follower<'a> {
     there: HashMap<String, u64>,
     /// Files that the phone has refused because they aren't shared, if they are there at all.
     not_shared: Vec<String>,
+    /// An original couldn't be deleted because the person doesn't share all files any more. The
+    /// rest of a move waits until they are shared again.
+    is_withheld: bool,
 }
 
 /// The folders that something certainly stays in. They are not looked at again, and only
@@ -934,11 +941,25 @@ impl Follower<'_> {
         } else {
             Err(KeptReason::NotSaved)
         };
-        if deleted.is_err() {
+        if let Err(reason) = deleted {
             self.staying.add_parents(&file.original.path);
+            // Without the proof of this connection, nothing deletes this one later. So only one
+            // stays, and not every other file, too.
+            if reason == KeptReason::NotAllowed && self.from.is_none() {
+                self.is_withheld = self.shares_less().await;
+            }
         }
         file.original_is = deleted.map_or_else(OriginalIs::Kept, |()| OriginalIs::Deleted);
         self.shared.board().add_file(id, file);
+    }
+
+    /// Whether the phone that this copy is from doesn't share all files any more.
+    async fn shares_less(&self) -> bool {
+        let storages = self.session.storages().await;
+        storages.is_ok_and(|storages| {
+            let mut storages = storages.iter();
+            storages.any(|storage| storage.shares != Shares::AllFiles)
+        })
     }
 
     fn note_skipped(&mut self, path: String) {
@@ -1001,8 +1022,12 @@ impl Follower<'_> {
                 continue;
             };
             if self.from.is_none() {
-                // If the device is gone, the rest follows when it is back.
+                // If the device is gone, or doesn't share all files any more, the rest follows
+                // later.
                 self.session.storages().await?;
+                if self.shares_less().await {
+                    return Err(End::NotShared);
+                }
             }
             self.staying.add(&path);
             let mut board = self.shared.board();
@@ -1020,6 +1045,10 @@ impl Follower<'_> {
 }
 
 impl Follow<PulledFile> for Follower<'_> {
+    fn is_withheld(&self) -> bool {
+        self.is_withheld
+    }
+
     fn is_done(&self, original: &Version) -> bool {
         is_same(self.job.files.get(&original.path), original)
     }
@@ -1251,10 +1280,13 @@ async fn plan_pull(
         return Ok(PullPlan::file(folder, name.into(), size, modified));
     }
     let plan = session.plan_pull(storage, path, &job.stop).await?;
-    let needs = needs(&job.route, job.moves, &job.storage);
-    if needs == Shares::AllFiles && !plan.not_shared().is_empty() {
-        // The person shares less since a moment ago.
-        return Err(End::NotShared);
+    if !plan.not_shared().is_empty() {
+        // The person can share less since a moment ago. Then something would be missing.
+        let needs = needs(&job.route, job.moves, &job.storage);
+        let storages = session.storages().await?;
+        if needs == Shares::AllFiles || storages.iter().any(|storage| storage.shares > needs) {
+            return Err(End::NotShared);
+        }
     }
     Ok(plan)
 }

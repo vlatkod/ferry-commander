@@ -665,7 +665,7 @@ impl Visit<'_> {
         list.used = self.clock;
 
         let start = Instant::now();
-        let (mut unreadable, mut has_hidden, mut is_end) = (0_u32, false, false);
+        let (mut unreadable, mut is_end) = (0_u32, false);
         while list.ready.len() < MAX_ITEMS && start.elapsed() < self.server.times.page {
             match list.items.next() {
                 None => {
@@ -675,14 +675,12 @@ impl Visit<'_> {
                 Some(found) => match found? {
                     Found::Unreadable => unreadable = unreadable.saturating_add(1),
                     Found::Item(item) if self.can_see(&item) => list.ready.push_back(item),
-                    Found::Item(_) => has_hidden = true,
+                    Found::Item(_) => {}
                 },
             }
         }
         // The access can have become less since the last page.
-        let before = list.ready.len();
         list.ready.retain(|item| self.can_see(item));
-        has_hidden |= list.ready.len() < before;
         let items = take_page(&mut list.ready);
         let is_last = is_end && list.ready.is_empty();
         let answer = Answer::Items {
@@ -690,7 +688,8 @@ impl Visit<'_> {
             more: (!is_last).then_some(number),
             has_changed: is_last && list.items.has_changed(),
             unreadable,
-            has_hidden,
+            // Android leaves out the others without a word, so nobody knows whether there are any.
+            has_hidden: self.access != Access::AllFiles,
         };
         if !is_last {
             self.lists.push(list);

@@ -290,7 +290,7 @@ One object for each file, also with `--dry-run`:
 | `copied` | `would_replace` | The same, in place of another file |
 | `copied` | `would_keep_both` | The same, with a number in its name |
 | `skipped` | `would_skip` | The name is taken |
-| `left_out` | `would_leave_out` | Never copied because of what it is, or a folder with more in it than the phone shares |
+| `left_out` | `would_leave_out` | Never copied because of what it is, or a folder that may have more in it than the phone shares |
 | `failed` | `would_fail` | Not copied, or a folder that wasn't copied completely |
 | `left_behind` | | Not a result, but a file that may still be on the phone. It has the type `leftover` |
 
@@ -304,7 +304,7 @@ One object for each file, also with `--dry-run`:
 | `wrong_size` | Not all of it arrived |
 | `not_enough_space`, `disk_full` | There was too little space at the start, or it ran out |
 | `access_denied`, `read_only` | The phone or macOS refuses |
-| `not_shared` | The phone doesn't share it, or everything in it |
+| `not_shared` | The phone doesn't share it, or it may have more in it than the phone shares |
 | `unreadable` | The phone couldn't describe everything in a folder |
 | `unsupported` | The phone can't rename files, so copies wouldn't be safe |
 | `too_deep` | Too many folders inside each other |

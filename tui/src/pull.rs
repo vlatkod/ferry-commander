@@ -302,7 +302,7 @@ fn not_shared(folders: &[DevicePath], result: Outcome) -> impl Iterator<Item = R
         result,
         reason: Some(Reason::new(
             "not_shared",
-            "it has more in it that the phone doesn't share",
+            "it may have more in it that the phone doesn't share",
         )),
         remembered: None,
     })

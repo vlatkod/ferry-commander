@@ -397,6 +397,9 @@ impl Session {
     ) -> Result<(), ChangeError> {
         let abilities = self.abilities(storage).await?;
         if abilities.read_only {
+            if self.shares_less(storage).await? {
+                return Err(Error::NotShared.into());
+            }
             Err(ChangeError::ReadOnly)
         } else if !is_able(abilities) {
             Err(ChangeError::Unsupported)
