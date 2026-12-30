@@ -58,13 +58,22 @@ final class StandInQueue: TransferQueue {
     var answers: [SamePhoneAnswer] = []
     var knownPhones: [KnownPhone] = []
     var answerError: ImportFindError?
+    var knownPhonesError: ImportFindError?
+    /// Runs while an answer is saved.
+    var whileSaying: @MainActor () -> Void = {}
     private(set) var said: [(paired: DeviceId, answer: SamePhone)] = []
 
     nonisolated func setSamePhone(paired: DeviceId, answer: SamePhone) async throws { try await note(paired, answer) }
     nonisolated func samePhones() async throws -> [SamePhoneAnswer] { await answers }
-    nonisolated func knownPhones(name _: String) async throws -> [KnownPhone] { await knownPhones }
+    nonisolated func knownPhones(name _: String) async throws -> [KnownPhone] { try await listKnownPhones() }
+
+    private func listKnownPhones() throws -> [KnownPhone] {
+        if let knownPhonesError { throw knownPhonesError }
+        return knownPhones
+    }
 
     private func note(_ paired: DeviceId, _ answer: SamePhone) throws {
+        whileSaying()
         if let answerError { throw answerError }
         said.append((paired, answer))
         answers.removeAll { $0.paired == paired }

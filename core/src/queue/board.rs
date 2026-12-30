@@ -52,7 +52,8 @@ pub(super) struct Board {
     /// The devices that have a thread now.
     workers: HashSet<DeviceId>,
     running: BTreeSet<u64>,
-    moves: Vec<Move>,
+    /// Those with transfers that belong to another one as soon as their thread is done.
+    leaving: HashSet<DeviceId>,
     /// The paired phones that count as one with a cable.
     same: HashMap<DeviceId, DeviceId>,
     /// Operations that have copied something since the start. A new question doesn't
@@ -114,13 +115,6 @@ pub(super) enum Target {
     /// The number of the file system.
     Mac(u64),
     Device(DeviceId, StorageId),
-}
-
-/// Transfers that wait for another ID of their device.
-struct Move {
-    paired: DeviceId,
-    from: DeviceId,
-    to: DeviceId,
 }
 
 /// What the queue knows about a device.
@@ -293,6 +287,15 @@ impl Entry {
                     Temporary::Mac { .. } => is_over,
                     Temporary::Device { .. } => is_usable,
                 })
+    }
+
+    /// What is noted already does no harm.
+    fn remember_files(&self, ledger: &Ledger) {
+        if !self.saved.is_forgotten {
+            for file in self.files.values() {
+                remember(ledger, &self.saved, file);
+            }
+        }
     }
 
     fn job(&self) -> Job {
@@ -525,7 +528,7 @@ impl Board {
             links: HashMap::new(),
             workers: HashSet::new(),
             running: BTreeSet::new(),
-            moves: Vec::new(),
+            leaving: HashSet::new(),
             same: HashMap::new(),
             begun: HashSet::new(),
             revision: 0,
@@ -831,86 +834,102 @@ impl Board {
         self.follow_links();
     }
 
-    /// The transfers of a paired phone belong to the phone with this ID from now on.
+    /// A paired phone is the one with this ID from now on, see [`belongs_to`](Self::belongs_to).
     pub(super) fn treat_as_one(&mut self, paired: &DeviceId, cable: &DeviceId) {
-        self.treat_as_two(paired);
         self.same.insert(paired.clone(), cable.clone());
-        self.links.entry(cable.clone()).or_default().has_two_ways = true;
-        self.moves.push(Move {
-            paired: paired.clone(),
-            from: paired.clone(),
-            to: cable.clone(),
-        });
-        self.move_transfers();
-    }
-
-    pub(super) fn paired_as_one(&self) -> Vec<DeviceId> {
-        self.same.keys().cloned().collect()
+        self.links.entry(cable.clone()).or_default();
+        let mut changed = Vec::new();
+        for (id, entry) in &mut self.entries {
+            let is_one = entry.saved.device == *cable || entry.saved.own() == paired;
+            if is_one && entry.saved.know_as([paired, cable]) {
+                entry.remember_files(&self.ledger);
+                changed.push(*id);
+            }
+        }
+        self.save_entries(&changed);
+        self.answers_changed();
     }
 
     pub(super) fn same_as(&self, paired: &DeviceId) -> Option<&DeviceId> {
         self.same.get(paired)
     }
 
-    /// Takes [`treat_as_one`](Self::treat_as_one) back.
-    pub(super) fn treat_as_two(&mut self, paired: &DeviceId) {
-        if let Some(cable) = self.same.remove(paired)
-            && !self.same.values().any(|other| *other == cable)
-            && let Some(link) = self.links.get_mut(&cable)
-        {
-            link.has_two_ways = false;
-        }
-        self.moves.retain(|known| known.paired != *paired);
-        let entries = self.entries.values();
-        let moved = entries.filter(|entry| entry.saved.own.as_ref() == Some(paired));
-        let from: BTreeSet<_> = moved.map(|entry| entry.saved.device.key()).collect();
-        let from = from.into_iter().filter(|from| *from != paired.key());
-        let from: Vec<_> = from.map(|from| DeviceId::new(from.into())).collect();
-        self.moves.extend(from.into_iter().map(|from| Move {
-            paired: paired.clone(),
-            from,
-            to: paired.clone(),
-        }));
-        self.move_transfers();
+    pub(super) fn paired_as_one(&self) -> Vec<DeviceId> {
+        self.same.keys().cloned().collect()
     }
 
-    /// Gives transfers to another device as soon as nothing works on them. One that is running
-    /// keeps its connection until it ends.
-    fn move_transfers(&mut self) {
-        let (due, later) = std::mem::take(&mut self.moves)
-            .into_iter()
-            .partition(|known| !self.workers.contains(&known.from));
-        self.moves = later;
-        let due: Vec<Move> = due;
-        for Move { paired, from, to } in due {
-            let mut moved = Vec::new();
-            for (id, entry) in &mut self.entries {
-                let is_meant =
-                    entry.saved.device == from && (from == paired || *entry.saved.own() == paired);
-                if !is_meant {
-                    continue;
-                }
-                entry.saved.own.get_or_insert(from.clone());
-                entry.saved.device = to.clone();
-                if !entry.saved.is_forgotten {
-                    // What is noted for the earlier ID does no harm.
-                    for file in entry.files.values() {
-                        remember(&self.ledger, &entry.saved, file);
-                    }
-                }
-                moved.push(*id);
+    /// Takes [`treat_as_one`](Self::treat_as_one) back.
+    pub(super) fn treat_as_two(&mut self, paired: &DeviceId) {
+        self.same.remove(paired);
+        self.answers_changed();
+    }
+
+    /// Whether a paired phone counts as this one.
+    fn has_two_ways(&self, device: &DeviceId) -> bool {
+        self.same.values().any(|cable| cable == device)
+    }
+
+    /// Call this after every change of what the owners of phones have said, and once at the start.
+    pub(super) fn answers_changed(&mut self) {
+        for (device, link) in &mut self.links {
+            link.has_two_ways = self.same.values().any(|cable| cable == device);
+        }
+        self.move_transfers();
+        // Nobody knows for which of two phones these were meant, so the user decides.
+        let entries = self.entries.iter();
+        let doubtful = entries.filter(|(_, entry)| {
+            entry.saved.is_own_unknown && !self.has_two_ways(&entry.saved.device)
+        });
+        let doubtful: Vec<_> = doubtful.map(|(id, _)| *id).collect();
+        for id in &doubtful {
+            if let Some(entry) = self.entries.get_mut(id) {
+                entry.saved.is_own_unknown = false;
             }
-            if moved.is_empty() {
+            if !self.wish(*id, Wish::Pause) {
+                self.apply(*id, Event::Pause);
+            }
+        }
+        self.save_entries(&doubtful);
+    }
+
+    /// The device that a transfer for this one belongs to now.
+    fn belongs_to<'a>(&'a self, own: &'a DeviceId) -> &'a DeviceId {
+        self.same.get(own).unwrap_or(own)
+    }
+
+    /// Gives each transfer to the device that it belongs to, as soon as nothing works on that
+    /// any more. A transfer that is running keeps its connection until it ends.
+    fn move_transfers(&mut self) {
+        self.leaving.clear();
+        let mut moved = Vec::new();
+        for (id, entry) in &self.entries {
+            let to = self.belongs_to(entry.saved.own());
+            let from = &entry.saved.device;
+            if to == from {
                 continue;
             }
-            self.devices.insert(to);
-            // Without this, they would only wait for the earlier ID after a restart, and get the
-            // new one again.
-            self.save_entries(&moved);
-            for id in moved {
-                self.entry(id);
-                self.follow_link(id);
+            if self.workers.contains(from) {
+                self.leaving.insert(from.clone());
+            } else {
+                moved.push((*id, to.clone()));
             }
+        }
+        for (id, to) in &moved {
+            if let Some(entry) = self.entries.get_mut(id) {
+                let from = std::mem::replace(&mut entry.saved.device, to.clone());
+                entry.saved.own.get_or_insert(from.clone());
+                entry.saved.know_as([&from, to]);
+                entry.remember_files(&self.ledger);
+            }
+            self.devices.insert(to.clone());
+        }
+        // Without this, they would only wait for the earlier ID after a restart, and get the new
+        // one again.
+        let moved: Vec<_> = moved.into_iter().map(|(id, _)| id).collect();
+        self.save_entries(&moved);
+        for id in moved {
+            self.entry(id);
+            self.follow_link(id);
         }
     }
 
@@ -930,9 +949,14 @@ impl Board {
         rests.map(|(until, _)| until - now).min()
     }
 
-    pub(super) fn add(&mut self, operation: NewOperation) -> Result<OperationId, AddError> {
+    /// `own` is the ID of the connection that the device is used with now, if there is one.
+    pub(super) fn add(
+        &mut self,
+        operation: NewOperation,
+        own: Option<&DeviceId>,
+    ) -> Result<OperationId, AddError> {
         let first = OperationId(self.next_id);
-        self.add_all(vec![operation], None, None).map(|()| first)
+        self.add_all(vec![operation], None, own).map(|()| first)
     }
 
     /// The photos of a device that this queue will import, or has imported although the
@@ -1089,6 +1113,14 @@ impl Board {
         own: Option<&DeviceId>,
     ) {
         let first = self.next_id;
+        let is_paired = self.same.contains_key(&operation.device);
+        // Whoever adds it may not know yet that the device has another ID now.
+        let own = own.filter(|_| !is_paired);
+        let is_own_unknown = own.is_none() && self.has_two_ways(&operation.device);
+        let own = own.unwrap_or(&operation.device).clone();
+        let device = self.belongs_to(&own).clone();
+        let others = self.same.iter().filter(|(_, cable)| **cable == device);
+        let others: Vec<_> = others.map(|(paired, _)| paired.clone()).collect();
         for route in operation.items {
             let (total_files, total_bytes) = match route {
                 Route::ToMac {
@@ -1099,10 +1131,10 @@ impl Board {
             };
             let id = self.next_id;
             self.next_id += 1;
-            let saved = Saved {
+            let mut saved = Saved {
                 id,
                 operation: first,
-                device: operation.device.clone(),
+                device: device.clone(),
                 device_name: operation.device_name.clone(),
                 storage: operation.storage.clone(),
                 route: Arc::new(route),
@@ -1122,12 +1154,15 @@ impl Board {
                     chosen: chosen.clone(),
                     is_remembered: false,
                 }),
-                own: own.filter(|own| **own != operation.device).cloned(),
+                own: (own != device).then(|| own.clone()),
+                is_own_unknown,
+                known_as: Vec::new(),
             };
+            saved.know_as(&others);
             self.entries
                 .insert(id, Entry::new(saved, TransferState::Queued));
         }
-        self.devices.insert(operation.device);
+        self.devices.insert(device);
     }
 
     /// Changes each of the transfers that the user sees, then saves those for which
@@ -1342,7 +1377,7 @@ impl Board {
     /// Finds the next thing to do for a device.
     fn find_task(&self, device: &DeviceId) -> Option<Next> {
         // Some of its transfers belong to another ID now. They move as soon as its thread ends.
-        if self.moves.iter().any(|known| known.from == *device) {
+        if self.leaving.contains(device) {
             return None;
         }
         if self.is_quitting {
@@ -2069,13 +2104,21 @@ fn remember(ledger: &Ledger, saved: &Saved, file: &SavedFile) {
             }
         }
         Route::ToDevice { .. } => {
-            let storage = StorageKey::new(&saved.device, &saved.storage);
             let copy = DeviceCopy {
                 path: file.copy.clone(),
                 size: file.original.size,
                 modified: file.modified,
             };
-            ledger.add_on_device(&storage, copy);
+            // The guard mustn't miss it if somebody says that this is another phone after all.
+            let others = saved
+                .known_as
+                .iter()
+                .filter(|id| **id != saved.device.key());
+            for id in others.map(|id| DeviceId::new(id.clone())) {
+                let storage = StorageKey::new(&id, &saved.storage);
+                ledger.add_on_device(&storage, copy.clone());
+            }
+            ledger.add_on_device(&StorageKey::new(&saved.device, &saved.storage), copy);
         }
     }
 }

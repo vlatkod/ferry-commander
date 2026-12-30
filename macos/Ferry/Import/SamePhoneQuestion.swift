@@ -10,14 +10,14 @@ struct SamePhoneQuestion: View {
     let name: String
     let phones: [KnownPhone]
     /// Which one it is, if there are several.
-    @Binding var picked: DeviceId?
+    @Binding var picked: KnownPhone.Key?
     let isSaving: Bool
     /// Closes the question without an answer. Without this, “Not Sure” does the same.
     var cancel: (() -> Void)?
     let answer: (SamePhone) -> Void
 
     private var choice: KnownPhone? {
-        phones.count == 1 ? phones[0] : phones.first { $0.id == picked }
+        phones.count == 1 ? phones[0] : phones.first { $0.key == picked }
     }
 
     var body: some View {
@@ -40,14 +40,14 @@ struct SamePhoneQuestion: View {
 
     private var list: some View {
         Picker(selection: $picked) {
-            ForEach(phones, id: \.id) { phone in
+            ForEach(phones, id: \.key) { phone in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: SafeText.shown(DeviceWording.name(phone.name)))
                     if let when = SamePhoneWording.when(phone) {
                         Text(verbatim: when).font(.callout).foregroundStyle(.secondary)
                     }
                 }
-                .tag(DeviceId?.some(phone.id))
+                .tag(KnownPhone.Key?.some(phone.key))
             }
         } label: {
             Text("Phone", bundle: #bundle, comment: "Label of a list of phones, spoken by VoiceOver.")
@@ -89,7 +89,7 @@ struct SamePhoneSheet: View {
     let phones: [KnownPhone]
     let say: (SamePhone) async throws -> Void
     let close: () -> Void
-    @State var picked: DeviceId?
+    @State var picked: KnownPhone.Key?
     @State private var isSaving = false
     @State private var problem: String?
 

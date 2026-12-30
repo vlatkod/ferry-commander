@@ -21207,6 +21207,53 @@
         }
       }
     },
+    "The answer wasn’t changed" : {
+      "comment" : "Title of a message in Settings, after the button “Change…” for a phone. The answer is to “Is this the same phone?”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم تتغيّر الإجابة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Antwort wurde nicht geändert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha cambiado la respuesta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La réponse n’a pas été modifiée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答は変更されませんでした"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A resposta não foi alterada"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答未更改"
+          }
+        }
+      }
+    },
     "The app on the phone has no access to the files. Allow it there, and try again." : {
       "comment" : "Why something on a phone couldn’t be changed.",
       "localizations" : {
@@ -27614,12 +27661,6 @@
     "You’ve imported photos by cable from %@, last on %@." : {
       "comment" : "Below “Is this the same phone?”. The first variable is the name of a phone, the second one a date.",
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "You’ve imported photos by cable from %1$@, last on %2$@."
-          }
-        },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
@@ -27630,6 +27671,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Du hast schon per Kabel Fotos von %1$@ importiert, zuletzt am %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You’ve imported photos by cable from %1$@, last on %2$@."
           }
         },
         "es" : {
@@ -27714,12 +27761,6 @@
     "You’ve imported photos by cable from %@. The newest one was taken on %@." : {
       "comment" : "Below “Is this the same phone?”. The first variable is the name of a phone, the second one a date.",
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "You’ve imported photos by cable from %1$@. The newest one was taken on %2$@."
-          }
-        },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
@@ -27730,6 +27771,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Du hast schon per Kabel Fotos von %1$@ importiert. Das neueste wurde am %2$@ aufgenommen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You’ve imported photos by cable from %1$@. The newest one was taken on %2$@."
           }
         },
         "es" : {

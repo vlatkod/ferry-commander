@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use super::board::{Board, Unremembered};
 use super::journal::Journal;
 use super::{FolderAccess, QueueApp, QueueError, QueueSnapshot, worker};
-use crate::import::{ImportHistory, SamePhone};
+use crate::import::{HistoryError, ImportHistory, SamePhone};
 use crate::watch::Alarm;
 use crate::{DeviceId, DeviceManager, DeviceSnapshot, DeviceWatch};
 
@@ -77,6 +77,9 @@ pub(super) struct Shared {
     pub(super) source: Box<dyn Source>,
     pub(super) access: FolderAccess,
     pub(super) history: ImportHistory,
+    /// Held from reading or saving what the owners of phones say until it is followed. Otherwise
+    /// an earlier answer could undo a later one.
+    answers: Mutex<()>,
     interval: Duration,
     pub(super) damaged: Option<PathBuf>,
     #[cfg(test)]
@@ -144,6 +147,7 @@ impl Shared {
     /// Follows what the owners of paired phones have said, also with another app. Without the
     /// history, every connection is a phone of its own, and nothing gets lost.
     pub(super) fn follow_answers(&self) {
+        let _one = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
         let Ok(answers) = self.history.same_phones() else {
             return;
         };
@@ -156,9 +160,19 @@ impl Shared {
                 self.follow_answer(&paired, &SamePhone::Unknown);
             }
         }
+        // Some can have been taken back while the app wasn't open.
+        self.change(Board::answers_changed);
     }
 
-    pub(super) fn follow_answer(&self, paired: &DeviceId, answer: &SamePhone) {
+    /// Saves what the owner of a paired phone says, and follows it.
+    pub(super) fn answer(&self, paired: &DeviceId, answer: &SamePhone) -> Result<(), HistoryError> {
+        let _one = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        self.history.set_same_phone(paired, answer)?;
+        self.follow_answer(paired, answer);
+        Ok(())
+    }
+
+    fn follow_answer(&self, paired: &DeviceId, answer: &SamePhone) {
         let known = self.board().same_as(paired).cloned();
         match answer {
             SamePhone::Yes { cable, .. } if known.as_ref() == Some(cable) => {}
@@ -216,6 +230,7 @@ pub(super) fn start(settings: Settings) -> Result<Arc<Shared>, QueueError> {
         source: settings.source,
         access: settings.access,
         history: settings.history,
+        answers: Mutex::default(),
         interval: settings.interval,
         damaged,
         #[cfg(test)]

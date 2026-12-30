@@ -9,7 +9,7 @@ struct ImportView: View {
     @Bindable var model: SmartImport
     let access: FolderAccess
     let close: @MainActor () -> Void
-    @State private var picked: DeviceId?
+    @State private var picked: KnownPhone.Key?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {

@@ -11,6 +11,8 @@ struct WifiPhoneSection: View {
     let add: () -> Void
     @State private var asked: SavedPhone?
     @State private var question: Question?
+    /// Why the answer couldn't be changed.
+    @State private var notChanged: String?
 
     /// Whether a phone is the same as one with a cable.
     private struct Question: Identifiable {
@@ -74,8 +76,16 @@ struct WifiPhoneSection: View {
             SamePhoneSheet(
                 name: list.name(of: question.phone), phones: question.phones,
                 say: { try await samePhones.say($0, about: question.device) }, close: { self.question = nil },
-                picked: samePhones.answers[question.device]?.phone
+                picked: samePhones.answers[question.device]?.key
             )
+        }
+        .alert(
+            Text("The answer wasn’t changed", bundle: #bundle, comment: "Title of a message in Settings, after the button “Change…” for a phone. The answer is to “Is this the same phone?”."),
+            isPresented: Binding(get: { notChanged != nil }, set: { if !$0 { notChanged = nil } })
+        ) {
+            // The system adds “OK”.
+        } message: {
+            Text(verbatim: notChanged ?? "")
         }
         .confirmationDialog(
             Text("Remove \(SafeText.quoted(asked.map(list.name) ?? ""))?", bundle: #bundle, comment: "Title of a question. The variable is the name of a phone that was added over Wi-Fi."),
@@ -104,16 +114,11 @@ struct WifiPhoneSection: View {
 
     private func ask(about phone: SavedPhone) async {
         guard let device = phone.device else { return }
-        var phones = (try? await samePhones.phones(for: phone.name)) ?? []
-        // It can have had another name when that was answered.
-        if case .same(let known, let name)? = samePhones.answers[device], !phones.contains(where: { $0.id == known }) {
-            phones.append(KnownPhone(id: known, name: name, lastImport: nil, newestPhoto: nil))
-        }
-        if phones.isEmpty {
-            // There is nothing left that it could be the same as.
-            try? await samePhones.say(.open, about: device)
-        } else {
-            question = Question(phone: phone, device: device, phones: phones)
+        do {
+            let phones = try await samePhones.choices(for: device, name: phone.name)
+            if !phones.isEmpty { question = Question(phone: phone, device: device, phones: phones) }
+        } catch {
+            notChanged = ImportWording.problem(error, name: list.name(of: phone))
         }
     }
 }

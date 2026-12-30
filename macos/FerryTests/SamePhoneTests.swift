@@ -172,6 +172,59 @@ struct SamePhoneTests {
         #expect(pane.device == cable && browser.samePhones.answers.isEmpty)
     }
 
+    @Test("A pane also follows from one phone with a cable to another")
+    func otherAnswer() async throws {
+        browser.start()
+        queue.send([])
+        try await waitUntil { browser.transfers.stage == .open }
+        let other = standInDevice(key: "other")
+        try await browser.samePhones.say(.same(phone: cable, name: nil), about: wifi)
+        try await send([device(cable)])
+        browser.pane.show(cable)
+        #expect(browser.pane.device == cable)
+        try await browser.samePhones.say(.same(phone: other, name: nil), about: wifi)
+        #expect(browser.pane.device == cable)
+        try await send([device(other)])
+        #expect(browser.pane.device == other)
+    }
+
+    @Test("The dialog follows the phone if it goes away while the answer is saved, and from Settings", arguments: [true, false])
+    func follows(goesAway: Bool) async throws {
+        let model = try await open([known()])
+        if goesAway {
+            queue.whileSaying = { [core] in core.send([]) }
+            async let answered: Void = model.answer(.same(phone: cable, name: nil))
+            try await waitUntil { browser.devices.devices.isEmpty }
+            await answered
+        } else {
+            try await browser.samePhones.say(.same(phone: cable, name: nil), about: wifi)
+        }
+        queue.found = .success(StandInPhotos(files: 1, photos: 1, videos: 0))
+        try await send([device(cable)])
+        try await waitUntil { isFound(model) }
+        #expect(model.device == cable && queue.searches == [wifi, cable])
+    }
+
+    @Test("An answer only goes away if there is nothing left to choose from")
+    func choices() async throws {
+        browser.start()
+        queue.send([])
+        try await waitUntil { browser.transfers.stage == .open }
+        try await browser.samePhones.say(.different, about: wifi)
+        queue.knownPhonesError = .HistoryInUse
+        await #expect(throws: ImportFindError.self) { try await browser.samePhones.choices(for: wifi, name: "Pixel 9 Pro") }
+        #expect(browser.samePhones.answers.count == 1)
+        queue.knownPhonesError = nil
+        #expect(try await browser.samePhones.choices(for: wifi, name: "Pixel 9 Pro").isEmpty)
+        #expect(browser.samePhones.answers.isEmpty)
+        // The one that was chosen is offered, also under an earlier name. Two models with the
+        // same ID are two phones.
+        try await browser.samePhones.say(.same(phone: cable, name: "Old name"), about: wifi)
+        queue.knownPhones = [known()]
+        let phones = try await browser.samePhones.choices(for: wifi, name: "Pixel 9 Pro")
+        #expect(phones.map(\.name) == ["Pixel 9 Pro", "Old name"] && Set(phones.map(\.key)).count == 2)
+    }
+
     @Test("The question says what tells phones apart, and Settings what was answered")
     func words() {
         let photo = DeviceDate(year: 2026, month: 5, day: 3, hour: 23, minute: 59, second: 0, utcOffsetMinutes: nil)
@@ -210,7 +263,7 @@ struct SamePhoneTests {
         let several = try await open([known(), known("old", name: "SAMSUNG_Android", lastImport: nil)])
         let list = try draw(ImportView(model: several, access: browser.access, close: {}), "same-several")
         #expect(single.width == 460 && list.width == 460 && list.height > single.height)
-        let sheet = SamePhoneSheet(name: "Pixel 9 Pro", phones: [known()], say: { _ in }, close: {}, picked: cable)
+        let sheet = SamePhoneSheet(name: "Pixel 9 Pro", phones: [known()], say: { _ in }, close: {}, picked: known().key)
         #expect(try draw(sheet, "same-settings").width == 500)
 
         queue.answers = [SamePhoneAnswer(paired: wifi, answer: .same(phone: cable, name: nil))]
