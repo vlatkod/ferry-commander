@@ -164,7 +164,28 @@ impl PhoneFiles {
         })
     }
 
-    fn check(
+    /// The bytes of a file, or of all files in a folder. Items that can't be read are left out.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no such item, or it was stopped.
+    pub async fn size(
+        &self,
+        storage: StorageId,
+        path: &DevicePath,
+        stop: &Stop,
+    ) -> Result<u64, PullError> {
+        let plan = self.session.plan_pull(storage, path, stop).await?;
+        Ok(plan.total().1)
+    }
+
+    /// Checks whether something can go into a folder, as far as the paths tell.
+    /// [`copy`](Self::copy) and [`move_item`](Self::move_item) do this themselves.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if it is a whole storage, or the folder is in it.
+    pub fn check(
         storage: StorageId,
         path: &DevicePath,
         to: StorageId,

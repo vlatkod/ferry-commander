@@ -243,14 +243,14 @@ impl Files {
 }
 
 impl Files {
-    fn storage(&self, id: u64) -> Result<StorageId, FileProblem> {
+    pub(crate) fn storage(&self, id: u64) -> Result<StorageId, FileProblem> {
         let place = self.storages.iter().find(|storage| storage.id == id);
         place.map(LocalStorage::storage_id).ok_or(FileProblem::Gone)
     }
 
     /// Another view of the same files. A session remembers the names of all folders that it has
     /// read, which is too much for a whole storage.
-    fn aside(&self) -> PhoneFiles {
+    pub(crate) fn aside(&self) -> PhoneFiles {
         PhoneFiles::new(self.storages.clone())
     }
 }
@@ -417,7 +417,7 @@ fn seconds(date: DateTime) -> Option<i64> {
     Some(time.as_second())
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

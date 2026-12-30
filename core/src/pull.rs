@@ -86,7 +86,9 @@ impl Stop {
         self.0.store(true, Ordering::Release);
     }
 
-    pub(crate) fn is_stopped(&self) -> bool {
+    /// Whether [`stop`](Self::stop) was called.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
 
