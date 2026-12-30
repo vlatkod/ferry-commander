@@ -1012,5 +1012,6 @@ fn ending(error: &LinkError) -> Option<Ending> {
 }
 
 // They need the part of the Mac, which the Android app doesn't have.
-#[cfg(all(test, not(target_os = "android")))]
+#[cfg(not(target_os = "android"))]
+#[cfg(test)]
 mod tests;
