@@ -24,6 +24,7 @@ mod history;
 pub use copy::{ImportReport, ImportResult, ImportTarget, ImportedFile};
 pub use history::{HistoryError, ImportHistory};
 
+pub(crate) use find::media_kind;
 pub(crate) use history::{Photo, Place};
 
 /// Photos and videos that weren't imported yet, from
