@@ -32,7 +32,12 @@ unicode-normalization.workspace = true
 [target.'cfg(not(target_os = "android"))'.dependencies]
 mtp-rs.workspace = true
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Android has all time zones in one file.
+jiff = { workspace = true, features = ["tzdb-concatenated"] }
+
 [dev-dependencies]
+futures-util = { workspace = true, features = ["async-await-macro"] }
 tempfile.workspace = true
 # The crate itself, so that all its tests are built with this feature.
 ferry-core = { workspace = true, features = ["stand-ins"] }

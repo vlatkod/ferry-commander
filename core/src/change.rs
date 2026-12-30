@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use crate::name::is_taken;
 use crate::session::{Folder, Seen};
-use crate::transport::{BoxFuture, ObjectId};
+use crate::transport::{BoxFuture, ObjectId, Proof};
 use crate::{DateTime, DevicePath, EntryKind, Error, NameError, Session, StorageId, check_name};
 
 /// How a device answered a change: done, or not done and why.
@@ -58,6 +58,29 @@ pub(crate) trait Modify {
 
     /// Deletes a file, or a folder with everything in it.
     fn delete(&self, storage: StorageId, object: ObjectId) -> BoxFuture<'_, Result<Answer, Error>>;
+
+    /// Deletes a file that was copied. A device that can check and delete in one step refuses
+    /// with [`Error::Changed`] unless it is a file and still what `proof` says.
+    fn delete_copied(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        proof: Proof,
+    ) -> BoxFuture<'_, Result<Answer, Error>> {
+        let _ = proof;
+        self.delete(storage, file)
+    }
+
+    /// Deletes a folder that was empty a moment ago. A device that can do that in one step
+    /// returns `false` if something is in it by now, and leaves it. Others delete that too.
+    fn delete_empty(
+        &self,
+        storage: StorageId,
+        folder: ObjectId,
+    ) -> BoxFuture<'_, Result<Result<bool, Error>, Error>> {
+        let deleted = self.delete(storage, folder);
+        Box::pin(async { Ok(deleted.await?.map(|()| true)) })
+    }
 }
 
 /// What a device lets an app change on one storage, from
@@ -122,9 +145,9 @@ pub enum ChangeError {
 }
 
 /// Turns the device's answer into the result of a change.
-pub(crate) fn outcome(answer: Result<Answer, Error>) -> Result<(), ChangeError> {
+pub(crate) fn outcome<T>(answer: Result<Result<T, Error>, Error>) -> Result<T, ChangeError> {
     match answer {
-        Ok(Ok(())) => Ok(()),
+        Ok(Ok(done)) => Ok(done),
         Ok(Err(error)) => Err(ChangeError::Refused(error)),
         Err(error) => Err(ChangeError::Unknown(error)),
     }

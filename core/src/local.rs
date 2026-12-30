@@ -1,0 +1,1207 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The files of the phone that this program runs on, as a [`Connection`].
+//!
+//! So everything above it, such as listing, copying, numbering and deleting, works on the
+//! phone in the same way as from the Mac. Later, a paired Mac reaches the files through this
+//! too.
+//!
+//! Only what is below a storage can be reached. Each request opens the folders along the way
+//! one name at a time, relative to the one before and without following links. So neither
+//! `..` nor a link leads out, not even one that appears between checking and opening.
+//!
+//! Android ends programs that hold something open on a card that is taken out. So a folder
+//! that is only read in part isn't kept open. A file is open while it is copied, and the folder
+//! that it goes to.
+//!
+//! Requests block the thread until the storage has answered.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::ffi::{CString, OsStr};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::FileExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, RenameFlags, Stat, StatVfsMountFlags};
+use rustix::io::Errno;
+
+use crate::change::{Abilities, Answer, Modify};
+use crate::mac_folder::{MacFolder, flush, is_unsupported, numbered, system_time};
+use crate::pull::MAX_DEPTH;
+use crate::transport::{
+    BoxFuture, Connection, Contents, Item, Items, ObjectId, Part, Proof, SendError, SendFailure,
+    Upload,
+};
+use crate::{DateTime, Entry, EntryKind, Error, Storage, StorageId};
+
+/// The bytes that are read at once.
+const PIECE: u64 = 256 * 1024;
+
+/// The most bytes of one [`Connection::read_part`]. The request can come from another device.
+const MAX_PART: u32 = 16 * 1024 * 1024;
+
+/// The longest name with a number, in bytes. Android has the same limit in units of UTF-16,
+/// of which a name never has more.
+pub(crate) const MAX_NAME: usize = 254;
+
+const FOLDER: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+
+/// A storage of the phone that this program runs on.
+#[derive(Debug, Clone)]
+pub struct LocalStorage {
+    /// A number of its own, from [`id_of`](Self::id_of). It has to be the same whenever the
+    /// program starts, or what an ended copy has left isn't found again.
+    pub id: u64,
+    /// What Android calls it.
+    pub name: String,
+    /// Whether it can be taken out, like an SD card.
+    pub removable: bool,
+    /// Its top folder, as Android says. Nothing outside of it can be reached.
+    pub path: PathBuf,
+}
+
+impl LocalStorage {
+    /// The number for a storage: 1 for the internal one, and otherwise from its UUID. If
+    /// Android doesn't know that, its path has to do.
+    #[must_use]
+    pub fn id_of(is_internal: bool, uuid: Option<&str>, path: &str) -> u64 {
+        if is_internal {
+            return 1;
+        }
+        lasting_hash(uuid.unwrap_or(path).to_ascii_lowercase().as_bytes())
+    }
+}
+
+/// FNV-1a. Unlike the hashes of the standard library, it stays the same after an update.
+fn lasting_hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+#[derive(Clone)]
+pub(crate) struct Local(Arc<Shared>);
+
+struct Shared {
+    roots: Vec<Root>,
+    known: Mutex<Known>,
+    is_open: AtomicBool,
+}
+
+struct Root {
+    storage: LocalStorage,
+    /// The number of its file system. Once a card is taken out, its path can lead to
+    /// something else. Another card can get the same number, but then it usually has another
+    /// path, because Android makes it from the number of the card.
+    drive: u64,
+}
+
+/// The items that have an ID. An ID stands for a name in a folder, so everything in a folder
+/// that is renamed or moved keeps its ID.
+#[derive(Default)]
+struct Known {
+    items: HashMap<u64, Named>,
+    ids: HashMap<Named, u64>,
+    folders: HashMap<(StorageId, Option<ObjectId>), Inside>,
+    /// How many IDs there were. None is used twice.
+    last: u64,
+    /// Goes up whenever a folder is used.
+    clock: u64,
+}
+
+/// What is known of the items in one folder.
+#[derive(Default)]
+struct Inside {
+    items: HashSet<u64>,
+    used: u64,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Named {
+    storage: StorageId,
+    parent: Option<ObjectId>,
+    name: String,
+}
+
+/// If there are more, folders that weren't used for a while are forgotten. Whoever still has an
+/// old ID gets [`Error::Changed`] and looks the path up again.
+const MAX_KNOWN: usize = 100_000;
+/// So many folders are never forgotten, however much is in them.
+const MIN_FOLDERS: usize = 32;
+
+impl Known {
+    fn id(&mut self, storage: StorageId, parent: Option<ObjectId>, name: &str) -> ObjectId {
+        let named = Named {
+            storage,
+            parent,
+            name: name.to_owned(),
+        };
+        if let Some(id) = self.ids.get(&named) {
+            return ObjectId(*id);
+        }
+        self.last += 1;
+        self.add(self.last, named);
+        ObjectId(self.last)
+    }
+
+    fn add(&mut self, id: u64, named: Named) {
+        let folder = self.folders.entry((named.storage, named.parent));
+        folder.or_default().items.insert(id);
+        self.items.insert(id, named.clone());
+        if let Some(replaced) = self.ids.insert(named, id) {
+            self.remove(ObjectId(replaced));
+        }
+    }
+
+    fn remove(&mut self, object: ObjectId) -> Option<Named> {
+        let old = self.items.remove(&object.0)?;
+        // Something else can have the name already.
+        if self.ids.get(&old) == Some(&object.0) {
+            self.ids.remove(&old);
+        }
+        if let Some(folder) = self.folders.get_mut(&(old.storage, old.parent)) {
+            folder.items.remove(&object.0);
+        }
+        Some(old)
+    }
+
+    fn get(&self, object: ObjectId) -> Option<&Named> {
+        self.items.get(&object.0)
+    }
+
+    /// The names that lead to an item from the top of its storage.
+    fn path(&self, storage: StorageId, object: ObjectId) -> Option<Vec<String>> {
+        let mut path = Vec::new();
+        let mut next = Some(object);
+        while let Some(object) = next {
+            let item = self.get(object).filter(|item| item.storage == storage)?;
+            // Moving folders around at the same moment could make a circle.
+            if path.len() > 2 * MAX_DEPTH {
+                return None;
+            }
+            path.push(item.name.clone());
+            next = item.parent;
+        }
+        path.reverse();
+        Some(path)
+    }
+
+    /// Notes that a folder is being used.
+    fn touch(&mut self, storage: StorageId, folder: Option<ObjectId>) {
+        self.clock += 1;
+        self.folders.entry((storage, folder)).or_default().used = self.clock;
+    }
+
+    /// Forgets folders that weren't used for a while, if there are more than `most` items. A
+    /// folder stays as long as something in it is known, because its ID is a part of the way.
+    fn make_room(&mut self, most: usize, folders: usize) {
+        while self.items.len() > most && self.folders.len() > folders {
+            let is_last = |inside: &Inside, storage| {
+                let mut items = inside.items.iter();
+                !items.any(|id| self.folders.contains_key(&(storage, Some(ObjectId(*id)))))
+            };
+            let used = self.folders.iter();
+            let used = used.filter(|(folder, inside)| is_last(inside, folder.0));
+            let Some((&oldest, _)) = used.min_by_key(|(_, inside)| inside.used) else {
+                return;
+            };
+            for id in self.folders.remove(&oldest).unwrap_or_default().items {
+                if let Some(old) = self.items.remove(&id) {
+                    self.ids.remove(&old);
+                }
+            }
+        }
+    }
+
+    /// The item is somewhere else now.
+    fn set(&mut self, object: ObjectId, parent: Option<ObjectId>, name: &str) {
+        if let Some(old) = self.remove(object) {
+            let new = Named {
+                parent,
+                name: name.to_owned(),
+                ..old
+            };
+            self.add(object.0, new);
+        }
+    }
+
+    /// The item is gone.
+    fn forget(&mut self, object: ObjectId) {
+        if let Some(old) = self.remove(object) {
+            self.folders.remove(&(old.storage, Some(object)));
+        }
+    }
+}
+
+impl Local {
+    /// Leaves out storages that aren't there, and those with a number that another one has.
+    pub(crate) fn new(storages: Vec<LocalStorage>) -> Self {
+        let mut ids = HashSet::new();
+        let roots = storages.into_iter().filter_map(|storage| {
+            if !ids.insert(storage.id) {
+                return None;
+            }
+            let stat = rustix::fs::stat(&storage.path).ok()?;
+            Some(Root {
+                storage,
+                drive: drive(&stat),
+            })
+        });
+        Self(Arc::new(Shared {
+            roots: roots.collect(),
+            known: Mutex::default(),
+            is_open: AtomicBool::new(true),
+        }))
+    }
+
+    /// Opens a folder, for copies into it.
+    pub(crate) fn folder(
+        &self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+    ) -> Result<MacFolder, Error> {
+        self.0.open_folder(storage, folder).map(MacFolder::from)
+    }
+}
+
+impl Shared {
+    fn known(&self) -> MutexGuard<'_, Known> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn check_open(&self) -> Result<(), Error> {
+        let is_open = self.is_open.load(Ordering::Acquire);
+        is_open.then_some(()).ok_or(Error::Disconnected)
+    }
+
+    /// Opens the top folder of a storage. Its path comes from Android, so it may be a link.
+    fn open_root(&self, storage: StorageId) -> Result<OwnedFd, Error> {
+        self.check_open()?;
+        let mut roots = self.roots.iter();
+        let root = roots.find(|root| root.storage.id == storage.0);
+        let root = root.ok_or(Error::NotFound)?;
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let folder = rustix::fs::openat(CWD, &root.storage.path, flags, Mode::empty());
+        let folder = folder.map_err(|error| match from_errno(error) {
+            denied @ Error::AccessDenied => denied,
+            _ => Error::NotFound,
+        })?;
+        let stat = rustix::fs::fstat(&folder).map_err(|_| Error::NotFound)?;
+        (drive(&stat) == root.drive)
+            .then_some(folder)
+            .ok_or(Error::NotFound)
+    }
+
+    fn open_folder(&self, storage: StorageId, folder: Option<ObjectId>) -> Result<OwnedFd, Error> {
+        self.known().touch(storage, folder);
+        let mut open = self.open_root(storage)?;
+        let Some(folder) = folder else {
+            return Ok(open);
+        };
+        let path = self.known().path(storage, folder).ok_or(Error::Changed)?;
+        for name in path {
+            let next = rustix::fs::openat(&open, &*name, FOLDER, Mode::empty());
+            open = next.map_err(from_errno)?;
+        }
+        Ok(open)
+    }
+
+    /// The folder that an item is in, and the item's name.
+    fn open_parent(
+        &self,
+        storage: StorageId,
+        object: ObjectId,
+    ) -> Result<(OwnedFd, String), Error> {
+        let item = self.known().get(object).cloned();
+        let item = item.filter(|item| item.storage == storage);
+        let (parent, name) = item
+            .map(|item| (item.parent, item.name))
+            .ok_or(Error::Changed)?;
+        Ok((self.open_folder(storage, parent)?, name))
+    }
+
+    fn open_file(&self, storage: StorageId, file: ObjectId) -> Result<(File, Stat), Error> {
+        let (folder, name) = self.open_parent(storage, file)?;
+        // Without NONBLOCK, opening a pipe could wait for ever.
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let file = rustix::fs::openat(&folder, &*name, flags, Mode::empty());
+        let file = file.map_err(from_errno)?;
+        let stat = rustix::fs::fstat(&file).map_err(from_errno)?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return Err(Error::Changed);
+        }
+        Ok((File::from(file), stat))
+    }
+}
+
+/// Makes a change that affects one item, and says whether it was made.
+fn change<T>(change: impl FnOnce() -> Result<T, Error>) -> Result<Result<T, Error>, Error> {
+    match change() {
+        Err(Error::Disconnected) => Err(Error::Disconnected),
+        answer => Ok(answer),
+    }
+}
+
+/// Refuses names that would lead somewhere else. They can come from another device.
+fn check(name: &str) -> Result<(), Error> {
+    let is_bad = matches!(name, "" | "." | "..") || name.contains(['/', '\0']);
+    if is_bad {
+        Err(Error::InvalidPath)
+    } else {
+        Ok(())
+    }
+}
+
+fn from_errno(error: Errno) -> Error {
+    match error {
+        Errno::ACCESS | Errno::PERM | Errno::ROFS => Error::AccessDenied,
+        // It is gone, or something else has its name now.
+        Errno::NOENT | Errno::NOTDIR | Errno::LOOP | Errno::STALE => Error::Changed,
+        error => Error::Device {
+            detail: error.to_string(),
+        },
+    }
+}
+
+fn from_io(error: &std::io::Error) -> Error {
+    Errno::from_io_error(error).map_or_else(
+        || Error::Device {
+            detail: error.kind().to_string(),
+        },
+        from_errno,
+    )
+}
+
+#[allow(
+    clippy::unnecessary_cast,
+    clippy::cast_sign_loss,
+    reason = "the types depend on the system"
+)]
+fn drive(stat: &Stat) -> u64 {
+    stat.st_dev as u64
+}
+
+/// The exact time, with the time zone of the phone.
+#[allow(
+    clippy::unnecessary_cast,
+    clippy::cast_lossless,
+    reason = "the types depend on the system"
+)]
+fn date(stat: &Stat, zone: &TimeZone) -> Option<DateTime> {
+    let time = Timestamp::from_second(stat.st_mtime as i64).ok()?;
+    let mut offset = zone.to_offset(time).seconds();
+    // Long ago, clocks showed the time of the sun.
+    if offset % 60 != 0 {
+        offset = 0;
+    }
+    let shown = Timestamp::from_second(time.as_second() + i64::from(offset)).ok()?;
+    let shown = TimeZone::UTC.to_datetime(shown);
+    let part = |value: i8| u8::try_from(value).ok();
+    Some(DateTime {
+        year: u16::try_from(shown.year()).ok()?,
+        month: part(shown.month())?,
+        day: part(shown.day())?,
+        hour: part(shown.hour())?,
+        minute: part(shown.minute())?,
+        second: part(shown.second())?,
+        utc_offset_minutes: Some(i16::try_from(offset / 60).ok()?),
+    })
+}
+
+fn zone() -> TimeZone {
+    TimeZone::try_system().unwrap_or(TimeZone::UTC)
+}
+
+/// A number that is another one after every change of the file. The number of the file itself
+/// isn't in it: some cards give a file a new one at any time.
+fn revision(stat: &Stat) -> u64 {
+    let parts = format!(
+        "{} {} {} {} {}",
+        stat.st_size, stat.st_mtime, stat.st_mtime_nsec, stat.st_ctime, stat.st_ctime_nsec
+    );
+    lasting_hash(parts.as_bytes())
+}
+
+/// Whether a second change would be noticed: nothing has touched the file for a while.
+#[allow(
+    clippy::unnecessary_cast,
+    clippy::cast_lossless,
+    reason = "the types depend on the system"
+)]
+fn is_settled(stat: &Stat) -> bool {
+    let is_settled = crate::mac_folder::is_settled([stat.st_mtime as i64, stat.st_ctime as i64]);
+    #[cfg(test)]
+    let is_settled = is_settled || !faults::JUST_CHANGED.get();
+    is_settled
+}
+
+fn size(stat: &Stat) -> u64 {
+    u64::try_from(stat.st_size).unwrap_or(0)
+}
+
+/// `None` for a link, a pipe or something else that isn't a file or a folder.
+fn entry(name: &str, stat: &Stat, zone: &TimeZone) -> Option<Entry> {
+    let kind = match FileType::from_raw_mode(stat.st_mode) {
+        FileType::RegularFile => EntryKind::File { size: size(stat) },
+        FileType::Directory => EntryKind::Folder,
+        _ => return None,
+    };
+    Some(Entry {
+        name: name.to_owned(),
+        kind,
+        modified: date(stat, zone),
+    })
+}
+
+fn stat_at(folder: &OwnedFd, name: &OsStr) -> Result<Option<Stat>, Errno> {
+    match rustix::fs::statat(folder, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(stat) => Ok(Some(stat)),
+        Err(Errno::NOENT) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+impl Connection for Local {
+    fn storages(&self) -> BoxFuture<'_, Result<Vec<Storage>, Error>> {
+        Box::pin(async {
+            self.0.check_open()?;
+            let mut storages = Vec::new();
+            let mut is_forbidden = false;
+            for root in &self.0.roots {
+                let id = StorageId(root.storage.id);
+                let folder = match self.0.open_root(id) {
+                    Ok(folder) => folder,
+                    // The card was taken out.
+                    Err(error) => {
+                        is_forbidden |= error == Error::AccessDenied;
+                        continue;
+                    }
+                };
+                let Ok(space) = rustix::fs::fstatvfs(&folder) else {
+                    continue;
+                };
+                storages.push(Storage {
+                    id,
+                    name: root.storage.name.clone(),
+                    removable: root.storage.removable,
+                    capacity: space.f_blocks.saturating_mul(space.f_frsize),
+                    free: space.f_bavail.saturating_mul(space.f_frsize),
+                });
+            }
+            if storages.is_empty() && is_forbidden {
+                return Err(Error::NotAllowed);
+            }
+            Ok(storages)
+        })
+    }
+
+    fn list(
+        &self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+    ) -> BoxFuture<'_, Result<Box<dyn Items>, Error>> {
+        Box::pin(async move {
+            self.0.known().make_room(MAX_KNOWN, MIN_FOLDERS);
+            let open = self.0.open_folder(storage, folder)?;
+            let mut names = Vec::new();
+            for found in Dir::read_from(&open).map_err(from_errno)? {
+                let found = found.map_err(from_errno)?;
+                if !matches!(found.file_name().to_bytes(), b"." | b"..") {
+                    names.push(found.file_name().to_owned());
+                }
+            }
+            Ok(Box::new(LocalItems {
+                shared: Arc::clone(&self.0),
+                storage,
+                folder,
+                names: names.into_iter(),
+                ready: VecDeque::new(),
+                zone: zone(),
+            }) as Box<dyn Items>)
+        })
+    }
+
+    fn child(
+        &self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+        object: ObjectId,
+    ) -> BoxFuture<'_, Result<Option<Entry>, Error>> {
+        Box::pin(async move {
+            let parent = self.0.known().get(object).map(|item| item.parent);
+            if parent.ok_or(Error::Changed)? != folder {
+                return Ok(None);
+            }
+            let (folder, name) = self.0.open_parent(storage, object)?;
+            let stat = stat_at(&folder, OsStr::new(&name)).map_err(from_errno)?;
+            let stat = stat.ok_or(Error::Changed)?;
+            entry(&name, &stat, &zone()).map(Some).ok_or(Error::Changed)
+        })
+    }
+
+    fn read(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        _size: u64,
+        from: u64,
+    ) -> BoxFuture<'_, Result<Option<Box<dyn Contents>>, Error>> {
+        Box::pin(async move {
+            let (mut file, stat) = self.0.open_file(storage, file)?;
+            file.seek(SeekFrom::Start(from)).map_err(|e| from_io(&e))?;
+            Ok(Some(Box::new(LocalContents {
+                shared: Arc::clone(&self.0),
+                file: Some(file),
+                size: size(&stat),
+                modified: date(&stat, &zone()),
+                revision: revision(&stat),
+                is_settled: is_settled(&stat),
+            }) as Box<dyn Contents>))
+        })
+    }
+
+    fn thumbnail(
+        &self,
+        _: StorageId,
+        _: ObjectId,
+    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>> {
+        // Android makes those, not this part.
+        Box::pin(async { Ok(None) })
+    }
+
+    fn read_part(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        from: u64,
+        len: u32,
+    ) -> BoxFuture<'_, Result<Option<Part>, Error>> {
+        Box::pin(async move {
+            let (file, stat) = self.0.open_file(storage, file)?;
+            let size = size(&stat);
+            if len > MAX_PART {
+                return Err(Error::Device {
+                    detail: "too much was asked for at once".into(),
+                });
+            }
+            // Never more than there is.
+            let len = size.saturating_sub(from).min(len.into());
+            let mut bytes = vec![0; usize::try_from(len).unwrap_or(0)];
+            let mut done = 0;
+            while done < bytes.len() {
+                match file.read_at(&mut bytes[done..], from + done as u64) {
+                    Ok(0) => break,
+                    Ok(read) => done += read,
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(error) => return Err(from_io(&error)),
+                }
+            }
+            bytes.truncate(done);
+            let now = rustix::fs::fstat(&file).map_err(from_errno)?;
+            if revision(&now) != revision(&stat) {
+                return Err(Error::Changed);
+            }
+            Ok(Some(Part {
+                bytes,
+                size,
+                modified: date(&stat, &zone()),
+                timed: None,
+            }))
+        })
+    }
+
+    fn is_fast(&self) -> bool {
+        true
+    }
+
+    fn send<'a>(
+        &'a self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+        name: &'a str,
+        size: u64,
+        modified: Option<DateTime>,
+    ) -> BoxFuture<'a, Result<Box<dyn Upload>, SendError>> {
+        Box::pin(async move {
+            check(name)?;
+            let parent = self.0.open_folder(storage, folder)?;
+            let flags =
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            let file = rustix::fs::openat(&parent, name, flags, Mode::from_raw_mode(0o666));
+            let file = file.map_err(send_failure)?;
+            Ok(Box::new(LocalUpload {
+                shared: Arc::clone(&self.0),
+                storage,
+                folder,
+                parent,
+                name: name.to_owned(),
+                file: File::from(file),
+                size,
+                sent: 0,
+                modified,
+                is_kept: false,
+            }) as Box<dyn Upload>)
+        })
+    }
+
+    fn close(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async { self.release() })
+    }
+
+    fn release(&self) {
+        self.0.is_open.store(false, Ordering::Release);
+    }
+}
+
+fn send_failure(error: Errno) -> SendError {
+    SendError {
+        reason: match error {
+            Errno::NOSPC | Errno::DQUOT | Errno::FBIG => SendFailure::Full,
+            error => SendFailure::Device(from_errno(error)),
+        },
+        left: None,
+    }
+}
+
+struct LocalItems {
+    shared: Arc<Shared>,
+    storage: StorageId,
+    folder: Option<ObjectId>,
+    /// What isn't looked at yet. The names alone are read at once, which is fast.
+    names: std::vec::IntoIter<CString>,
+    ready: VecDeque<Item>,
+    zone: TimeZone,
+}
+
+impl LocalItems {
+    /// Looks at some items at once, and doesn't keep the folder open afterwards.
+    fn look(&mut self) -> Result<(), Error> {
+        self.shared.check_open()?;
+        let folder = self.shared.open_folder(self.storage, self.folder)?;
+        for name in self.names.by_ref().take(256) {
+            let name = name.as_bytes();
+            let item = match stat_at(&folder, OsStr::from_bytes(name)) {
+                Ok(Some(stat)) => std::str::from_utf8(name)
+                    .ok()
+                    .and_then(|name| entry(name, &stat, &self.zone)),
+                // Deleted in the meantime.
+                Ok(None) => continue,
+                // One damaged item doesn't hide the others.
+                Err(_) => None,
+            };
+            let mut known = self.shared.known();
+            self.ready.push_back(item.map_or(Item::Unreadable, |entry| {
+                Item::Known(known.id(self.storage, self.folder, &entry.name), entry)
+            }));
+        }
+        Ok(())
+    }
+}
+
+impl Items for LocalItems {
+    fn next(&mut self) -> BoxFuture<'_, Option<Result<Item, Error>>> {
+        Box::pin(async {
+            while self.ready.is_empty() && !self.names.as_slice().is_empty() {
+                if let Err(error) = self.look() {
+                    return Some(Err(error));
+                }
+            }
+            self.ready.pop_front().map(Ok)
+        })
+    }
+}
+
+struct LocalContents {
+    shared: Arc<Shared>,
+    /// `None` once the reading is over.
+    file: Option<File>,
+    size: u64,
+    modified: Option<DateTime>,
+    revision: u64,
+    is_settled: bool,
+}
+
+impl Contents for LocalContents {
+    fn size(&self) -> u64 {
+        self.size
+    }
+
+    fn modified(&self) -> Option<DateTime> {
+        self.modified
+    }
+
+    fn proof(&self) -> Proof {
+        if self.is_settled {
+            Proof::Revision(self.revision)
+        } else {
+            Proof::JustChanged
+        }
+    }
+
+    fn next(&mut self) -> BoxFuture<'_, Option<Result<Vec<u8>, Error>>> {
+        Box::pin(async {
+            let file = self.file.as_ref()?;
+            let mut bytes = Vec::new();
+            #[cfg(test)]
+            faults::ON_READ.with_borrow_mut(|on_read| on_read.iter_mut().for_each(|f| f()));
+            let read = self.shared.check_open().and_then(|()| {
+                let read = file.take(PIECE).read_to_end(&mut bytes);
+                let read = read.map_err(|error| from_io(&error))?;
+                // At the end, it must still be what it was at the start.
+                let is_same = read > 0
+                    || rustix::fs::fstat(file).is_ok_and(|now| revision(&now) == self.revision);
+                is_same.then_some(read).ok_or(Error::Changed)
+            });
+            match read {
+                Ok(0) => {
+                    self.file = None;
+                    None
+                }
+                Ok(_) => Some(Ok(bytes)),
+                Err(error) => {
+                    self.file = None;
+                    Some(Err(error))
+                }
+            }
+        })
+    }
+
+    fn stop(&mut self) -> BoxFuture<'_, Result<(), Error>> {
+        self.file = None;
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// A file that is being written. It is deleted unless it is finished.
+struct LocalUpload {
+    shared: Arc<Shared>,
+    storage: StorageId,
+    folder: Option<ObjectId>,
+    parent: OwnedFd,
+    name: String,
+    file: File,
+    size: u64,
+    sent: u64,
+    modified: Option<DateTime>,
+    is_kept: bool,
+}
+
+impl Upload for LocalUpload {
+    fn holds_device(&self) -> bool {
+        false
+    }
+
+    fn write(&mut self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), SendError>> {
+        Box::pin(async move {
+            self.shared.check_open()?;
+            // Its folder is still needed at the end.
+            self.shared.known().touch(self.storage, self.folder);
+            self.sent = self.sent.saturating_add(bytes.len() as u64);
+            if self.sent > self.size {
+                return Err(wrong_size());
+            }
+            let written = self.file.write_all(&bytes);
+            written.map_err(|error| send_failure(Errno::from_io_error(&error).unwrap_or(Errno::IO)))
+        })
+    }
+
+    fn finish(mut self: Box<Self>) -> BoxFuture<'static, Result<ObjectId, SendError>> {
+        Box::pin(async move {
+            self.shared.check_open()?;
+            if self.sent != self.size {
+                return Err(wrong_size());
+            }
+            // The contents matter more than the date.
+            let date = self.modified.and_then(|date| system_time(date, &zone()));
+            let _ = date.map(|date| self.file.set_modified(date));
+            flush(&self.file).map_err(send_failure)?;
+            let _ = flush(&self.parent);
+            self.is_kept = true;
+            let mut known = self.shared.known();
+            Ok(known.id(self.storage, self.folder, &self.name))
+        })
+    }
+
+    fn cancel(self: Box<Self>) -> BoxFuture<'static, Option<ObjectId>> {
+        // Dropping it deletes the file.
+        Box::pin(async move {
+            drop(self);
+            None
+        })
+    }
+}
+
+fn wrong_size() -> SendError {
+    Error::Device {
+        detail: "not the promised size".into(),
+    }
+    .into()
+}
+
+impl Drop for LocalUpload {
+    fn drop(&mut self) {
+        if self.is_kept {
+            return;
+        }
+        // Somebody else may have put another file there.
+        let ours = rustix::fs::fstat(&self.file);
+        let there = stat_at(&self.parent, OsStr::new(&self.name));
+        if let (Ok(ours), Ok(Some(there))) = (ours, there)
+            && (ours.st_dev, ours.st_ino) == (there.st_dev, there.st_ino)
+        {
+            let _ = rustix::fs::unlinkat(&self.parent, &*self.name, AtFlags::empty());
+        }
+    }
+}
+
+impl Modify for Local {
+    fn abilities(&self, storage: StorageId) -> BoxFuture<'_, Result<Abilities, Error>> {
+        Box::pin(async move {
+            let folder = self.0.open_root(storage)?;
+            let space = rustix::fs::fstatvfs(&folder).map_err(from_errno)?;
+            let is_writable = !space.f_flag.contains(StatVfsMountFlags::RDONLY);
+            Ok(Abilities {
+                read_only: !is_writable,
+                create_folder: is_writable,
+                rename: is_writable,
+                move_items: is_writable,
+                delete: is_writable,
+            })
+        })
+    }
+
+    fn create_folder<'a>(
+        &'a self,
+        storage: StorageId,
+        folder: Option<ObjectId>,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Answer, Error>> {
+        Box::pin(async move {
+            change(|| {
+                check(name)?;
+                let parent = self.0.open_folder(storage, folder)?;
+                let made = rustix::fs::mkdirat(&parent, name, Mode::from_raw_mode(0o777));
+                made.map_err(from_errno)
+            })
+        })
+    }
+
+    fn rename<'a>(
+        &'a self,
+        storage: StorageId,
+        object: ObjectId,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Answer, Error>> {
+        Box::pin(async move {
+            change(|| {
+                check(name)?;
+                let (parent, old) = self.0.open_parent(storage, object)?;
+                rename((&parent, &old), (&parent, name)).map_err(from_errno)?;
+                let mut known = self.0.known();
+                let folder = known.get(object).and_then(|item| item.parent);
+                known.set(object, folder, name);
+                Ok(())
+            })
+        })
+    }
+
+    fn move_object(
+        &self,
+        storage: StorageId,
+        object: ObjectId,
+        folder: Option<ObjectId>,
+    ) -> BoxFuture<'_, Result<Answer, Error>> {
+        Box::pin(async move {
+            change(|| {
+                let (parent, name) = self.0.open_parent(storage, object)?;
+                let target = self.0.open_folder(storage, folder)?;
+                rename((&parent, &name), (&target, &name)).map_err(from_errno)?;
+                self.0.known().set(object, folder, &name);
+                Ok(())
+            })
+        })
+    }
+
+    fn delete(&self, storage: StorageId, object: ObjectId) -> BoxFuture<'_, Result<Answer, Error>> {
+        Box::pin(async move {
+            change(|| {
+                let (parent, name) = self.0.open_parent(storage, object)?;
+                let above = rustix::fs::fstat(&parent).map_err(from_errno)?;
+                let checked = check_tree(&parent, OsStr::new(&name), 0, drive(&above));
+                checked.map_err(|error| match from_errno(error) {
+                    Error::Changed => Error::Changed,
+                    // Any other error would mean that something is gone already.
+                    _ => Error::AccessDenied,
+                })?;
+                let mut has_deleted = false;
+                delete(&parent, OsStr::new(&name), 0, &mut has_deleted).map_err(|error| {
+                    if has_deleted {
+                        // This kind of error means that something is gone.
+                        Error::Device {
+                            detail: error.to_string(),
+                        }
+                    } else {
+                        from_errno(error)
+                    }
+                })?;
+                self.0.known().forget(object);
+                Ok(())
+            })
+        })
+    }
+
+    fn delete_copied(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        proof: Proof,
+    ) -> BoxFuture<'_, Result<Answer, Error>> {
+        Box::pin(async move {
+            change(|| {
+                let (parent, name) = self.0.open_parent(storage, file)?;
+                let stat = stat_at(&parent, OsStr::new(&name)).map_err(from_errno)?;
+                let is_same = stat.is_some_and(|stat| {
+                    FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile
+                        && proof == Proof::Revision(revision(&stat))
+                });
+                if !is_same {
+                    return Err(Error::Changed);
+                }
+                // This never deletes a folder.
+                rustix::fs::unlinkat(&parent, &*name, AtFlags::empty()).map_err(from_errno)?;
+                self.0.known().forget(file);
+                Ok(())
+            })
+        })
+    }
+
+    fn delete_empty(
+        &self,
+        storage: StorageId,
+        folder: ObjectId,
+    ) -> BoxFuture<'_, Result<Result<bool, Error>, Error>> {
+        Box::pin(async move {
+            change(|| {
+                let (parent, name) = self.0.open_parent(storage, folder)?;
+                match rustix::fs::unlinkat(&parent, &*name, AtFlags::REMOVEDIR) {
+                    // Linux has the one, and other systems may have the other.
+                    Err(Errno::NOTEMPTY | Errno::EXIST) => return Ok(false),
+                    deleted => deleted.map_err(from_errno)?,
+                }
+                self.0.known().forget(folder);
+                Ok(true)
+            })
+        })
+    }
+}
+
+/// Renames without replacing anything.
+fn rename(from: (&OwnedFd, &str), to: (&OwnedFd, &str)) -> Result<(), Errno> {
+    let exclusive =
+        || rustix::fs::renameat_with(from.0, from.1, to.0, to.1, RenameFlags::NOREPLACE);
+    #[cfg(test)]
+    let exclusive = || {
+        if crate::mac_folder::faults::NO_EXCLUSIVE_RENAME.get() {
+            return Err(Errno::NOTSUP);
+        }
+        exclusive()
+    };
+    let renamed = exclusive();
+    let is_taken = renamed == Err(Errno::EXIST);
+    if !is_taken && !renamed.is_err_and(is_unsupported) {
+        return renamed;
+    }
+    // Android's shared storage can't do that in one step. Something that takes the name right
+    // after this check could be replaced, as over the cable.
+    let old = stat_at(from.0, OsStr::new(from.1))?.ok_or(Errno::NOENT)?;
+    match stat_at(to.0, OsStr::new(to.1))? {
+        Some(new) if is_same_item(&old, &new) && from.1 != to.1 => return change_case(from, to),
+        Some(_) => return Err(Errno::EXIST),
+        None if is_taken => return Err(Errno::EXIST),
+        None => {}
+    }
+    rustix::fs::renameat(from.0, from.1, to.0, to.1)
+}
+
+/// Changes only upper and lower case. Android's shared storage would say that it has done so,
+/// and do nothing. So this takes two steps. If the phone stops in between, the item still has
+/// a name that people recognise.
+fn change_case(from: (&OwnedFd, &str), to: (&OwnedFd, &str)) -> Result<(), Errno> {
+    for number in 2..100 {
+        let between = numbered(to.1, number, MAX_NAME);
+        if stat_at(to.0, OsStr::new(&between))?.is_some() {
+            continue;
+        }
+        rustix::fs::renameat(from.0, from.1, to.0, &*between)?;
+        #[cfg(test)]
+        faults::BETWEEN.with_borrow_mut(|between| between.iter_mut().for_each(|f| f()));
+        // Somebody else could have taken the names in the meantime. Then it keeps the one that
+        // it has now, which the next look into the folder shows.
+        let item = stat_at(to.0, OsStr::new(&between))?.ok_or(Errno::NOENT)?;
+        let move_to = |(folder, name): (&OwnedFd, &str)| match stat_at(folder, OsStr::new(name))? {
+            // Android remembers for a moment that the item itself had this name.
+            Some(found) if !is_same_item(&item, &found) => Err(Errno::EXIST),
+            _ => rustix::fs::renameat(to.0, &*between, folder, name),
+        };
+        let renamed = move_to(to);
+        if renamed.is_err() {
+            let _ = move_to(from);
+        }
+        return renamed;
+    }
+    Err(Errno::EXIST)
+}
+
+/// A file with two names isn't meant by this: replacing one by the other would do nothing.
+fn is_same_item(a: &Stat, b: &Stat) -> bool {
+    let is_folder = FileType::from_raw_mode(a.st_mode) == FileType::Directory;
+    (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino) && (is_folder || a.st_nlink == 1)
+}
+
+/// Looks through everything that would be deleted, so that nothing is gone yet if it can't all
+/// be deleted: folders that are too deep, that can't be read, or that belong to another storage.
+fn check_tree(parent: &OwnedFd, name: &OsStr, depth: usize, drive_above: u64) -> Result<(), Errno> {
+    let Some(stat) = stat_at(parent, name)? else {
+        // The first one has to be there. Others can go at any time.
+        return if depth == 0 {
+            Err(Errno::NOENT)
+        } else {
+            Ok(())
+        };
+    };
+    if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+        return Ok(());
+    }
+    if depth == MAX_DEPTH {
+        return Err(Errno::MLINK);
+    }
+    if drive(&stat) != drive_above {
+        return Err(Errno::XDEV);
+    }
+    let folder = rustix::fs::openat(parent, name, FOLDER, Mode::empty())?;
+    for found in Dir::read_from(&folder)? {
+        let found = found?;
+        let is_folder = !matches!(found.file_name().to_bytes(), b"." | b"..")
+            && matches!(found.file_type(), FileType::Directory | FileType::Unknown);
+        if is_folder {
+            let name = OsStr::from_bytes(found.file_name().to_bytes());
+            check_tree(&folder, name, depth + 1, drive_above)?;
+        }
+    }
+    Ok(())
+}
+
+/// Deletes an item, and first everything in it if it is a folder. Links are deleted, never
+/// followed.
+fn delete(
+    parent: &OwnedFd,
+    name: &OsStr,
+    depth: usize,
+    has_deleted: &mut bool,
+) -> Result<(), Errno> {
+    let stat = stat_at(parent, name)?.ok_or(Errno::NOENT)?;
+    if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+        rustix::fs::unlinkat(parent, name, AtFlags::empty())?;
+        *has_deleted = true;
+        return Ok(());
+    }
+    if depth == MAX_DEPTH {
+        return Err(Errno::MLINK);
+    }
+    let folder = rustix::fs::openat(parent, name, FOLDER, Mode::empty())?;
+    // All names first, because deleting while reading can leave some out.
+    let mut names = Vec::new();
+    for found in Dir::read_from(&folder)? {
+        let found = found?;
+        if !matches!(found.file_name().to_bytes(), b"." | b"..") {
+            names.push(found.file_name().to_owned());
+        }
+    }
+    for name in names {
+        let name = OsStr::from_bytes(name.to_bytes());
+        match delete(&folder, name, depth + 1, has_deleted) {
+            // Somebody else was faster.
+            Ok(()) | Err(Errno::NOENT) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    rustix::fs::unlinkat(parent, name, AtFlags::REMOVEDIR)?;
+    *has_deleted = true;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_that_were_not_used_for_a_while_are_forgotten() {
+        let storage = StorageId(1);
+        let mut known = Known::default();
+        let [a, b, big] = ["a", "b", "big"].map(|name| known.id(storage, None, name));
+        known.touch(storage, None);
+        let inside = |known: &mut Known, folder, count: u64| {
+            known.touch(storage, Some(folder));
+            let mut ids = (0..count).map(|n| known.id(storage, Some(folder), &n.to_string()));
+            let first = ids.next().unwrap();
+            ids.for_each(drop);
+            first
+        };
+        let in_a = inside(&mut known, a, 5);
+        let in_b = inside(&mut known, b, 5);
+        known.touch(storage, Some(a));
+        let in_big = inside(&mut known, big, 50);
+        known.make_room(58, 2);
+        // The oldest one is enough.
+        assert_eq!(known.path(storage, in_b), None);
+        assert_eq!(known.path(storage, in_a).unwrap(), ["a", "0"]);
+        // The one in use and the way to it stay, however large it is.
+        known.touch(storage, None);
+        known.make_room(10, 2);
+        assert_eq!(known.path(storage, in_a), None);
+        assert_eq!(known.path(storage, in_big).unwrap(), ["big", "0"]);
+        // Nothing gets an old number.
+        assert!(known.id(storage, Some(b), "0").0 > in_big.0);
+        assert_eq!(known.id(storage, None, "b"), b);
+        known.forget(big);
+        assert_eq!(known.path(storage, in_big), None);
+    }
+
+    #[test]
+    fn a_circle_of_folders_ends() {
+        let storage = StorageId(1);
+        let mut known = Known::default();
+        let a = known.id(storage, None, "a");
+        let b = known.id(storage, Some(a), "b");
+        known.set(a, Some(b), "a");
+        assert_eq!(known.path(storage, a), None);
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod faults {
+    use std::cell::{Cell, RefCell};
+
+    type Hook = Box<dyn FnMut()>;
+
+    thread_local! {
+        /// Runs while an item has neither its old nor its new name.
+        pub(crate) static BETWEEN: RefCell<Option<Hook>> = const { RefCell::new(None) };
+        /// Files count as just changed. Otherwise tests would have to wait before each move.
+        pub(crate) static JUST_CHANGED: Cell<bool> = const { Cell::new(false) };
+        /// Runs before each piece of a file is read.
+        pub(crate) static ON_READ: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+}

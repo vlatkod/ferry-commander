@@ -200,6 +200,7 @@ jobs:
             exit 1
           fi
           scripts/check-android-app.sh emulator
+          scripts/test-android-core.sh
 
   # Mac minutes cost ten times as much as Linux minutes, so this starts only
   # after the Linux checks pass. When it is skipped, GitHub counts it as passed.

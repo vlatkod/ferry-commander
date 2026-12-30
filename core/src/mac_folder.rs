@@ -8,11 +8,13 @@
 //! time and without following symbolic links. So no name from a device can lead
 //! out of the folder, even if someone swaps a folder for a link meanwhile.
 
+use std::collections::BTreeMap;
 use std::fs::{File, TryLockError};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jiff::Timestamp;
@@ -31,7 +33,7 @@ mod read;
 
 use read::{changed, modified};
 
-pub(crate) use read::{Copied, MacItem, Original, is_same_date};
+pub(crate) use read::{Copied, MacItem, Original, is_same_date, is_settled};
 
 /// The extended attribute of a temporary file that says what it is a copy of.
 #[cfg(target_vendor = "apple")]
@@ -66,6 +68,12 @@ const MAX_NAME: usize = 255;
 /// It stays the same folder if it is renamed or moved while it is in use.
 #[derive(Debug)]
 pub struct MacFolder(OwnedFd);
+
+impl From<OwnedFd> for MacFolder {
+    fn from(folder: OwnedFd) -> Self {
+        Self(folder)
+    }
+}
 
 impl MacFolder {
     /// Opens a folder.
@@ -271,6 +279,41 @@ impl MacFolder {
         Ok(others)
     }
 
+    /// On a phone: removes what ended copies of one original have left, if the storage can't
+    /// note what they are. Android ends apps at any time, so there can be many. Their names
+    /// are only used for that, because nothing is ever replaced there.
+    ///
+    /// Keep what this returns until the copy is over. Android's shared storage has no locks, so
+    /// only this says that another copy of the same original is running. The app has only one
+    /// process.
+    #[must_use]
+    pub(crate) fn remove_leftovers(&self, place: u64) -> InUse {
+        // Locked until the end, so that no other copy begins meanwhile.
+        let mut all = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = all.entry(place).or_default();
+        *count += 1;
+        if *count > 1 {
+            return InUse(place);
+        }
+        let flags = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        for number in 0..100 {
+            let name = temporary_name(place, number);
+            let Ok(file) = rustix::fs::openat(&self.0, &*name, flags, Mode::empty()) else {
+                continue;
+            };
+            let file = File::from(file);
+            // Another program is using it, or this copy can continue it.
+            let is_locked = matches!(file.try_lock(), Err(TryLockError::WouldBlock));
+            if is_locked || read_note(&file).is_some() {
+                continue;
+            }
+            if let Ok(Some(_)) = self.size_if_temporary(&name, &file) {
+                let _ = rustix::fs::unlinkat(&self.0, &*name, AtFlags::empty());
+            }
+        }
+        InUse(place)
+    }
+
     /// The names of what could be unfinished copies of this original.
     pub(crate) fn unfinished_names(&self, place: u64) -> Vec<String> {
         let names = (0..4).map(|number| temporary_name(place, number));
@@ -440,6 +483,10 @@ impl MacFolder {
     /// If `._a.jpg` appears right after this check, it is still replaced. There is
     /// no way to rename without that.
     fn check_companion(&self, name: &str) -> Result<(), Errno> {
+        // Android has no such files. There, these are names like any other.
+        if cfg!(target_os = "android") {
+            return Ok(());
+        }
         if name.starts_with("._") {
             return Err(Errno::INVAL);
         }
@@ -600,6 +647,23 @@ impl Source {
     }
 }
 
+/// An original that is being copied by this program, by its [`Source::place`].
+pub(crate) struct InUse(u64);
+
+static IN_USE: Mutex<BTreeMap<u64, usize>> = Mutex::new(BTreeMap::new());
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        let mut all = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = all.get_mut(&self.0) {
+            *count -= 1;
+            if *count == 0 {
+                all.remove(&self.0);
+            }
+        }
+    }
+}
+
 fn temporary_name(place: u64, number: u32) -> String {
     format!(".ferry-{place:016x}-{number}.partial")
 }
@@ -740,7 +804,12 @@ impl<'a> Partial<'a> {
         set_quarantine(&self.file);
         // The contents matter more than the date.
         let date_kept = modified
-            .and_then(|date| system_time(date, &TimeZone::try_system().ok()?))
+            .and_then(|date| {
+                // The time zone matters only if the date doesn't have its own.
+                let zone = TimeZone::try_system().ok();
+                let zone = zone.or(date.utc_offset_minutes.map(|_| TimeZone::UTC));
+                system_time(date, &zone?)
+            })
             .is_some_and(|date| self.file.set_modified(date).is_ok());
         flush(&self.file)?;
         step("the copy is complete");
@@ -987,14 +1056,25 @@ impl<'a> Partial<'a> {
         Ok(())
     }
 
-    fn note(&self, len: u64) -> Result<(), PullError> {
+    /// Notes how much of the file can be trusted. Android's shared storage and some network
+    /// drives can't store that. The copy goes on there, but nobody can continue it later.
+    fn note(&mut self, len: u64) -> Result<(), PullError> {
+        match self.write_note(len) {
+            Err(error) if is_unsupported(error) => {
+                self.source.version = None;
+                Ok(())
+            }
+            noted => Ok(noted?),
+        }
+    }
+
+    fn write_note(&self, len: u64) -> Result<(), Errno> {
         #[cfg(test)]
         if faults::NO_NOTES.get() {
-            return Err(Errno::NOTSUP.into());
+            return Err(Errno::NOTSUP);
         }
         let record = self.source.record(len);
-        rustix::fs::fsetxattr(&self.file, RECORD, record.as_bytes(), XattrFlags::empty())?;
-        Ok(())
+        rustix::fs::fsetxattr(&self.file, RECORD, record.as_bytes(), XattrFlags::empty())
     }
 }
 
@@ -1007,6 +1087,8 @@ impl Drop for Partial<'_> {
                 self.len > 0
                     && self.source.version.is_some()
                     && (self.saved == self.len || self.save().is_ok())
+                    // The disk may have refused the note just now.
+                    && self.source.version.is_some()
             }
         };
         if !is_kept && self.folder.is_at(&self.name, &self.file) == Ok(true) {
@@ -1091,7 +1173,7 @@ pub(crate) fn with_suffix(name: &str, suffix: &str, max: usize) -> String {
 }
 
 /// Whether a file system says that it can't do something.
-fn is_unsupported(error: Errno) -> bool {
+pub(crate) fn is_unsupported(error: Errno) -> bool {
     // On Linux, the first two are the same.
     error == Errno::NOTSUP
         || error == Errno::OPNOTSUPP
@@ -1129,7 +1211,7 @@ fn local_time(time: SystemTime, zone: &TimeZone) -> Option<DateTime> {
 /// Mac's local time, with the rules for that day, so the copy shows the same clock
 /// time as the phone. An hour that happens twice, when clocks go back, means the
 /// first one.
-fn system_time(date: DateTime, zone: &TimeZone) -> Option<SystemTime> {
+pub(crate) fn system_time(date: DateTime, zone: &TimeZone) -> Option<SystemTime> {
     let civil = civil::DateTime::new(
         i16::try_from(date.year).ok()?,
         i8::try_from(date.month).ok()?,

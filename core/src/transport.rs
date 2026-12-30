@@ -150,7 +150,7 @@ pub(crate) trait Connection: Modify + Send + Sync {
 
     /// Reads `len` bytes of a file from byte `from` on, or up to its end. Keeps nobody
     /// waiting for longer than that takes. Returns `None` if the device can only read
-    /// whole files.
+    /// whole files. A transport may refuse more than a few megabytes at once.
     ///
     /// Returns [`Error::Changed`] if the file's ID is no longer valid.
     fn read_part(
@@ -208,6 +208,11 @@ pub(crate) trait Contents: Send {
     /// The file's modification date when the reading started.
     fn modified(&self) -> Option<DateTime>;
 
+    /// How the device can recognise this file when it is asked to delete it.
+    fn proof(&self) -> Proof {
+        Proof::Looks
+    }
+
     /// Returns the next bytes, in small pieces, or `None` at the end. An error ends
     /// the reading. The end can come too early, so count the bytes.
     ///
@@ -218,6 +223,18 @@ pub(crate) trait Contents: Send {
     /// Ends the reading and leaves the device ready for the next request. Does
     /// nothing if the reading is over.
     fn stop(&mut self) -> BoxFuture<'_, Result<(), Error>>;
+}
+
+/// How well a device can tell whether a file is still the one that was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Proof {
+    /// Only by its size and its date, which has no more than seconds.
+    Looks,
+    /// By a number that is different after any change.
+    Revision(u64),
+    /// Not at all: it was changed right before it was read, and another change could go
+    /// unnoticed.
+    JustChanged,
 }
 
 /// Some bytes of a file, and what the device said about the file right before.
@@ -271,10 +288,6 @@ impl From<Error> for SendError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(
-    target_os = "android",
-    expect(dead_code, reason = "only USB uses it so far")
-)]
 pub(crate) enum SendFailure {
     /// The storage is full.
     Full,
@@ -283,10 +296,6 @@ pub(crate) enum SendFailure {
 
 /// One item in a folder.
 #[derive(Debug, Clone)]
-#[cfg_attr(
-    target_os = "android",
-    expect(dead_code, reason = "only USB uses it so far")
-)]
 pub(crate) enum Item {
     /// A file or folder.
     Known(ObjectId, Entry),

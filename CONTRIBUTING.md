@@ -159,7 +159,8 @@ cd android
 ```
 
 `scripts/check-android-app.sh` runs what the workflow runs, and `scripts/check-android-app.sh
-emulator` the tests on a connected phone or emulator. The build also compares the app with
+emulator` the tests on a connected phone or emulator. `scripts/test-android-core.sh` tests the
+core's part for the phone's files, only in an emulator. The build also compares the app with
 lists, so that nothing gets in unnoticed:
 
 - `app/permissions.txt`: what the app may do, and what other apps can reach.

@@ -13,13 +13,15 @@
 //! about its contents: whatever wasn't moved keeps the folder and those around it.
 //!
 //! Neither MTP nor macOS can check and delete in one step. What changes in the moment
-//! between the two is not noticed.
+//! between the two is not noticed. A phone that deletes its own files checks them itself, more
+//! exactly and right before, and never deletes a folder that has something in it.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::transport::Proof;
 use crate::{
     ChangeError, DevicePath, EntryKind, Error, MacFolder, Session, StorageId, VerifiedCopy,
     VerifiedUpload,
@@ -61,13 +63,12 @@ impl From<Error> for KeptReason {
 impl From<ChangeError> for KeptReason {
     fn from(error: ChangeError) -> Self {
         match error {
-            ChangeError::ReadOnly
-            | ChangeError::Unsupported
-            | ChangeError::StorageRoot
-            | ChangeError::Refused(_) => Self::NotAllowed,
-            ChangeError::Failed(Error::NotFound | Error::Changed | Error::NotAFolder) => {
-                Self::Changed
+            ChangeError::ReadOnly | ChangeError::Unsupported | ChangeError::StorageRoot => {
+                Self::NotAllowed
             }
+            ChangeError::Failed(Error::NotFound | Error::Changed | Error::NotAFolder)
+            | ChangeError::Refused(Error::Changed) => Self::Changed,
+            ChangeError::Refused(_) => Self::NotAllowed,
             ChangeError::Failed(_)
             | ChangeError::Name(_)
             | ChangeError::IntoItself
@@ -85,6 +86,9 @@ impl Session {
         copy: &VerifiedCopy,
         copies: &MacFolder,
     ) -> Result<(), KeptReason> {
+        if copy.proof() == Proof::JustChanged {
+            return Err(KeptReason::JustChanged);
+        }
         let _changing = self.start_change().await?;
         let storage = copy.storage();
         let (parent, name) = copy.path().split().ok_or(KeptReason::NotAllowed)?;
@@ -111,7 +115,9 @@ impl Session {
         if !is_same {
             return Err(KeptReason::Changed);
         }
-        let delete = self.connection().delete(storage, copy.object());
+        let delete = self
+            .connection()
+            .delete_copied(storage, copy.object(), copy.proof());
         Ok(crate::change::outcome(self.request(delete).await)?)
     }
 
@@ -170,8 +176,9 @@ impl Session {
         if !names.is_some_and(|names| names.is_empty()) {
             return Err(KeptReason::NotEmpty);
         }
-        let delete = self.connection().delete(storage, object);
-        Ok(crate::change::outcome(self.request(delete).await)?)
+        let delete = self.connection().delete_empty(storage, object);
+        let is_deleted = crate::change::outcome(self.request(delete).await)?;
+        is_deleted.then_some(()).ok_or(KeptReason::NotEmpty)
     }
 }
 
