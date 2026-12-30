@@ -602,6 +602,9 @@ fn an_original_that_changes_is_never_deleted() {
     new[0] = 2;
     let date = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_782_901_805);
     let write = move |path: &Path, contents: &[u8]| {
+        // Two changes within the same tick of the system's clock look the same. The app never
+        // deletes a file that was just changed, but the tests turn that off.
+        std::thread::sleep(std::time::Duration::from_millis(30));
         fs::write(path, contents).unwrap();
         let file = fs::File::options().write(true).open(path).unwrap();
         file.set_modified(date).unwrap();
