@@ -12,14 +12,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use futures_util::Stream;
+use futures_util::{Stream, StreamExt};
 
 use crate::transport::{
-    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, Part,
-    SendError, Transport, Upload,
+    Address, BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId,
+    Part, SendError, Transport, Upload,
 };
 use crate::{
-    Abilities, DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId,
+    Abilities, ConnectedBy, DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage,
+    StorageId,
 };
 
 pub(crate) const STORAGE: StorageId = StorageId(1);
@@ -105,6 +106,8 @@ pub(crate) struct State {
     pub(crate) broken: bool,
     /// Set with [`unplug`](FakePhone::unplug) to have it reported too.
     pub(crate) unplugged: bool,
+    /// Why it isn't there, for a phone over Wi-Fi. Usually [`Error::Away`].
+    pub(crate) absent: Option<Error>,
     /// Whether it was plugged in, for each change that wasn't reported yet.
     reports: VecDeque<bool>,
     /// The system can't report changes.
@@ -128,6 +131,8 @@ pub(crate) struct State {
     pub(crate) faults: HashMap<usize, Fault>,
     /// The number of the storage now, instead of the usual one.
     pub(crate) storage: Option<StorageId>,
+    /// Reading the storages fails like this.
+    pub(crate) storages_error: Option<Error>,
     /// Reading a folder fails like this. A lost connection stays lost.
     pub(crate) list_error: Option<Error>,
     /// Free space, or 1.
@@ -240,6 +245,10 @@ fn item(id: u64, name: &str, kind: EntryKind) -> Item {
 
 /// The connected phones.
 impl Transport for Vec<FakePhone> {
+    fn way(&self) -> ConnectedBy {
+        ConnectedBy::Cable
+    }
+
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
         let found = (0..).zip(self).filter_map(|(address, phone)| {
             let mut state = phone.state();
@@ -251,7 +260,8 @@ impl Transport for Vec<FakePhone> {
                     id: id.unwrap_or_else(|| DeviceId::new(format!("fake-{address}"))),
                     name: Some("Fake".into()),
                 },
-                address,
+                address: Address::Cable(address),
+                absent: None,
             })
         });
         let found = found.collect();
@@ -263,9 +273,9 @@ impl Transport for Vec<FakePhone> {
         (!is_silent).then(|| Box::pin(FakeChanges(self.clone())) as Changes)
     }
 
-    fn connect(&self, address: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
+    fn connect(&self, address: Address) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
         Box::pin(async move {
-            let phone = &self[usize::try_from(address).unwrap()];
+            let phone = &self[usize::try_from(address.port().unwrap()).unwrap()];
             let mut state = phone.state();
             if state.refuses {
                 return Err(Error::AccessDenied);
@@ -284,6 +294,59 @@ impl Transport for Vec<FakePhone> {
     }
 }
 
+/// Phones that were paired over Wi-Fi. They are listed even while they aren't there.
+#[derive(Clone)]
+pub(crate) struct Wireless(pub(crate) Vec<FakePhone>);
+
+impl Wireless {
+    /// The ID of the only phone, or of the first one.
+    pub(crate) fn id() -> DeviceId {
+        DeviceId::paired([0; 16])
+    }
+}
+
+fn wifi(address: Address) -> Address {
+    Address::Wifi(address.port().unwrap())
+}
+
+impl Transport for Wireless {
+    fn way(&self) -> ConnectedBy {
+        ConnectedBy::Wifi
+    }
+
+    fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
+        let found = (0..).zip(&self.0).map(|(number, phone)| {
+            let state = phone.state();
+            let absent = state.absent.clone().unwrap_or(Error::Away);
+            Discovered {
+                device: FoundDevice {
+                    id: DeviceId::paired([number; 16]),
+                    name: Some("Fake".into()),
+                },
+                address: Address::Wifi(number.into()),
+                absent: state.unplugged.then_some(absent),
+            }
+        });
+        let found = found.collect();
+        Box::pin(async { Ok(found) })
+    }
+
+    fn changes(&self) -> Option<Changes> {
+        let changes = self.0.changes()?.map(|change| match change {
+            Change::Left(address) => Change::Left(wifi(address)),
+            Change::Arrived => Change::Arrived,
+        });
+        Some(Box::pin(changes))
+    }
+
+    fn connect(&self, address: Address) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
+        let Address::Wifi(number) = address else {
+            panic!("this isn't a phone over Wi-Fi");
+        };
+        Box::pin(async move { self.0.connect(Address::Cable(number)).await })
+    }
+}
+
 /// It doesn't wake anyone, so tests have to look by themselves.
 struct FakeChanges(Vec<FakePhone>);
 
@@ -296,7 +359,7 @@ impl Stream for FakeChanges {
                 return Poll::Ready(Some(if is_here {
                     Change::Arrived
                 } else {
-                    Change::Left(address)
+                    Change::Left(Address::Cable(address))
                 }));
             }
         }
@@ -348,6 +411,9 @@ impl Connection for FakeConnection {
             self.phone.state().answers += 1;
             if self.state()?.refuses {
                 return Err(Error::AccessDenied);
+            }
+            if let Some(error) = self.state()?.storages_error.clone() {
+                return Err(error);
             }
             let id = self.state()?.storage.unwrap_or(STORAGE);
             Ok(if self.state()?.locked {

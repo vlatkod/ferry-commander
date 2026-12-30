@@ -84,8 +84,9 @@ final class FixConnection {
 
     @discardableResult
     private func look(at id: DeviceId) async -> PhoneUse? {
-        guard let device = devices[id], device.status == .inUse else { return nil }
-        let use = await system.use(ofPhoneAt: device.location)
+        // Over Wi-Fi, no other app can hold the phone.
+        guard let device = devices[id], device.status == .inUse, let location = device.location else { return nil }
+        let use = await system.use(ofPhoneAt: location)
         // It may be free or somewhere else by now.
         guard let now = devices[id], now.status == .inUse, now.location == device.location else { return nil }
         let couldFix = canFix(id)

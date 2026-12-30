@@ -128,6 +128,11 @@ pub fn device(device: &Device) -> String {
             DeviceStatus::Ready { .. } => "ready",
             DeviceStatus::NotReady => "not_ready",
             DeviceStatus::InUse => "in_use",
+            DeviceStatus::Away => "away",
+            DeviceStatus::Reconnecting => "reconnecting",
+            DeviceStatus::NotPaired => "not_paired",
+            DeviceStatus::NetworkBlocked => "network_blocked",
+            DeviceStatus::NotAllowed => "not_allowed",
             _ => "unavailable",
         },
         storages: storages

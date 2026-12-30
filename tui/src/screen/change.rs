@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use ferry_core::{ChangeError, DevicePath, Error, NameError, Session, StorageId, mac_name_key};
+use ferry_core::{ChangeError, DevicePath, NameError, Session, StorageId, mac_name_key};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
 
@@ -291,9 +291,7 @@ fn is_over(error: &ChangeError) -> bool {
         ChangeError::Unknown(_) | ChangeError::ReadOnly | ChangeError::Unsupported => true,
         ChangeError::Failed(error)
         | ChangeError::Refused(error)
-        | ChangeError::PartlyDeleted(error) => {
-            matches!(error, Error::Disconnected | Error::NotReady | Error::InUse)
-        }
+        | ChangeError::PartlyDeleted(error) => error.ends_everything(),
         _ => false,
     }
 }

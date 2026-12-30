@@ -182,6 +182,14 @@ impl From<ferry_core::Error> for DeviceError {
             Error::Device { detail: text } => Self::Device {
                 detail: detail(text),
             },
+            // The Mac app gets words of its own for these together with Wi-Fi.
+            Error::Away
+            | Error::Reconnecting
+            | Error::NotPaired
+            | Error::NetworkBlocked
+            | Error::NotAllowed => Self::Device {
+                detail: detail(error.to_string()),
+            },
         }
     }
 }

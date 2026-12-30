@@ -22,6 +22,22 @@ pub enum Error {
     /// Another app, or macOS itself, is using the device.
     #[error("device in use by another app")]
     InUse,
+    /// The phone is paired but not connected.
+    #[error("not connected")]
+    Away,
+    /// The connection over Wi-Fi was lost a moment ago and may come back by itself.
+    #[error("reconnecting")]
+    Reconnecting,
+    /// The phone and this computer don't know each other, or not any more.
+    #[error("not paired")]
+    NotPaired,
+    /// The network keeps the phone and this computer apart.
+    #[error("the network blocks the connection")]
+    NetworkBlocked,
+    /// The app on the phone may not use any files. For a single item, this is
+    /// [`AccessDenied`](Self::AccessDenied).
+    #[error("no files are shared")]
+    NotAllowed,
     /// The storage or path doesn't exist on the device.
     #[error("not found on the device")]
     NotFound,
@@ -51,6 +67,30 @@ pub enum Error {
 }
 
 impl Error {
+    /// Whether the device can't be used at all right now, so that every other request would
+    /// fail as well.
+    #[must_use]
+    pub fn ends_everything(&self) -> bool {
+        match self {
+            Self::Disconnected
+            | Self::NotReady
+            | Self::InUse
+            | Self::Away
+            | Self::Reconnecting
+            | Self::NotPaired
+            | Self::NetworkBlocked
+            | Self::NotAllowed => true,
+            Self::Discovery { .. }
+            | Self::NotFound
+            | Self::NotAFolder
+            | Self::DuplicateName
+            | Self::InvalidPath
+            | Self::AccessDenied
+            | Self::Changed
+            | Self::Device { .. } => false,
+        }
+    }
+
     /// For requests about the device as a whole. There, "access denied" means
     /// that the phone is locked, not that one folder is protected.
     ///

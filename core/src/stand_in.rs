@@ -5,9 +5,9 @@
 //! Managers for tests, with virtual phones or with one that can't be used. A virtual phone is
 //! never locked or in use.
 
-use crate::transport::{BoxFuture, Changes, Connection, Discovered, Transport};
+use crate::transport::{Address, BoxFuture, Changes, Connection, Discovered, Transport};
 use crate::usb::Usb;
-use crate::{DeviceId, DeviceManager, Error, FoundDevice};
+use crate::{ConnectedBy, DeviceId, DeviceManager, Error, FoundDevice};
 
 struct Refusing {
     name: String,
@@ -15,6 +15,10 @@ struct Refusing {
 }
 
 impl Transport for Refusing {
+    fn way(&self) -> ConnectedBy {
+        ConnectedBy::Cable
+    }
+
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
         Box::pin(async {
             Ok(vec![Discovered {
@@ -22,7 +26,8 @@ impl Transport for Refusing {
                     id: DeviceId::stand_in(&self.name),
                     name: Some(self.name.clone()),
                 },
-                address: 0,
+                address: Address::Cable(0),
+                absent: None,
             }])
         })
     }
@@ -31,7 +36,7 @@ impl Transport for Refusing {
         None
     }
 
-    fn connect(&self, _: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
+    fn connect(&self, _: Address) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
         Box::pin(async { Err(self.error.clone()) })
     }
 }
@@ -41,16 +46,16 @@ impl DeviceManager {
     /// [`register_virtual_device`](crate::register_virtual_device). It never looks at USB.
     #[must_use]
     pub fn for_virtual_phones() -> Self {
-        Self::with_transport(Box::new(Usb::default()))
+        Self::with_transports(vec![Box::new(Usb::default())])
     }
 
     /// A manager with a single phone, which always fails to open with this error.
     #[must_use]
     pub fn stand_in(name: &str, error: Error) -> Self {
-        Self::with_transport(Box::new(Refusing {
+        Self::with_transports(vec![Box::new(Refusing {
             name: name.to_owned(),
             error,
-        }))
+        })])
     }
 }
 

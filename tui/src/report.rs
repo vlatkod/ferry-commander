@@ -210,6 +210,12 @@ impl Report {
                     format!("{phone} was disconnected. Check the cable. {again}"),
                 ));
             }
+            Some(End::NotPaired) => {
+                return Err(Failure::new(
+                    FAILED,
+                    format!("{phone} has to be paired with this Mac again. {again}"),
+                ));
+            }
             Some(End::NotReady) => {
                 return Err(Failure::new(
                     failure::NOT_READY,

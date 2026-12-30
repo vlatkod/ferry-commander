@@ -1584,10 +1584,11 @@ impl Run<'_> {
         if std::mem::replace(&mut self.is_examined, true) || self.ended.is_some() {
             return error;
         }
-        let ends_everything = matches!(
-            error,
-            PushError::Stopped | PushError::Device(Error::Disconnected | Error::NotReady)
-        );
+        let ends_everything = match &error {
+            PushError::Stopped => true,
+            PushError::Device(error) => error.ends_everything(),
+            _ => false,
+        };
         if ends_everything {
             self.ended = Some(error.clone());
         } else if let PushError::Device(_) = error {

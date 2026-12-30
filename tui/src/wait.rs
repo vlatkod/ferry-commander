@@ -120,7 +120,14 @@ fn is_over(snapshot: &DeviceSnapshot, meant: Meant<'_>) -> bool {
 }
 
 fn can_become_ready(status: &DeviceStatus) -> bool {
-    matches!(status, DeviceStatus::NotReady | DeviceStatus::Connecting)
+    matches!(
+        status,
+        DeviceStatus::NotReady
+            | DeviceStatus::Connecting
+            | DeviceStatus::Away
+            | DeviceStatus::Reconnecting
+            | DeviceStatus::NotAllowed
+    )
 }
 
 /// Whether no phone can be used yet, but connecting or unlocking one would help.
@@ -150,6 +157,8 @@ mod tests {
         assert!(none_usable_yet([]));
         assert!(none_usable_yet([&locked]));
         assert!(none_usable_yet([&DeviceStatus::Connecting]));
+        assert!(none_usable_yet([&DeviceStatus::Away]));
+        assert!(!none_usable_yet([&DeviceStatus::NotPaired]));
         assert!(none_usable_yet([&in_use, &locked]));
         assert!(!none_usable_yet([&in_use]));
         assert!(!none_usable_yet([&locked, &ready]));

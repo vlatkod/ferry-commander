@@ -1,0 +1,4 @@
+{"format":"ferry-queue","version":4}
+11da47326592f58e {"Next":{"id":1}}
+a9ab54c4a5a7280a {"Transfer":{"id":1,"operation":1,"device":"fake-0","device_name":"Fake","storage":{"id":1,"name":"Internal storage","removable":false,"capacity":2,"free":0},"route":{"ToDevice":{"original":"/private/tmp/freight/.tmpznRzdD/mac/a.jpg","into":"/DCIM/Camera"}},"moves":true,"asks":true,"decision":null,"asked":0,"state":"Waiting","unfinished":[],"outcome":{"copied":0,"skipped":0,"failed":0,"left_out":0,"kept":0,"conflicts":0,"first_conflict":null,"error":null,"failures":[],"kept_originals":[],"leftovers":[]},"total_files":0,"total_bytes":0,"is_emptied":false,"is_cleared":false,"is_forgotten":false,"import":null}}
+e7be06ae24485e6d {"Begin":{"id":1,"copy":{"original":{"path":"a.jpg","size":2501,"stamp":{"Mac":[1798590359,177628875]}},"temporary":{"Device":{"folder":"/DCIM/Camera","name":".ferry-03e5e2da0e598b08.partial"}},"is_repeated":false,"mark":null}}}

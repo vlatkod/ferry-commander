@@ -430,3 +430,19 @@ fn nothing_is_left_of_a_copy_that_was_cut_off_and_then_skipped() {
         queue.end();
     }
 }
+
+#[test]
+fn copies_that_wait_for_a_better_connection_go_on_without_it() {
+    let world = World::new();
+    let queue = world.open();
+    world.manager.set_leaving(&id(0), true);
+    queue.add(copy_all(vec![world.camera_to_mac()])).unwrap();
+    // The watch still says that the phone is ready.
+    queue.wait_for_all(TransferState::Interrupted);
+    world.report(0, true);
+    queue.wait_for_all(TransferState::Interrupted);
+    world.manager.set_leaving(&id(0), false);
+    world.report(0, true);
+    queue.wait_for_all(TransferState::Done);
+    queue.end();
+}

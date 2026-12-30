@@ -103,6 +103,7 @@ mod tests {
 
     use super::super::Usb;
     use super::*;
+    use crate::transport::Address;
     use crate::transport::{Connection, Transport};
     use crate::{EntryKind, StorageId};
 
@@ -154,7 +155,10 @@ mod tests {
                     ..Default::default()
                 });
                 block_on(async {
-                    let connection = Usb::default().connect(info.location_id).await.unwrap();
+                    let connection = Usb::default()
+                        .connect(Address::Cable(info.location_id))
+                        .await
+                        .unwrap();
                     let storage = connection.storages().await.unwrap()[0].id;
                     test(&*connection, storage, folder.path(), way == "parts").await;
                     // It still answers, and nothing is left half open.

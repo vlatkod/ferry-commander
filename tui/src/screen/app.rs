@@ -38,7 +38,8 @@ pub struct Phone {
     pub status: Status,
     /// Goes up when it is back after its connection has ended.
     pub connections: u64,
-    pub location: u64,
+    /// The USB port. `None` over Wi-Fi.
+    pub location: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -438,10 +439,12 @@ impl App {
         }
         // Who uses a phone can change without any news about the phone.
         for phone in &self.phones {
-            if phone.status == Status::InUse {
+            if phone.status == Status::InUse
+                && let Some(location) = phone.location
+            {
                 self.effects.push(Effect::Look {
                     device: phone.id.clone(),
-                    location: phone.location,
+                    location,
                 });
             }
         }
@@ -688,7 +691,11 @@ impl App {
                 if self.releasing.is_some() {
                     return;
                 }
-                let (device, location) = (phone.id.clone(), phone.location);
+                // Only a phone with a cable can be taken from another app.
+                let Some(location) = phone.location else {
+                    return;
+                };
+                let device = phone.id.clone();
                 self.say(Tone::Plain, words::RELEASING);
                 self.releasing = Some(device.clone());
                 self.effects.push(Effect::Release { device, location });
@@ -1017,10 +1024,13 @@ impl App {
             // Only the free space is new.
             Status::Ready(_) if was_ready => {}
             Status::Ready(_) => self.say(Tone::Good, words::ready(&phone.name)),
-            Status::InUse => self.effects.push(Effect::Look {
-                device: phone.id.clone(),
-                location: phone.location,
-            }),
+            Status::InUse => {
+                let device = phone.id.clone();
+                let look = phone
+                    .location
+                    .map(|location| Effect::Look { device, location });
+                self.effects.extend(look);
+            }
             Status::Locked | Status::Connecting | Status::Broken(_) => {}
         }
     }

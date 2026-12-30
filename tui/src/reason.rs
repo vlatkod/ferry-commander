@@ -25,6 +25,7 @@ pub enum End {
     Stopped,
     Disconnected,
     NotReady,
+    NotPaired,
 }
 
 impl Reason {
@@ -96,7 +97,7 @@ pub fn no_space(needed: u64, available: u64) -> String {
 impl From<&Error> for Reason {
     fn from(error: &Error) -> Self {
         let (code, text) = match error {
-            Error::Disconnected => {
+            Error::Disconnected | Error::Away | Error::Reconnecting | Error::NetworkBlocked => {
                 return Self {
                     end: Some(End::Disconnected),
                     ..Self::new("disconnected", "the phone was disconnected")
@@ -106,6 +107,18 @@ impl From<&Error> for Reason {
                 return Self {
                     end: Some(End::NotReady),
                     ..Self::new("not_ready", "the phone is locked or not ready")
+                };
+            }
+            Error::NotAllowed => {
+                return Self {
+                    end: Some(End::NotReady),
+                    ..Self::new("not_allowed", "the phone shares no files")
+                };
+            }
+            Error::NotPaired => {
+                return Self {
+                    end: Some(End::NotPaired),
+                    ..Self::new("not_paired", "the phone has to be paired again")
                 };
             }
             Error::InUse => ("in_use", "another app is using the phone".into()),

@@ -790,6 +790,12 @@ fn phone(phone: &WatchedDevice) -> Option<Phone> {
         DeviceStatus::InUse => Status::InUse,
         DeviceStatus::Connecting => Status::Connecting,
         DeviceStatus::Unavailable { detail } => Status::Broken(printable(detail)),
+        // They get words of their own together with Wi-Fi.
+        DeviceStatus::Away => Status::Broken("not connected".into()),
+        DeviceStatus::Reconnecting => Status::Broken("reconnecting".into()),
+        DeviceStatus::NotPaired => Status::Broken("not paired".into()),
+        DeviceStatus::NetworkBlocked => Status::Broken("blocked by the network".into()),
+        DeviceStatus::NotAllowed => Status::Broken("it shares no files".into()),
         // Only this program closes phones, when it ends.
         DeviceStatus::Closed => return None,
     };

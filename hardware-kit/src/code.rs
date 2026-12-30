@@ -127,10 +127,14 @@ fn from_detail(detail: &str) -> Code {
 impl From<&Error> for Code {
     fn from(error: &Error) -> Self {
         match error {
-            Error::Disconnected => Self::Gone,
+            Error::Disconnected
+            | Error::Away
+            | Error::Reconnecting
+            | Error::NotPaired
+            | Error::NetworkBlocked => Self::Gone,
             Error::NotReady => Self::NotReady,
             Error::InUse => Self::InUse,
-            Error::AccessDenied => Self::AccessDenied,
+            Error::AccessDenied | Error::NotAllowed => Self::AccessDenied,
             Error::NotFound | Error::NotAFolder => Self::NotFound,
             Error::Changed => Self::Changed,
             Error::DuplicateName => Self::NameTaken,

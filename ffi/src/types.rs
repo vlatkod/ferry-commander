@@ -107,8 +107,8 @@ pub struct Device {
     pub connections: u64,
     /// The last `checkNow` that this status answers.
     pub checks: u64,
-    /// Where it is plugged in: the `locationID` in the Mac's I/O Registry.
-    pub location: u64,
+    /// Where it is plugged in: the `locationID` in the Mac's I/O Registry. `None` over Wi-Fi.
+    pub location: Option<u64>,
 }
 
 /// Whether a device's files can be used right now.

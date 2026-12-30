@@ -45,11 +45,23 @@ impl From<ferry_core::DeviceStatus> for DeviceStatus {
             },
             Status::NotReady => Self::NotReady,
             Status::InUse => Self::InUse,
+            // The Mac app gets words of its own for these together with Wi-Fi.
+            Status::Away => unavailable("not connected"),
+            Status::Reconnecting => unavailable("reconnecting"),
+            Status::NotPaired => unavailable("not paired"),
+            Status::NetworkBlocked => unavailable("the network blocks the connection"),
+            Status::NotAllowed => unavailable("no files are shared"),
             Status::Unavailable { detail: text } => Self::Unavailable {
                 detail: detail(text),
             },
             Status::Closed => Self::Closed,
         }
+    }
+}
+
+fn unavailable(text: &str) -> DeviceStatus {
+    DeviceStatus::Unavailable {
+        detail: detail(text.into()),
     }
 }
 

@@ -52,6 +52,12 @@ pub enum KeptReason {
     Unknown,
 }
 
+impl From<Error> for KeptReason {
+    fn from(error: Error) -> Self {
+        ChangeError::Failed(error).into()
+    }
+}
+
 impl From<ChangeError> for KeptReason {
     fn from(error: ChangeError) -> Self {
         match error {
@@ -79,7 +85,7 @@ impl Session {
         copy: &VerifiedCopy,
         copies: &MacFolder,
     ) -> Result<(), KeptReason> {
-        let _changing = self.changing.lock().await;
+        let _changing = self.start_change().await?;
         let storage = copy.storage();
         let (parent, name) = copy.path().split().ok_or(KeptReason::NotAllowed)?;
         self.require(storage, |abilities| abilities.delete).await?;
@@ -121,7 +127,7 @@ impl Session {
             return Err(KeptReason::JustChanged);
         }
         // Nothing else that goes through this session can touch the copy meanwhile.
-        let _changing = self.changing.lock().await;
+        let _changing = self.start_change().await?;
         let (parent, name) = copy.path().split().ok_or(KeptReason::CopyMissing)?;
         let there = async {
             let (folder, steps) = self.trace(copy.storage(), &parent).await?;
@@ -151,7 +157,7 @@ impl Session {
         if path.split().is_none() {
             return Err(KeptReason::NotAllowed);
         }
-        let _changing = self.changing.lock().await;
+        let _changing = self.start_change().await?;
         self.require(storage, |abilities| abilities.delete).await?;
         let (folder, steps) = self
             .trace(storage, path)
