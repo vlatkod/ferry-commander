@@ -773,6 +773,28 @@ fn a_locked_phone_continues_once_it_is_unlocked() {
     queue.end();
 }
 
+/// Opens the phone again each time, until the transfer is over.
+fn reconnect_until_over(world: &World, queue: &Queue) {
+    let start = Instant::now();
+    loop {
+        // This never waits for a change, because a fast queue can be a round further by then.
+        let state = queue.wait_for(|_| true).transfers[0].state;
+        if state.is_finished() {
+            return;
+        }
+        if matches!(state, TransferState::Interrupted | TransferState::Locked) {
+            let is_broken = world.state().broken;
+            if is_broken {
+                world.connect(0);
+            } else {
+                world.report(0, true);
+            }
+        }
+        assert!(start.elapsed() < LIMIT, "it is tried for ever");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn a_transfer_that_breaks_the_connection_each_time_fails() {
     let world = World::new();
@@ -780,17 +802,7 @@ fn a_transfer_that_breaks_the_connection_each_time_fails() {
     world.state().sending.on_send = Some(Box::new(|state, _| state.broken = true));
     let queue = world.open();
     queue.add(copy_all(vec![world.to_device("a.jpg")])).unwrap();
-    loop {
-        let is_over = |s: &QueueSnapshot| {
-            let state = s.transfers[0].state;
-            state == TransferState::Interrupted || state.is_finished()
-        };
-        if queue.wait_for(is_over).transfers[0].state.is_finished() {
-            break;
-        }
-        world.connect(0);
-        queue.wait_for(|s| s.transfers[0].state != TransferState::Interrupted);
-    }
+    reconnect_until_over(&world, &queue);
     queue.wait_for_all(TransferState::Failed);
     assert_eq!(world.state().sending.started, 5);
     queue.end();

@@ -934,7 +934,10 @@ impl Follow<PulledFile> for Follower<'_> {
                     self.note_copy(copy.version(), place, delete).await;
                 }
                 FileResult::Skipped => {
-                    self.forget_unfinished(&path, |_| true);
+                    // One that was cut off under another name is removed at the end.
+                    self.shared.board().retain_unfinished(self.job.id, |copy| {
+                        copy.original.path != path || copy.is_repeated
+                    });
                     self.note_skipped(path);
                 }
                 FileResult::NotCopied(error) => self.note_failed(path, error.clone().into()),

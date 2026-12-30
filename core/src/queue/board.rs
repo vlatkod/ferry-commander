@@ -1845,12 +1845,19 @@ impl Job {
 impl Entry {
     fn begin(&mut self, copy: Unfinished) {
         let mut copy = copy;
-        // On the Mac, the name of the unfinished copy is the same each time.
+        // On the Mac, the name of the unfinished copy is the same each time, unless the device
+        // has given its storage another number. Then the earlier one has to be removed too.
         if let Temporary::Mac { .. } = copy.temporary {
             let unfinished = &mut self.saved.unfinished;
-            let known = unfinished.len();
-            unfinished.retain(|other| other.original.path != copy.original.path);
-            copy.is_repeated |= unfinished.len() < known;
+            unfinished.retain_mut(|other| {
+                if other.original.path != copy.original.path {
+                    return true;
+                }
+                let is_same = other.temporary == copy.temporary;
+                copy.is_repeated |= is_same;
+                other.is_repeated = true;
+                !is_same
+            });
         }
         self.saved.unfinished.push(copy);
     }

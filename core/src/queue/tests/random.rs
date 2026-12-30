@@ -242,6 +242,18 @@ impl Run {
         files
     }
 
+    /// Without unfinished copies. A crash can leave one, which may have everything but isn't
+    /// a copy.
+    fn finished_files(&self) -> Vec<Vec<u8>> {
+        let files = self.world.mac_files().into_iter();
+        let finished = files.filter(|(path, _)| !path.contains("/.ferry-"));
+        let mut files: Vec<_> = finished.map(|(_, contents)| contents).collect();
+        for phone in &self.world.phones {
+            files.extend(phone_files(&phone.state()).into_values());
+        }
+        files
+    }
+
     fn check(&self, seed: u64) {
         let files = self.files();
         for expected in self.expected.iter().chain(&self.loose).chain(&self.moved) {
@@ -568,11 +580,7 @@ impl Run {
         }
         let count = |files: &[Vec<u8>]| files.iter().filter(|file| *file == contents).count();
         // Another one that wasn't moved still has to stay.
-        // A crash can leave an unfinished copy, which may have everything but isn't one.
-        let unfinished = self.world.mac_files().into_iter();
-        let unfinished = unfinished.filter(|(path, _)| path.contains("/.ferry-"));
-        let unfinished: Vec<_> = unfinished.map(|(_, contents)| contents).collect();
-        let copies = count(&self.files()) - count(&unfinished);
+        let copies = count(&self.finished_files());
         let is_last = copies <= count(&self.moves).max(1);
         let index = self
             .expected
@@ -736,7 +744,12 @@ impl Run {
     fn change_file(&mut self, name: &str, old: &Vec<u8>, deletes: bool) {
         let folder = self.world.mac("");
         // After a crash, the original can be there too.
-        let is_only_one = self.files().iter().filter(|file| *file == old).count() == 1;
+        let count = |files: &[Vec<u8>]| files.iter().filter(|file| *file == old).count();
+        let is_only_one = if name.contains("/.ferry-") {
+            count(&self.files()) == 1
+        } else {
+            count(&self.finished_files()) == 1
+        };
         let index = self.expected.iter().position(|expected| expected == old);
         let index = index.filter(|_| is_only_one);
         self.loose.retain(|loose| loose != old);

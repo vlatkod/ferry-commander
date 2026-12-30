@@ -7,28 +7,6 @@
 use super::*;
 use crate::queue::board::Block;
 
-/// Opens the phone again until the transfer is over, and returns how often.
-fn reconnect_until_over(world: &World, queue: &Queue) -> usize {
-    for count in 0..20 {
-        let is_waiting =
-            |state| matches!(state, TransferState::Interrupted | TransferState::Locked);
-        let snapshot = queue.wait_for(|s| {
-            let state = s.transfers[0].state;
-            is_waiting(state) || state.is_finished()
-        });
-        if snapshot.transfers[0].state.is_finished() {
-            return count;
-        }
-        if world.state().broken {
-            world.connect(0);
-        } else {
-            world.report(0, true);
-        }
-        queue.wait_for(|s| !is_waiting(s.transfers[0].state) || world.state().lists > count + 1);
-    }
-    panic!("it is tried for ever");
-}
-
 #[test]
 fn a_phone_that_fails_whenever_a_folder_is_read_is_not_asked_for_ever() {
     // It breaks off, or is busy.
@@ -382,4 +360,42 @@ fn the_files_that_were_copied_are_known_until_they_are_cleared() {
     queue.clear(&ids);
     assert_eq!(queue.copies(ids[0]), []);
     queue.end();
+}
+
+/// A device may give its storage another number each time it is connected.
+#[test]
+fn nothing_is_left_of_a_copy_that_went_on_from_a_storage_with_another_number() {
+    for restarts in [false, true] {
+        let world = World::new();
+        world.put(10, "a.jpg", &long());
+        world.state().on_read = Some(Box::new(|state, position| {
+            state.broken |= position == 30 * PIECE;
+        }));
+        let mut queue = world.open();
+        queue
+            .add(copy_all(vec![world.file_to_mac("a.jpg")]))
+            .unwrap();
+        queue.wait_for_all(TransferState::Interrupted);
+        let is_unfinished = |name: &String| name.starts_with(".ferry-");
+        assert_eq!(
+            world
+                .mac_files()
+                .keys()
+                .filter(|n| is_unfinished(n))
+                .count(),
+            1
+        );
+        if restarts {
+            queue.end();
+            queue = world.open();
+        }
+        world.state().on_read = None;
+        world.state().storage = Some(crate::StorageId(77));
+        world.connect(0);
+        queue.wait_for_all(TransferState::Done);
+        queue.wait_until_idle();
+        let names: Vec<_> = world.mac_files().into_keys().collect();
+        assert_eq!(names, ["a.jpg"]);
+        queue.end();
+    }
 }
