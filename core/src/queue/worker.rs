@@ -158,7 +158,7 @@ impl Worker<'_> {
     /// The device's open session. This never opens one: the watch does that, unless the
     /// user has ejected the device.
     async fn link(&mut self) -> Result<Link, End> {
-        let (session, opens) = self.shared.manager.opened(self.device).await;
+        let (session, opens) = self.shared.manager.for_copy(self.device).await;
         self.opens = opens;
         self.is_connected = session.is_some();
         let session = session.ok_or(End::Unplugged)?;

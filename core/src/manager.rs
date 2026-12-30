@@ -4,13 +4,15 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as SyncMutex, PoisonError};
+use std::sync::{Arc, Mutex as SyncMutex, MutexGuard, PoisonError};
 
 use futures_util::future::join_all;
 use futures_util::lock::Mutex;
 
 use crate::transport::{Changes, Discovered, Transport};
-use crate::{Device, DeviceId, DeviceStatus, DeviceWatch, Error, FoundDevice, Session, Storage};
+use crate::{
+    ConnectedBy, Device, DeviceId, DeviceStatus, DeviceWatch, Error, FoundDevice, Session, Storage,
+};
 
 #[derive(Default)]
 struct Slot {
@@ -20,17 +22,52 @@ struct Slot {
     /// The app closed the device and neither opened it again nor was it plugged in
     /// again. Set only under the lock.
     is_closed: AtomicBool,
+    /// How the device was connected when it was last found, or when the app closed it.
+    way: SyncMutex<Option<ConnectedBy>>,
     /// How often the device was opened to stay open.
     opens: AtomicU64,
 }
 
-/// Finds devices and keeps one session open for each.
+impl Slot {
+    fn way(&self) -> MutexGuard<'_, Option<ConnectedBy>> {
+        self.way.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The open session, unless the device is being opened right now.
+    fn session_now(&self) -> Option<Arc<Session>> {
+        let session = self.session.try_lock()?;
+        session.clone().filter(|session| session.is_open())
+    }
+}
+
+/// What was found over the cable and over Wi-Fi.
+#[derive(Default)]
+pub(crate) struct Look {
+    /// Every ID is there once.
+    pub(crate) devices: Vec<Discovered>,
+    /// The ways that couldn't be looked at. This says nothing about their devices.
+    pub(crate) failed: Vec<(ConnectedBy, Error)>,
+}
+
+impl Look {
+    /// An error counts only if nothing was found.
+    fn into_devices(mut self) -> Result<Vec<Discovered>, Error> {
+        match self.failed.pop() {
+            Some((_, error)) if self.devices.is_empty() => Err(error),
+            _ => Ok(self.devices),
+        }
+    }
+}
+
+/// Finds devices and keeps one session open for each, over the cable and over Wi-Fi.
 ///
 /// Create one for the whole app. A device can be opened only once, so a second
 /// manager would report the first one's devices as in use.
 pub struct DeviceManager {
-    transport: Box<dyn Transport>,
+    transports: Vec<Box<dyn Transport>>,
     slots: SyncMutex<HashMap<DeviceId, Arc<Slot>>>,
+    /// The IDs over Wi-Fi of phones that are known by their ID with a cable.
+    same: SyncMutex<HashMap<DeviceId, DeviceId>>,
 }
 
 impl DeviceManager {
@@ -52,18 +89,52 @@ impl DeviceManager {
              the tests, for example with `cargo run -p ferry-cli`"
         );
         #[cfg(not(feature = "stand-ins"))]
-        Self::with_transport(Box::new(crate::usb::Usb::default()))
+        Self::with_transports(vec![Box::new(crate::usb::Usb::default())])
     }
 
     #[cfg_attr(
         target_os = "android",
         expect(dead_code, reason = "only USB uses it so far")
     )]
-    pub(crate) fn with_transport(transport: Box<dyn Transport>) -> Self {
+    pub(crate) fn with_transports(transports: Vec<Box<dyn Transport>>) -> Self {
         Self {
-            transport,
+            transports,
             slots: SyncMutex::default(),
+            same: SyncMutex::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_transport(transport: Box<dyn Transport>) -> Self {
+        Self::with_transports(vec![transport])
+    }
+
+    /// Treats a phone that was paired over Wi-Fi as the one with this ID over the cable. From
+    /// then on, both connections appear as one device with the ID of the cable, and the cable
+    /// is used while it is plugged in. Something that is being copied over Wi-Fi is finished
+    /// there.
+    ///
+    /// Only the owner of the phone can say that it is the same one, because a phone doesn't
+    /// say so over Wi-Fi. A [`DeviceWatch`] shows this with its next look, so call
+    /// [`check_now`](DeviceWatch::check_now).
+    ///
+    /// Returns `false` and changes nothing if the first ID isn't from pairing, or if the second
+    /// one is, or belongs to a USB port instead of a phone.
+    pub fn treat_as_one(&self, paired: &DeviceId, cable: &DeviceId) -> bool {
+        let is_possible = paired.is_paired() && cable.is_lasting() && !cable.is_paired();
+        if is_possible {
+            self.same().insert(paired.clone(), cable.clone());
+        }
+        is_possible
+    }
+
+    /// Takes [`treat_as_one`](Self::treat_as_one) back.
+    pub fn treat_as_two(&self, paired: &DeviceId) {
+        self.same().remove(paired);
+    }
+
+    fn same(&self) -> MutexGuard<'_, HashMap<DeviceId, DeviceId>> {
+        self.same.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Follows the devices from now on. See [`DeviceWatch`]. One watch is enough
@@ -98,19 +169,90 @@ impl DeviceManager {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Discovery`] if USB devices can't be listed.
+    /// Returns [`Error::Discovery`] if USB devices can't be listed and no phone was found
+    /// over Wi-Fi.
     pub async fn discover(&self) -> Result<Vec<FoundDevice>, Error> {
-        let found = self.locate().await?;
-        Ok(found.into_iter().map(|found| found.device).collect())
+        let found = self.locate().await.into_devices()?;
+        let here = found.into_iter().filter(|found| found.absent.is_none());
+        Ok(here.map(|found| found.device).collect())
     }
 
-    /// Like [`discover`](Self::discover), but also says where each device is.
-    pub(crate) async fn locate(&self) -> Result<Vec<Discovered>, Error> {
-        self.transport.discover().await
+    /// Looks for devices in every way, and says where each of them is.
+    pub(crate) async fn locate(&self) -> Look {
+        let looks = self.transports.iter().map(async |transport| {
+            let found = transport.discover().await;
+            (transport.way(), found)
+        });
+        let mut look = Look::default();
+        let mut found = Vec::new();
+        for (way, result) in join_all(looks).await {
+            match result {
+                Ok(devices) => found.extend(devices),
+                Err(error) => look.failed.push((way, error)),
+            }
+        }
+        look.devices = self.join(found);
+        for found in look.devices.iter().filter(|found| found.absent.is_none()) {
+            let slot = self.slot(&found.device.id);
+            if !slot.is_closed.load(Ordering::Acquire) {
+                *slot.way() = Some(found.address.way());
+            }
+        }
+        look
     }
 
-    pub(crate) fn changes(&self) -> Option<Changes> {
-        self.transport.changes()
+    /// Makes one device of those that are known to be the same.
+    fn join(&self, found: Vec<Discovered>) -> Vec<Discovered> {
+        let mut same: HashMap<DeviceId, Vec<Discovered>> = HashMap::new();
+        let mut order = Vec::new();
+        for mut found in found {
+            let known = self.same().get(&found.device.id).cloned();
+            found.device.id = known.unwrap_or(found.device.id);
+            let id = &found.device.id;
+            if !same.contains_key(id) {
+                order.push(id.clone());
+            }
+            same.entry(id.clone()).or_default().push(found);
+        }
+        let choose = |id| self.choose(same.remove(&id)?);
+        order.into_iter().filter_map(choose).collect()
+    }
+
+    /// Picks the connection to use for one device.
+    fn choose(&self, mut found: Vec<Discovered>) -> Option<Discovered> {
+        let is_here = |found: &Discovered| found.absent.is_none();
+        let by_cable = |found: &Discovered| is_here(found) && found.address.port().is_some();
+        let id = &found.first()?.device.id;
+        // What is being copied keeps its connection.
+        let used = self.slot(id).session_now().filter(|session| {
+            let is_wifi = session.address().way() == ConnectedBy::Wifi;
+            is_wifi
+                && found
+                    .iter()
+                    .any(|f| is_here(f) && f.address == session.address())
+        });
+        let mut stays = None;
+        if let Some(session) = used {
+            let is_leaving = session.is_in_use() && found.iter().any(by_cable);
+            session.set_leaving(is_leaving);
+            stays = is_leaving.then(|| session.address());
+        }
+        let best = found.iter().position(|f| Some(f.address) == stays);
+        let best = best.or_else(|| found.iter().position(by_cable));
+        let best = best.or_else(|| found.iter().position(is_here));
+        let best = best.or_else(|| {
+            let is_back_soon = |f: &Discovered| f.absent == Some(Error::Reconnecting);
+            found.iter().position(is_back_soon)
+        });
+        Some(found.swap_remove(best.unwrap_or(0)))
+    }
+
+    /// Reports changes, one stream for each way. The second value says whether the system can
+    /// report all of them.
+    pub(crate) fn changes(&self) -> (Vec<Changes>, bool) {
+        let changes: Vec<_> = self.transports.iter().map(|t| t.changes()).collect();
+        let is_complete = changes.iter().all(Option::is_some);
+        (changes.into_iter().flatten().collect(), is_complete)
     }
 
     /// Lists the connected devices with their status and storages.
@@ -126,10 +268,10 @@ impl DeviceManager {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Discovery`] if USB devices can't be listed. A problem
-    /// with a single device is reported in its [`DeviceStatus`] instead.
+    /// Returns [`Error::Discovery`] if USB devices can't be listed and no phone is known
+    /// over Wi-Fi. A problem with a single device is reported in its [`DeviceStatus`] instead.
     pub async fn devices(&self) -> Result<Vec<Device>, Error> {
-        let found = self.transport.discover().await?;
+        let found = self.locate().await.into_devices()?;
         let devices = found.into_iter().map(async |found| {
             let status = self.status(&found).await?;
             Some(Device {
@@ -142,6 +284,9 @@ impl DeviceManager {
     }
 
     async fn status(&self, found: &Discovered) -> Option<DeviceStatus> {
+        if let Some(error) = &found.absent {
+            return Some(Err(error.clone()).into());
+        }
         let slot = self.slot(&found.device.id);
         loop {
             let mut current = slot.session.lock().await;
@@ -180,9 +325,12 @@ impl DeviceManager {
     }
 
     async fn connect(&self, found: &Discovered) -> Result<Session, Error> {
-        let connection = self.transport.connect(found.address).await;
+        let way = found.address.way();
+        let transport = self.transports.iter().find(|t| t.way() == way);
+        let transport = transport.ok_or(Error::Disconnected)?;
+        let connection = transport.connect(found.address).await;
         connection
-            .map(|connection| Session::new(found.device.id.clone(), connection))
+            .map(|connection| Session::new(found.device.id.clone(), found.address, connection))
             .map_err(Error::or_not_ready)
     }
 
@@ -202,7 +350,8 @@ impl DeviceManager {
     ///
     /// Returns [`Error::Disconnected`] if the device isn't there,
     /// [`Error::InUse`] if another app has it, [`Error::NotReady`] if it refuses
-    /// to be opened, or another error if it can't be opened.
+    /// to be opened, [`Error::Away`] or similar if it is a paired phone that isn't
+    /// connected, or another error if it can't be opened.
     pub async fn open(&self, id: &DeviceId) -> Result<Arc<Session>, Error> {
         let state = self.slot(id);
         let mut slot = state.session.lock().await;
@@ -212,11 +361,14 @@ impl DeviceManager {
         }
         *slot = None;
 
-        let found = self.transport.discover().await?;
-        let found = found
-            .iter()
-            .find(|found| found.device.id == *id)
-            .ok_or(Error::Disconnected)?;
+        let look = self.locate().await;
+        let Some(found) = look.devices.iter().find(|found| found.device.id == *id) else {
+            let mut failed = look.failed.into_iter().map(|(_, error)| error);
+            return Err(failed.next().unwrap_or(Error::Disconnected));
+        };
+        if let Some(error) = &found.absent {
+            return Err(error.clone());
+        }
         let session = Arc::new(self.connect(found).await?);
         state.opens.fetch_add(1, Ordering::AcqRel);
         *slot = Some(Arc::clone(&session));
@@ -248,9 +400,16 @@ impl DeviceManager {
         }
     }
 
-    /// The device's session if it is open, and how often the device had been opened by
-    /// then. Unlike [`open`](Self::open), this never opens a device, so it can't take
-    /// back one that the user has just ejected.
+    /// The device's session for a new copy, and how often the device had been opened by then.
+    /// There is none if a better connection is about to replace it. Unlike
+    /// [`open`](Self::open), this never opens a device, so it can't take back one that the user
+    /// has just ejected.
+    pub(crate) async fn for_copy(&self, id: &DeviceId) -> (Option<Arc<Session>>, u64) {
+        let (session, opens) = self.opened(id).await;
+        (session.filter(|session| !session.is_leaving()), opens)
+    }
+
+    /// The device's session if it is open, and how often the device had been opened by then.
     pub(crate) async fn opened(&self, id: &DeviceId) -> (Option<Arc<Session>>, u64) {
         let slot = self.slot(id);
         let session = slot.session.lock().await;
@@ -283,7 +442,15 @@ impl DeviceManager {
 
     /// A device that the app closed was unplugged, so it can be used next time.
     pub(crate) fn allow(&self, id: &DeviceId) {
-        self.slot(id).is_closed.store(false, Ordering::Release);
+        let slot = self.slot(id);
+        *slot.way() = None;
+        slot.is_closed.store(false, Ordering::Release);
+    }
+
+    /// Whether the app closed the device while it was connected in another way.
+    pub(crate) fn was_closed_elsewhere(&self, id: &DeviceId, way: ConnectedBy) -> bool {
+        let slot = self.slot(id);
+        slot.is_closed.load(Ordering::Acquire) && slot.way().is_some_and(|closed| closed != way)
     }
 
     /// Reads the storages for a [`DeviceWatch`], without waiting behind other
@@ -300,6 +467,12 @@ impl DeviceManager {
         loop {
             let mut current = slot.session.lock().await;
             let session = match &*current {
+                // Nobody uses it any more, and there is a better connection.
+                Some(session) if session.is_leaving() && !session.is_in_use() => {
+                    session.abandon();
+                    *current = None;
+                    return Some((opens(), Err(Error::Disconnected)));
+                }
                 Some(session) if session.is_open() => Arc::clone(session),
                 // Reported now, so the next check starts afresh.
                 Some(_) => {
@@ -336,13 +509,17 @@ impl DeviceManager {
     async fn connect_again(&self, found: &Discovered) -> Result<Arc<Session>, Error> {
         let session = self.connect(found).await?;
         // Another phone can be there by now. It must not get this one's ID.
-        let is_same = self.transport.discover().await.map(|now| {
-            now.iter()
-                .any(|now| now.address == found.address && now.device.id == found.device.id)
+        let way = found.address.way();
+        let look = self.locate().await;
+        let is_same = look.devices.iter().any(|now| {
+            now.absent.is_none() && now.address == found.address && now.device.id == found.device.id
         });
-        if is_same != Ok(true) {
+        if !is_same {
             session.close().await;
-            return Err(is_same.err().unwrap_or(Error::Disconnected));
+            let mut failed = look.failed.into_iter().filter(|(failed, _)| *failed == way);
+            return Err(failed
+                .next()
+                .map_or(Error::Disconnected, |(_, error)| error));
         }
         Ok(Arc::new(session))
     }

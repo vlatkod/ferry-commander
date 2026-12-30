@@ -19,6 +19,9 @@ use crate::Error;
 /// other had before. So the ID alone doesn't prove that it is the same phone:
 /// before resuming a copy or deleting anything, check the files as well.
 ///
+/// Over Wi-Fi, a phone doesn't say which one it is. It gets a random ID when it is paired,
+/// see [`paired`](Self::paired).
+///
 /// The `Debug` output shows only the short form, to keep serial numbers out of
 /// logs.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -27,6 +30,10 @@ pub struct DeviceId(String);
 /// How the ID of a device without a serial number of its own starts.
 const PORT: &str = "port:";
 
+/// How the ID of a device that was paired over Wi-Fi starts. The ID of a device with a cable
+/// starts with the four digits of its maker, or with [`PORT`].
+const WIFI: &str = "wifi:";
+
 impl DeviceId {
     #[cfg_attr(
         target_os = "android",
@@ -34,6 +41,14 @@ impl DeviceId {
     )]
     pub(crate) fn at_port(location: u64) -> Self {
         Self(format!("{PORT}{location:x}"))
+    }
+
+    /// A new ID for a phone that was just paired over Wi-Fi, from random bytes. It says nothing
+    /// about the phone. If the app on the phone is installed and paired again, it gets another
+    /// one.
+    #[must_use]
+    pub fn paired(random: [u8; 16]) -> Self {
+        Self(format!("{WIFI}{:032x}", u128::from_be_bytes(random)))
     }
 
     pub(crate) fn new(key: String) -> Self {
@@ -53,10 +68,14 @@ impl DeviceId {
         &self.0
     }
 
-    /// Whether it comes from a serial number, and not from the USB port, where another phone
-    /// can be next time.
-    pub(crate) fn has_serial_number(&self) -> bool {
+    /// Whether it stays with the phone. The ID of a USB port doesn't: another phone can be
+    /// there next time.
+    pub(crate) fn is_lasting(&self) -> bool {
         !self.0.starts_with(PORT)
+    }
+
+    pub(crate) fn is_paired(&self) -> bool {
+        self.0.starts_with(WIFI)
     }
 
     /// Four hexadecimal digits that people can type.
@@ -83,6 +102,15 @@ impl fmt::Debug for DeviceId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "DeviceId({})", self.short())
     }
+}
+
+/// How a device is connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ConnectedBy {
+    /// USB.
+    Cable,
+    /// The network, after pairing.
+    Wifi,
 }
 
 /// A connected device that hasn't been opened, so its status isn't known.
@@ -120,6 +148,16 @@ pub enum DeviceStatus {
     NotReady,
     /// Another app, or macOS itself, is using the device.
     InUse,
+    /// A paired phone that isn't connected. Its owner has to connect it in the app on the phone.
+    Away,
+    /// The connection over Wi-Fi was lost a moment ago and may come back by itself.
+    Reconnecting,
+    /// The phone and this computer don't know each other any more. They have to be paired again.
+    NotPaired,
+    /// The network keeps the phone and this computer apart.
+    NetworkBlocked,
+    /// The app on the phone may not use any files. Its owner has to allow it on the phone.
+    NotAllowed,
     /// The device couldn't be opened for another reason.
     Unavailable {
         /// Technical detail for logs.
@@ -139,6 +177,11 @@ impl From<Result<Vec<Storage>, Error>> for DeviceStatus {
             Ok(storages) => Self::Ready { storages },
             Err(Error::NotReady) => Self::NotReady,
             Err(Error::InUse) => Self::InUse,
+            Err(Error::Away) => Self::Away,
+            Err(Error::Reconnecting) => Self::Reconnecting,
+            Err(Error::NotPaired) => Self::NotPaired,
+            Err(Error::NetworkBlocked) => Self::NetworkBlocked,
+            Err(Error::NotAllowed) => Self::NotAllowed,
             Err(Error::Device { detail }) => Self::Unavailable { detail },
             Err(other) => Self::Unavailable {
                 detail: other.to_string(),
@@ -215,6 +258,18 @@ mod tests {
         assert_eq!(Storage::internal(&storages), Some(&storages[1]));
         assert_eq!(Storage::internal(&storages[..1]), Some(&storages[0]));
         assert_eq!(Storage::internal(&[]), None);
+    }
+
+    #[test]
+    fn the_id_of_a_paired_phone_is_only_the_random_number() {
+        let paired = DeviceId::paired([0xab; 16]);
+        assert_eq!(paired.key(), format!("wifi:{}", "ab".repeat(16)));
+        assert_eq!(DeviceId::paired([0; 16]).key().len(), paired.key().len());
+        assert!(paired.is_paired() && paired.is_lasting());
+        // The ones for a cable are as they were.
+        assert_eq!(DeviceId::at_port(0x1f).key(), "port:1f");
+        assert!(!DeviceId::at_port(1).is_paired() && !DeviceId::at_port(1).is_lasting());
+        assert!(!id("18d1:wifi:").is_paired() && id("18d1:SERIAL").is_lasting());
     }
 
     #[test]

@@ -15,8 +15,7 @@ use jiff::tz::Offset;
 use super::{ImportError, ImportHistory, ImportItem, ImportKind, ImportPlan, Photo, Place};
 use crate::pull::MAX_DEPTH;
 use crate::{
-    DateTime, DevicePath, Entry, EntryKind, Error, IncompleteFolder, PullError, Session, Stop,
-    StorageId,
+    DateTime, DevicePath, Entry, EntryKind, IncompleteFolder, PullError, Session, Stop, StorageId,
 };
 
 /// All cameras put their photos here, usually into a folder such as `Camera` or `100ANDRO`.
@@ -187,10 +186,7 @@ impl Search<'_> {
         };
         match read.await {
             Ok(()) => {}
-            Err(
-                error @ (PullError::Stopped
-                | PullError::Device(Error::Disconnected | Error::NotReady)),
-            ) => return Err(error.into()),
+            Err(error) if error.ends_everything() => return Err(error.into()),
             Err(error) => {
                 // A phone that is locked, gone or hanging can answer like this too. Then
                 // every other folder would fail, and nothing would seem to be new.
@@ -329,6 +325,7 @@ mod tests {
 
     use super::*;
     use crate::DeviceManager;
+    use crate::Error;
     use crate::fake::{FakePhone, STORAGE};
 
     /// Some phones answer like this while they are locked. Then nothing would seem to be new.

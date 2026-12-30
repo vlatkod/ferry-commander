@@ -60,7 +60,7 @@ fn a_phone_is_followed_through_unplugging_and_reconnecting() {
 
     let info = register_virtual_device(&config);
     let first = wait_until(&watch, is_ready).unwrap();
-    assert_eq!(first.location, info.location_id);
+    assert_eq!(first.location, Some(info.location_id));
     let DeviceStatus::Ready { storages } = &first.device.status else {
         unreachable!()
     };

@@ -815,3 +815,37 @@ fn no_photo_is_skipped_for_good_whatever_happens() {
     });
     assert!(copies > 0, "nothing was copied");
 }
+
+/// Files that the released versions 1.0.0 and 1.0.1 have written: nine imported photos, one
+/// that failed, and a copy to the phone that waits. See `core/tests/files/README.md`.
+#[test]
+fn the_queue_and_history_of_1_0_can_be_read() {
+    for version in ["1.0.0", "1.0.1"] {
+        let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files");
+        let files = files.join(version);
+        let world = World::new();
+        fs::copy(files.join("queue.jsonl"), world.queue_file()).unwrap();
+        let history = world.history().path();
+        fs::create_dir_all(history.parent().unwrap()).unwrap();
+        fs::copy(files.join("imported.jsonl"), history).unwrap();
+
+        // So that the copy that waits doesn't start.
+        world.report(0, false);
+        let queue = world.open();
+        let is_known = |t: &Transfer| t.state != TransferState::Interrupted;
+        let snapshot = queue.wait_for(|snapshot| snapshot.transfers.iter().all(is_known));
+        assert_eq!(snapshot.transfers.len(), 11, "{version}");
+        let states: Vec<_> = snapshot.transfers.iter().map(|t| t.state).collect();
+        let count = |state| states.iter().filter(|found| **found == state).count();
+        let counts = [
+            TransferState::Done,
+            TransferState::Failed,
+            TransferState::Locked,
+        ];
+        assert_eq!(counts.map(count), [9, 1, 1], "{version}");
+        assert!(snapshot.transfers.iter().all(|t| t.device == id(0)));
+
+        world.put_photos(1..=10);
+        assert_eq!(names(&world.find(&queue)), ["05.jpg"], "{version}");
+    }
+}

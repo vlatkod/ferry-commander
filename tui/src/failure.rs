@@ -76,6 +76,34 @@ impl Failure {
                     "{phone} is in use by another app. Quit Freight Commander for Mac, Photos or Image Capture, or wait for another freight command to finish. Then try again."
                 ),
             ),
+            Error::Away => Self::new(
+                NO_PHONE,
+                format!(
+                    "{phone} isn't connected. Open Freight Commander on it and connect, or use a cable. Then try again, or add --wait."
+                ),
+            ),
+            Error::Reconnecting => Self::new(
+                NO_PHONE,
+                format!(
+                    "the connection to {phone} was lost. Try again in a moment, or add --wait."
+                ),
+            ),
+            Error::NetworkBlocked => Self::new(
+                NO_PHONE,
+                format!(
+                    "this network keeps {phone} and this Mac apart. Use a cable or another network."
+                ),
+            ),
+            Error::NotPaired => Self::new(
+                FAILED,
+                format!("{phone} has to be paired with this Mac again."),
+            ),
+            Error::NotAllowed => Self::new(
+                NOT_READY,
+                format!(
+                    "Freight Commander on {phone} may not use any files. Allow it there and try again, or add --wait."
+                ),
+            ),
             Error::NotFound => Self::new(FAILED, format!("{folder} doesn't exist on {phone}.")),
             Error::NotAFolder => Self::new(FAILED, format!("{folder} on {phone} is not a folder.")),
             Error::DuplicateName => Self::new(
@@ -118,6 +146,11 @@ mod tests {
             (Error::Disconnected, 3),
             (Error::NotReady, 4),
             (Error::InUse, 5),
+            (Error::Away, 3),
+            (Error::Reconnecting, 3),
+            (Error::NetworkBlocked, 3),
+            (Error::NotPaired, 1),
+            (Error::NotAllowed, 4),
         ];
         for (error, code) in cases {
             assert_eq!(Failure::from_core(&error, "Pixel", None).code, code);

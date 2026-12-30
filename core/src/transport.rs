@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What a kind of connection must provide. USB is the only one so far.
+//! What a kind of connection must provide.
 //!
 //! A connection works with [`ObjectId`] values, the way devices do. Turning
 //! paths into IDs, and coping when they go out of date, is the job of
@@ -14,7 +14,7 @@ use std::time::Duration;
 use futures_util::Stream;
 
 use crate::change::Modify;
-use crate::{DateTime, Entry, Error, FoundDevice, Storage, StorageId};
+use crate::{ConnectedBy, DateTime, Entry, Error, FoundDevice, Storage, StorageId};
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -24,10 +24,43 @@ pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ObjectId(pub(crate) u64);
 
-/// Finds devices and connects to them.
+/// Where a device is right now. Only the transport knows what the number means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Address {
+    #[cfg_attr(
+        target_os = "android",
+        expect(dead_code, reason = "phones don't look for others over USB")
+    )]
+    Cable(u64),
+    #[cfg_attr(not(test), expect(dead_code, reason = "only tests use it so far"))]
+    Wifi(u64),
+}
+
+impl Address {
+    pub(crate) fn way(self) -> ConnectedBy {
+        match self {
+            Self::Cable(_) => ConnectedBy::Cable,
+            Self::Wifi(_) => ConnectedBy::Wifi,
+        }
+    }
+
+    /// The number of a USB port.
+    pub(crate) fn port(self) -> Option<u64> {
+        match self {
+            Self::Cable(port) => Some(port),
+            Self::Wifi(_) => None,
+        }
+    }
+}
+
+/// Finds devices of one kind and connects to them.
 pub(crate) trait Transport: Send + Sync {
+    /// What the addresses of all its devices are.
+    fn way(&self) -> ConnectedBy;
+
     /// Lists the connected devices without connecting to them. Every ID is different,
-    /// and a device keeps its ID for as long as it stays connected.
+    /// and a device keeps its ID for as long as it stays connected. A transport can also
+    /// list devices that it knows but that aren't there, see [`Discovered::absent`].
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>>;
 
     /// Reports devices as they are plugged in and unplugged, or returns `None` if
@@ -35,7 +68,7 @@ pub(crate) trait Transport: Send + Sync {
     fn changes(&self) -> Option<Changes>;
 
     /// Opens a device. The caller makes sure it isn't open already.
-    fn connect(&self, address: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>>;
+    fn connect(&self, address: Address) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>>;
 }
 
 pub(crate) type Changes = Pin<Box<dyn Stream<Item = Change> + Send>>;
@@ -50,15 +83,17 @@ pub(crate) enum Change {
     Arrived,
     /// The device at this address was unplugged. The same or another one can be
     /// there by now.
-    Left(u64),
+    Left(Address),
 }
 
 /// A device that can be connected to.
 #[derive(Debug, Clone)]
 pub(crate) struct Discovered {
     pub(crate) device: FoundDevice,
-    /// Where it is right now. Only the transport knows what the number means.
-    pub(crate) address: u64,
+    pub(crate) address: Address,
+    /// Why it can't be connected to now, for a device that the transport knows although it
+    /// isn't there. Nobody tries to connect to it then.
+    pub(crate) absent: Option<Error>,
 }
 
 /// An open connection to one device.

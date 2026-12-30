@@ -17,10 +17,12 @@ use mtp_rs::{
 };
 
 use crate::transport::{
-    BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId, Part,
-    SendError, Transport, Upload,
+    Address, BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId,
+    Part, SendError, Transport, Upload,
 };
-use crate::{DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId};
+use crate::{
+    ConnectedBy, DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId,
+};
 
 mod change;
 mod upload;
@@ -60,6 +62,10 @@ struct Identity {
 }
 
 impl Transport for Usb {
+    fn way(&self) -> ConnectedBy {
+        ConnectedBy::Cable
+    }
+
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
         Box::pin(async {
             let listing = self.listings.fetch_add(1, Ordering::Relaxed) + 1;
@@ -77,13 +83,14 @@ impl Transport for Usb {
     fn changes(&self) -> Option<Changes> {
         let changes = bus::watch_devices()?.map(|event| match event {
             HotplugEvent::Arrived(_) => Change::Arrived,
-            HotplugEvent::Left(info) => Change::Left(info.location_id),
+            HotplugEvent::Left(info) => Change::Left(Address::Cable(info.location_id)),
         });
         Some(Box::pin(changes))
     }
 
-    fn connect(&self, address: u64) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
+    fn connect(&self, address: Address) -> BoxFuture<'_, Result<Box<dyn Connection>, Error>> {
         Box::pin(async move {
+            let address = address.port().ok_or(Error::Disconnected)?;
             let device = bus::open_device(address).await.map_err(from_mtp)?;
             let last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
             let is_fast = last.devices.get(&address).is_some_and(|last| last.is_fast);
@@ -150,7 +157,8 @@ fn identify(found: &[MtpDeviceInfo], last: &mut HashMap<u64, Identity>) -> Vec<D
                 id: identity.id,
                 name: info.product.clone().filter(|name| !name.trim().is_empty()),
             },
-            address: info.location_id,
+            address: Address::Cable(info.location_id),
+            absent: None,
         })
         .collect()
 }
@@ -744,6 +752,7 @@ mod tests {
                 let objects = direct.list_objects(None).await.unwrap();
                 let session = Arc::new(Session::new(
                     DeviceId::new("usb-dropped".into()),
+                    Address::Cable(info.location_id),
                     Box::new(UsbConnection::from(Opened {
                         device,
                         storages: HashMap::new(),
@@ -773,7 +782,7 @@ mod tests {
     fn a_build_for_tests_opens_nothing_but_virtual_phones() {
         let folder = two_files();
         let info = phone("usb-only-virtual", folder.path());
-        let connect = |address| block_on(Usb::default().connect(address)).map(drop);
+        let connect = |address| block_on(Usb::default().connect(Address::Cable(address))).map(drop);
         assert_eq!(connect(info.location_id), Ok(()));
         // Also not one that was unplugged since it was listed.
         unregister_virtual_device(info.location_id);
@@ -788,7 +797,10 @@ mod tests {
         let folder = two_files();
         let info = phone("usb-vanish", folder.path());
         block_on(async {
-            let connection = Usb::default().connect(info.location_id).await.unwrap();
+            let connection = Usb::default()
+                .connect(Address::Cable(info.location_id))
+                .await
+                .unwrap();
             let storages = connection.storages().await.unwrap();
             assert!(!storages[0].removable);
             let storage = storages[0].id;
@@ -830,7 +842,10 @@ mod tests {
         // On its own thread, for the same reason as above.
         std::thread::spawn(move || {
             block_on(async {
-                let connection = Usb::default().connect(info.location_id).await.unwrap();
+                let connection = Usb::default()
+                    .connect(Address::Cable(info.location_id))
+                    .await
+                    .unwrap();
                 let storage = connection.storages().await.unwrap()[0].id;
                 let mut items = connection.list(storage, None).await.unwrap();
                 let Some(Ok(Item::Known(file, _))) = items.next().await else {
@@ -889,6 +904,7 @@ mod tests {
                     .unwrap();
                 let session = Arc::new(Session::new(
                     DeviceId::new("usb-dropped-copy".into()),
+                    Address::Cable(info.location_id),
                     Box::new(UsbConnection::from(Opened {
                         device,
                         storages: HashMap::new(),
@@ -930,7 +946,10 @@ mod tests {
         create("larger", UNKNOWN_SIZE + 1);
         let info = phone("usb-size", folder.path());
         block_on(async {
-            let connection = Usb::default().connect(info.location_id).await.unwrap();
+            let connection = Usb::default()
+                .connect(Address::Cable(info.location_id))
+                .await
+                .unwrap();
             let storage = connection.storages().await.unwrap()[0].id;
             let mut items = connection.list(storage, None).await.unwrap();
             while let Some(item) = items.next().await {

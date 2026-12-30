@@ -75,7 +75,7 @@ impl Key {
         // A changed file could not be told from the old one without a date.
         let is_certain = storage.is_some() && source.modified.is_some();
         // Next time, another phone could be at the same port.
-        let has_number = session.device().has_serial_number();
+        let has_number = session.device().is_lasting();
         Self {
             device: format!("{:032x}", hash(session.device().key().as_bytes())),
             storage: storage.map_or_else(Default::default, |storage| {

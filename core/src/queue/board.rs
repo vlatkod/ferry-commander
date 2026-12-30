@@ -715,7 +715,7 @@ impl Board {
             link.name.clone_from(&watched.device.name);
             link.status = match watched.device.status {
                 DeviceStatus::Ready { .. } => LinkStatus::Ready,
-                DeviceStatus::NotReady => LinkStatus::Locked,
+                DeviceStatus::NotReady | DeviceStatus::NotAllowed => LinkStatus::Locked,
                 _ => LinkStatus::Away,
             };
             link.connections = watched.connections;

@@ -243,7 +243,7 @@ One object for each phone:
 | --- | --- |
 | `id` | Short ID. It stays the same when the phone is reconnected, unless the phone has no serial number of its own. |
 | `name` | Model name, or `null` if the phone reports none |
-| `status` | `ready`, `not_ready` (locked, or File transfer isn't selected), `in_use` (by another app) or `unavailable` |
+| `status` | `ready`, `not_ready` (locked, or File transfer isn't selected), `in_use` (by another app) or `unavailable`. Planned for 1.1, for phones over Wi-Fi: `away`, `reconnecting`, `not_paired`, `network_blocked` and `not_allowed`. More may be added |
 | `storages` | Empty unless the phone is ready |
 | `storages[].name` | Name to use in phone paths |
 | `storages[].capacity` | Total size in bytes |
@@ -307,6 +307,7 @@ One object for each file, also with `--dry-run`:
 | `unsupported` | The phone can't rename files, so copies wouldn't be safe |
 | `too_deep` | Too many folders inside each other |
 | `disconnected`, `not_ready`, `in_use` | The phone couldn't be used any more |
+| `not_paired`, `not_allowed` | The same for a phone over Wi-Fi, planned for 1.1: it doesn't know this Mac any more, or its app may not use any files |
 | `history_unavailable` | Only `import`: not copied, because the history couldn't be written |
 | `stopped` | Control-C |
 | `device_error`, `disk_error` | Any other problem with the phone or the Mac |

@@ -440,6 +440,11 @@ fn device_rows(devices: &[Device]) -> Vec<[String; 5]> {
             }
             DeviceStatus::NotReady => rows.push(row("not ready", "-", "-".into())),
             DeviceStatus::InUse => rows.push(row("in use", "-", "-".into())),
+            DeviceStatus::Away => rows.push(row("away", "-", "-".into())),
+            DeviceStatus::Reconnecting => rows.push(row("reconnecting", "-", "-".into())),
+            DeviceStatus::NotPaired => rows.push(row("not paired", "-", "-".into())),
+            DeviceStatus::NetworkBlocked => rows.push(row("blocked", "-", "-".into())),
+            DeviceStatus::NotAllowed => rows.push(row("not allowed", "-", "-".into())),
             _ => rows.push(row("unavailable", "-", "-".into())),
         }
     }
@@ -458,6 +463,19 @@ fn hint(device: &Device) -> Option<String> {
         DeviceStatus::NotReady => Some(format!("{name}: unlock it and choose File transfer.")),
         DeviceStatus::InUse => Some(format!(
             "{name}: another app is using it. Quit Freight Commander for Mac, Photos or Image Capture, then try again."
+        )),
+        DeviceStatus::Away => Some(format!(
+            "{name}: open Freight Commander on it and connect, or use a cable."
+        )),
+        DeviceStatus::Reconnecting => {
+            Some(format!("{name}: the connection was lost. Wait a moment."))
+        }
+        DeviceStatus::NotPaired => Some(format!("{name}: it has to be paired again.")),
+        DeviceStatus::NetworkBlocked => Some(format!(
+            "{name}: this network keeps devices apart. Use a cable or another network."
+        )),
+        DeviceStatus::NotAllowed => Some(format!(
+            "{name}: Freight Commander on the phone may not use any files. Allow it there."
         )),
         DeviceStatus::Unavailable { detail } => Some(format!(
             "{name}: could not open it ({}). Unplug it and plug it back in.",

@@ -96,8 +96,12 @@ pub(super) enum End {
 impl End {
     fn from_device(error: Error, missing: TransferError) -> Self {
         Self::Failed(match error {
-            Error::Disconnected => return Self::Unplugged,
-            Error::NotReady => return Self::Locked,
+            Error::Disconnected
+            | Error::Away
+            | Error::Reconnecting
+            | Error::NotPaired
+            | Error::NetworkBlocked => return Self::Unplugged,
+            Error::NotReady | Error::NotAllowed => return Self::Locked,
             Error::NotFound | Error::NotAFolder => missing,
             Error::Changed => TransferError::OriginalChanged,
             Error::DuplicateName => TransferError::IncompleteFolder,

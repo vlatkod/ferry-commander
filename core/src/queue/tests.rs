@@ -84,7 +84,8 @@ impl FakeSource {
                 },
                 connections,
                 checks: watched.checks,
-                location: 0,
+                connected_by: crate::ConnectedBy::Cable,
+                location: Some(0),
             };
             watched.devices.insert(id.key().into(), device);
         });

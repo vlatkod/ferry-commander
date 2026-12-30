@@ -22,7 +22,7 @@ pub fn phone(key: &str, status: Status) -> Phone {
         model: Some(format!("Pixel {key}")),
         status,
         connections: 1,
-        location: 7,
+        location: Some(7),
     }
 }
 

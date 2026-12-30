@@ -7,7 +7,7 @@
 //! [`Watcher`] decides what to do and when. It is told the time and never waits,
 //! so tests can run it step by step. [`DeviceWatch`] runs it on a thread.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::poll_fn;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -17,8 +17,11 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 
+use crate::manager::Look;
 use crate::transport::{BoxFuture, Change, Changes, Discovered};
-use crate::{Device, DeviceId, DeviceManager, DeviceStatus, Error, FoundDevice, Storage};
+use crate::{
+    ConnectedBy, Device, DeviceId, DeviceManager, DeviceStatus, Error, FoundDevice, Storage,
+};
 
 /// How often to look for devices although nothing was reported. Looking also opens
 /// USB devices that don't say what they are, so it is done rarely.
@@ -55,6 +58,15 @@ const SETTLE: Duration = Duration::from_secs(5);
 /// stop answering.
 const PAUSE: Duration = Duration::from_secs(5);
 
+/// How long to leave a device alone after its connection broke. Only phones with a cable need
+/// more than a moment.
+fn pause(way: ConnectedBy) -> Duration {
+    match way {
+        ConnectedBy::Cable => PAUSE,
+        ConnectedBy::Wifi => SOON,
+    }
+}
+
 /// A device that the app closed counts as unplugged once it is missing this long.
 /// Phones can disappear for a moment when they are released, which must not open
 /// them again.
@@ -71,8 +83,8 @@ pub struct DeviceSnapshot {
     pub revision: u64,
     /// Empty while no device is connected.
     pub devices: Vec<WatchedDevice>,
-    /// Why the system can't list USB devices right now. The devices are then the
-    /// ones known before.
+    /// Why the system can't list USB devices right now. Those in the list are then the ones
+    /// known before. Phones over Wi-Fi are still up to date.
     pub error: Option<Error>,
 }
 
@@ -91,12 +103,18 @@ pub struct WatchedDevice {
     pub connections: u64,
     /// The last call to [`DeviceWatch::check_now`] that this status answers.
     pub checks: u64,
+    /// How it is connected now, or would be if it were there.
+    pub connected_by: ConnectedBy,
     /// Where it is plugged in, as the system numbers it. On a Mac, this is the
-    /// `locationID` in the I/O Registry, which tells who else uses the device.
-    pub location: u64,
+    /// `locationID` in the I/O Registry, which tells who else uses the device. `None` over
+    /// Wi-Fi.
+    pub location: Option<u64>,
 }
 
 /// Follows all connected devices, from [`DeviceManager::watch`].
+///
+/// Phones that were paired over Wi-Fi are in the list even while they aren't connected, with a
+/// status that says why.
 ///
 /// It opens each device as soon as possible and keeps the session open, so
 /// [`DeviceManager::open`] then returns that session at once. It keeps trying with
@@ -324,13 +342,15 @@ struct Watcher {
     manager: Arc<DeviceManager>,
     wants: Wants,
     devices: Vec<Watched>,
-    /// `None` if the system can't report changes.
-    changes: Option<Changes>,
+    changes: Vec<Changes>,
+    /// The system reports the changes of all kinds of connections.
+    is_told: bool,
     /// The devices that were connected or closed by the app, and are not there now.
     missing: HashMap<DeviceId, Missing>,
     /// The state as last reported.
     last: Option<DeviceSnapshot>,
-    looking: Option<BoxFuture<'static, Result<Vec<Discovered>, Error>>>,
+    /// The look that is running, with the calls to `check_now` before it.
+    looking: Option<(u64, BoxFuture<'static, Look>)>,
     look_at: Duration,
     has_looked: bool,
     error: Option<Error>,
@@ -371,11 +391,36 @@ struct Watched {
 }
 
 impl Watched {
+    fn new(manager: &DeviceManager, key: u64, now: Duration, found: Discovered) -> Self {
+        let id = &found.device.id;
+        Self {
+            key,
+            status: match &found.absent {
+                Some(error) => Err(error.clone()).into(),
+                None if manager.is_closed(id) => DeviceStatus::Closed,
+                None => DeviceStatus::Connecting,
+            },
+            since: now,
+            connections: manager.opens(id),
+            found,
+            ask_at: now,
+            is_asking: false,
+            asked: 0,
+            checks: 0,
+            is_lost: false,
+            has_left: false,
+        }
+    }
+
+    fn is_absent(&self) -> bool {
+        self.found.absent.is_some()
+    }
+
     /// Whether it has been opened successfully.
     fn is_open(&self) -> bool {
         matches!(
             self.status,
-            DeviceStatus::Ready { .. } | DeviceStatus::NotReady
+            DeviceStatus::Ready { .. } | DeviceStatus::NotReady | DeviceStatus::NotAllowed
         )
     }
 
@@ -389,9 +434,11 @@ impl Watched {
 
 impl Watcher {
     fn new(manager: Arc<DeviceManager>, wants: Wants) -> Self {
+        let (changes, is_told) = manager.changes();
         Self {
             wants,
-            changes: manager.changes(),
+            changes,
+            is_told,
             manager,
             devices: Vec::new(),
             missing: HashMap::new(),
@@ -417,17 +464,22 @@ impl Watcher {
         loop {
             if self.looking.is_none() && now >= self.look_at {
                 let manager = Arc::clone(&self.manager);
-                self.looking = Some(Box::pin(async move { manager.locate().await }));
+                let look = Box::pin(async move { manager.locate().await });
+                self.looking = Some((self.checks, look));
             }
             let found = self.poll_looking(context);
             let has_found = found.is_some();
-            if let Some(found) = found {
-                self.update(now, found);
+            if let Some((checks, look)) = found {
+                self.update(now, look);
+                // Nobody asks a device that isn't there, so this is its answer.
+                for device in self.devices.iter_mut().filter(|device| device.is_absent()) {
+                    device.checks = checks;
+                }
                 self.look_at = now
                     // A device that is back after a moment may not be reported.
                     + if self.missing.values().any(|missing| !missing.is_gone) {
                         SOON
-                    } else if self.changes.is_some() && self.error.is_none() {
+                    } else if self.is_told && self.error.is_none() {
                         LOOK
                     } else {
                         LOOK_WITHOUT_REPORTS
@@ -442,7 +494,8 @@ impl Watcher {
                 self.answer(now, key, answer);
             }
         }
-        let idle = self.devices.iter().filter(|device| !device.is_asking);
+        let is_idle = |device: &&Watched| !device.is_asking && !device.is_absent();
+        let idle = self.devices.iter().filter(is_idle);
         let look_at = self.looking.is_none().then_some(self.look_at);
         idle.map(|device| device.ask_at)
             .chain(look_at)
@@ -459,15 +512,23 @@ impl Watcher {
     }
 
     fn poll_changes(&mut self, now: Duration, context: &mut Context<'_>) {
-        while let Some(changes) = &mut self.changes {
-            let left = match changes.poll_next_unpin(context) {
-                Poll::Ready(Some(Change::Left(address))) => Some(address),
-                Poll::Ready(Some(Change::Arrived)) => None,
-                Poll::Ready(None) => {
-                    self.changes = None;
-                    return;
+        let mut reported = Vec::new();
+        self.changes.retain_mut(|changes| {
+            loop {
+                match changes.poll_next_unpin(context) {
+                    Poll::Ready(Some(change)) => reported.push(change),
+                    Poll::Ready(None) => {
+                        self.is_told = false;
+                        return false;
+                    }
+                    Poll::Pending => return true,
                 }
-                Poll::Pending => return,
+            }
+        });
+        for change in reported {
+            let left = match change {
+                Change::Left(address) => Some(address),
+                Change::Arrived => None,
             };
             self.look_at = now;
             for device in &mut self.devices {
@@ -475,7 +536,10 @@ impl Watcher {
                 // The app that had it may have let go.
                 if matches!(
                     device.status,
-                    DeviceStatus::NotReady | DeviceStatus::InUse | DeviceStatus::Unavailable { .. }
+                    DeviceStatus::NotReady
+                        | DeviceStatus::InUse
+                        | DeviceStatus::NotAllowed
+                        | DeviceStatus::Unavailable { .. }
                 ) {
                     device.ask_at = now;
                 }
@@ -483,14 +547,13 @@ impl Watcher {
         }
     }
 
-    fn poll_looking(
-        &mut self,
-        context: &mut Context<'_>,
-    ) -> Option<Result<Vec<Discovered>, Error>> {
-        match self.looking.as_mut()?.as_mut().poll(context) {
-            Poll::Ready(found) => {
+    fn poll_looking(&mut self, context: &mut Context<'_>) -> Option<(u64, Look)> {
+        let (checks, look) = self.looking.as_mut()?;
+        let checks = *checks;
+        match look.as_mut().poll(context) {
+            Poll::Ready(look) => {
                 self.looking = None;
-                Some(found)
+                Some((checks, look))
             }
             Poll::Pending => None,
         }
@@ -510,29 +573,43 @@ impl Watcher {
     }
 
     /// Compares the devices with the ones known before.
-    fn update(&mut self, now: Duration, found: Result<Vec<Discovered>, Error>) {
+    fn update(&mut self, now: Duration, look: Look) {
         self.has_looked = true;
-        let found = match found {
-            Ok(found) => found,
-            // This says nothing about the devices, so they are kept.
-            Err(error) => {
-                self.error = Some(error);
-                return;
-            }
+        let mut found = look.devices;
+        // A look that failed says nothing about its devices, so they are kept.
+        let is_unknown = |known: &Watched| {
+            let way = known.found.address.way();
+            look.failed.iter().any(|(failed, _)| *failed == way)
         };
-        self.error = None;
+        let unknown = self.devices.iter().filter(|known| is_unknown(known));
+        let kept: HashSet<_> = unknown.map(|known| known.key).collect();
+        for known in self.devices.iter().filter(|k| kept.contains(&k.key)) {
+            let id = &known.found.device.id;
+            found.retain(|found| found.device.id != *id);
+            found.push(known.found.clone());
+        }
+        self.error = look.failed.into_iter().next().map(|(_, error)| error);
         let mut left = Vec::new();
-        self.devices.retain(|known| {
+        for known in self.devices.iter_mut().filter(|k| !kept.contains(&k.key)) {
+            let id = &known.found.device.id;
+            let now_found = found.iter().find(|found| found.device.id == *id);
             // With the same ID in another place, it was unplugged in between.
-            let is_here = !known.has_left
-                && found.iter().any(|found| {
-                    found.device.id == known.found.device.id && found.address == known.found.address
-                });
-            if !is_here {
-                self.manager.forget(&known.found.device.id);
-                left.push(known.found.device.id.clone());
+            let is_same = now_found.is_some_and(|found| {
+                found.address == known.found.address && found.absent.is_some() == known.is_absent()
+            });
+            known.has_left |= !is_same;
+            if known.has_left {
+                self.manager.forget(id);
+                left.push(id.clone());
             }
-            is_here
+        }
+        // A phone that is only connected in another way now keeps its position.
+        self.devices.retain(|known| {
+            let is_same_phone = |found: &Discovered| {
+                let ways = [found.address.way(), known.found.address.way()];
+                found.device.id == known.found.device.id && ways.contains(&ConnectedBy::Wifi)
+            };
+            kept.contains(&known.key) || !known.has_left || found.iter().any(is_same_phone)
         });
         self.update_missing(now, left, &found);
         for found in found {
@@ -541,36 +618,34 @@ impl Watcher {
                 .devices
                 .iter_mut()
                 .find(|known| known.found.device.id == *id);
-            if let Some(known) = known {
+            if known
+                .as_ref()
+                .is_some_and(|known| kept.contains(&known.key))
+            {
+                continue;
+            }
+            if let Some(known) = known.filter(|known| !known.has_left) {
                 known.found = found;
-                if std::mem::take(&mut known.is_lost) && known.is_open() {
+                if let Some(error) = &known.found.absent {
+                    known.set_status(now, Err(error.clone()).into());
+                } else if std::mem::take(&mut known.is_lost) && known.is_open() {
+                    let pause = pause(known.found.address.way());
                     known.status = DeviceStatus::Connecting;
-                    known.since = now + PAUSE;
-                    known.ask_at = now + PAUSE;
+                    known.since = now + pause;
+                    known.ask_at = now + pause;
                 }
                 continue;
             }
-            if !(self.wants)(&found.device) {
+            if found.absent.is_none() && !(self.wants)(&found.device) {
                 self.manager.leave_alone(id);
             }
-            self.devices.push(Watched {
-                key: self.next_key,
-                status: if self.manager.is_closed(id) {
-                    DeviceStatus::Closed
-                } else {
-                    DeviceStatus::Connecting
-                },
-                since: now,
-                connections: self.manager.opens(id),
-                found,
-                ask_at: now,
-                is_asking: false,
-                asked: 0,
-                checks: 0,
-                is_lost: false,
-                has_left: false,
-            });
+            let known = self.devices.iter_mut().find(|k| k.found.device.id == *id);
+            let watched = Watched::new(&self.manager, self.next_key, now, found);
             self.next_key += 1;
+            match known {
+                Some(known) => *known = watched,
+                None => self.devices.push(watched),
+            }
         }
     }
 
@@ -584,12 +659,18 @@ impl Watcher {
             });
         }
         self.missing.retain(|id, missing| {
-            let is_missing = !found.iter().any(|found| found.device.id == *id);
+            let mut here = found.iter().filter(|found| found.absent.is_none());
+            let here = here.find(|found| found.device.id == *id);
+            // If the app closed it, only the connection it had then counts.
+            let is_missing = here.is_none_or(|found| {
+                let way = found.address.way();
+                self.manager.was_closed_elsewhere(id, way)
+            });
             missing.is_gone |= is_missing && now >= missing.since + GONE;
             if missing.is_gone {
                 self.manager.allow(id);
             }
-            is_missing
+            is_missing && (here.is_none() || !missing.is_gone)
         });
     }
 
@@ -599,7 +680,7 @@ impl Watcher {
             let was_closed = device.status != DeviceStatus::Closed
                 && self.manager.is_closed(&device.found.device.id);
             let is_due = now >= device.ask_at || device.asked < self.checks || was_closed;
-            if device.is_asking || !is_due {
+            if device.is_asking || device.is_absent() || !is_due {
                 continue;
             }
             device.is_asking = true;
@@ -649,10 +730,12 @@ impl Watcher {
         device.ask_at = now
             + match device.status {
                 // Asking a closed device only finds out whether the app opened it.
-                DeviceStatus::Connecting if device.is_lost => PAUSE,
+                DeviceStatus::Connecting if device.is_lost => pause(device.found.address.way()),
                 DeviceStatus::Connecting | DeviceStatus::Closed => SOON,
                 DeviceStatus::Ready { .. } => REFRESH,
-                DeviceStatus::NotReady | DeviceStatus::InUse if now < device.since + PATIENCE => {
+                DeviceStatus::NotReady | DeviceStatus::InUse | DeviceStatus::NotAllowed
+                    if now < device.since + PATIENCE =>
+                {
                     RETRY
                 }
                 _ => RETRY_SLOWLY,
@@ -672,7 +755,8 @@ impl Watcher {
             },
             connections: watched.connections,
             checks: watched.checks,
-            location: watched.found.address,
+            connected_by: watched.found.address.way(),
+            location: watched.found.address.port(),
         });
         let last = self.last.as_ref();
         let mut snapshot = DeviceSnapshot {
@@ -697,6 +781,8 @@ mod tests {
     use super::*;
     use crate::DevicePath;
     use crate::fake::{FakePhone, STORAGE};
+
+    mod both;
 
     /// A watcher whose clock is set by the test.
     struct Test {
@@ -930,7 +1016,7 @@ mod tests {
     fn another_phone_at_the_same_place_does_not_get_the_id() {
         let phone = FakePhone::default();
         let test = Test::new(&[&phone]);
-        let mut found = block_on(test.manager.locate()).unwrap().remove(0);
+        let mut found = block_on(test.manager.locate()).devices.remove(0);
         found.device.id = DeviceId::new("unplugged".into());
         let answer = block_on(test.manager.check(&found));
         assert_eq!(answer, Some((0, Err(Error::Disconnected))));
@@ -1226,7 +1312,12 @@ mod tests {
             detail: String::new(),
         };
         let now = Duration::from_secs(1);
-        test.watcher.update(now, Err(error.clone()));
+        let failed = vec![(ConnectedBy::Cable, error.clone())];
+        let look = Look {
+            failed,
+            ..Look::default()
+        };
+        test.watcher.update(now, look);
         let snapshot = test.watcher.snapshot().unwrap();
         assert_eq!(snapshot.revision, 2);
         assert_eq!((snapshot.devices, snapshot.error), (devices, Some(error)));

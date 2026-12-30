@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::traffic::Traffic;
-use crate::transport::{Connection, Item, Items, ObjectId};
+use crate::transport::{Address, Connection, Item, Items, ObjectId};
 use crate::{DateTime, DeviceId, DevicePath, Entry, EntryKind, Error, Storage, StorageId};
 
 /// Items in one page of a listing. A phone that has to describe files one by one
@@ -29,8 +29,11 @@ pub(crate) type Folder = (StorageId, Option<ObjectId>);
 /// of a [`Listing`], stopping is always safe.
 pub struct Session {
     device: DeviceId,
+    address: Address,
     connection: Box<dyn Connection>,
     open: AtomicBool,
+    /// There is a better connection to the device. This one ends as soon as nobody uses it.
+    leaving: AtomicBool,
     /// Requests being made right now.
     pub(crate) requests: AtomicUsize,
     /// The storages as last read, unless the device wasn't ready.
@@ -68,11 +71,13 @@ pub(crate) struct Seen {
 }
 
 impl Session {
-    pub(crate) fn new(device: DeviceId, connection: Box<dyn Connection>) -> Self {
+    pub(crate) fn new(device: DeviceId, address: Address, connection: Box<dyn Connection>) -> Self {
         Self {
             device,
+            address,
             connection,
             open: AtomicBool::new(true),
+            leaving: AtomicBool::new(false),
             requests: AtomicUsize::new(0),
             storages: Mutex::default(),
             seen: Mutex::default(),
@@ -117,6 +122,25 @@ impl Session {
     /// Whether anyone else is making a request. Always true during a copy.
     pub(crate) fn is_asked(&self) -> bool {
         self.requests.load(Ordering::Acquire) > 0
+    }
+
+    pub(crate) fn address(&self) -> Address {
+        self.address
+    }
+
+    /// Whether somebody would notice if it ended now: during a request, a copy or a video.
+    pub(crate) fn is_in_use(&self) -> bool {
+        self.is_asked() || self.is_playing()
+    }
+
+    /// Whether it is to end once it isn't [in use](Self::is_in_use) any more. The queue starts
+    /// no other copy with it then.
+    pub(crate) fn set_leaving(&self, is_leaving: bool) {
+        self.leaving.store(is_leaving, Ordering::Release);
+    }
+
+    pub(crate) fn is_leaving(&self) -> bool {
+        self.leaving.load(Ordering::Acquire)
     }
 
     /// Whether the device is connected with more than USB 2.
@@ -257,7 +281,7 @@ impl Session {
                         ..seen
                     });
                 }
-                Err(error @ (Error::Disconnected | Error::NotReady)) => return Err(error),
+                Err(error) if error.ends_everything() => return Err(error),
                 // Phones can renumber everything at once, so no other ID can be
                 // trusted either.
                 _ => lock(&self.seen).clear(),

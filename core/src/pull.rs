@@ -355,11 +355,12 @@ impl From<std::io::Error> for PullError {
 
 impl PullError {
     /// Whether every other file would fail in the same way.
-    fn ends_everything(&self) -> bool {
-        matches!(
-            self,
-            Self::Stopped | Self::Device(Error::Disconnected | Error::NotReady)
-        )
+    pub(crate) fn ends_everything(&self) -> bool {
+        match self {
+            Self::Stopped => true,
+            Self::Device(error) => error.ends_everything(),
+            _ => false,
+        }
     }
 
     /// Whether what has arrived is useless, or in the way on a full disk.
