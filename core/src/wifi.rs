@@ -9,6 +9,8 @@
 //! devices, next to USB, and everything above it stays the same.
 
 mod begun;
+#[cfg(not(target_os = "android"))]
+mod desk;
 #[cfg(target_os = "macos")]
 mod dns_sd;
 #[cfg(not(target_os = "android"))]
@@ -22,6 +24,10 @@ mod search;
 #[cfg(test)]
 pub(crate) mod tests;
 
+#[cfg(not(target_os = "android"))]
+pub use desk::{
+    DeskApp, PairingFailure, PairingNews, PairingOffer, PhoneDesk, PhoneRecord, WifiProblem,
+};
 #[cfg(target_os = "macos")]
 pub use dns_sd::DnsSd;
 pub use ferry_messages::{Access, Direction, Farewell, Progress as MacProgress};

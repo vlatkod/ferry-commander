@@ -115,6 +115,10 @@ pub use wifi::DnsSd;
 pub use wifi::{Access, Direction, Farewell, MacProgress, PhoneApp, PhoneServer, ServeEnd};
 #[cfg(not(target_os = "android"))]
 pub use wifi::{Announcement, Listener, Reception, SERVICE};
+#[cfg(not(target_os = "android"))]
+pub use wifi::{
+    DeskApp, PairingFailure, PairingNews, PairingOffer, PhoneDesk, PhoneRecord, WifiProblem,
+};
 pub use wifi::{Ending, MacSearch, MacState, SearchApp, Trouble, is_near};
 #[cfg(not(target_os = "android"))]
 pub use wifi::{PairedPhone, WifiPhones};

@@ -3,15 +3,22 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::net::{Ipv4Addr, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferry_link::{Link, PhonePairing, PrivateKey, Question, SoftwareKey, Way, connect};
+use ferry_link::{
+    Devices, Link, Paired, PairingError, PhonePairing, PrivateKey, Question, SoftwareKey, Way,
+    connect,
+};
 
 use super::*;
 use crate::key::tests::{core_key, make};
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 const TIME: Duration = Duration::from_secs(10);
 
@@ -20,13 +27,12 @@ const TIME: Duration = Duration::from_secs(10);
 enum Told {
     Announced(Vec<WifiAnnouncement>),
     Saved(PairedPhone),
-    Forgotten(Vec<u8>),
+    Forgotten,
     News(u64, PairingNews),
 }
 
 struct App {
     told: Mutex<Sender<Told>>,
-    can_save: AtomicBool,
 }
 
 impl App {
@@ -42,12 +48,12 @@ impl WifiApp for App {
 
     fn save(&self, phone: PairedPhone) -> bool {
         self.tell(Told::Saved(phone));
-        self.can_save.load(Ordering::SeqCst)
+        true
     }
 
-    fn forget(&self, number: Vec<u8>) -> bool {
-        self.tell(Told::Forgotten(number));
-        self.can_save.load(Ordering::SeqCst)
+    fn forget(&self, _: Vec<u8>) -> bool {
+        self.tell(Told::Forgotten);
+        true
     }
 
     fn show(&self, attempt: u64, news: PairingNews) {
@@ -57,7 +63,6 @@ impl WifiApp for App {
 
 struct Mac {
     wifi: CoreWifi,
-    app: Arc<App>,
     told: Receiver<Told>,
 }
 
@@ -70,11 +75,10 @@ impl Mac {
         let (sender, told) = channel();
         let app = Arc::new(App {
             told: Mutex::new(sender),
-            can_save: AtomicBool::new(true),
         });
-        let wifi = CoreWifi::new(&CoreDevices::new(), phones, app.clone());
+        let wifi = CoreWifi::new(&CoreDevices::new(), phones, app);
         wifi.start(key, "Studio Mac".into()).unwrap();
-        Self { wifi, app, told }
+        Self { wifi, told }
     }
 
     /// The next thing that isn't about Bonjour.
@@ -88,8 +92,7 @@ impl Mac {
     }
 
     fn port(&self) -> Option<u16> {
-        let listening = lock(&self.wifi.0.listener);
-        listening.listener.as_ref().map(Listener::port)
+        self.wifi.0.port()
     }
 
     /// `None` without a network, which these tests need.
@@ -206,10 +209,7 @@ fn a_phone_is_added_and_removed() {
         let port = mac.port().unwrap();
         let link = phone.link(port);
         assert!(link.is_some());
-        until(|| mac.wifi.0.devices.is_connected(&fingerprint));
         assert!(mac.wifi.remove(saved.number));
-        assert!(!mac.wifi.0.devices.is_known(&fingerprint));
-        assert!(!mac.wifi.0.devices.is_connected(&fingerprint));
         // Nobody else could want to connect.
         assert_eq!(mac.port(), None);
         // The thread that accepts closes the port a moment later, and lets nobody in until then.
@@ -217,27 +217,6 @@ fn a_phone_is_added_and_removed() {
         let last = mac.told.try_iter().last();
         assert!(matches!(last, Some(Told::Announced(entries)) if entries.is_empty()));
     }
-}
-
-#[test]
-fn a_phone_that_is_added_again_keeps_its_number() {
-    let mac = Mac::new(Vec::new());
-    let phone = Phone::new();
-    let mut numbers = Vec::new();
-    for _ in 0..2 {
-        let Some(offer) = mac.open(true) else { return };
-        phone.pair(&mac, offer.code.as_deref()).unwrap();
-        let Told::Saved(saved) = mac.next() else {
-            panic!("it wasn't saved")
-        };
-        numbers.push(saved.number);
-        assert!(matches!(
-            mac.next(),
-            Told::News(_, PairingNews::Added { .. })
-        ));
-    }
-    assert_eq!(numbers[0], numbers[1]);
-    assert_eq!(lock(&mac.wifi.0.known).len(), 1);
 }
 
 #[test]
@@ -262,81 +241,9 @@ fn whoever_says_no_adds_nothing() {
         };
         assert!(question.wait(|_| true, |_| {}).is_err());
         assert_eq!(mac.failure(), expected);
-        assert!(lock(&mac.wifi.0.known).is_empty());
         // The code or address is of no use any more.
         assert!(Phone::new().ask(&mac, None).is_err());
     }
-}
-
-#[test]
-fn a_phone_that_cannot_be_saved_is_told_so() {
-    let mac = Mac::new(Vec::new());
-    mac.app.can_save.store(false, Ordering::SeqCst);
-    let phone = Phone::new();
-    let Some(offer) = mac.open(true) else { return };
-    let refused = phone.pair(&mac, offer.code.as_deref());
-    assert_eq!(refused, Err(PairingError::Refused(Refusal::NotSaved)));
-    assert!(matches!(mac.next(), Told::Saved(_)));
-    assert_eq!(mac.failure(), PairingFailure::NotSaved);
-    assert!(
-        !mac.wifi
-            .0
-            .devices
-            .is_known(&phone.key.public_key().fingerprint())
-    );
-}
-
-#[test]
-fn a_phone_that_cannot_save_the_mac_is_forgotten() {
-    let mac = Mac::new(Vec::new());
-    let phone = Phone::new();
-    let Some(offer) = mac.open(true) else { return };
-    let question = phone.ask(&mac, offer.code.as_deref()).unwrap();
-    let (attempt, _) = mac.question();
-    question.answerer().equal();
-    mac.wifi.answer(attempt, true);
-    assert!(question.wait(|_| false, |_| {}).is_err());
-    let (saved, forgotten) = (mac.next(), mac.next());
-    match (saved, forgotten) {
-        (Told::Saved(saved), Told::Forgotten(forgotten)) => assert_eq!(saved.number, forgotten),
-        told => panic!("{told:?}"),
-    }
-    assert_eq!(mac.failure(), PairingFailure::NotSaved);
-    assert!(lock(&mac.wifi.0.known).is_empty());
-}
-
-#[test]
-fn closing_the_screen_ends_everything() {
-    let mac = Mac::new(Vec::new());
-    let Some(offer) = mac.open(true) else { return };
-    let code = offer.code.as_deref();
-    let question = Phone::new().ask(&mac, code).unwrap();
-    let (attempt, _) = mac.question();
-    mac.wifi.close();
-    mac.wifi.answer(attempt, true);
-    question.answerer().equal();
-    assert!(question.wait(|_| true, |_| {}).is_err());
-    assert_eq!(mac.port(), None);
-    thread::sleep(Duration::from_millis(100));
-    // The screen is gone, so there is nothing to show.
-    let others: Vec<_> = mac.told.try_iter().collect();
-    assert!(
-        others.iter().all(|told| matches!(told, Told::Announced(_))),
-        "{others:?}"
-    );
-}
-
-/// Somebody has photographed the code.
-#[test]
-fn a_code_that_two_phones_use_adds_nobody() {
-    let mac = Mac::new(Vec::new());
-    let Some(offer) = mac.open(true) else { return };
-    let code = offer.code.as_deref();
-    let first = Phone::new().ask(&mac, code).unwrap();
-    mac.question();
-    assert!(Phone::new().ask(&mac, code).is_err());
-    assert_eq!(mac.failure(), PairingFailure::CodeSeen);
-    assert!(first.wait(|_| true, |_| {}).is_err());
 }
 
 #[test]
@@ -352,8 +259,9 @@ fn a_paired_phone_can_connect_from_the_start() {
         ..paired.clone()
     };
     let key = core_key();
-    let mac = Mac::with_key(vec![paired, broken], &key);
-    assert_eq!(lock(&mac.wifi.0.known).len(), 1);
+    let mac = Mac::with_key(vec![paired, broken.clone()], &key);
+    // The broken one alone isn't worth listening for.
+    assert_eq!(Mac::new(vec![broken]).port(), None);
     phone.macs.add(core_key().key.public_key().fingerprint());
     // The phone knows another Mac.
     assert!(!phone.connects(mac.port().unwrap()));
@@ -367,160 +275,4 @@ fn a_paired_phone_can_connect_from_the_start() {
     assert_eq!(mac.port(), None);
     assert!(matches!(mac.wifi.open(true), Err(WifiProblem::System)));
     assert_eq!(mac.port(), None);
-}
-
-/// A store whose saving takes as long as the test wants.
-struct Store {
-    disk: Mutex<Vec<PairedPhone>>,
-    questions: Mutex<Sender<u64>>,
-    saving: Mutex<Sender<()>>,
-    go: Mutex<Receiver<()>>,
-    is_slow: AtomicBool,
-}
-
-impl WifiApp for Store {
-    fn announce(&self, _: Vec<WifiAnnouncement>) {}
-
-    fn save(&self, phone: PairedPhone) -> bool {
-        if self.is_slow.load(Ordering::SeqCst) {
-            lock(&self.saving).send(()).unwrap();
-            lock(&self.go).recv().unwrap();
-        }
-        let mut disk = lock(&self.disk);
-        disk.retain(|one| one.number != phone.number);
-        disk.push(phone);
-        true
-    }
-
-    fn forget(&self, number: Vec<u8>) -> bool {
-        lock(&self.disk).retain(|one| one.number != number);
-        true
-    }
-
-    fn show(&self, attempt: u64, news: PairingNews) {
-        if let PairingNews::Question { .. } = news {
-            lock(&self.questions).send(attempt).unwrap();
-        }
-    }
-}
-
-#[test]
-fn a_phone_removed_while_it_is_added_again_stays_away_after_the_next_start() {
-    let (questions, asked) = channel();
-    let (saving, is_saving) = channel();
-    let (go, wait) = channel();
-    let app = Arc::new(Store {
-        disk: Mutex::default(),
-        questions: Mutex::new(questions),
-        saving: Mutex::new(saving),
-        go: Mutex::new(wait),
-        is_slow: AtomicBool::new(false),
-    });
-    let wifi = Arc::new(CoreWifi::new(&CoreDevices::new(), Vec::new(), app.clone()));
-    wifi.start(&core_key(), "Mac".into()).unwrap();
-    let phone = Phone::new();
-    let mut number = Vec::new();
-    for again in [false, true] {
-        app.is_slow.store(again, Ordering::SeqCst);
-        if let Err(WifiProblem::NoNetwork) = wifi.open(false) {
-            assert!(std::env::var_os("CI").is_none());
-            return;
-        }
-        let port = lock(&wifi.0.listener).listener.as_ref().unwrap().port();
-        phone.pairing.open();
-        let socket = Phone::socket(port);
-        let question = phone
-            .pairing
-            .connect(socket, phone.key.clone(), Way::Address, TIME)
-            .unwrap();
-        let attempt = asked.recv_timeout(TIME).unwrap();
-        question.answerer().equal();
-        wifi.answer(attempt, true);
-        let waiting = thread::spawn(move || question.wait(|_| true, |_| {}).is_ok());
-        if again {
-            is_saving.recv_timeout(TIME).unwrap();
-            let (other, number) = (Arc::clone(&wifi), number.clone());
-            let removing = thread::spawn(move || other.remove(number));
-            thread::sleep(Duration::from_millis(100));
-            go.send(()).unwrap();
-            assert!(removing.join().unwrap());
-            waiting.join().unwrap();
-            until(|| lock(&app.disk).is_empty() && lock(&wifi.0.known).is_empty());
-            // Nothing comes later.
-            thread::sleep(Duration::from_millis(100));
-            assert!(lock(&app.disk).is_empty() && lock(&wifi.0.known).is_empty());
-        } else {
-            assert!(waiting.join().unwrap());
-            until(|| !lock(&app.disk).is_empty());
-            number.clone_from(&lock(&app.disk)[0].number);
-        }
-    }
-}
-
-#[test]
-fn nothing_listens_after_a_phone_could_not_save_this_mac() {
-    let mac = Mac::new(Vec::new());
-    let phone = Phone::new();
-    if mac.open(false).is_none() {
-        return;
-    }
-    let question = phone.ask(&mac, None).unwrap();
-    let (attempt, _) = mac.question();
-    question.answerer().equal();
-    mac.wifi.answer(attempt, true);
-    let saved = question.wait(
-        |_| {
-            until(|| !lock(&mac.wifi.0.known).is_empty());
-            // The person closes the window meanwhile.
-            mac.wifi.close();
-            false
-        },
-        |_| {},
-    );
-    assert!(saved.is_err());
-    until(|| lock(&mac.wifi.0.known).is_empty() && mac.port().is_none());
-}
-
-#[test]
-fn another_network_makes_the_code_useless() {
-    let mac = Mac::new(Vec::new());
-    let Some(offer) = mac.open(true) else { return };
-    let inside = &mac.wifi.0;
-    let same = lock(&inside.screen).offered.clone();
-    inside.check_offer(&same);
-    let other = Ipv4Addr::new(10, 9, 8, 7);
-    inside.check_offer(&[other]);
-    match mac.next() {
-        Told::News(attempt, PairingNews::Moved) => assert_eq!(attempt, offer.attempt),
-        told => panic!("{told:?}"),
-    }
-    // Whoever compares the digits isn't disturbed.
-    mac.open(false).unwrap();
-    let question = Phone::new().ask(&mac, None).unwrap();
-    let (attempt, _) = mac.question();
-    inside.check_offer(&[other]);
-    mac.wifi.answer(attempt, false);
-    assert_eq!(mac.failure(), PairingFailure::Declined);
-    drop(question);
-    // Before sleep, nobody can be added any more.
-    mac.open(true).unwrap();
-    mac.wifi.rest();
-    assert_eq!(mac.port(), None);
-    inside.check_offer(&[other]);
-    assert!(
-        mac.told
-            .try_iter()
-            .all(|told| matches!(told, Told::Announced(_)))
-    );
-}
-
-#[test]
-fn a_connection_that_ends_after_two_minutes_was_too_late() {
-    let lost = PairingError::Link(LinkError::Lost);
-    let after = |seconds| reason_after(&lost, Duration::from_secs(seconds));
-    assert_eq!(after(5), PairingFailure::Lost);
-    assert_eq!(after(120), PairingFailure::TooLate);
-    let declined = PairingError::Refused(Refusal::Declined);
-    let reason = reason_after(&declined, Duration::from_mins(2));
-    assert_eq!(reason, PairingFailure::DeclinedOnPhone);
 }
