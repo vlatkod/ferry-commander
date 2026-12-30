@@ -1566,6 +1566,40 @@ fn files_can_be_copied_in_the_full_screen_interface() {
 }
 
 #[test]
+fn the_full_screen_interface_shows_what_fills_a_phone() {
+    let setup = setup();
+    write(&setup.phone("DCIM/large.mp4"), "v".repeat(3000));
+    write(&setup.phone("Download/deep/song.mp3"), "m".repeat(2000));
+    write(&setup.phone("Download/note.txt"), "n");
+    let mut screen = screen(&setup, |_| {});
+    screen.wait_for("DCIM/");
+    screen.press("s");
+    screen.wait_for("What fills Pixel");
+    screen.wait_for("large.mp4");
+    // Only music, and that is copied to the folder on the Mac.
+    screen.press("3");
+    screen.wait_for("1 file (2.0K)");
+    screen.press("c");
+    screen.wait_for("copied.");
+    assert_eq!(
+        fs::read_to_string(setup.mac("song.mp3")).unwrap().len(),
+        2000
+    );
+    screen.press("D");
+    screen.wait_for("can't be recovered");
+    screen.press("y");
+    screen.wait_for("Deleted 1 file");
+    assert!(!setup.phone("Download/deep/song.mp3").exists());
+    assert!(setup.phone("Download/note.txt").exists());
+    assert!(setup.phone("DCIM/large.mp4").exists());
+    screen.press("q");
+    // Closes only the page.
+    screen.wait_for("Download/");
+    screen.press("q");
+    assert_eq!(screen.finish(0), "");
+}
+
+#[test]
 fn files_can_be_changed_in_the_full_screen_interface() {
     let setup = setup();
     write(&setup.phone("old.txt"), "old");

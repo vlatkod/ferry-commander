@@ -18,6 +18,9 @@ use super::pane::{Item, Pane, Place, Reading};
 use super::words;
 use crate::text::{self, printable};
 
+#[path = "draw_usage.rs"]
+mod draw_usage;
+
 const MIN_WIDTH: u16 = 80;
 const MIN_HEIGHT: u16 = 24;
 
@@ -83,10 +86,15 @@ pub fn draw(frame: &mut Frame, app: &mut App, look: Look) {
     ])
     .areas(area);
     draw_top(frame, app, look, top);
-    let halves: [Rect; 2] =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(panes);
-    for (side, half) in halves.into_iter().enumerate() {
-        draw_pane(frame, app, look, side, half);
+    let has_page = app.usage_page().is_some();
+    if has_page {
+        draw_usage::draw_page(frame, app, look, panes);
+    } else {
+        let halves: [Rect; 2] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(panes);
+        for (side, half) in halves.into_iter().enumerate() {
+            draw_pane(frame, app, look, side, half);
+        }
     }
     draw_strip(frame, app, strip);
     if app.is_filtering {
@@ -94,7 +102,13 @@ pub fn draw(frame: &mut Frame, app: &mut App, look: Look) {
     } else {
         frame.render_widget(Paragraph::new(message), bottom);
     }
-    draw_keys(frame, look, keys);
+    match app.usage_page() {
+        Some(usage) => {
+            let shown = words::usage_keys(usage);
+            draw_keys(frame, look, keys, &shown, words::USAGE_END_KEY);
+        }
+        None => draw_keys(frame, look, keys, &words::KEYS, words::QUIT_KEY),
+    }
     draw_overlay(frame, app, look);
 }
 
@@ -157,17 +171,17 @@ fn draw_filter(frame: &mut Frame, app: &App, area: Rect) {
     frame.set_cursor_position(Position::new(area.x + typed, area.y));
 }
 
-fn draw_keys(frame: &mut Frame, look: Look, area: Rect) {
-    let (quit, name) = words::QUIT_KEY;
+fn draw_keys(frame: &mut Frame, look: Look, area: Rect, all: &[(&str, &str)], last: (&str, &str)) {
+    let (quit, name) = last;
     let width = |key: &str, name: &str| key.width() + name.width() + 3;
     let mut room = usize::from(area.width).saturating_sub(quit.width() + 1 + name.width());
-    let fitting = words::KEYS.iter().take_while(|(key, name)| {
+    let fitting = all.iter().take_while(|(key, name)| {
         let is_fitting = width(key, name) <= room;
         room = room.saturating_sub(width(key, name));
         is_fitting
     });
     let mut line = Line::default();
-    for (key, name) in fitting.chain([&words::QUIT_KEY]) {
+    for (key, name) in fitting.chain([&last]) {
         line.push_span(Span::styled(*key, look.color(Color::Cyan).patch(BOLD)));
         line.push_span(format!(" {name}  "));
     }
@@ -532,6 +546,13 @@ fn draw_wireless(frame: &mut Frame, app: &App, look: Look, overlay: &Overlay) {
         Overlay::Unpair(paired) => {
             let lines = words::unpair(&paired.name, app.waiting_for(paired).len());
             draw_dialog(frame, look, words::UNPAIR_TITLE, lines);
+        }
+        Overlay::DeleteFiles(doomed) => {
+            let lines = words::delete_files(&doomed.files);
+            draw_dialog(frame, look, words::DELETE_FILES_TITLE, lines);
+        }
+        Overlay::Sharing(name) => {
+            draw_dialog(frame, look, words::SHARING_TITLE, words::sharing(name));
         }
         Overlay::Same(same) => {
             draw_dialog(frame, look, words::SAME_TITLE, words::same(same));

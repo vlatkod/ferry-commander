@@ -498,6 +498,11 @@ impl App {
                     device.clone_from(&renamed.new);
                 }
             }
+            if let Some(usage) = &mut self.usage
+                && usage.device == renamed.old
+            {
+                usage.now_is(renamed.new);
+            }
             gone.push(renamed.old);
         }
         gone

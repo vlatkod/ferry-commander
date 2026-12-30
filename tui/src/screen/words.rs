@@ -9,13 +9,14 @@
 use std::path::{Path, PathBuf};
 
 use ferry_core::{
-    ChangeError, DevicePath, EntryKind, Error, HistoryError, ImportError, ImportHistory,
+    ChangeError, DevicePath, EntryKind, Error, FileType, HistoryError, ImportError, ImportHistory,
     KeptReason, KnownPhone, NameError, PairingFailure, QueueError, QueueLeftover, SamePhone,
-    Storage, TransferError, TransferState,
+    Storage, TransferError, TransferState, UsageFile,
 };
 
 use super::app::{
-    Changed, Found, Import, Job, Pairing, Phone, Same, Search, Status, Tone, Typed, What,
+    Changed, Found, Import, Job, Pairing, Phone, Problem, Progress, Quick, Same, Search, Status,
+    Tone, Typed, Usage, What,
 };
 use super::change::MacError;
 use super::pane::Item;
@@ -86,16 +87,16 @@ pub const HELP: [(&str, &str); 19] = [
     ("/  Esc", "show only some names, or all again"),
     ("h  Ctrl-L", "show or hide hidden files, or read again"),
     ("c F5   m F6", "copy or move to the other pane"),
-    ("n or F7", "new folder"),
-    ("r or F2", "rename"),
+    ("n F7   r F2", "new folder, or rename"),
     ("D or F8", "delete"),
     ("v or F3", "info"),
     ("t", "show the transfers: retry, cancel, clear"),
     ("p", "pause or continue the transfers"),
     ("i", "import photos and videos"),
+    ("s", "storage: what fills the phone"),
+    ("a", "how to see all files of a phone"),
     ("w", "phones over Wi-Fi: add, remove"),
-    ("? or F1", "this help"),
-    ("q or F10", "quit"),
+    ("? F1   q F10", "this help, or quit"),
 ];
 pub const HELP_END: [&str; 2] = [
     "For scripts and VoiceOver, use the commands: freight --help",
@@ -103,7 +104,7 @@ pub const HELP_END: [&str; 2] = [
 ];
 
 /// The keys and their names, the most important ones first. As many as fit are shown.
-pub const KEYS: [(&str, &str); 14] = [
+pub const KEYS: [(&str, &str); 15] = [
     ("?", "Help"),
     ("Tab", "Pane"),
     ("Space", "Mark"),
@@ -116,6 +117,7 @@ pub const KEYS: [(&str, &str); 14] = [
     ("r", "Rename"),
     ("D", "Delete"),
     ("i", "Import"),
+    ("s", "Storage"),
     ("w", "Wi-Fi"),
     ("v", "Info"),
 ];
@@ -333,6 +335,239 @@ fn in_use(name: &str, usage: Option<&Use>) -> Vec<String> {
     }
 }
 
+// What fills a phone
+
+pub const NO_MAC_PANE: &str =
+    "Files are copied to the pane that shows this Mac. Close this page and press d to open one.";
+pub const IN_FOLDER: &str = "Folder";
+pub const NO_FILES: &str = "No matching files";
+pub const FREE: &str = "Free";
+pub const USAGE_END_KEY: (&str, &str) = ("Esc", "Close");
+pub const DELETE_FILES_TITLE: &str = "Delete from the phone?";
+pub const SHARING_TITLE: &str = "Only photos and videos";
+
+pub fn usage_title(phone: &str, storage: &Storage) -> String {
+    format!("What fills {phone}: {}", printable(&storage.name))
+}
+
+/// How full it is, and how far the reading is.
+pub fn usage_state(usage: &Usage) -> (String, String) {
+    let storage = &usage.storage;
+    let used = storage.capacity.saturating_sub(storage.free);
+    let used = format!(
+        "{} of {} used, {} free",
+        text::size(used),
+        text::size(storage.capacity),
+        text::size(storage.free)
+    );
+    let count = plural(count_of(usage.count()), "file", "files");
+    let state = match usage.progress() {
+        Progress::Reading => format!("reading: {count}"),
+        Progress::Waiting => "waits for the transfers".into(),
+        Progress::Stopped => "stopped, sizes are incomplete".into(),
+        Progress::Complete => count,
+    };
+    (used, state)
+}
+
+fn count_of(count: u64) -> usize {
+    usize::try_from(count).unwrap_or(usize::MAX)
+}
+
+pub fn file_type(file_type: FileType) -> &'static str {
+    match file_type {
+        FileType::Photo => "Photos",
+        FileType::Video => "Videos",
+        FileType::Music => "Music and audio",
+        FileType::Document => "Documents",
+        FileType::Archive => "Archives and installers",
+        FileType::Other => "Other files",
+    }
+}
+
+/// The name of what is used and in none of the files.
+pub fn usage_rest(usage: &Usage) -> &'static str {
+    if usage.progress() != Progress::Complete {
+        "Not read yet"
+    } else if usage.has_only_photos() {
+        "Everything else"
+    } else if usage.storage.removable {
+        "Other data"
+    } else {
+        "Apps and system"
+    }
+}
+
+pub fn usage_note(usage: &Usage) -> String {
+    let unreadable = usage.found.as_ref().map_or(0, |found| found.unreadable);
+    if unreadable > 0 {
+        let items = plural(unreadable, "item", "items");
+        format!("! {items} couldn't be read and aren't counted.")
+    } else if usage.has_only_photos() {
+        "The phone shares only photos and videos. Press a to see how to share all files.".into()
+    } else if usage.progress() == Progress::Complete && !usage.storage.removable {
+        "freight can't look into apps and system. Use the phone's settings for them.".into()
+    } else {
+        String::new()
+    }
+}
+
+pub fn usage_filters(usage: &Usage) -> String {
+    let filter = |key: &str, quick: Quick, name: &str| {
+        let sign = if usage.quick == Some(quick) { "x" } else { " " };
+        format!("[{key}] ({sign}) {name}")
+    };
+    [
+        filter(
+            "l",
+            Quick::Large,
+            &format!("large {}+", text::size(usage.least)),
+        ),
+        filter("o", Quick::Old, "old"),
+        filter("w", Quick::Downloads, "downloads"),
+        filter("h", Quick::Screenshots, "screenshots"),
+    ]
+    .join("  ")
+}
+
+/// What the list shows, or what is marked in it.
+pub fn usage_sum(usage: &Usage) -> String {
+    let marked = usage.marked().map(|file| file.size);
+    let (count, size) = marked.fold((0, 0_u64), |(count, sum), size| {
+        (count + 1, sum.saturating_add(size))
+    });
+    if count > 0 {
+        let files = plural(count, "file", "files");
+        return format!("{files} marked ({})", text::size(size));
+    }
+    let what = [
+        usage.file_type.map(|kind| file_type(kind).to_lowercase()),
+        usage.quick.map(|quick| match quick {
+            Quick::Large => format!("{} or more", text::size(usage.least)),
+            Quick::Old => "not changed for over a year".into(),
+            Quick::Downloads => "downloads".into(),
+            Quick::Screenshots => "screenshots".into(),
+        }),
+    ];
+    let what: Vec<_> = what.into_iter().flatten().collect();
+    let what = if what.is_empty() {
+        "All files".into()
+    } else {
+        sentence(&what.join(", "))
+    };
+    if usage.is_filtering {
+        return format!("{what}: …");
+    }
+    let all = count_of(usage.all.count);
+    let files = plural(all, "file", "files");
+    let shown = if usage.files.len() < all {
+        format!(", the largest {} are shown", usage.files.len())
+    } else {
+        String::new()
+    };
+    format!("{what}: {files} ({}){shown}", text::size(usage.all.size))
+}
+
+/// The keys of the page, the most important ones first.
+pub fn usage_keys(usage: &Usage) -> Vec<(&'static str, &'static str)> {
+    let go_on = match usage.progress() {
+        Progress::Reading | Progress::Waiting => "Stop",
+        Progress::Stopped => "Continue",
+        Progress::Complete => "Read again",
+    };
+    let mut keys = vec![("Space", "Mark"), ("c", "Copy")];
+    keys.push(if usage.has_only_photos() {
+        ("a", "All files")
+    } else {
+        ("D", "Delete")
+    });
+    keys.extend([("Enter", "Folder"), ("x", go_on)]);
+    if usage.quick == Some(Quick::Large) {
+        keys.push(("z", "Size"));
+    }
+    keys.extend([("d", "Next storage"), ("t", "Transfers")]);
+    keys
+}
+
+pub fn delete_files(files: &[UsageFile]) -> Vec<String> {
+    let size = files
+        .iter()
+        .fold(0_u64, |sum, file| sum.saturating_add(file.size));
+    let mut lines = Vec::new();
+    // What is deleted is in different folders, so each one is named if there is room.
+    for file in files.iter().take(6) {
+        let path = file.path.to_string();
+        lines.push(format!(
+            "{:>5}  {}",
+            text::size(file.size),
+            draw_path(&path)
+        ));
+    }
+    if files.len() > 6 {
+        lines.push(format!(
+            "and {}",
+            plural(files.len() - 6, "other file", "other files")
+        ));
+    }
+    lines.push(String::new());
+    let count = plural(files.len(), "file", "files");
+    lines.push(format!("{count}, {} together.", text::size(size)));
+    lines.push("! Files deleted from a phone can't be recovered.".into());
+    lines.push(String::new());
+    lines.push(DELETE_KEYS.into());
+    lines
+}
+
+fn draw_path(path: &str) -> String {
+    super::draw::fit(&printable(path), 58)
+}
+
+pub fn deleting_files(count: usize) -> String {
+    format!("Deleting {}…", plural(count, "file", "files"))
+}
+
+pub fn files_deleted(done: usize, all: usize, problem: Option<&Problem>) -> (Tone, String) {
+    let files = plural(done, "file", "files");
+    let Some(problem) = problem else {
+        return (Tone::Good, format!("Deleted {files} from the phone."));
+    };
+    let (name, reason) = (printable(&problem.name), &problem.reason);
+    let rest = if all > 1 {
+        format!(" ({done} of {all} deleted)")
+    } else {
+        String::new()
+    };
+    let text = if problem.is_uncertain {
+        format!("“{name}”: {reason}{rest}")
+    } else {
+        format!("“{name}” wasn't deleted: {reason}{rest}")
+    };
+    (Tone::Bad, text)
+}
+
+pub fn shares_all(phone: &str) -> String {
+    format!("{phone} shares all files.")
+}
+
+pub fn sharing(phone: &str) -> Vec<String> {
+    vec![
+        format!(
+            "{} shares only photos and videos. They can be copied to this Mac, but nothing on the phone can be changed.",
+            short(phone)
+        ),
+        String::new(),
+        "To see all files:".into(),
+        "1. Open Freight Commander on the phone.".into(),
+        "2. Where it says that only photos are shared, tap “Change”, and then “Open settings”."
+            .into(),
+        "3. Allow access to all files there. Everything updates by itself.".into(),
+        String::new(),
+        "Or connect the phone with a cable. Then you see all files.".into(),
+        String::new(),
+        CLOSE.into(),
+    ]
+}
+
 // Phones over Wi-Fi
 
 pub const WIFI_TITLE: &str = "Phones over Wi-Fi";
@@ -359,7 +594,7 @@ pub fn reconnecting(phone: &str) -> String {
 
 pub fn only_photos(phone: &str) -> String {
     format!(
-        "{phone} shares only photos and videos, so nothing on it can be changed. Share all files in Freight Commander there, or use a cable."
+        "{phone} shares only photos and videos, so nothing on it can be changed. Press a to see how to share all files."
     )
 }
 

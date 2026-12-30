@@ -7,6 +7,8 @@
 
 #[path = "dialogs.rs"]
 mod dialogs;
+#[path = "usage.rs"]
+pub mod usage;
 #[path = "wireless.rs"]
 pub mod wireless;
 
@@ -18,7 +20,8 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ferry_core::{
     DeviceId, DevicePath, KnownPhone, NewOperation, OnConflict, OperationId, PairingNews,
-    QuestionId, Route, SamePhone, Storage, TransferId, TransferOutcome, TransferState,
+    QuestionId, Route, SamePhone, Storage, StorageId, TransferId, TransferOutcome, TransferState,
+    UsageFiles, UsageFilter, UsageSnapshot,
 };
 
 use super::pane::{Item, Pane, Place, Reading};
@@ -28,6 +31,7 @@ pub use dialogs::{
     Change, Changed, Found, Import, Importing, Problem, Question, Search, Typed, Typing, What,
     import_folder,
 };
+pub use usage::{Deletion, Doomed, MOST, Progress, Quick, Usage};
 use wireless::Renamed;
 pub use wireless::{Offer, Paired, Pairing, Same, Wireless, time_left};
 
@@ -180,6 +184,20 @@ pub enum Event {
         paired: DeviceId,
         result: Result<DeviceId, String>,
     },
+    /// What fills a phone, as far as it was read.
+    Measured {
+        request: u64,
+        /// The filter that `files` are for.
+        search: u64,
+        found: UsageSnapshot,
+        files: UsageFiles,
+    },
+    /// An answer to [`Effect::DeleteFiles`], with what is gone.
+    FilesDeleted {
+        deletion: Deletion,
+        done: Vec<DevicePath>,
+        problem: Option<Problem>,
+    },
     /// Someone has asked the program to end.
     Signal,
     /// The queue has finished everything after [`Effect::Quit`].
@@ -241,6 +259,24 @@ pub enum Effect {
         paired: DeviceId,
         answer: SamePhone,
     },
+    /// Find out what fills a storage. This ends the reading of another one.
+    Measure {
+        request: u64,
+        device: DeviceId,
+        storage: StorageId,
+        search: u64,
+        filter: UsageFilter,
+    },
+    StopMeasuring,
+    GoOnMeasuring,
+    /// Other files of what was read already.
+    ListFiles {
+        search: u64,
+        filter: UsageFilter,
+    },
+    /// These files are gone.
+    Forget(Vec<DevicePath>),
+    DeleteFiles(Deletion),
     /// End gently. [`Event::Finished`] comes when that is done.
     Quit,
     /// End at once.
@@ -275,6 +311,10 @@ pub enum Overlay {
     Pairing(Pairing),
     Unpair(Paired),
     Same(Same),
+    /// Files on the page that shows what fills a phone.
+    DeleteFiles(Doomed),
+    /// How to see all files of a phone with this name.
+    Sharing(String),
     /// The number of unfinished transfers.
     Quit(usize),
 }
@@ -331,6 +371,11 @@ pub struct App {
     mac_name: String,
     /// Phones that are about to have another ID.
     renamed: Vec<Renamed>,
+    /// What fills a phone. It is a page in place of the panes.
+    pub usage: Option<Usage>,
+    is_usage_open: bool,
+    /// How often a storage was read.
+    usages: u64,
     pub ending: Ending,
     /// The window is large enough. Without that, nobody sees what a key does.
     pub is_visible: bool,
@@ -393,6 +438,9 @@ impl App {
             removing: None,
             mac_name: String::new(),
             renamed: Vec::new(),
+            usage: None,
+            is_usage_open: false,
+            usages: 0,
             ending: Ending::No,
             is_visible: true,
             no_queue,
@@ -492,6 +540,17 @@ impl App {
             Event::Slept => self.slept(),
             Event::Known { paired, result } => self.known(paired, result),
             Event::SaidSame { paired, result } => self.said_same(&paired, result),
+            Event::Measured {
+                request,
+                search,
+                found,
+                files,
+            } => self.measured(request, search, found, files),
+            Event::FilesDeleted {
+                deletion,
+                done,
+                problem,
+            } => self.files_deleted(&deletion, done, problem.as_ref()),
             Event::Signal => {
                 // Closing the window sends one, also if this is ending already. Only another
                 // one means "at once".
@@ -514,6 +573,7 @@ impl App {
     pub fn tick(&mut self) {
         self.ticks = self.ticks.wrapping_add(1);
         self.end_old_offer();
+        self.update_usage();
         self.ask_next();
         // Reading a large folder again and again would slow the copies down.
         if !self.is_busy() || self.ticks.is_multiple_of(BUSY_TICKS) {
@@ -686,10 +746,14 @@ impl App {
         } else if self.is_filtering {
             self.filter_key(key, has_control);
         } else if has_control {
-            if matches!(key.code, KeyCode::Char('l' | 'L')) {
+            if matches!(key.code, KeyCode::Char('l' | 'L')) && !self.is_usage_open {
                 self.refresh_all();
             }
-        } else if !key.modifiers.contains(KeyModifiers::ALT) {
+        } else if key.modifiers.contains(KeyModifiers::ALT) {
+            // Another command was meant.
+        } else if self.is_usage_open {
+            self.usage_key(key.code);
+        } else {
             self.pane_key(key.code);
         }
     }
@@ -719,6 +783,8 @@ impl App {
             KeyCode::Char('t') => self.show_transfers(),
             KeyCode::Char('i') => self.show_import(),
             KeyCode::Char('w') => self.show_wifi(),
+            KeyCode::Char('s') => self.show_usage(),
+            KeyCode::Char('a') => self.show_sharing(),
             _ if !self.is_usable(self.active) => self.problem_key(code),
             KeyCode::Enter | KeyCode::Char(' ' | 'v') | KeyCode::F(3)
                 if self.new_item_in == Some(self.active) =>
@@ -838,7 +904,10 @@ impl App {
             Overlay::Pairing(_) => self.pairing_key(key.code),
             Overlay::Unpair(_) => self.unpair_key(key.code),
             Overlay::Same(_) => self.same_key(key.code),
-            Overlay::Help | Overlay::Notice(_) | Overlay::Info { .. } => self.overlay = None,
+            Overlay::DeleteFiles(_) => self.delete_files_key(key.code),
+            Overlay::Help | Overlay::Notice(_) | Overlay::Info { .. } | Overlay::Sharing(_) => {
+                self.overlay = None;
+            }
             Overlay::Quit(_) => match key.code {
                 KeyCode::Char('y' | 'Y') => {
                     self.overlay = None;
@@ -1088,6 +1157,7 @@ impl App {
         for side in 0..2 {
             self.follow_phone(side, &old);
         }
+        self.usage_follows_phone();
         self.update_places();
         let now = &self.phones;
         // Also another card in the same phone.
@@ -1374,6 +1444,9 @@ impl App {
             let place = &self.panes[side].place;
             finished.iter().any(|job| touches(job, place))
         });
+        let on_phone = |job: &&&Job| job.moves || matches!(job.route, Route::ToDevice { .. });
+        let on_phone = finished.iter().filter(on_phone);
+        let phones: Vec<_> = on_phone.map(|job| job.device.clone()).collect();
         let is_over = !over.is_empty();
         for operation in over {
             let jobs: Vec<_> = (self.jobs.iter())
@@ -1384,6 +1457,9 @@ impl App {
             }
         }
         self.unfinished = unfinished;
+        for device in phones {
+            self.usage_changed(&device);
+        }
         for side in changed {
             self.panes[side].is_outdated = true;
         }
