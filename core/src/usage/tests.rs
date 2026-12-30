@@ -796,7 +796,8 @@ fn the_storages_are_known_meanwhile() {
     let session = connect(&phone);
     block_on(session.storages()).unwrap();
     let _reading = Running::new(&session.in_background);
-    phone.state().stuck_after = Some(0);
+    // Asking it now would show that.
+    phone.state().locked = true;
     let storages = session.storages_without_waiting().now_or_never();
     assert_eq!(storages.unwrap().unwrap().len(), 1);
 }
