@@ -153,7 +153,7 @@ phone, Android looks for announcements, and `MacSearch` (`wifi/search.rs`) does 
   connection that is just being made.
 - For each Mac it keeps only the last address, because the port is another one whenever the app
   on the Mac is opened. Every 30 seconds it asks again whether the Macs that it has found are still
-  there, but not those that are connected.
+  there, but not those that are connected. Macs that were removed are forgotten.
 - `Listener` looks at the addresses of the Mac every two seconds and leaves out VPNs.
 
 The rules are in [requirements.md](requirements.md#version-11-planned).

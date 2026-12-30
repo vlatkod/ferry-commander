@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, TcpStream, UdpSocket};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -141,13 +142,34 @@ struct Inside {
     server: Arc<PhoneServer>,
     key: Arc<dyn PrivateKey>,
     macs: Devices,
-    app: Arc<dyn SearchApp>,
+    app: Screen,
     times: Times,
     state: Mutex<State>,
     news: Condvar,
     /// Which Macs the app was told are nearby. Held while the app is told something, and taken
     /// before `state`.
     showing: Mutex<HashSet<Fingerprint>>,
+}
+
+/// The app, whose mistakes don't end the search.
+struct Screen(Arc<dyn SearchApp>);
+
+impl Screen {
+    fn tell(&self, tell: impl FnOnce(&dyn SearchApp)) {
+        let _ = catch_unwind(AssertUnwindSafe(|| tell(&*self.0)));
+    }
+
+    fn nearby(&self, mac: Fingerprint, is_nearby: bool) {
+        self.tell(|app| app.nearby(mac, is_nearby));
+    }
+
+    fn show(&self, mac: Fingerprint, state: &MacState) {
+        self.tell(|app| app.show(mac, state));
+    }
+
+    fn remember(&self, mac: Fingerprint, address: SocketAddrV4) {
+        self.tell(|app| app.remember(mac, address));
+    }
 }
 
 #[derive(Default)]
@@ -158,6 +180,8 @@ struct State {
     /// The connections that the person has asked for.
     wanted: HashMap<Fingerprint, Wish>,
     count: u64,
+    /// Goes up with everything that the clock has to look at.
+    changes: u64,
     has_ended: bool,
 }
 
@@ -176,11 +200,15 @@ struct Wish {
 }
 
 /// An address at which a Mac could be.
+#[expect(clippy::struct_excessive_bools, reason = "independent of each other")]
 struct Place {
     number: u64,
     address: SocketAddrV4,
     /// Under which it is announced now. Anybody can announce it too, so there can be several.
     names: HashSet<String>,
+    /// There were too many names to know which of them are left. So it stays until the network
+    /// changes.
+    has_many_names: bool,
     /// Which Mac was here the last time.
     was: Option<Fingerprint>,
     /// That Mac is worth trying here also without an announcement.
@@ -191,6 +219,12 @@ struct Place {
     /// When to ask next who is there.
     due: Option<Instant>,
     seen: Seen,
+}
+
+impl Place {
+    fn is_announced(&self) -> bool {
+        self.has_many_names || !self.names.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,24 +243,29 @@ enum Seen {
 struct Looks(HashMap<SocketAddrV4, Vec<Instant>>);
 
 impl Looks {
-    /// From when an address may be asked again. Nothing if there is no reason to wait.
-    fn next(&self, address: SocketAddrV4, now: Instant, times: &Times) -> Option<Instant> {
-        let looks = self.0.get(&address)?;
+    /// From when an address may be asked. Nothing if there is no reason to wait. If too many were
+    /// asked a moment ago, new ones have to wait too, except where a Mac was.
+    fn next(&self, place: &Place, now: Instant, times: &Times) -> Option<Instant> {
+        let Some(looks) = self.0.get(&place.address) else {
+            let last = self.0.values().filter_map(|looks| looks.last()).min();
+            let is_full = self.0.len() >= MAX_LOOKS && !place.is_old;
+            return last.filter(|_| is_full).map(|last| *last + times.memory);
+        };
         let is_recent = |look: &&Instant| now.saturating_duration_since(**look) < times.memory;
         let is_often = looks.iter().filter(is_recent).count() >= QUICK_LOOKS;
         Some(*looks.last()? + times.gap[usize::from(is_often)])
     }
 
-    fn add(&mut self, address: SocketAddrV4, now: Instant) {
+    fn add(&mut self, address: SocketAddrV4, now: Instant, times: &Times) {
+        if self.0.len() >= MAX_LOOKS {
+            let is_recent = |look: &Instant| now.saturating_duration_since(*look) < times.memory;
+            self.0
+                .retain(|_, looks| looks.last().is_some_and(is_recent));
+        }
         let looks = self.0.entry(address).or_default();
         looks.push(now);
         if looks.len() > QUICK_LOOKS {
             looks.remove(0);
-        }
-        if self.0.len() > MAX_LOOKS {
-            let last = |(_, looks): &(&SocketAddrV4, &Vec<Instant>)| looks.last().copied();
-            let oldest = self.0.iter().min_by_key(last).map(|(address, _)| *address);
-            oldest.and_then(|oldest| self.0.remove(&oldest));
         }
     }
 }
@@ -277,6 +316,7 @@ impl State {
             number,
             address,
             names: HashSet::new(),
+            has_many_names: false,
             was: None,
             is_old: false,
             is_checked: false,
@@ -308,7 +348,7 @@ impl State {
         if place.is_checked || is_connected || !has_turn {
             return None;
         }
-        Some(due.max(self.looks.next(place.address, now, times).unwrap_or(due)))
+        Some(due.max(self.looks.next(place, now, times).unwrap_or(due)))
     }
 
     /// When something has to be done, if nothing happens before.
@@ -335,7 +375,7 @@ impl State {
             Trouble::NoNetwork
         } else if places
             .clone()
-            .any(|place| !place.names.is_empty() && is_silent(place.seen))
+            .any(|place| place.is_announced() && is_silent(place.seen))
         {
             Trouble::Blocked
         } else if places.any(|place| place.seen == Seen::Closed) {
@@ -372,7 +412,7 @@ impl MacSearch {
             server,
             key,
             macs,
-            app,
+            app: Screen(app),
             times,
             state: Mutex::default(),
             news: Condvar::new(),
@@ -394,8 +434,10 @@ impl MacSearch {
         {
             let mut state = self.0.state();
             for place in &mut state.places {
-                // Somebody else can use the name of a Mac.
-                if place.address != address && !matches!(place.seen, Seen::Mac(_)) {
+                // Somebody else can use the name of a Mac. So only an address where none was
+                // found loses it.
+                let is_open = matches!(place.seen, Seen::Mac(_) | Seen::Nothing);
+                if place.address != address && !is_open {
                     place.names.remove(name);
                 }
             }
@@ -404,6 +446,8 @@ impl MacSearch {
             };
             if place.names.len() < MAX_NAMES {
                 place.names.insert(name.to_owned());
+            } else if !place.names.contains(name) {
+                place.has_many_names = true;
             }
             if !matches!(place.seen, Seen::Mac(_)) {
                 place.due = Some(Instant::now());
@@ -418,7 +462,7 @@ impl MacSearch {
         {
             let mut state = self.0.state();
             for place in &mut state.places {
-                if place.names.remove(name) && place.names.is_empty() {
+                if place.names.remove(name) && !place.is_announced() {
                     place.seen = Seen::Nothing;
                 }
             }
@@ -447,6 +491,7 @@ impl MacSearch {
             let mut state = self.0.state();
             for place in &mut state.places {
                 place.names.clear();
+                place.has_many_names = false;
                 place.seen = Seen::Nothing;
                 place.due = Some(Instant::now());
                 place.is_outdated = place.is_checked;
@@ -493,7 +538,7 @@ impl MacSearch {
             self.0.state().wanted.remove(&mac);
             return Err(error);
         }
-        self.0.news.notify_all();
+        self.0.wake();
         Ok(())
     }
 
@@ -522,7 +567,7 @@ impl Drop for MacSearch {
             state.places.clear();
             std::mem::take(&mut state.wanted)
         };
-        self.0.news.notify_all();
+        self.0.wake();
         for link in wanted.into_values().filter_map(|wish| wish.link) {
             link.close();
         }
@@ -539,9 +584,22 @@ impl State {
         }
     }
 
+    /// Forgets where Macs were that were removed.
+    fn forget_removed(&mut self, macs: &Devices) {
+        for place in &mut self.places {
+            if place.was.is_some_and(|was| !macs.is_known(&was)) {
+                place.was = None;
+                place.is_old = false;
+                place.seen = Seen::Nothing;
+                place.due = None;
+            }
+        }
+        self.forget_useless();
+    }
+
     fn forget_useless(&mut self) {
         self.places
-            .retain(|place| !place.names.is_empty() || place.is_old);
+            .retain(|place| place.is_announced() || place.is_old);
     }
 }
 
@@ -577,6 +635,12 @@ impl Inside {
     /// Something has changed.
     fn news(&self) {
         self.settle();
+        self.wake();
+    }
+
+    /// Wakes everybody who waits.
+    fn wake(&self) {
+        self.state().changes += 1;
         self.news.notify_all();
     }
 
@@ -584,11 +648,16 @@ impl Inside {
     /// long, so nothing here may wait for them.
     fn watch(self: &Arc<Self>) {
         loop {
+            let changes = self.state().changes;
             self.check();
             self.hint();
             let state = self.state();
             if state.has_ended {
                 return;
+            }
+            // It came too late for the above, and nobody was waiting yet.
+            if state.changes != changes {
+                continue;
             }
             let now = Instant::now();
             match state.next(now, &self.times) {
@@ -634,6 +703,7 @@ impl Inside {
         loop {
             let (number, address) = {
                 let mut state = self.state();
+                state.forget_removed(&self.macs);
                 let now = Instant::now();
                 let is_ready = |place: &Place| {
                     let ready = state.ready(place, now, &self.times);
@@ -650,7 +720,7 @@ impl Inside {
                 place.due = None;
                 place.is_checked = true;
                 let next = (place.number, place.address);
-                state.looks.add(next.1, now);
+                state.looks.add(next.1, now, &self.times);
                 state.checks += 1;
                 next
             };
@@ -684,9 +754,7 @@ impl Inside {
             place.seen = seen;
             if let Seen::Mac(mac) = seen {
                 place.was = Some(mac);
-            }
-            // A Mac can go without a word, and come back.
-            if place.was.is_some() {
+                // It can go without a word.
                 place.due.get_or_insert(Instant::now() + self.times.again);
             }
         }
@@ -722,7 +790,7 @@ impl Inside {
         let now: HashSet<_> = {
             let state = self.state();
             let macs = state.places.iter().filter_map(|place| match place.seen {
-                Seen::Mac(mac) => Some(mac),
+                Seen::Mac(mac) => self.macs.is_known(&mac).then_some(mac),
                 _ => None,
             });
             let connected = state.wanted.iter().filter(|(_, wish)| wish.link.is_some());
@@ -747,7 +815,7 @@ impl Inside {
             }
             goes_on
         });
-        self.news.notify_all();
+        self.wake();
         for mac in ended {
             self.app.show(mac, &MacState::Ended(Ending::Here));
         }
@@ -843,6 +911,7 @@ impl Keeper {
             let now = Instant::now();
             if now >= next {
                 state.all_are_due();
+                state.changes += 1;
                 inside.news.notify_all();
                 self.pause = (self.pause * 2).min(inside.times.pause[1]);
                 next = now + self.pause;

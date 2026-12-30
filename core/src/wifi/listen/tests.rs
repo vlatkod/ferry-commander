@@ -150,3 +150,17 @@ fn known_phones_get_in_and_others_only_to_pair() {
     until(|| app.strangers.load(Ordering::SeqCst) == 1);
     drop(link);
 }
+
+#[test]
+fn sleep_is_noticed_but_not_a_slow_mac() {
+    let last = (SystemTime::now(), Instant::now());
+    let after = |by_date: u64, awake: u64| {
+        let by_date = last.0 + Duration::from_secs(by_date);
+        (by_date, last.1 + Duration::from_secs(awake))
+    };
+    assert!(has_slept(last, after(60, 2)));
+    assert!(!has_slept(last, after(60, 60)));
+    // Somebody has set the clock back.
+    let earlier = last.0 - Duration::from_hours(1);
+    assert!(!has_slept(last, (earlier, last.1 + Duration::from_secs(2))));
+}

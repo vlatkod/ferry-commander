@@ -199,11 +199,9 @@ fn announce(port: u16, app: &dyn Reception, watch: &Watch, end: &End) {
     let mut last = (SystemTime::now(), Instant::now());
     loop {
         let addresses = (watch.addresses)();
-        // The other clock stands still while the Mac sleeps. It can wake up in another network with
-        // the same address.
-        let asleep = last.0.elapsed().unwrap_or_default();
-        let has_slept = asleep.saturating_sub(last.1.elapsed()) > Duration::from_secs(5);
-        last = (SystemTime::now(), Instant::now());
+        let now = (SystemTime::now(), Instant::now());
+        let has_slept = has_slept(last, now);
+        last = now;
         if has_slept || announced.as_ref() != Some(&addresses) {
             app.announce(&entries(port, &addresses));
             announced = Some(addresses);
@@ -217,6 +215,13 @@ fn announce(port: u16, app: &dyn Reception, watch: &Watch, end: &End) {
             return;
         }
     }
+}
+
+/// The second clock stands still while the Mac sleeps. It can wake up in another network with the
+/// same address.
+fn has_slept(last: (SystemTime, Instant), now: (SystemTime, Instant)) -> bool {
+    let passed = now.0.duration_since(last.0).unwrap_or_default();
+    passed.saturating_sub(now.1.saturating_duration_since(last.1)) > Duration::from_secs(5)
 }
 
 fn entries(port: u16, addresses: &[Local]) -> Vec<Announcement> {

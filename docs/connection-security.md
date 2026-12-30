@@ -167,9 +167,9 @@ asks at each one who is there: the Mac proves its key, and the phone hangs up be
 own. It connects only to a Mac that it knows. It asks only at addresses that can be in the same
 network, never on the internet or on the phone itself, and remembers at most 16. It asks each at
 most about ten times a minute, however often it is announced, because the Mac refuses a phone after
-20 failures. Whoever fills the 16 can delay finding a Mac by its announcement, but not at the
+20 failures. Whoever fills the 16 can keep it from finding a Mac by its announcement, but not at the
 address where it was the last time, which always has a place and is asked first. A Mac that doesn't know the phone any more, or that was disconnected by its person, is
-never called again without a tap.
+never connected again without a tap.
 
 ## Threats and protection
 

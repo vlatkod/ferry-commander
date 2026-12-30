@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use ferry_link::{Door, Limits, SoftwareKey, Stranger};
@@ -322,15 +323,22 @@ fn the_hint_comes_in_time() {
 #[test]
 fn an_address_is_not_asked_too_often() {
     let times = Times::default();
-    let address = SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 2), 1);
+    let mut state = State::default();
+    let mut place = |port| {
+        let place = state.place(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), true);
+        place.unwrap();
+        state.places.pop().unwrap()
+    };
+    let mac = place(1);
+    let address = mac.address;
     let start = Instant::now();
     let mut looks = Looks::default();
     let mut asked = Vec::new();
     let mut now = start;
     while now < start + Duration::from_mins(5) {
-        looks.add(address, now);
+        looks.add(address, now, &times);
         asked.push(now);
-        now = looks.next(address, now, &times).unwrap();
+        now = looks.next(&mac, now, &times).unwrap();
     }
     for first in &asked {
         let minute = asked.iter().filter(|look| *look >= first);
@@ -338,11 +346,24 @@ fn an_address_is_not_asked_too_often() {
         let minute = u32::try_from(minute.count()).unwrap();
         assert!(minute * 2 < Limits::default().failures);
     }
-    // It doesn't remember every address for ever.
-    for port in 0..200 {
-        looks.add(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), now);
+    // Asking many others doesn't make it forget this one. They have to wait instead.
+    let now = *asked.last().unwrap();
+    for port in 2..200 {
+        let other = place(port);
+        match looks.next(&other, now, &times) {
+            None => looks.add(other.address, now, &times),
+            Some(next) => assert!(next > now),
+        }
     }
     assert_eq!(looks.0.len(), MAX_LOOKS);
+    assert!(looks.next(&mac, now, &times).unwrap() > now);
+    let mut other = place(300);
+    other.is_old = true;
+    assert_eq!(looks.next(&other, now, &times), None);
+    // It doesn't remember them for ever.
+    let later = now + times.memory * 2;
+    looks.add(other.address, later, &times);
+    assert_eq!(looks.0.len(), 1);
 }
 
 #[test]
@@ -562,7 +583,22 @@ fn nobody_else_can_take_an_announcement_back() {
     search.search.found("evil", mac.address());
     search.search.lost("evil");
     assert_eq!(search.next(), Told::Nearby(mac.id(), true));
-    // Or uses its name for another address.
+    // Or announces it under many names first.
+    let search = Search::new(&phone, &[&mac]);
+    for number in 0..=MAX_NAMES {
+        search.search.found(&number.to_string(), mac.address());
+    }
+    search.search.found("real", mac.address());
+    for number in 0..=MAX_NAMES {
+        search.search.lost(&number.to_string());
+    }
+    assert_eq!(search.search.0.state().places.len(), 1);
+    // Or uses its name for another address, before or after the Mac was asked.
+    let search = Search::new(&phone, &[&mac]);
+    let (_silent, early) = silent();
+    search.search.found("real", mac.address());
+    search.search.found("real", early);
+    assert_eq!(search.next(), Told::Nearby(mac.id(), true));
     let (_silent, other) = silent();
     search.search.found("real", other);
     search.search.connect(mac.id()).unwrap();
@@ -737,4 +773,52 @@ fn a_hint_does_not_change_when_the_mac_has_come() {
     let before = search.until(&mac, &MacState::Connected);
     let is_state = |told: &&Told| matches!(told, Told::State(..));
     assert_eq!(before.iter().find(is_state), None);
+}
+
+/// Whatever goes wrong in the app, the search goes on.
+#[test]
+fn a_mistake_in_the_app_does_not_end_the_search() {
+    struct Broken(AtomicBool);
+    impl SearchApp for Broken {
+        fn nearby(&self, _: Fingerprint, _: bool) {
+            panic!("a test");
+        }
+        fn show(&self, _: Fingerprint, state: &MacState) {
+            self.0
+                .fetch_or(*state == MacState::Connected, Ordering::SeqCst);
+            panic!("a test");
+        }
+        fn remember(&self, _: Fingerprint, _: SocketAddrV4) {
+            panic!("a test");
+        }
+    }
+    let phone = Phone::new();
+    let mac = Mac::new(&phone);
+    let app = Arc::new(Broken(AtomicBool::new(false)));
+    let server = Arc::clone(&phone.server);
+    let macs = Devices::new([mac.id()]);
+    let search =
+        MacSearch::with_times(server, phone.key.clone(), macs, app.clone(), QUICK).unwrap();
+    search.connect(mac.id()).unwrap();
+    // The hint comes from the clock.
+    thread::sleep(QUICK.trouble + Duration::from_millis(300));
+    search.found("a", mac.address());
+    until(|| mac.is_connected() && app.0.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_mac_that_was_removed_is_not_asked_any_more() {
+    let phone = Phone::new();
+    let mac = Mac::new(&phone);
+    let times = Times {
+        again: Duration::from_millis(100),
+        ..QUICK
+    };
+    let search = Search::with_times(&phone, &[&mac], times);
+    search.search.try_address(mac.id(), mac.address());
+    assert_eq!(search.next(), Told::Nearby(mac.id(), true));
+    search.search.0.macs.remove(&mac.id());
+    until(|| search.search.0.state().places.is_empty());
+    search.search.network_changed();
+    assert_eq!(search.next(), Told::Nearby(mac.id(), false));
 }
