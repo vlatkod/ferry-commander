@@ -69,10 +69,14 @@ fn requests() -> Vec<Request> {
         files: 2,
         bytes_done: 3,
         bytes: 4,
+        speed: Some(5),
+        is_complete: false,
     };
     let unnamed = Progress {
         direction: Direction::ToMac,
         name: None,
+        speed: None,
+        is_complete: true,
         ..progress.clone()
     };
     vec![

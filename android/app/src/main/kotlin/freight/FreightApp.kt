@@ -19,7 +19,15 @@ class FreightApp : Application() {
     /** Only made when there are files to show. */
     val worker by lazy { Worker(LastWork(this), MainScope(), Dispatchers.IO) }
 
-    val macs by lazy { MacList(MainScope(), Dispatchers.IO) { events -> PhoneMacs(this, events) } }
+    private var list: MacList? = null
+
+    /** Only tests bring one of their own. */
+    var macs: MacList
+        get() = list ?: MacList(MainScope(), Dispatchers.IO, ConnectionNotification(this)) { events -> PhoneMacs(this, events) }
+            .also { list = it }
+        set(value) {
+            list = value
+        }
 
     override fun onCreate() {
         super.onCreate()
@@ -36,6 +44,11 @@ class Memory(context: Context, name: String = "start") : RefusalMemory {
     var isWelcomed: Boolean
         get() = values.getBoolean("welcomed", false)
         set(value) = values.edit { putBoolean("welcomed", value) }
+
+    /** Android's question about notifications was shown once. After that, only a tap shows it. */
+    var hasAskedForNotifications: Boolean
+        get() = values.getBoolean("asked_notifications", false)
+        set(value) = values.edit { putBoolean("asked_notifications", value) }
 
     override var hasRefusedPhotos: Boolean
         get() = values.getBoolean("refused_photos", false)

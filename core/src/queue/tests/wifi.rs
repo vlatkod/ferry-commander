@@ -14,7 +14,7 @@ use super::super::journal::Journal;
 use super::super::record::Record;
 use super::*;
 use crate::wifi::tests::{Phone, key};
-use crate::{PairedPhone, WifiPhones};
+use crate::{Direction, MacProgress, PairedPhone, WifiPhones};
 
 /// So large that a copy can be cut off before it is done.
 const LARGE: usize = 96 * 1024 * 1024;
@@ -263,6 +263,101 @@ fn everything_that_works_over_the_cable_works_over_wifi() {
         assert_eq!(air.mac("Out").exists(), !moves);
         queue.end();
     }
+}
+
+/// Until the phone has heard the latest. It comes without an answer.
+fn wait_for_report(air: &Air, wanted: impl Fn(Option<&MacProgress>) -> bool) -> MacProgresses {
+    let start = Instant::now();
+    loop {
+        let shown = air.phone.shown();
+        if shown.last().is_some_and(|last| wanted(last.as_ref())) {
+            return shown;
+        }
+        assert!(start.elapsed() < LIMIT, "{:?}", shown.last());
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+type MacProgresses = Vec<Option<MacProgress>>;
+
+#[test]
+fn the_phone_hears_how_far_the_whole_operation_is() {
+    let air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    air.write("Out/a.txt", noise(2, 10));
+    air.write("Out/b.txt", noise(3, 20));
+    let queue = air.open();
+    let items = vec![air.to_phone("video.mp4"), air.to_phone("Out")];
+    queue.add(air.operation(false, items)).unwrap();
+    queue.wait_for_all(TransferState::Done);
+    let shown = wait_for_report(&air, |last| last.is_some_and(|last| last.is_complete));
+    let shown: Vec<_> = shown.into_iter().flatten().collect();
+    let (last, before) = shown.split_last().unwrap();
+    let bytes = LARGE as u64 + 30;
+    assert_eq!((last.files_done, last.files), (3, 3));
+    assert_eq!((last.bytes_done, last.bytes), (bytes, bytes));
+    assert_ne!(before, []);
+    for report in before {
+        assert!(!report.is_complete);
+        assert_eq!(report.direction, Direction::ToPhone);
+        assert_eq!((report.files, report.bytes), (3, bytes));
+        assert!(report.files_done <= 3 && report.bytes_done <= bytes);
+    }
+    let name = |report: &MacProgress| report.name.as_ref().map(|name| name.as_str().to_owned());
+    assert!(
+        before
+            .iter()
+            .any(|one| name(one).as_deref() == Some("video.mp4"))
+    );
+    assert!(before.is_sorted_by_key(|report| report.bytes_done));
+
+    // A copy that isn't complete never says so.
+    air.write("Out/c.txt", noise(4, 30));
+    let mut again = air.operation(false, vec![air.to_phone("Out")]);
+    again.on_conflict = Some(OnConflict::Skip);
+    queue.add(again).unwrap();
+    queue.wait_for_all(TransferState::Done);
+    let shown = wait_for_report(&air, |last| last.is_none());
+    let since = shown.len()
+        - shown
+            .iter()
+            .rev()
+            .position(|one| one.as_ref() == Some(last))
+            .unwrap();
+    assert!(shown[since..].iter().flatten().all(|one| !one.is_complete));
+    queue.end();
+}
+
+/// Not even after the person has cleared from the list what failed.
+#[test]
+fn an_operation_with_a_failed_file_is_never_complete() {
+    let air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let items = vec![air.to_phone("missing.txt"), air.to_phone("video.mp4")];
+    queue.add(air.operation(false, items)).unwrap();
+    let snapshot = queue.wait_for(|s| s.transfers[0].state == TransferState::Failed);
+    air.wait_for_part();
+    queue.clear(&[snapshot.transfers[0].id]);
+    queue.wait_for(|s| s.transfers.iter().all(|one| one.state.is_finished()));
+    let shown = wait_for_report(&air, |last| last.is_none());
+    assert!(shown.iter().flatten().all(|report| !report.is_complete));
+    queue.end();
+}
+
+#[test]
+fn a_paused_copy_is_not_shown_as_running() {
+    let air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let items = vec![air.to_phone("video.mp4")];
+    queue.add(air.operation(false, items)).unwrap();
+    air.wait_for_part();
+    wait_for_report(&air, |last| last.is_some());
+    queue.pause(&queue.ids());
+    queue.wait_for_all(TransferState::Paused);
+    wait_for_report(&air, |last| last.is_none());
+    queue.end();
 }
 
 #[test]

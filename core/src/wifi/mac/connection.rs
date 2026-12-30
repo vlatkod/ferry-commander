@@ -24,7 +24,7 @@ use crate::transport::{
     BoxFuture, Connection, Contents, Continues, Digest, Item, Items, ObjectId, Part, Proof,
     SendError, Upload,
 };
-use crate::{DateTime, Entry, EntryKind, Error, Storage, StorageId};
+use crate::{DateTime, Entry, EntryKind, Error, MacProgress, Storage, StorageId};
 
 /// A phone says something about at least so many bytes at once, or about all that it was asked for.
 const SMALLEST_DIGEST: u64 = 1024 * 1024;
@@ -390,6 +390,12 @@ impl Connection for WifiConnection {
             };
             self.begin(request).await
         })
+    }
+
+    fn report(&self, progress: Option<MacProgress>) {
+        if let Ok(line) = self.line() {
+            line.tell(Request::Progress { progress });
+        }
     }
 
     fn continues(&self) -> Option<&dyn Continues> {

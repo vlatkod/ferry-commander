@@ -124,6 +124,10 @@ impl PhoneApp for App {
         );
         self.shown.lock().unwrap().push(progress.cloned());
     }
+
+    fn left(&self, mac: Fingerprint) {
+        self.show(mac, None);
+    }
 }
 
 pub(crate) struct Phone {
@@ -199,6 +203,11 @@ impl Phone {
     /// Where the phone notes which files were begun.
     pub(crate) fn begun(&self) -> PathBuf {
         self.folder.path().join("begun.json")
+    }
+
+    /// What the Mac has said about its copies so far.
+    pub(crate) fn shown(&self) -> Vec<Option<Progress>> {
+        self.app.shown.lock().unwrap().clone()
     }
 
     pub(crate) fn path(&self, path: &str) -> PathBuf {
@@ -1868,6 +1877,8 @@ fn the_phone_shows_what_the_mac_does() {
         files: 2,
         bytes_done: 3,
         bytes: 4,
+        speed: Some(5),
+        is_complete: false,
     };
     mac.send(&Request::Progress {
         progress: Some(progress.clone()),

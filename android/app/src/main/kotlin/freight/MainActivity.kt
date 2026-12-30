@@ -4,6 +4,7 @@
 
 package freight
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,10 +18,26 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // After turning the phone, it was done already.
+        if (savedInstanceState == null) follow(intent)
         setContent {
             FreightTheme {
-                App(app.access, app.memory, rememberAccessRequests(app.access, app.memory), files, app.macs, rememberCameraAccess())
+                App(app.access, app.memory, rememberAccessRequests(app.access, app.memory), files, app.macs, rememberCameraAccess(), rememberNotificationAccess(app.memory, app.macs))
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    /** Every app can open this one, but only the notification knows how to say more. */
+    private fun follow(intent: Intent) {
+        when (FromNotification.read(intent)) {
+            FromNotification.Show -> app.macs.open(app.macs.macs?.toShow()?.id)
+            FromNotification.Stop -> app.macs.leaveAll()
+            null -> {}
         }
     }
 

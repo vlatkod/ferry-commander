@@ -155,6 +155,12 @@ fn unwanted_reads_neither_begin_nor_delay_others() {
         // Another window has a session object of its own for the same phone.
         let id = phone.device.clone();
         let other = phone.devices.open(id).await.unwrap();
+        // A thread gives its result away shortly before it ends.
+        let start = std::time::Instant::now();
+        while phone.devices.requests.running() > 0 {
+            assert!(start.elapsed().as_secs() < 10, "opening never ends");
+            std::thread::yield_now();
+        }
         let mut delete = Box::pin(phone.session.delete(Arc::clone(&phone.storage), path("/a")));
         assert_eq!((&mut delete).now_or_never(), None);
         for session in [&phone.session, &other].repeat(50) {

@@ -73,6 +73,8 @@ impl MacsApp for App {
     fn show(&self, mac: String, state: ConnectionState) {
         let _ = lock(&self.told).send((mac, state));
     }
+
+    fn copying(&self, _: String, _: Option<MacCopy>) {}
 }
 
 struct Phone {
@@ -235,6 +237,27 @@ fn only_an_address_with_a_port_can_be_typed() {
     ] {
         assert_eq!(read(text), None, "{text}");
     }
+}
+
+#[test]
+fn nothing_that_a_mac_says_can_confuse_the_screen() {
+    let name = "\u{202e}gpj.a\u{202c}b\n\u{1b}[2J\u{2066}c\u{65e5}\u{200d}.jpg";
+    let copy = MacCopy::from(&MacProgress {
+        direction: Direction::ToPhone,
+        name: ferry_messages::Name::new(name),
+        files_done: u64::MAX,
+        files: 3,
+        bytes_done: u64::MAX,
+        bytes: u64::MAX,
+        speed: Some(u64::MAX),
+        is_complete: false,
+    });
+    let most = i64::MAX.unsigned_abs();
+    assert_eq!(copy.file.as_deref(), Some("gpj.ab[2Jc\u{65e5}\u{200d}.jpg"));
+    assert_eq!((copy.files_done, copy.files), (3, 3));
+    assert_eq!((copy.bytes_done, copy.bytes), (most, most));
+    assert_eq!(copy.speed, Some(most));
+    assert!(!copy.is_to_mac);
 }
 
 #[test]

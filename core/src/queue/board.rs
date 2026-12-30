@@ -25,8 +25,9 @@ use crate::guard::{Answer, DeviceCopy, Findings, Ledger, MacCopy, StorageKey};
 use crate::import::{Photo, Place};
 use crate::name::fold;
 use crate::{
-    DateTime, DeviceId, DevicePath, DeviceSnapshot, DeviceStatus, EntryKind, ImportItem,
-    ImportPlan, KeptReason, LeftoverKind, OnConflict, Progress, Stop, Storage, StorageId,
+    DateTime, DeviceId, DevicePath, DeviceSnapshot, DeviceStatus, Direction, EntryKind, ImportItem,
+    ImportPlan, KeptReason, LeftoverKind, MacProgress, OnConflict, Progress, Stop, Storage,
+    StorageId,
 };
 
 /// So many transfers are prepared at once.
@@ -1624,11 +1625,16 @@ impl Board {
     /// has the attempt before this one achieved something.
     pub(super) fn went_on(&mut self, id: u64, wanted: &str, arrived: u64) {
         let Some(entry) = self.entry(id) else { return };
-        let mut copies = entry.saved.unfinished.iter_mut();
-        let copy = copies.find(
+        let unfinished = &mut entry.saved.unfinished;
+        let place = unfinished.iter().position(
             |copy| matches!(&copy.temporary, Temporary::Device { name, .. } if name == wanted),
         );
-        let Some(copy) = copy else { return };
+        let Some(place) = place else { return };
+        // The last one is what is being copied now.
+        unfinished[place..].rotate_left(1);
+        let Some(copy) = unfinished.last_mut() else {
+            return;
+        };
         let was_doubted = std::mem::take(&mut copy.is_doubted);
         let has_more = arrived > copy.arrived;
         if has_more {
@@ -1692,21 +1698,18 @@ impl Board {
 
     /// A transfer that had its turn is over, for now or for good.
     /// `goes_on` is whether the next attempt certainly continues in the middle of a file.
+    /// Returns how far the whole operation is now.
     pub(super) fn finish(
         &mut self,
         id: u64,
         end: Result<(), End>,
         findings: Findings,
         goes_on: bool,
-    ) {
+    ) -> Option<MacProgress> {
         self.read_progress(id, None);
         self.running.remove(&id);
-        let Some(entry) = self.entry(id) else {
-            return;
-        };
-        let Some(run) = entry.run.take() else {
-            return;
-        };
+        let entry = self.entry(id)?;
+        let run = entry.run.take()?;
         entry.prepared = None;
         let has_advanced = entry.files.len() > run.files_before || goes_on && run.transferred > 0;
         entry.attempts = if has_advanced { 0 } else { entry.attempts + 1 };
@@ -1751,7 +1754,10 @@ impl Board {
         };
         self.follow_link(id);
         self.save_entries(&[id]);
+        // Afterwards, nobody knows any more about what failed and was cleared from the list.
+        let report = self.report(id);
         self.forget_if_over();
+        report
     }
 
     /// Something went wrong that never should. The transfers of this task fail, so that
@@ -1797,6 +1803,54 @@ impl Board {
         if progress.bytes >= progress.total_bytes {
             self.apply(id, Event::Arrive);
         }
+    }
+
+    /// What a phone can show about the operation that this transfer belongs to.
+    pub(super) fn report(&self, id: u64) -> Option<MacProgress> {
+        let this = self.entries.get(&id)?;
+        let direction = match &*this.saved.route {
+            Route::ToMac { .. } => Direction::ToMac,
+            Route::ToDevice { .. } => Direction::ToPhone,
+        };
+        // The newest is the one that is copied now.
+        let path = this.saved.unfinished.last();
+        let name = path.and_then(|copy| copy.original.path.rsplit('/').next());
+        let mut report = MacProgress {
+            direction,
+            name: name.and_then(ferry_messages::Name::new),
+            files_done: 0,
+            files: 0,
+            bytes_done: 0,
+            bytes: 0,
+            speed: this.speed.map(|(speed, _)| speed),
+            is_complete: true,
+        };
+        for entry in self.entries.values() {
+            if entry.saved.operation != this.saved.operation {
+                continue;
+            }
+            let outcome = &entry.saved.outcome;
+            report.is_complete &= entry.state == TransferState::Done
+                && outcome.failed + outcome.skipped + outcome.left_out == 0;
+            if matches!(entry.state, TransferState::Canceled | TransferState::Paused) {
+                continue;
+            }
+            let (files_done, files, bytes_done, bytes) =
+                match entry.run.as_ref().and_then(Running::progress) {
+                    Some(now) => (now.files, now.total_files, now.bytes, now.total_bytes),
+                    None => (
+                        entry.files_done,
+                        entry.saved.total_files,
+                        entry.bytes,
+                        entry.saved.total_bytes,
+                    ),
+                };
+            report.files_done += u64::try_from(files_done).unwrap_or(u64::MAX);
+            report.files += u64::try_from(files).unwrap_or(u64::MAX);
+            report.bytes_done = report.bytes_done.saturating_add(bytes_done);
+            report.bytes = report.bytes.saturating_add(bytes);
+        }
+        Some(report)
     }
 
     /// The first snapshot that shows everything that has happened.

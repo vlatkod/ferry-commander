@@ -13,6 +13,7 @@ import freight.core.ConnectionState
 import freight.core.KnownMac
 import freight.core.MacAddress
 import freight.core.MacCode
+import freight.core.MacCopy
 import freight.core.Macs
 import freight.core.MacsApp
 import freight.core.PairingQuestion
@@ -56,6 +57,7 @@ class PhoneMacs(private val context: Context, private val events: MacEvents) : M
         override fun arrived(path: String) = gallery.tell(path)
         override fun nearby(mac: String, isNearby: Boolean) = events.nearby(mac, isNearby)
         override fun show(mac: String, state: ConnectionState) = events.show(mac, state)
+        override fun copying(mac: String, copy: MacCopy?) = events.copying(mac, copy)
     }
 
     private val macs = Macs(

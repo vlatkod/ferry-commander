@@ -19,7 +19,7 @@ use std::thread;
 use std::time::Duration;
 
 use ferry_core::{
-    Access, Ending, Farewell, LocalStorage, MacProgress, MacSearch, MacState, PhoneApp,
+    Access, Direction, Ending, Farewell, LocalStorage, MacProgress, MacSearch, MacState, PhoneApp,
     PhoneServer, SearchApp, Trouble,
 };
 use ferry_link::{
@@ -215,6 +215,60 @@ pub trait MacsApp: Send + Sync {
 
     /// The state of a connection that the person has asked for.
     fn show(&self, mac: String, state: ConnectionState);
+
+    /// What a connected Mac says about its copies, or nothing if there are none now. It can say
+    /// that as often as it likes. If the connection ends, only [`show`](Self::show) is called.
+    fn copying(&self, mac: String, copy: Option<MacCopy>);
+}
+
+/// What a Mac says about its copies. Nothing here is checked: it is only for the screen.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MacCopy {
+    /// From the phone to the Mac.
+    pub is_to_mac: bool,
+    /// The file that is copied now, without anything that could change the text around it. Never
+    /// show it on the locked screen.
+    pub file: Option<String>,
+    /// How many files are done.
+    pub files_done: u64,
+    /// How many there are.
+    pub files: u64,
+    /// How many bytes are done.
+    pub bytes_done: u64,
+    /// How many there are.
+    pub bytes: u64,
+    /// Bytes in a second, once that is known.
+    pub speed: Option<u64>,
+    /// Every file was copied and checked.
+    pub is_complete: bool,
+}
+
+impl From<&MacProgress> for MacCopy {
+    fn from(progress: &MacProgress) -> Self {
+        // The app counts with signed numbers.
+        let number = |number: u64| number.min(i64::MAX.unsigned_abs());
+        let (files, bytes) = (number(progress.files), number(progress.bytes));
+        Self {
+            is_to_mac: progress.direction == Direction::ToMac,
+            file: progress.name.as_ref().map(|name| plain(name.as_str())),
+            files_done: progress.files_done.min(files),
+            files,
+            bytes_done: progress.bytes_done.min(bytes),
+            bytes,
+            speed: progress.speed.map(number),
+            is_complete: progress.is_complete,
+        }
+    }
+}
+
+/// Without control characters, and without those that change the direction of the text.
+fn plain(name: &str) -> String {
+    let is_plain = |letter: &char| {
+        !letter.is_control()
+            && !matches!(letter,
+                '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    name.chars().filter(is_plain).collect()
 }
 
 /// Answers the Macs with what the app says.
@@ -246,8 +300,12 @@ impl PhoneApp for Phone {
         }
     }
 
-    /// Nothing shows it yet, see issue #129.
-    fn show(&self, _: Fingerprint, _: Option<&MacProgress>) {}
+    fn show(&self, mac: Fingerprint, progress: Option<&MacProgress>) {
+        self.0.copying(name_of(&mac), progress.map(MacCopy::from));
+    }
+
+    /// [`MacsApp::show`] says it, and whether the connection is wanted again.
+    fn left(&self, _: Fingerprint) {}
 }
 
 /// What the Macs are told about this phone once it is paired.

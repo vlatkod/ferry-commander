@@ -175,6 +175,14 @@ impl Line {
         let mut state = self.state();
         // Dropping the reply says that the phone is gone.
         if !state.is_over {
+            // Only the latest counts, however long the phone needs for something else.
+            if let Request::Progress { .. } = request {
+                let is_old = |job: &&mut Job| matches!(job.request, Request::Progress { .. });
+                if let Some(old) = state.waiting.iter_mut().find(is_old) {
+                    old.request = request;
+                    return;
+                }
+            }
             state.waiting.push_back(Job {
                 request,
                 bytes,

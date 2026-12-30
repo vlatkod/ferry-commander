@@ -8,6 +8,7 @@ import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import freight.core.ConnectionState
+import freight.core.MacCopy
 import freight.core.KeyProblem
 import freight.core.PairingProblem
 import java.io.File
@@ -79,6 +80,7 @@ class PhoneMacsTest {
         val nobody = object : MacEvents {
             override fun nearby(mac: String, isNearby: Boolean) = Unit
             override fun show(mac: String, state: ConnectionState) = Unit
+            override fun copying(mac: String, copy: MacCopy?) = Unit
         }
         val macs = PhoneMacs(context, nobody)
         assertNull(macs.readCode("https://example.org"))

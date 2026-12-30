@@ -7,6 +7,7 @@ package freight
 import freight.core.ConnectionEnd
 import freight.core.ConnectionState
 import freight.core.KnownMac
+import freight.core.MacCopy
 import freight.core.PairingProblem
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.LinkedBlockingQueue
@@ -16,7 +17,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /** Macs that are only in the memory. */
-class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList()) {
+class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList(), sign: ConnectionSign = NoSign) {
+    private object NoSign : ConnectionSign {
+        override val isVisible = true
+        override fun show() = true
+    }
+
     private class Target(override val isCode: Boolean) : MacTarget
 
     val calls = ConcurrentLinkedQueue<String>()
@@ -24,13 +30,14 @@ class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList()) {
     @Volatile var problem: PairingProblem? = null
     private lateinit var events: MacEvents
 
-    val list = MacList(CoroutineScope(Dispatchers.Main + SupervisorJob()), Dispatchers.IO) {
+    val list = MacList(CoroutineScope(Dispatchers.Main + SupervisorJob()), Dispatchers.IO, sign) {
         events = it
         Core()
     }
 
     fun nearby(mac: String, isNearby: Boolean) = events.nearby(mac, isNearby)
     fun show(mac: String, state: ConnectionState) = events.show(mac, state)
+    fun copying(mac: String, copy: MacCopy?) = events.copying(mac, copy)
 
     private inner class Core : MacCore {
         override fun all() = known
@@ -69,7 +76,7 @@ class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList()) {
         }
 
         override fun disconnect(mac: String) = show(mac, ConnectionState.Ended(ConnectionEnd.HERE))
-        override fun disconnectAll() = Unit
+        override fun disconnectAll() = known.forEach { disconnect(it.id) }
 
         override fun remove(mac: String): Boolean {
             known = known.filter { it.id != mac }
@@ -78,4 +85,11 @@ class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList()) {
 
         override fun accessChanged() = Unit
     }
+}
+
+/** Notifications are allowed. */
+object Notified : NotificationAccess {
+    override val isAllowed = true
+    override fun askOnce() = Unit
+    override fun ask() = Unit
 }
