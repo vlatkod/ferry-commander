@@ -61,6 +61,7 @@
         fullBackupContent(0x010104eb)=false
         icon(0x01010002)=@
         label(0x01010001)=@
+        localeConfig(0x0101065b)=@
         name(0x01010003)="freight.FreightApp"
         supportsRtl(0x010103af)=true
         theme(0x01010000)=@
