@@ -46,7 +46,7 @@ struct AddPhoneView: View {
         switch adding.stage {
         case .closed, .preparing:
             heading(WifiText.title)
-            ProgressView()
+            ProgressView().accessibilityHidden(true)
         case .waiting(let code?, _, let end):
             heading(WifiText.title)
             // Next to each other, so that everything can be seen at once.
@@ -99,9 +99,9 @@ struct AddPhoneView: View {
         case .question(let digits, let hasCode):
             question(digits, hasCode: hasCode)
         case .connecting:
-            heading(WifiText.title)
-            ProgressView()
-            text(Text("Finish on your phone.", bundle: #bundle, comment: "After the user has agreed on the Mac. The phone asks too."))
+            // The title, because VoiceOver reads that first and the phone is waiting.
+            heading(String(localized: "Finish on your phone.", bundle: #bundle, comment: "After the user has agreed on the Mac. The phone asks too."))
+            ProgressView().accessibilityHidden(true)
         case .done(let phone):
             symbol("checkmark.circle")
             heading(WifiText.added(DeviceWording.name(phone.name)))

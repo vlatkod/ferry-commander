@@ -59,11 +59,14 @@ struct WifiPhoneSection: View {
             if let problem = list.problem {
                 let message = WifiText.message(problem)
                 Label {
-                    Text(verbatim: message.title)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: message.title)
+                        if let text = message.text { Text(verbatim: text).font(.callout).foregroundStyle(.secondary) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
                 }
-                .help(Text(verbatim: message.text ?? message.title))
             }
         } header: {
             Text("Wi‑Fi phones", bundle: #bundle, comment: "Heading in Settings above the phones that may connect over Wi-Fi.")

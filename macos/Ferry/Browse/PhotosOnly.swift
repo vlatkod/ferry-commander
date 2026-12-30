@@ -186,6 +186,7 @@ struct SharingView: View {
             Button(action: close) { Text(verbatim: "") }
                 .keyboardShortcut(.cancelAction)
                 .opacity(0)
+                .focusable(false)
                 .accessibilityHidden(true)
         }
         // This stays open while somebody goes to the phone, and must not keep the app from quitting.

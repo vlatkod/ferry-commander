@@ -205,7 +205,7 @@ struct AddingTests {
     func expires() async throws {
         let ticks = OSAllocatedUnfairLock(initialState: 0)
         func tick() { ticks.withLock { $0 += 1 } }
-        let adding = PhoneAdding(core: core, announce: { _ in }, sleep: { _ in
+        let adding = PhoneAdding(core: core, announce: { [spoken] in spoken.texts.append($0) }, sleep: { _ in
             while !ticks.withLock({ ticks in ticks > 0 ? { ticks -= 1; return true }() : false }) {
                 try await Task.sleep(for: .milliseconds(1))
             }
@@ -218,7 +218,7 @@ struct AddingTests {
         #expect(core.calls.last == "open code")
         tick()
         try await waitUntil { adding.stage == .expired }
-        #expect(core.calls.last == "close")
+        #expect(core.calls.last == "close" && spoken.texts.last == WifiText.expired)
         // The same way again.
         adding.begin(withCode: false)
         try await waitUntil { if case .waiting = adding.stage { true } else { false } }
@@ -227,6 +227,31 @@ struct AddingTests {
         tick()
         try await Task.sleep(for: .milliseconds(50))
         #expect(adding.stage == .question(digits: "123456", hasCode: false))
+    }
+
+    @Test("Whoever doesn't see the window hears why the phone can't be found")
+    func deniedSaid() async throws {
+        // Events only go to one list.
+        let core = StandInWifi()
+        let patience = PhoneAdding.patience
+        let list = WifiPhoneList(core: core, announce: { [spoken] in spoken.texts.append($0) }, sleep: { time in
+            if time > patience { try await Task.sleep(for: .seconds(60)) }
+        })
+        list.start()
+        list.adding.begin()
+        try await waitUntil { list.adding.showsTips }
+        #expect(spoken.texts == [WifiText.firstTip])
+        // Known before the window opens again, and then in place of the tips.
+        list.adding.close()
+        core.tell.yield(.denied(true))
+        try await waitUntil { list.isDenied }
+        #expect(spoken.texts.count == 1)
+        list.adding.begin()
+        try await waitUntil { list.adding.showsTips }
+        #expect(spoken.texts.dropFirst() == [WifiText.isDenied])
+        list.adding.fail(.pairing(.lost))
+        let message = WifiText.message(.pairing(.lost))
+        #expect(spoken.texts.last == [message.title, message.text].compactMap(\.self).joined(separator: " "))
     }
 
     @Test("Every problem is explained")

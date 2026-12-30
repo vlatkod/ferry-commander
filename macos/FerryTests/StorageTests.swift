@@ -80,7 +80,9 @@ struct StorageTests {
         #expect(StoragePart.all(of: model).contains { $0.kind == .notRead && $0.size == 113_000 * mega - 1623 * mega })
         model.stop()
         #expect(model.progress == .stopped && reader.pauses == 1)
+        #expect(spoken.texts.last == StorageText.stopped)
         model.resume()
+        #expect(spoken.texts.last == StorageText.reading(4))
         try await waitUntil { reader.reads == 2 }
         reader.send(.givesWay)
         #expect(model.progress == .reading)
@@ -274,6 +276,42 @@ struct StorageTests {
         try await waitUntil { reader.filters.last?.unchangedSince != nil }
     }
 
+    @Test("What a filter has found is said once")
+    func filterSaid() async throws {
+        try await start()
+        let (model, reader) = try await open()
+        reader.send(.complete)
+        try await waitUntil { model.progress == .complete && model.files.count == 4 }
+        let before = spoken.texts.count
+        browser.query = "j"
+        browser.query = "jpg"
+        try await waitUntil { spoken.texts.count > before }
+        #expect(spoken.texts.dropFirst(before) == [StorageText.count(model.matching.count, model.matching.size)])
+        browser.query = "nothing like this"
+        try await waitUntil { spoken.texts.last == StorageText.nothingTitle }
+        #expect(spoken.texts.count == before + 2)
+    }
+
+    @Test("The list gets the keyboard, also after a problem, and Esc leaves from anywhere")
+    func keyboard() async throws {
+        try await start()
+        let (model, _) = try await open()
+        try await waitUntil { model.files.count == 4 || model.progress == .reading }
+        let host = NSHostingView(rootView: StorageView(model: model, browser: browser).frame(width: 700, height: 600))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 700, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        try await waitUntil { window.firstResponder is NSTableView }
+        try await send(phone(.notReady))
+        try await waitUntil { model.problem != nil && window.firstResponder !== window && !(window.firstResponder is NSTableView) }
+        try await send(phone())
+        try await waitUntil { window.firstResponder is NSTableView }
+        window.firstResponder?.doCommand(by: #selector(NSResponder.cancelOperation))
+        try await waitUntil { browser.storage == nil }
+    }
+
     @Test("A year ago, also on 29 February")
     func aYear() throws {
         let zone = try #require(TimeZone(identifier: "UTC"))
@@ -461,6 +499,9 @@ struct StorageTests {
         #expect(!low(12_800 * mega).isLow && low(12_799 * mega).isLow)
         try await start([low()])
         #expect(browser.isLow(browser.pane))
+        browser.speakProblems()
+        browser.speakProblems()
+        #expect(spoken.texts.filter { $0 == StorageText.low(low()) }.count == 1)
         browser.hideLow(browser.pane)
         #expect(!browser.isLow(browser.pane))
         try await send(phone(.notReady))

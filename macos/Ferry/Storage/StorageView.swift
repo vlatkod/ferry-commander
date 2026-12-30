@@ -10,11 +10,32 @@ struct StorageView: View {
     @Bindable var model: StorageModel
     let browser: BrowserModel
     var format = ItemFormat()
+    @FocusState private var focus: Part?
+
+    private enum Part { case list, message }
 
     var body: some View {
+        content
+            // Also from the buttons and the message.
+            .onExitCommand(perform: browser.leaveStorage)
+            // The pane that had the keyboard is gone, and VoiceOver follows the keyboard.
+            .onAppear { takeFocus() }
+            .onChange(of: model.problem == nil) { if !browser.isSearching { takeFocus() } }
+    }
+
+    private func takeFocus() {
+        // After the new view is there.
+        Task { focus = model.problem == nil ? .list : .message }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if let problem = model.problem {
             message(problem)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .focusable()
+                .focusEffectDisabled()
+                .focused($focus, equals: .message)
         } else {
             VStack(spacing: 0) {
                 // With large text, it can be higher than the window.
@@ -99,17 +120,23 @@ struct StorageView: View {
                 Text(verbatim: StorageText.reading(model.count))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                Button(action: model.stop) {
-                    Text("Stop", bundle: #bundle, comment: "Button that ends deleting. Whatever is deleted already stays deleted.")
-                }
             case .stopped:
                 Text(verbatim: StorageText.stopped).foregroundStyle(.secondary)
-                Button(action: model.resume) {
-                    Text("Continue", bundle: #bundle, comment: "Button that continues a transfer.")
-                }
             case .complete:
-                Button(action: model.readAgain) {
-                    Text("Read Again", bundle: #bundle, comment: "Button that finds out once more what fills a phone.")
+                EmptyView()
+            }
+            // One button, so that it keeps the focus of the keyboard and VoiceOver.
+            Button {
+                switch model.progress {
+                case .reading: model.stop()
+                case .stopped: model.resume()
+                case .complete: model.readAgain()
+                }
+            } label: {
+                switch model.progress {
+                case .reading: Text("Stop", bundle: #bundle, comment: "Button that ends deleting. Whatever is deleted already stays deleted.")
+                case .stopped: Text("Continue", bundle: #bundle, comment: "Button that continues a transfer.")
+                case .complete: Text("Read Again", bundle: #bundle, comment: "Button that finds out once more what fills a phone.")
                 }
             }
         }
@@ -134,10 +161,20 @@ struct StorageView: View {
     }
 
     private var filters: some View {
-        // Side by side if there is room.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { quickButtons }
-            VStack(alignment: .leading, spacing: 6) { quickButtons }
+        VStack(alignment: .leading, spacing: 6) {
+            // Side by side if there is room.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { quickButtons }
+                VStack(alignment: .leading, spacing: 6) { quickButtons }
+            }
+            // On a line of its own. Otherwise the buttons above could change places while one of
+            // them is used.
+            if model.type != nil || model.quick != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { filterDetails }
+                    VStack(alignment: .leading, spacing: 6) { filterDetails }
+                }
+            }
         }
         .controlSize(.small)
         .accessibilityElement(children: .contain)
@@ -150,7 +187,7 @@ struct StorageView: View {
             Toggle(isOn: Binding(get: { model.quick == quick }, set: { model.quick = $0 ? quick : nil })) {
                 // Not only another colour.
                 if model.quick == quick {
-                    Label { Text(verbatim: StorageText.name(quick)) } icon: { Image(systemName: "checkmark") }
+                    Label { Text(verbatim: StorageText.name(quick)) } icon: { Image(systemName: "checkmark").accessibilityHidden(true) }
                 } else {
                     Text(verbatim: StorageText.name(quick))
                 }
@@ -158,6 +195,10 @@ struct StorageView: View {
             .toggleStyle(.button)
             .help(Text(verbatim: quick == .old ? StorageText.oldHint : StorageText.name(quick)))
         }
+    }
+
+    @ViewBuilder
+    private var filterDetails: some View {
         if model.quick == .large {
             Picker(selection: $model.least) {
                 ForEach(StorageModel.sizes, id: \.self) { Text(verbatim: StorageText.atLeast($0, format: format)).tag($0) }
@@ -168,9 +209,7 @@ struct StorageView: View {
             .fixedSize()
         }
         if model.quick == .old { Text(verbatim: StorageText.oldHint).font(.callout).foregroundStyle(.secondary) }
-        if model.type != nil || model.quick != nil {
-            Button(action: model.showAll) { Text(verbatim: StorageText.showAll) }
-        }
+        Button(action: model.showAll) { Text(verbatim: StorageText.showAll) }
     }
 
     // MARK: The files
@@ -181,7 +220,7 @@ struct StorageView: View {
                 Label {
                     Text(verbatim: item.shownName).lineLimit(1).truncationMode(.middle)
                 } icon: {
-                    Image(nsImage: NSWorkspace.shared.icon(for: item.kind.type)).resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image(nsImage: NSWorkspace.shared.icon(for: item.kind.type)).resizable().scaledToFit().frame(width: 16, height: 16).accessibilityHidden(true)
                 }
                 .help(Text(verbatim: item.shownName))
             }
@@ -210,7 +249,7 @@ struct StorageView: View {
             if items.count == 1 { browser.showInFolder(items[0]) }
         }
         .onDeleteCommand(perform: browser.deleteSelection)
-        .onExitCommand(perform: browser.leaveStorage)
+        .focused($focus, equals: .list)
         .overlay { if model.files.isEmpty { empty } }
         .accessibilityLabel(Text(verbatim: listName))
     }
