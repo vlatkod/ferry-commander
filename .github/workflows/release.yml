@@ -207,6 +207,8 @@ jobs:
     environment: release
     permissions:
       contents: read
+    outputs:
+      downloads: ${{ steps.downloads.outputs.artifact-id }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       SIGN: release
@@ -242,6 +244,7 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: scripts/release/package.sh cli
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: downloads
         with:
           name: downloads
           path: build/release/downloads/
@@ -257,6 +260,8 @@ jobs:
     environment: release
     permissions:
       contents: read
+    outputs:
+      downloads: ${{ steps.downloads.outputs.artifact-id }}
     env:
       SIGN: release
     steps:
@@ -275,6 +280,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: UNSIGNED="$RUNNER_TEMP/unsigned" scripts/release/sign-android.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: downloads
         with:
           name: downloads-android
           path: build/release/downloads/
@@ -366,7 +372,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: downloads*
+          # Exactly what these two jobs have made. By its name, it could come from a job that ran
+          # code of other projects.
+          artifact-ids: ${{ needs.sign.outputs.downloads }},${{ needs.sign-android.outputs.downloads }}
           merge-multiple: true
           path: ${{ runner.temp }}/downloads
       - env:

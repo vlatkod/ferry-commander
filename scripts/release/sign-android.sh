@@ -20,6 +20,10 @@
 
 set -euo pipefail
 
+# First of all, so that no other program gets them. Some of them read files from other code.
+secret_keys=${ANDROID_KEYSTORE:-} secret_password=${ANDROID_KEYSTORE_PASSWORD:-}
+unset ANDROID_KEYSTORE ANDROID_KEYSTORE_PASSWORD
+
 cd "$(dirname "$0")/../.."
 unsigned=${UNSIGNED:-}
 
@@ -37,6 +41,7 @@ sign=${SIGN:-dry-run}
 [[ $sign == dry-run || ${GITHUB_ACTIONS:-} == true ]] || fail "SIGN=release works only on GitHub."
 [[ $sign == dry-run || -z ${KEYSTORE:-} ]] || fail "KEYSTORE is only for a key on this computer."
 [[ -z ${KEYSTORE:-} ]] || sign=own
+[[ -z ${KEYSTORE:-} || $KEYSTORE == /* ]] || fail "KEYSTORE has to be an absolute path."
 [[ $unsigned == /* && -d $unsigned ]] || fail "UNSIGNED has to be the folder with the build."
 versions=$(python3 -I scripts/release/release.py info)
 read -r version _ number <<<"$versions"
@@ -52,27 +57,27 @@ trap 'rm -rf "$temporary"' EXIT
 trap 'exit 1' INT TERM HUP
 
 name="Freight-Commander-$version"
+# Nobody should take files from an earlier try for the result of this one.
+rm -f "build/release/downloads/$name.apk" "build/release/google-play/$name.aab"
 for file in "$name.apk" "$name.aab"; do
   [[ -f $unsigned/$file && ! -L $unsigned/$file ]] || fail "the build has no $file."
   cp "$unsigned/$file" "$temporary/$file"
 done
-# Before a key is anywhere near.
+# Before the key is in a file.
 scripts/release/check-android.sh "$temporary/$name.apk" "$id" "$version" "$number"
 
 keys="$temporary/keys.p12"
 password="$temporary/password"
 case $sign in
   release)
-    [[ -n ${ANDROID_KEYSTORE:-} && -n ${ANDROID_KEYSTORE_PASSWORD:-} ]] ||
+    [[ -n $secret_keys && -n $secret_password ]] ||
       fail "the secrets for the Android app are missing. See docs/releasing.md."
-    base64 --decode <<<"$ANDROID_KEYSTORE" >"$keys"
-    printf '%s\n' "$ANDROID_KEYSTORE_PASSWORD" >"$password"
-    # What runs from here on doesn't need them.
-    unset ANDROID_KEYSTORE ANDROID_KEYSTORE_PASSWORD
+    base64 --decode <<<"$secret_keys" >"$keys"
+    printf '%s\n' "$secret_password" >"$password"
     ;;
   own)
     keys=$KEYSTORE
-    read -rsp "Password of $KEYSTORE: " answer
+    IFS= read -rsp "Password of $KEYSTORE: " answer
     echo
     printf '%s\n' "$answer" >"$password"
     unset answer
@@ -83,10 +88,11 @@ case $sign in
       -alias dry-run -dname "CN=Dry run" -keyalg RSA -keysize 2048 -validity 1 2>/dev/null
     ;;
 esac
-list=$(LC_ALL=C keytool -J-Duser.language=en -list -keystore "$keys" -storepass:file "$password" 2>&1) ||
+unset secret_keys secret_password
+list=$(LC_ALL=C keytool -J-Duser.language=en -list -v -keystore "$keys" -storepass:file "$password" 2>&1) ||
   fail "the file with the key can't be opened. Is the password right?"
-alias=$(sed -n 's/^\(.*\), [A-Z][a-z]* [0-9]*, [0-9]*, PrivateKeyEntry.*$/\1/p' <<<"$list")
-[[ -n $alias && $alias != *$'\n'* ]] || fail "there has to be exactly one key in the file."
+alias=$(sed -n 's/^Alias name: //p' <<<"$list")
+[[ -n $alias && $alias != *$'\n'* && $(grep -c '^Entry type: PrivateKeyEntry$' <<<"$list") == 1 ]] || fail "there has to be exactly one key in the file."
 
 mkdir "$temporary/signed"
 signed="$temporary/signed/$name"

@@ -18,7 +18,8 @@ Make a [release candidate](#candidates) first.
 ## Set up once
 
 Only the owner of the project does this. Send certificates, keys and passwords to nobody,
-and never commit them.
+and never commit them. The only exception is the key for Android, if Google Play signs with it
+([below](#5-android)).
 
 Do it in this order, because nothing protects the secrets before step 2.
 
@@ -88,24 +89,35 @@ Two things can never be changed once somebody has installed the app: its ID and 
    stops if it was signed with another key.
 
    ```sh
-   keytool -exportcert -keystore freight.p12 -alias freight | shasum -a 256 | cut -d' ' -f1
+   keytool -exportcert -keystore freight.p12 -alias freight -file freight.cer
+   shasum -a 256 freight.cer
    ```
 
-3. **Set the ID** as `freight.applicationId` in the same file. If the app is also for a
+3. **On Google Play**, if the app is also for that store, create the app, but release nothing
+   yet. By default Google makes a key of its own. Then the app from the store and the one from
+   GitHub have different keys, and nobody can change from one to the other without removing it.
+   To use your own, open the page about Play app signing, choose **Change key**, and give
+   Google a copy of the key in the way that is described there. This is
+   [possible only until the first release](https://support.google.com/googleplay/android-developer/answer/9842756)
+   in open testing or production. If you would rather give Google no copy, leave the
+   app out of the store, or accept two different apps.
+4. **Set the ID** as `freight.applicationId` in the same file. If the app is also for a
    store, upload a first build there **before** the ID is public, because it belongs to
-   whoever uploads it first. That build is made and signed on your own computer, without
-   writing the ID into the repository:
+   whoever uploads it first. A test track that is not open is enough. That build is made and
+   signed on your own computer, without writing the ID into the repository. Make it from
+   **`main` as it is on GitHub**, in a folder without changes: the build number is the number of
+   commits, stores never take a lower one again, and other branches can have more commits.
 
    ```sh
-   export APPLICATION_ID=…
+   git fetch origin && git worktree add ../freight-first origin/main && cd ../freight-first
+   export ANDROID_HOME=~/Library/Android/sdk APPLICATION_ID=…
    scripts/release/build-android.sh
    KEYSTORE=/path/to/freight.p12 UNSIGNED="$PWD/build/release/android/unsigned" \
      scripts/release/sign-android.sh
    ```
 
-4. **On Google Play**, choose to use your own key for signing when you create the app. If
-   Google makes one, the app from the store and the one from GitHub have different keys, and
-   nobody can change from one to the other without removing it.
+The bundle for Google Play is signed with the same key. Google recommends another one for
+uploads, so that the real key is needed less often. The scripts don't support that yet.
 
 The release stops while the ID or the checksum is missing. Until then, builds have an ID that
 begins with `org.example`.
@@ -137,8 +149,15 @@ and paste it into GitHub:
 base64 -i certificate.p12 | pbcopy
 ```
 
-Delete the exported files afterwards, and keep the certificates with their keys in a safe
-place. If a key could have leaked, revoke it at Apple or GitHub first, and then replace it.
+Delete the files that you have exported from the keychain afterwards, and keep the certificates
+with their keys in a safe place. **Don't delete `freight.p12`:** that file is the key itself.
+
+If a key could have leaked, revoke it at Apple or GitHub first, and then replace it. **The key
+for Android can't be revoked.** Change the password and the secret at once if only those have
+leaked. If somebody can have the key itself, warn people on the page of the releases, because
+an app from another place could pass as an update of this one. Apps from Google Play still come only
+from your account, so protect that. A new key means a new app, which people have to
+install again.
 
 The token, the certificates and the profile expire. Renew them before that. Released
 versions keep working.
@@ -294,7 +313,10 @@ without secrets and on the same kinds of machines. Do that before the first tag.
 - `SIGN=release` works only on GitHub, so no script touches the keychains of your Mac.
 - The key for Android is only a file in a folder that nobody else can read, and is deleted as
   soon as both files are signed. Before that, and again afterwards, the app is checked: its ID,
-  version, permissions, libraries, and that it lets no debugger in and has no code for tests.
+  version and whole manifest, in the app and in the bundle, and that nothing but the expected
+  code is in there. The secrets are kept from the programs that read the files.
+- The job that publishes takes only the files that the signing jobs have made, and not those
+  that another job could have uploaded with the same name.
 
 ## Build the Android app again
 

@@ -149,7 +149,7 @@ abstract class BuildRust : DefaultTask() {
             // The same names on every computer, so that others can build the same file. The real ones also
             // say who has built it. These flags are added to those in .cargo/config.toml.
             val cargo = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
-            val names = listOf(workspace.get().asFile.canonicalPath to "/freight", cargo to "/cargo")
+            val names = listOf(workspace.get().asFile.canonicalPath to "/freight", cargo to "/cargo", ndk.get().asFile.path to "/ndk")
             // The C compiler gets its flags as one text, so a folder with a space in its name can't be in there.
             environment("CFLAGS_$variable", names.filter { ' ' !in it.first }.joinToString(" ") { (from, to) -> "-ffile-prefix-map=$from=$to" })
             val flags = names.joinToString { (from, to) -> "\"--remap-path-prefix=$from=$to\"" }
