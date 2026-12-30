@@ -39,7 +39,8 @@ also if it isn't full or even empty.
 - A list has one number from its first page to its last. The phone never uses it for another one
   during this connection.
 - The phone keeps up to 8 lists open and closes the one that wasn't used for the longest time, so
-  the Mac doesn't read more than 8 folders at once. `More` for a list that isn't open fails with
+  the Mac doesn't read more than 8 folders at once. It keeps fewer if they have more than
+  1,000,000 items together. `More` for a list that isn't open fails with
   `Changed`, and `CloseList` is ignored. After `Failed`, the list is closed too.
 - Everything that was in the folder the whole time under the same name comes exactly once. If
   something was added, removed or renamed meanwhile, the last page says so. Before the Mac calls a

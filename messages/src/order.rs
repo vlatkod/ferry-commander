@@ -72,12 +72,6 @@ impl Requests {
         self.announced > 0
     }
 
-    /// How many bytes of the file that is being sent are neither here nor announced.
-    #[must_use]
-    pub fn missing(&self) -> u64 {
-        self.missing.unwrap_or(0)
-    }
-
     /// The phone has answered with [`Answer::NotSent`], so no file is being sent any more.
     pub fn not_sent(&mut self) {
         self.missing = None;

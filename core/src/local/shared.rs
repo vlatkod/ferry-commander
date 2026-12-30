@@ -10,9 +10,9 @@ use ferry_messages::{Date, Folder, Item as Entry, ItemKind, Name, Object, Proble
 
 use super::{
     Arc, AtFlags, CString, Errno, Error, File, FileExt, FileType, Item, Local, LocalItems,
-    LocalUpload, Mode, OFlags, ObjectId, OsStr, OwnedFd, PathBuf, Seek, SeekFrom, Stat, StorageId,
-    SystemTime, TimeZone, Timestamp, check_tree, delete, drive, flush, from_errno, from_io,
-    is_settled, lasting_hash, offset, rename, revision, size, stat_at, zone,
+    LocalUpload, Look, Mode, OFlags, ObjectId, OsStr, OwnedFd, PathBuf, Seek, SeekFrom, Stat,
+    StorageId, SystemTime, TimeZone, Timestamp, check_tree, delete, drive, flush, from_errno,
+    from_io, is_settled, lasting_hash, offset, rename, revision, size, stat_at, zone,
 };
 
 /// Something in a folder.
@@ -201,43 +201,80 @@ impl SharedUpload {
         self.0.complete().map(|id| id.0).map_err(refusal)
     }
 
-    /// Of what has arrived so far.
-    pub(crate) fn revision(&self) -> Option<u64> {
-        let stat = rustix::fs::fstat(&self.0.file).ok()?;
-        Some(revision(&stat))
+    /// Which file it is, so that it is recognised after a restart.
+    pub(crate) fn traits(&self) -> Option<Traits> {
+        rustix::fs::fstat(&self.0.file)
+            .ok()
+            .map(|stat| traits(&stat))
     }
 
-    /// Leaves on the phone what has arrived. Returns its ID and its revision if it is still
-    /// there.
-    pub(crate) fn keep(mut self) -> Option<(u64, u64)> {
+    /// Leaves on the phone what has arrived.
+    pub(crate) fn keep(mut self) -> Left {
         self.0.is_kept = true;
         let _ = flush(&self.0.file);
-        if !self.0.is_there() {
-            return None;
-        }
-        let (object, storage) = (self.0.id(), self.0.storage);
-        let shared = Arc::clone(&self.0.shared);
-        // Some storages set the date only when the file is closed.
-        drop(self);
-        let (parent, name) = shared.open_parent(storage, object).ok()?;
-        Some((object.0, new_revision(&parent, &name)?))
+        self.close()
     }
 
-    /// Deletes what has arrived. Returns its ID if that isn't possible.
-    pub(crate) fn delete(self) -> Option<u64> {
-        if !self.0.is_there() {
-            return None;
-        }
+    /// Deletes what has arrived, if that is possible.
+    pub(crate) fn delete(self) -> Left {
         let id = self.0.id();
         let shared = Arc::clone(&self.0.shared);
-        let storage = self.0.storage;
-        drop(self);
-        let (parent, name) = shared.open_parent(storage, id).ok()?;
-        if let Ok(None) = stat_at(&parent, OsStr::new(&name)) {
+        let left = self.close();
+        if matches!(left, Left::Nothing) {
             shared.known().forget(id);
-            return None;
         }
-        Some(id.0)
+        left
+    }
+
+    /// Looks for the file again after it was closed, because some storages set the date only then.
+    /// Never tells about another file that has its place by now.
+    fn close(self) -> Left {
+        let upload = self.0;
+        let (shared, storage) = (Arc::clone(&upload.shared), upload.storage);
+        let (folder, name) = (upload.folder, upload.name.clone());
+        let ours = rustix::fs::fstat(&upload.file);
+        let id = upload.id();
+        drop(upload);
+        let Ok(ours) = ours else {
+            return Left::Unknown;
+        };
+        match shared.look(storage, folder, &name, &ours) {
+            Look::There(stat) => Left::File(id.0, traits(&stat)),
+            Look::Gone => Left::Nothing,
+            Look::Unknown => Left::Unknown,
+        }
+    }
+}
+
+/// What is left on the phone of a file that wasn't sent completely.
+pub(crate) enum Left {
+    /// With its ID.
+    File(u64, Traits),
+    Nothing,
+    /// The storage is gone for now, so nobody can tell.
+    Unknown,
+}
+
+/// What tells a file from others, also after a restart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Traits {
+    /// Its device and its number there. Some storages give out other ones after a restart.
+    pub(crate) identity: (u64, u64),
+    pub(crate) size: u64,
+    pub(crate) revision: u64,
+}
+
+#[allow(
+    clippy::unnecessary_cast,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless,
+    reason = "the types depend on the system"
+)]
+fn traits(stat: &Stat) -> Traits {
+    Traits {
+        identity: (stat.st_dev as u64, stat.st_ino as u64),
+        size: size(stat),
+        revision: revision(stat),
     }
 }
 
@@ -359,8 +396,16 @@ impl Local {
     }
 
     /// Fails unless it is a file with this revision.
-    pub(crate) fn check_revision(&self, object: Object, revision: u64) -> Result<(), Problem> {
-        self.checked(object, Some(revision)).map(drop)
+    pub(crate) fn traits_of(&self, object: Object, revision: u64) -> Result<Traits, Problem> {
+        let (_, _, stat) = self.checked(object, Some(revision))?;
+        Ok(traits(&stat))
+    }
+
+    /// The item, in whatever folder it is.
+    pub(crate) fn item(&self, object: Object) -> Result<Entry, Problem> {
+        let (storage, id) = item(object);
+        let (_, name, stat) = self.stat(storage, id)?;
+        found(id, name, &stat, &zone()).ok_or(Problem::Changed)
     }
 
     pub(crate) fn is_there(&self, object: Object) -> bool {

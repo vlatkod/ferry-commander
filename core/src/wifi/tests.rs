@@ -727,6 +727,12 @@ fn with_less_access_nothing_else_is_shown_or_changed() {
         };
         assert_eq!(mac.ask(&child(secret)), hidden);
         assert_eq!(mac.ask(&child(unknown)), hidden);
+        // Also when asked for in a folder where it isn't.
+        let elsewhere = Request::Child {
+            folder: inside(unknown),
+            object: secret.object,
+        };
+        assert_eq!(mac.ask(&elsewhere), hidden);
         if is_nothing {
             assert_eq!(mac.ask(&read(photo, 0, 5)), hidden);
             assert_eq!(mac.ask(&thumbnail(photo, 9)), hidden);
@@ -951,19 +957,100 @@ fn a_file_that_takes_the_place_of_the_new_one_is_left_alone() {
     }
 }
 
+/// The whole folder can be replaced too.
+#[test]
+fn a_file_in_a_folder_that_was_replaced_is_left_alone() {
+    for request in [
+        Request::Finish,
+        Request::Cancel { keep: true },
+        Request::Cancel { keep: false },
+    ] {
+        let phone = Phone::new();
+        phone.write("Trip/a", "a");
+        let mut mac = phone.connects();
+        let (trip, _) = mac.find(TOP, "Trip");
+        let send = Request::Send {
+            folder: inside(trip),
+            name: name("x"),
+            size: 2,
+            modified: None,
+        };
+        assert_eq!(mac.ask(&send), Answer::Done);
+        assert_eq!(mac.write(b"12"), Answer::Done);
+        fs::rename(phone.path("Trip"), phone.path("Old")).unwrap();
+        phone.write("Trip/x", "of the person");
+        let expected = match request {
+            Request::Finish => Answer::NotSent {
+                problem: Problem::Changed,
+                left: None,
+            },
+            _ => Answer::Canceled { left: None },
+        };
+        assert_eq!(mac.ask(&request), expected);
+        assert_eq!(fs::read(phone.path("Trip/x")).unwrap(), b"of the person");
+        // What was sent is deleted only if the Mac wanted that.
+        let is_wanted = request != Request::Cancel { keep: false };
+        assert_eq!(phone.path("Old/x").exists(), is_wanted);
+        let begun = fs::read(phone.folder.path().join("begun.json")).unwrap();
+        assert_eq!(begun, b"[]");
+    }
+}
+
 /// If the app is killed, it can't write down anything any more.
 #[test]
 fn what_a_killed_app_had_received_is_continued() {
-    let mut phone = Phone::new();
+    // Between two parts, in the middle of one, and right before the end.
+    for arrived in [4, 6, 9] {
+        let mut phone = Phone::new();
+        let owner = key();
+        let mut mac = phone.connects_to(owner.clone());
+        assert_eq!(mac.ask(&begin("x", 9)), Answer::Done);
+        assert_eq!(mac.write(b"1234"), Answer::Done);
+        if arrived > 4 {
+            mac.send(&Request::Write { length: part(5) });
+            let bytes = Piece::new(b"56789"[..arrived - 4].to_vec()).unwrap();
+            mac.send(&Request::Data { bytes });
+            let start = Instant::now();
+            while fs::read(phone.path("x")).unwrap().len() < arrived {
+                assert!(start.elapsed() < TIME);
+                thread::yield_now();
+            }
+        }
+        let begun = phone.folder.path().join("begun.json");
+        let at_that_moment = fs::read(&begun).unwrap();
+        mac.hangs_up();
+        fs::write(begun, at_that_moment).unwrap();
+        phone.restart();
+        let mut mac = phone.connects_to(owner);
+        let (file, revision) = mac.find(TOP, "x");
+        let resume = Request::Resume {
+            file,
+            revision,
+            from: 4,
+            size: 9,
+            modified: None,
+        };
+        assert_eq!(mac.ask(&resume), Answer::Done);
+        assert_eq!(mac.write(b"56789"), Answer::Done);
+        mac.ask(&Request::Finish);
+        assert_eq!(fs::read(phone.path("x")).unwrap(), b"123456789");
+    }
+}
+
+/// The card has a bad contact.
+#[test]
+fn a_file_on_a_card_that_comes_back_is_continued() {
+    let phone = Phone::new();
     let owner = key();
     let mut mac = phone.connects_to(owner.clone());
     assert_eq!(mac.ask(&begin("x", 9)), Answer::Done);
     assert_eq!(mac.write(b"1234"), Answer::Done);
-    let begun = phone.folder.path().join("begun.json");
-    let at_that_moment = fs::read(&begun).unwrap();
+    let card = phone.app.storages.lock().unwrap().clone();
+    phone.app.storages.lock().unwrap().clear();
+    phone.server.changed();
     mac.hangs_up();
-    fs::write(begun, at_that_moment).unwrap();
-    phone.restart();
+    *phone.app.storages.lock().unwrap() = card;
+    phone.server.changed();
     let mut mac = phone.connects_to(owner);
     let (file, revision) = mac.find(TOP, "x");
     let resume = Request::Resume {
@@ -974,9 +1061,62 @@ fn what_a_killed_app_had_received_is_continued() {
         modified: None,
     };
     assert_eq!(mac.ask(&resume), Answer::Done);
-    assert_eq!(mac.write(b"56789"), Answer::Done);
-    mac.ask(&Request::Finish);
-    assert_eq!(fs::read(phone.path("x")).unwrap(), b"123456789");
+}
+
+/// Also while the Mac is sending, and so doesn't read anything for a while.
+#[test]
+fn the_reason_for_the_end_arrives() {
+    for _ in 0..30 {
+        let phone = Phone::new();
+        let mut mac = phone.connects();
+        let length = MAX_PART as usize;
+        assert_eq!(mac.ask(&begin("x", length as u64)), Answer::Done);
+        let sender = mac.link.sender.clone();
+        let sending = thread::spawn(move || {
+            let send = |request: Request| sender.send(&request.encode().unwrap());
+            let _ = send(Request::Write {
+                length: part(length),
+            });
+            for _ in 0..length / Piece::MAX {
+                let bytes = Piece::new(vec![1; Piece::MAX]).unwrap();
+                let _ = send(Request::Data { bytes });
+            }
+        });
+        while !phone.path("x").exists() || fs::metadata(phone.path("x")).unwrap().len() == 0 {
+            thread::yield_now();
+        }
+        let server = Arc::clone(&phone.server);
+        let stopping = thread::spawn(move || server.stop(Farewell::Removed));
+        let reason = Farewell::Removed;
+        assert_eq!(mac.hear(), Ok(Answer::Goodbye { reason }));
+        sending.join().unwrap();
+        assert_eq!(mac.hangs_up(), ServeEnd::ByPhone);
+        stopping.join().unwrap();
+    }
+}
+
+#[test]
+fn a_mac_can_be_removed_while_it_connects() {
+    let phone = Phone::new();
+    let owner = key();
+    *phone.app.slow_storages.lock().unwrap() = Duration::from_millis(300);
+    let mut mac = phone.connects_to(owner.clone());
+    while !phone.server.is_connected() {
+        thread::yield_now();
+    }
+    let request = Request::CreateFolder {
+        folder: TOP,
+        name: name("too late"),
+    };
+    mac.send(&request);
+    let reason = Farewell::Removed;
+    let server = Arc::clone(&phone.server);
+    let fingerprint = owner.public_key().fingerprint();
+    let removing = thread::spawn(move || server.stop_one(&fingerprint, reason));
+    assert_eq!(mac.hear(), Ok(Answer::Goodbye { reason }));
+    assert_eq!(mac.hangs_up(), ServeEnd::ByPhone);
+    removing.join().unwrap();
+    assert!(!phone.path("too late").exists());
 }
 
 #[test]
@@ -1243,6 +1383,27 @@ fn a_new_connection_keeps_its_place_on_the_screen() {
     assert_eq!(*phone.app.shown.lock().unwrap(), []);
     new.hangs_up();
     assert_eq!(*phone.app.shown.lock().unwrap(), [None]);
+}
+
+#[test]
+fn two_connections_that_end_together_leave_nothing_on_the_screen() {
+    for _ in 0..40 {
+        let phone = Phone::new();
+        let owner = key();
+        let macs = [phone.connects_to(owner.clone()), phone.connects_to(owner)];
+        for mac in macs {
+            mac.link.sender.close();
+            drop(mac.link);
+            // Both are still ending.
+            drop(mac.phone);
+        }
+        let start = Instant::now();
+        while phone.server.is_connected() || phone.app.shown.lock().unwrap().is_empty() {
+            assert!(start.elapsed() < TIME);
+            thread::yield_now();
+        }
+        assert_eq!(phone.app.shown.lock().unwrap().last(), Some(&None));
+    }
 }
 
 #[test]

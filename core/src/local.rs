@@ -354,6 +354,22 @@ impl Shared {
         Ok((stat, names))
     }
 
+    /// Whether a path still leads to this file.
+    fn look(&self, storage: StorageId, folder: Option<ObjectId>, name: &str, ours: &Stat) -> Look {
+        let there = match self.open_folder(storage, folder) {
+            Ok(folder) => stat_at(&folder, OsStr::new(name)),
+            Err(Error::Changed) => return Look::Gone,
+            Err(_) => return Look::Unknown,
+        };
+        match there {
+            Ok(Some(there)) if (there.st_dev, there.st_ino) == (ours.st_dev, ours.st_ino) => {
+                Look::There(there)
+            }
+            Ok(_) => Look::Gone,
+            Err(_) => Look::Unknown,
+        }
+    }
+
     /// The folder that an item is in, and the item's name.
     fn open_parent(
         &self,
@@ -856,15 +872,24 @@ impl LocalUpload {
         let _ = self.modified.map(|date| self.file.set_modified(date));
         flush(&self.file)?;
         let _ = flush(&self.parent);
-        // Somebody else may have moved it away, or put another file there.
-        if !self.is_there() {
+        // Somebody else may have moved it or its folder away, or put another one there.
+        if !matches!(self.look(), Look::There(_)) {
             return Err(Errno::STALE);
         }
         self.is_kept = true;
         Ok(self.id())
     }
 
-    /// Whether this file still has its name.
+    /// What is now at the path that was wanted, even if its folder was replaced.
+    fn look(&self) -> Look {
+        let Ok(ours) = rustix::fs::fstat(&self.file) else {
+            return Look::Unknown;
+        };
+        self.shared
+            .look(self.storage, self.folder, &self.name, &ours)
+    }
+
+    /// Whether this file still has its name in the folder that is open, wherever that is now.
     fn is_there(&self) -> bool {
         let ours = rustix::fs::fstat(&self.file);
         let there = stat_at(&self.parent, OsStr::new(&self.name));
@@ -876,6 +901,16 @@ impl LocalUpload {
         let mut known = self.shared.known();
         known.id(self.storage, self.folder, &self.name)
     }
+}
+
+/// What was found at the path of a file.
+enum Look {
+    /// The same file.
+    There(Stat),
+    /// Nothing, or another file.
+    Gone,
+    /// The storage isn't there, or doesn't answer.
+    Unknown,
 }
 
 impl Upload for LocalUpload {

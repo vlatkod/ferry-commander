@@ -14,9 +14,26 @@ use std::time::{Duration, Instant};
 /// every connection has its own numbers.
 type Key = (PathBuf, u64, u16);
 
-/// Makes one picture at a time, and keeps it until somebody asks for another one.
-#[derive(Clone, Default)]
-pub(super) struct Pictures(Arc<(Mutex<Option<Job>>, Condvar)>);
+/// So many pictures are kept until somebody asks for them again. With only one, two Macs that take
+/// turns would throw away each other's.
+const KEPT: usize = 8;
+
+/// A picture that takes longer is probably never ready, and no reason to make none any more.
+const STUCK: Duration = Duration::from_mins(1);
+
+/// So many may be stuck. Each of them has a thread.
+const MOST_STUCK: usize = 3;
+
+/// Makes one picture at a time, for all Macs together.
+#[derive(Clone)]
+pub(super) struct Pictures(Arc<Inside>);
+
+struct Inside {
+    /// The newest one is the last.
+    jobs: Mutex<Vec<Job>>,
+    wake: Condvar,
+    stuck: Duration,
+}
 
 struct Job {
     key: Key,
@@ -40,21 +57,48 @@ pub(super) enum Made {
 /// Sets the result, also after a panic.
 struct Finish {
     pictures: Pictures,
+    key: Key,
     result: Option<Vec<u8>>,
 }
 
 impl Drop for Finish {
     fn drop(&mut self) {
-        if let Some(job) = &mut *self.pictures.job() {
-            job.state = State::Done(self.result.take());
+        let mut jobs = self.pictures.jobs();
+        if let Some(place) = jobs.iter().position(|job| job.key == self.key) {
+            jobs[place].state = State::Done(self.result.take());
         }
-        self.pictures.0.1.notify_all();
+        while jobs.iter().filter(|job| !job.is_running()).count() > KEPT
+            && let Some(oldest) = jobs.iter().position(|job| !job.is_running())
+        {
+            jobs.remove(oldest);
+        }
+        self.pictures.0.wake.notify_all();
+    }
+}
+
+impl Job {
+    fn is_running(&self) -> bool {
+        matches!(self.state, State::Running)
+    }
+}
+
+impl Default for Pictures {
+    fn default() -> Self {
+        Self::new(STUCK)
     }
 }
 
 impl Pictures {
-    fn job(&self) -> MutexGuard<'_, Option<Job>> {
-        self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
+    fn new(stuck: Duration) -> Self {
+        Self(Arc::new(Inside {
+            jobs: Mutex::default(),
+            wake: Condvar::new(),
+            stuck,
+        }))
+    }
+
+    fn jobs(&self) -> MutexGuard<'_, Vec<Job>> {
+        self.0.jobs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Waits for the picture, but not longer than `patience`, and not for one that has taken
@@ -67,50 +111,120 @@ impl Pictures {
     ) -> Made {
         let end = Instant::now() + patience;
         let mut make = Some(make);
-        let mut job = self.job();
+        let mut jobs = self.jobs();
         loop {
-            match &mut *job {
-                Some(Job {
-                    key: other,
-                    state: State::Done(picture),
-                    ..
-                }) if other == key => return Made::Ready(picture.clone()),
-                Some(Job {
-                    state: State::Running,
-                    since,
-                    ..
-                }) => {
-                    let end = end.min(*since + patience);
-                    let left = end.saturating_duration_since(Instant::now());
-                    if left.is_zero() {
-                        return Made::NotYet;
+            let place = jobs.iter().position(|job| job.key == *key);
+            // The one to wait for: this one, or the one that has to be ready before it.
+            let since = if let Some(place) = place {
+                if let State::Done(picture) = &jobs[place].state {
+                    return Made::Ready(picture.clone());
+                }
+                jobs[place].since
+            } else {
+                let running = jobs.iter().filter(|job| job.is_running());
+                let is_stuck = |job: &Job| job.since.elapsed() >= self.0.stuck;
+                let (stuck, busy): (Vec<_>, Vec<_>) = running.partition(|job| is_stuck(job));
+                match busy.first() {
+                    Some(job) => job.since,
+                    None if stuck.len() >= MOST_STUCK => return Made::NotYet,
+                    None => {
+                        // It was made, but so many others were made since that it is gone.
+                        let Some(make) = make.take() else {
+                            return Made::NotYet;
+                        };
+                        jobs.push(Job {
+                            key: key.clone(),
+                            since: Instant::now(),
+                            state: State::Running,
+                        });
+                        drop(jobs);
+                        self.start(key.clone(), make);
+                        jobs = self.jobs();
+                        continue;
                     }
-                    let waited = self.0.1.wait_timeout(job, left);
-                    job = waited.unwrap_or_else(PoisonError::into_inner).0;
                 }
-                _ => {
-                    // It was made, but another connection has asked for another one since.
-                    let Some(make) = make.take() else {
-                        return Made::NotYet;
-                    };
-                    *job = Some(Job {
-                        key: key.clone(),
-                        since: Instant::now(),
-                        state: State::Running,
-                    });
-                    // If no thread can be started, dropping this ends the job.
-                    let finish = Finish {
-                        pictures: self.clone(),
-                        result: None,
-                    };
-                    drop(job);
-                    let _ = thread::Builder::new().spawn(move || {
-                        let mut finish = finish;
-                        finish.result = make();
-                    });
-                    job = self.job();
-                }
+            };
+            let left = end.min(since + patience);
+            let left = left.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Made::NotYet;
             }
+            let waited = self.0.wake.wait_timeout(jobs, left);
+            jobs = waited.unwrap_or_else(PoisonError::into_inner).0;
         }
+    }
+
+    fn start(&self, key: Key, make: impl FnOnce() -> Option<Vec<u8>> + Send + 'static) {
+        // If no thread can be started, dropping this ends the job.
+        let finish = Finish {
+            pictures: self.clone(),
+            key,
+            result: None,
+        };
+        let _ = thread::Builder::new().spawn(move || {
+            let mut finish = finish;
+            finish.result = make();
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PATIENCE: Duration = Duration::from_millis(20);
+
+    fn key(name: &str) -> Key {
+        (name.into(), 1, 1)
+    }
+
+    fn slow() -> Option<Vec<u8>> {
+        thread::sleep(Duration::from_millis(60));
+        Some(vec![1])
+    }
+
+    #[test]
+    fn two_macs_do_not_throw_away_the_pictures_of_each_other() {
+        let pictures = Pictures::default();
+        let mut missing = vec![key("a"), key("b")];
+        let start = Instant::now();
+        while !missing.is_empty() {
+            missing.retain(|key| matches!(pictures.get(key, PATIENCE, slow), Made::NotYet));
+            assert!(start.elapsed() < Duration::from_secs(5));
+        }
+        // They are still there.
+        for key in [key("a"), key("b")] {
+            let made = pictures.get(&key, PATIENCE, || panic!("it was made already"));
+            assert!(matches!(made, Made::Ready(Some(_))));
+        }
+    }
+
+    #[test]
+    fn pictures_that_are_never_ready_do_not_stop_the_others() {
+        let pictures = Pictures::new(PATIENCE);
+        for number in 0..MOST_STUCK {
+            let ready = pictures.get(&key(&format!("good {number}")), PATIENCE * 50, || None);
+            assert!(matches!(ready, Made::Ready(None)));
+            let stuck = pictures.get(&key(&format!("stuck {number}")), PATIENCE, || {
+                thread::park();
+                None
+            });
+            assert!(matches!(stuck, Made::NotYet));
+            thread::sleep(PATIENCE);
+        }
+        // But there is an end to it.
+        let made = pictures.get(&key("another"), PATIENCE, || Some(vec![1]));
+        assert!(matches!(made, Made::NotYet));
+        let made = pictures.get(&key("good 1"), PATIENCE, || panic!("it was made already"));
+        assert!(matches!(made, Made::Ready(None)));
+    }
+
+    #[test]
+    fn only_some_pictures_are_kept() {
+        let pictures = Pictures::default();
+        for number in 0..KEPT * 3 {
+            pictures.get(&key(&number.to_string()), PATIENCE * 50, || None);
+        }
+        assert_eq!(pictures.jobs().len(), KEPT);
     }
 }

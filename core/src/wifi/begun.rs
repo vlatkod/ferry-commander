@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use ferry_link::Fingerprint;
 use serde::{Deserialize, Serialize};
 
+use crate::local::shared::Traits;
+
 /// The oldest ones are forgotten.
 const MOST: usize = 500;
 
@@ -29,6 +31,16 @@ struct Entry {
     /// What the file was like when this side wrote to it last. Another file that has its place
     /// by now, or one that somebody has changed, is different.
     revision: u64,
+    /// Which file it is, and how long it can get, while it is being written. If Android ends the
+    /// app then, nobody can write down the last revision.
+    open: Option<((u64, u64), u64)>,
+}
+
+impl Entry {
+    fn is(&self, file: &Traits) -> bool {
+        let is_open_one = |(identity, most)| identity == file.identity && file.size <= most;
+        self.revision == file.revision || self.open.is_some_and(is_open_one)
+    }
 }
 
 #[derive(Clone)]
@@ -93,17 +105,24 @@ impl Begun {
 }
 
 impl Claim {
-    /// Whether this Mac has begun the file with this revision, and nobody has touched it since.
-    pub(super) fn is_begun(&self, revision: u64) -> bool {
+    /// Whether this Mac has begun this file, and nobody has touched it since.
+    pub(super) fn is_begun(&self, file: &Traits) -> bool {
         let state = self.begun.state();
         let mut files = state.files.iter();
-        files.any(|file| {
-            (&file.place, &file.mac, file.revision) == (&self.place, &self.mac, revision)
-        })
+        files.any(|entry| (&entry.place, &entry.mac) == (&self.place, &self.mac) && entry.is(file))
     }
 
-    /// This Mac's file is there now, and isn't complete.
-    pub(super) fn note(&self, revision: u64) {
+    /// This Mac begins or continues the file, which gets so many bytes at most.
+    pub(super) fn open(&self, file: &Traits, most: u64) {
+        self.note(file.revision, Some((file.identity, most)));
+    }
+
+    /// Nobody writes to this Mac's file any more, and it isn't complete.
+    pub(super) fn keep(&self, file: &Traits) {
+        self.note(file.revision, None);
+    }
+
+    fn note(&self, revision: u64, open: Option<((u64, u64), u64)>) {
         let mut state = self.begun.state();
         let State { files, in_use } = &mut *state;
         files.retain(|file| file.place != self.place);
@@ -116,6 +135,7 @@ impl Claim {
             place: self.place.clone(),
             mac: self.mac.clone(),
             revision,
+            open,
         });
         self.begun.save(files);
     }
@@ -159,23 +179,50 @@ fn write(path: &Path, files: &[Entry]) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    fn file(revision: u64) -> Traits {
+        Traits {
+            identity: (1, 1),
+            size: 5,
+            revision,
+        }
+    }
+
+    #[test]
+    fn a_file_that_was_being_written_is_known_by_what_it_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let begun = Begun::new(folder.path().join("begun.json"));
+        let mac = Fingerprint::new([1; Fingerprint::LENGTH]);
+        let claim = begun.claim(&mac, 1, "x".into()).unwrap();
+        claim.open(&file(7), 5);
+        let longer = Traits { size: 6, ..file(8) };
+        let another = Traits {
+            identity: (1, 2),
+            ..file(8)
+        };
+        assert!(claim.is_begun(&file(8)));
+        assert!(!claim.is_begun(&longer) && !claim.is_begun(&another));
+        // Once nobody writes to it any more, only the revision counts.
+        claim.keep(&file(8));
+        assert!(claim.is_begun(&file(8)) && !claim.is_begun(&file(9)));
+    }
+
     #[test]
     fn only_the_newest_files_stay_but_never_without_one_in_use() {
         let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("begun.json");
-        let begun = Begun::new(file.clone());
+        let path = folder.path().join("begun.json");
+        let begun = Begun::new(path.clone());
         let mac = Fingerprint::new([1; Fingerprint::LENGTH]);
         let claim = |number: usize| begun.claim(&mac, 1, number.to_string()).unwrap();
         let first = claim(0);
-        first.note(7);
+        first.keep(&file(7));
         for number in 1..MOST + 10 {
-            claim(number).note(7);
+            claim(number).keep(&file(7));
         }
         assert_eq!(begun.state().files.len(), MOST);
-        assert!(first.is_begun(7));
-        assert!(!claim(5).is_begun(7) && claim(MOST).is_begun(7));
+        assert!(first.is_begun(&file(7)));
+        assert!(!claim(5).is_begun(&file(7)) && claim(MOST).is_begun(&file(7)));
         // It is the same after a restart.
-        let again = Begun::new(file);
+        let again = Begun::new(path);
         assert_eq!(again.state().files, begun.state().files);
     }
 }

@@ -84,9 +84,10 @@ between `start` and `stop`, which the person on the phone decides.
   is still there while an answer takes longer.
 - Small pictures are made on a thread of their own. While a file is copied, the server waits for
   them only for a moment, and then lets the Mac ask again.
-- The files that a Mac has begun to send are written down before they are created, in a private
-  file of the app. Only those can be continued, only by the same Mac, and only until they are
-  complete.
+- The files that a Mac has begun to send are written down in a private file of the app, with their
+  number on the storage while they arrive, and with their size and dates afterwards. Only those
+  can be continued, only by the same Mac, only until they are complete, and not after somebody
+  has changed or replaced them.
 - Nothing is replaced on purpose, but Android's shared storage can't promise that in one step.
   So a copy reserves its final name with an empty file first, and if Android ends the app right
   then, that file stays. Renaming looks first, and a file that appears in the same moment can be

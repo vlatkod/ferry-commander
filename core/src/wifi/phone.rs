@@ -27,7 +27,7 @@ use super::pictures::{Made, Pictures};
 use super::pulse::Pulse;
 use crate::change::Modify;
 use crate::import::media_kind;
-use crate::local::shared::{FolderItems, Found, OpenFile, SharedUpload};
+use crate::local::shared::{FolderItems, Found, Left, OpenFile, SharedUpload};
 use crate::local::{Local, LocalStorage};
 use crate::transport::Connection;
 
@@ -38,7 +38,7 @@ pub trait PhoneApp: Send + Sync + 'static {
     fn access(&self) -> Access;
 
     /// The storages that are there now. Call [`PhoneServer::changed`] when that changes, but not
-    /// from here.
+    /// from here, and not while holding a lock that this needs.
     fn storages(&self) -> Vec<LocalStorage>;
 
     /// The small picture of a photo or video from Android, encoded as an image, with a longer
@@ -76,6 +76,7 @@ pub struct PhoneServer {
     /// Held from asking the app for its storages until every connection has them, so that an
     /// older answer never replaces a newer one.
     storages: Mutex<()>,
+    showing: Mutex<()>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -143,11 +144,18 @@ impl PhoneServer {
             state: Mutex::default(),
             left: Condvar::new(),
             storages: Mutex::default(),
+            showing: Mutex::default(),
         }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Hold this while something is shown, so that the end of an old connection never comes after
+    /// the progress of a new one.
+    fn showing(&self) -> MutexGuard<'_, ()> {
+        self.showing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The person on the phone wants a connection. Before this, and after
@@ -227,9 +235,9 @@ impl PhoneServer {
         } = link;
         let pulse = Arc::new(Pulse::new(sender.clone(), self.times.working));
         let is_stopped = Arc::<AtomicBool>::default();
-        let turn = self.storages.lock();
-        let turn = turn.unwrap_or_else(PoisonError::into_inner);
-        let local = Local::new(self.app.storages());
+        // Its storages come later, because looking for them can take long, and it must be possible
+        // to end the connection meanwhile.
+        let local = Local::new(Vec::new());
         let number = {
             let mut state = self.state();
             state.count += 1;
@@ -246,13 +254,21 @@ impl PhoneServer {
                 number
             })
         };
-        drop(turn);
         let Some(number) = number else {
             // The person has stopped it while the phone was still connecting.
             say_goodbye(&sender, Farewell::Stopped);
             return ServeEnd::ByPhone;
         };
-        let leaving = Leaving(self, number);
+        let leaving = Leaving {
+            server: self,
+            number,
+            mac: device,
+        };
+        {
+            let turn = self.storages.lock();
+            let _turn = turn.unwrap_or_else(PoisonError::into_inner);
+            local.set_storages(self.app.storages());
+        }
         let ended = thread::scope(|scope| {
             scope.spawn(|| pulse.run());
             let _beating = pulse.until_dropped();
@@ -274,9 +290,6 @@ impl PhoneServer {
             };
             visit.run(receiver)
         });
-        if leaving.is_last_of(&device) {
-            self.app.show(device, None);
-        }
         drop(leaving);
         match ended {
             _ if is_stopped.load(Ordering::Acquire) => ServeEnd::ByPhone,
@@ -293,21 +306,25 @@ fn say_goodbye(sender: &Sender, why: Farewell) {
 }
 
 /// Forgets the connection, also after a panic.
-struct Leaving<'a>(&'a PhoneServer, u64);
-
-impl Leaving<'_> {
-    /// Whether this Mac has no newer connection.
-    fn is_last_of(&self, mac: &Fingerprint) -> bool {
-        let state = self.0.state();
-        let mut others = state.open.iter().filter(|(number, _)| **number != self.1);
-        !others.any(|(_, guest)| guest.mac == *mac)
-    }
+struct Leaving<'a> {
+    server: &'a PhoneServer,
+    number: u64,
+    mac: Fingerprint,
 }
 
 impl Drop for Leaving<'_> {
     fn drop(&mut self) {
-        self.0.state().open.remove(&self.1);
-        self.0.left.notify_all();
+        let _turn = self.server.showing();
+        let is_last = {
+            let mut state = self.server.state();
+            state.open.remove(&self.number);
+            !state.open.values().any(|guest| guest.mac == self.mac)
+        };
+        self.server.left.notify_all();
+        // Otherwise the Mac has a newer connection, and its progress must stay.
+        if is_last {
+            self.server.app.show(self.mac, None);
+        }
     }
 }
 
@@ -357,23 +374,25 @@ impl Drop for Visit<'_> {
 impl Sending {
     /// Leaves what has arrived, so that it can be continued. Returns its ID if it is still there.
     fn keep(self) -> Option<u64> {
-        let kept = self.upload.keep();
-        match kept {
-            Some((_, revision)) => self.claim.note(revision),
-            None => self.claim.forget(),
-        }
-        kept.map(|(object, _)| object)
+        Self::note(&self.claim, &self.upload.keep())
     }
 
     /// Returns its ID if it can't be deleted. Then it can be continued too.
     fn delete(self) -> Option<u64> {
-        let revision = self.upload.revision();
-        let left = self.upload.delete();
-        match (left, revision) {
-            (Some(_), Some(revision)) => self.claim.note(revision),
-            _ => self.claim.forget(),
+        Self::note(&self.claim, &self.upload.delete())
+    }
+
+    fn note(claim: &Claim, left: &Left) -> Option<u64> {
+        match left {
+            Left::File(object, file) => {
+                claim.keep(file);
+                return Some(*object);
+            }
+            Left::Nothing => claim.forget(),
+            // A card that comes back still has it. Which file it is was noted at the start.
+            Left::Unknown => {}
         }
-        left
+        None
     }
 }
 
@@ -384,7 +403,9 @@ impl Visit<'_> {
             self.out.begin();
             // The person has ended it, and the Mac doesn't know yet.
             if self.is_stopped.load(Ordering::Acquire) {
-                return Err(LinkError::Closed);
+                // Hanging up before it has read the goodbye would lose the reason. If it doesn't
+                // hang up itself, `end` cuts the connection.
+                continue;
             }
             let request = Request::decode(&body).map_err(LinkError::Format)?;
             self.order.accept(&request).map_err(LinkError::Format)?;
@@ -498,20 +519,20 @@ impl Visit<'_> {
             Request::Send {
                 folder,
                 name,
-                size: _,
+                size,
                 modified,
             } => {
-                let begun = self.begin(folder, &name, modified);
+                let begun = self.begin(folder, &name, size, modified);
                 return self.reply_to_begin(begun, None);
             }
             Request::Resume {
                 file,
                 revision,
                 from,
-                size: _,
+                size,
                 modified,
             } => {
-                let begun = self.go_on(file, revision, from, modified);
+                let begun = self.go_on(file, revision, (from, size), modified);
                 return self.reply_to_begin(begun, Some(file));
             }
             Request::Write { .. } => {
@@ -524,6 +545,7 @@ impl Visit<'_> {
             Request::Cancel { keep } => return self.cancel(keep),
             Request::Ping => Ok(Answer::Done),
             Request::Progress { progress } => {
+                let _turn = self.server.showing();
                 self.server.app.show(self.mac, progress.as_ref());
                 return Ok(());
             }
@@ -639,15 +661,15 @@ impl Visit<'_> {
 
     fn child(&self, folder: Folder, object: u64) -> Result<Answer, Problem> {
         self.check_look()?;
-        let item = self.local.item_in(folder, object);
-        if matches!(item, Err(Problem::Changed)) && self.access != Access::AllFiles {
-            // The same as for a hidden one.
-            return Err(Problem::NotShared);
+        if self.access != Access::AllFiles {
+            // The same for hidden ones, wherever they are, and for numbers that nobody has.
+            let storage = folder.storage;
+            let item = self.local.item(Object { storage, object });
+            if !item.is_ok_and(|item| self.can_see(&item)) {
+                return Err(Problem::NotShared);
+            }
         }
-        let item = item?;
-        if item.as_ref().is_some_and(|item| !self.can_see(item)) {
-            return Err(Problem::NotShared);
-        }
+        let item = self.local.item_in(folder, object)?;
         Ok(Answer::Child { item })
     }
 
@@ -713,6 +735,7 @@ impl Visit<'_> {
         &mut self,
         folder: Folder,
         name: &Name,
+        size: u64,
         modified: Option<Date>,
     ) -> Result<Sending, Problem> {
         self.check_change()?;
@@ -721,12 +744,12 @@ impl Visit<'_> {
         let claim = self.server.begun.claim(&self.mac, folder.storage, way);
         let claim = claim.ok_or(Problem::Busy)?;
         let upload = self.local.begin(folder, name, modified)?;
-        Ok(Self::noted(upload, claim))
+        Ok(Self::noted(upload, claim, size))
     }
 
-    fn noted(upload: SharedUpload, claim: Claim) -> Sending {
-        if let Some(revision) = upload.revision() {
-            claim.note(revision);
+    fn noted(upload: SharedUpload, claim: Claim, size: u64) -> Sending {
+        if let Some(file) = upload.traits() {
+            claim.open(&file, size);
         }
         Sending { upload, claim }
     }
@@ -735,19 +758,18 @@ impl Visit<'_> {
         &mut self,
         file: Object,
         revision: u64,
-        from: u64,
+        (from, size): (u64, u64),
         modified: Option<Date>,
     ) -> Result<Sending, Problem> {
         self.check_change()?;
         let way = self.local.way_of(file).ok_or(Problem::Changed)?;
         let claim = self.server.begun.claim(&self.mac, file.storage, way);
         let claim = claim.ok_or(Problem::Busy)?;
-        if !claim.is_begun(revision) {
-            self.local.check_revision(file, revision)?;
+        if !claim.is_begun(&self.local.traits_of(file, revision)?) {
             return Err(Problem::Denied);
         }
         let upload = self.local.go_on(file, revision, from, modified)?;
-        Ok(Self::noted(upload, claim))
+        Ok(Self::noted(upload, claim, size))
     }
 
     fn reply_to_begin(
@@ -787,17 +809,7 @@ impl Visit<'_> {
             return Ok(());
         }
         match self.failed.take() {
-            None => {
-                // So that it can be continued even if the app is killed. After the last part, it is
-                // complete in a moment.
-                if let Some(sending) = &self.sending
-                    && self.order.missing() > 0
-                    && let Some(revision) = sending.upload.revision()
-                {
-                    sending.claim.note(revision);
-                }
-                self.out.send(&Answer::Done)
-            }
+            None => self.out.send(&Answer::Done),
             Some(problem) => self.give_up(problem),
         }
     }
