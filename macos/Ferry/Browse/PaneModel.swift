@@ -74,6 +74,22 @@ final class PaneModel {
         openIfPossible()
     }
 
+    /// The phone has another ID from now on, because the user has said that it is the same one as
+    /// with a cable, or not. The pane keeps its folder.
+    func follow(_ old: DeviceId, to new: DeviceId) {
+        func moved(_ visit: FolderContents) -> FolderContents {
+            guard let folder = visit.folder, folder.device == old else { return visit }
+            visit.stop()
+            return visitor(PhoneFolder(device: new, storage: folder.storage, path: folder.path))
+        }
+        back = back.map(moved)
+        forward = forward.map(moved)
+        contents = contents.map(moved)
+        // It is another connection, so the storages are found again.
+        known[new] = known.removeValue(forKey: old).map { Known(connections: .max, storages: $0.storages) } ?? known[new]
+        if device == old { device = new }
+    }
+
     private func chooseDevice() {
         // The user went to the Mac, and a phone must not take that away.
         guard !isOnMac else { return }
@@ -156,7 +172,10 @@ final class PaneModel {
         let matching = storages.filter {
             ExactText($0.name) == ExactText(storage.name) && $0.isRemovable == storage.isRemovable
         }
-        return matching.count == 1 ? matching[0] : nil
+        if matching.count == 1 { return matching[0] }
+        // The phone itself can have another name over Wi-Fi than with a cable.
+        let own = storages.filter { !$0.isRemovable }
+        return !storage.isRemovable && own.count == 1 ? own[0] : nil
     }
 
     private func openIfPossible() {

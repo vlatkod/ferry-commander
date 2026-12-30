@@ -28,11 +28,19 @@ protocol TransferQueue: AnyObject, Sendable {
     func space(for photos: any FoundPhotos, in folder: String, byDay: Bool) async throws -> ImportSpace
     /// Adds a transfer for each file that was counted, and for no other.
     func importPhotos(_ photos: any FoundPhotos, into folder: String, byDay: Bool, deleteOriginals: Bool) async throws
+
+    /// Remembers whether a phone from pairing is one with a cable. It then has the ID of that one.
+    func setSamePhone(paired: DeviceId, answer: SamePhone) async throws
+    func samePhones() async throws -> [SamePhoneAnswer]
+    /// The phones with a cable that one with this name could be.
+    func knownPhones(name: String) async throws -> [KnownPhone]
 }
 
 /// What a search has found. The real one keeps the files themselves in the core.
 protocol FoundPhotos: AnyObject, Sendable {
     func summary() -> ImportSummary
+    /// The phones with a cable that this one could be. If there are any, the user is asked.
+    func couldBe() -> [KnownPhone]
 }
 
 extension CoreImportPlan: FoundPhotos {}

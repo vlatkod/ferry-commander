@@ -29,7 +29,8 @@ struct FerryApp: App {
         Settings {
             SettingsView(
                 access: delegate.access, preferences: delegate.browser.preferences, language: delegate.browser.language,
-                openOnConnect: delegate.browser.openOnConnect, wifi: delegate.browser.wifi, addPhone: delegate.browser.showAddPhone
+                openOnConnect: delegate.browser.openOnConnect, wifi: delegate.browser.wifi,
+                samePhones: delegate.browser.samePhones, addPhone: delegate.browser.showAddPhone
             )
         }
     }

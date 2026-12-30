@@ -33,6 +33,7 @@ final class BrowserModel {
     @ObservationIgnored var isInFront: @MainActor (NSWindow) -> Bool = BrowserModel.isInFront
     let access: FolderAccess
     let transfers: TransferList
+    let samePhones: SamePhones
     let copies: CopyStarter
     let changes: FileChanges
     let notices: Notices
@@ -103,6 +104,7 @@ final class BrowserModel {
             await offMain { CopyStarter.removeAbandonedFiles() }
             return queue
         }
+        samePhones = SamePhones(devices: devices, transfers: transfers)
         self.language = language ?? AppLanguage(defaults: defaults, domain: nil)
         openOnConnect = OpenOnConnect(defaults: defaults, item: loginItem, announce: announce)
         copies = CopyStarter(transfers: transfers, access: access, chooser: chooser, deliveries: deliveries)
@@ -138,6 +140,8 @@ final class BrowserModel {
         preferences.onChange = { all.forEach { $0.preferencesChanged() } }
         copies.onTaken = { [preferences] in preferences.onTaken.answer }
         access.onChange = { all.forEach { $0.foldersChanged() } }
+        samePhones.onMove = { old, new in all.forEach { $0.follow(old, to: new) } }
+        devices.onChange { [samePhones] in samePhones.devicesChanged() }
         // The panes come first, so that their folders are read before the shortcuts.
         devices.onChange { all.forEach { $0.devicesChanged() } }
         for (side, focus) in focuses {
@@ -477,7 +481,7 @@ final class BrowserModel {
     func showImport() {
         guard smartImport == nil, let device = importSource else { return }
         let model = SmartImport(
-            device: device, devices: devices, transfers: transfers, access: access,
+            device: device, devices: devices, transfers: transfers, samePhones: samePhones, access: access,
             preferences: preferences, announce: announce,
             done: { [weak self] model in
                 if self?.smartImport === model { self?.closeImport() }
