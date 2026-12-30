@@ -46,7 +46,10 @@ mod wifi;
 
 pub use devices::{CoreDevices, CoreUpdates};
 pub use error::{ChangeError, Detail, DeviceError, NameError, check_name};
-pub use import::{CoreImportPlan, CoreImportStop, ImportFindError, ImportSpace, ImportSummary};
+pub use import::{
+    CoreImportPlan, CoreImportStop, ImportFindError, ImportSpace, ImportSummary, KnownPhone,
+    SamePhone, SamePhoneAnswer,
+};
 pub use key::{CoreKey, KeyProblem, MacKey};
 pub use preview::{
     CoreMediaStream, CorePreviewRequest, CorePreviews, PreviewContent, PreviewError, PreviewFile,

@@ -24,7 +24,7 @@ pub(crate) use find::media_kind;
 mod history;
 
 pub use copy::{ImportReport, ImportResult, ImportTarget, ImportedFile};
-pub use history::{HistoryError, ImportHistory};
+pub use history::{HistoryError, ImportHistory, KnownPhone, SamePhone};
 
 pub(crate) use history::{Photo, Place};
 
@@ -36,7 +36,10 @@ pub(crate) use history::{Photo, Place};
 #[derive(Debug)]
 pub struct ImportPlan {
     device: DeviceId,
+    /// The ID of the connection that was searched, see [`Session::own_id`](crate::Session).
+    own: DeviceId,
     model: Option<String>,
+    could_be: Vec<KnownPhone>,
     /// Those that were searched.
     storages: Vec<Storage>,
     items: Vec<ImportItem>,
@@ -158,6 +161,22 @@ impl ImportPlan {
     #[must_use]
     pub fn is_history_damaged(&self) -> bool {
         self.is_history_damaged
+    }
+
+    /// The phones with a cable that this could be, the one with the last import first. If there
+    /// are any, ask the user whether it is one of them, and remember the answer with
+    /// [`Queue::set_same_phone`](crate::Queue::set_same_phone). Then look for new photos again.
+    ///
+    /// Until then, photos that were imported over the cable can be in this plan. Always empty for
+    /// a phone with a cable, and once the question is answered.
+    #[must_use]
+    pub fn could_be(&self) -> &[KnownPhone] {
+        &self.could_be
+    }
+
+    /// The ID to remember the photos with.
+    pub(crate) fn own(&self) -> &DeviceId {
+        &self.own
     }
 
     pub(crate) fn device(&self) -> &DeviceId {

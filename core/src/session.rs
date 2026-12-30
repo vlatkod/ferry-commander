@@ -29,6 +29,7 @@ pub(crate) type Folder = (StorageId, Option<ObjectId>);
 /// of a [`Listing`], stopping is always safe.
 pub struct Session {
     device: DeviceId,
+    own: DeviceId,
     /// `None` for the files of the phone that this program runs on.
     address: Option<Address>,
     connection: Box<dyn Connection>,
@@ -121,12 +122,20 @@ impl SeenFolders {
 }
 
 impl Session {
+    /// `own` is the ID of this very connection. It differs from `device` if a paired phone counts
+    /// as the one with a cable.
+    pub(crate) fn with_own_id(mut self, own: DeviceId) -> Self {
+        self.own = own;
+        self
+    }
+
     pub(crate) fn new(
         device: DeviceId,
         address: Option<Address>,
         connection: Box<dyn Connection>,
     ) -> Self {
         Self {
+            own: device.clone(),
             device,
             address,
             connection,
@@ -167,6 +176,11 @@ impl Session {
 
     pub(crate) fn device(&self) -> &DeviceId {
         &self.device
+    }
+
+    /// See [`with_own_id`](Self::with_own_id).
+    pub(crate) fn own_id(&self) -> &DeviceId {
+        &self.own
     }
 
     /// Marks the session as busy for as long as the result is kept, for an

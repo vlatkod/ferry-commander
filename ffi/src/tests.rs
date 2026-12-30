@@ -20,7 +20,7 @@ use crate::{
     CoreQueueUpdates, CoreSession, CoreUpdates, Device, DeviceError, DeviceId, DevicePath,
     DeviceStatus, EntryKind, ImportFindError, MacFolders, NewTransfer, NewTransfers,
     PreviewContent, PreviewSource, PreviewState, PreviewWanted, QueueAddError, QueueOpenError,
-    StorageId, Transfer, TransferError, TransferState, VirtualPhone,
+    SamePhone, StorageId, Transfer, TransferError, TransferState, VirtualPhone,
 };
 
 /// Every manager opens all phones, so there can be only one at a time.
@@ -476,6 +476,72 @@ fn a_queue_is_used_by_one_app_and_can_be_opened_again() {
         let failed = until(&shown, |t| t.state == TransferState::Failed).await;
         again.retry(vec![failed.id]);
         until(&shown, |t| t.state == TransferState::Done).await;
+    });
+}
+
+/// The Mac only passes this on. The core has the tests about photos.
+#[test]
+fn an_answer_about_the_same_phone_is_remembered_and_taken_back() {
+    with_phone("same", &["DCIM/Camera/a.jpg"], 0, async |phone| {
+        let mac = tempfile::tempdir().unwrap();
+        let queue = phone
+            .queue(&mac.path().join("queue"), &Arc::default())
+            .await;
+        let paired = crate::paired_id(vec![7; 16]).unwrap();
+        let answer = async || {
+            let answers = queue.same_phones().await.unwrap();
+            assert!(answers.iter().all(|answer| answer.paired == paired));
+            answers.into_iter().next().map(|answer| answer.answer)
+        };
+        let say = async |answer| {
+            let said = queue.set_same_phone(Arc::clone(&paired), answer);
+            said.await.unwrap();
+        };
+        assert!(answer().await.is_none());
+        say(SamePhone::Same {
+            phone: Arc::clone(&phone.device),
+            name: Some("Pixel".into()),
+        })
+        .await;
+        let Some(SamePhone::Same { phone: same, name }) = answer().await else {
+            panic!("it isn't remembered");
+        };
+        assert_eq!(
+            (same, name.as_deref()),
+            (Arc::clone(&phone.device), Some("Pixel"))
+        );
+        say(SamePhone::Different).await;
+        assert!(matches!(answer().await, Some(SamePhone::Different)));
+        say(SamePhone::Open).await;
+        assert!(answer().await.is_none());
+
+        // Nobody asks about a phone with a cable, and one that was never imported isn't known.
+        let device = Arc::clone(&phone.device);
+        let plan = queue.find_new_photos(device, Arc::new(CoreImportStop::new()));
+        assert_eq!(plan.await.unwrap().could_be().len(), 0);
+        let name = "same".to_owned();
+        assert_eq!(queue.known_phones(name.clone()).await.unwrap().len(), 0);
+        let device = Arc::clone(&phone.device);
+        let plan = queue.find_new_photos(device, Arc::new(CoreImportStop::new()));
+        let plan = Arc::new(plan.await.unwrap());
+        let into = mac.path().to_str().unwrap().to_owned();
+        let updates = queue.updates();
+        let import = queue.import_photos(plan, into, false, false);
+        import.await.unwrap();
+        until(&updates, |t| t.state == TransferState::Done).await;
+        // It is remembered a moment after the copy.
+        let device = Arc::clone(&phone.device);
+        let plan = queue.find_new_photos(device, Arc::new(CoreImportStop::new()));
+        assert_eq!(plan.await.unwrap().summary().imported, 1);
+        let known = queue.known_phones(name).await.unwrap();
+        assert_eq!(known.len(), 1);
+        assert_eq!(known[0].id, phone.device);
+        assert!(
+            known[0]
+                .last_import
+                .is_some_and(|time| time > 1_700_000_000)
+        );
+        assert!(known[0].newest_photo.is_some());
     });
 }
 

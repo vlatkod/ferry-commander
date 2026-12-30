@@ -154,6 +154,7 @@ fn identify(found: &[MtpDeviceInfo], last: &mut HashMap<u64, Identity>) -> Vec<D
     *last = addresses.zip(identities.iter().cloned()).collect();
     std::iter::zip(found, identities)
         .map(|(info, identity)| Discovered {
+            own: identity.id.clone(),
             device: FoundDevice {
                 id: identity.id,
                 name: info.product.clone().filter(|name| !name.trim().is_empty()),

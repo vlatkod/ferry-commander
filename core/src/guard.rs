@@ -172,25 +172,20 @@ impl Numbers {
     }
 }
 
-/// What a storage is called here. Its number changes, so it is recognised like
-/// `find_storage` in the queue does it. Two that look the same count as one.
+/// What a storage is called here. Its number changes, and over Wi-Fi it can have another name and
+/// size than over the cable. So only what kind it is counts. If a phone has two of a kind, a copy
+/// on one of them also protects the file with its path on the other.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub(crate) struct StorageKey {
     device: String,
-    storage: String,
+    is_card: bool,
 }
 
 impl StorageKey {
     pub(crate) fn new(device: &DeviceId, storage: &Storage) -> Self {
-        let Storage {
-            name,
-            removable,
-            capacity,
-            ..
-        } = storage;
         Self {
             device: device.key().into(),
-            storage: format!("{name:?} {removable} {capacity}"),
+            is_card: storage.removable,
         }
     }
 }
@@ -372,9 +367,9 @@ impl Copies {
     fn twins_on_device(&self, storage: &StorageKey, file: &Seen) -> Vec<Twin> {
         let same = (storage.device.clone(), file.size);
         let same = self.device_sizes.get(&same).into_iter().flatten();
-        let same = same.filter(|(_, copy)| {
+        let same = same.filter(|(storage, copy)| {
             let dates = copy.modified.zip(file.modified);
-            dates.is_none_or(|(copy, file)| copy == file)
+            dates.is_none_or(|(copy, file)| copy.can_be(file, storage.is_card))
         });
         same.map(|(storage, copy)| Twin::Device(storage.clone(), copy.clone()))
             .collect()

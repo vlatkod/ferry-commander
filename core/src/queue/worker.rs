@@ -298,12 +298,73 @@ impl Worker<'_> {
         Ok(opened)
     }
 
+    fn find_storage<'l>(&self, link: &'l Link, job: &Job) -> Result<&'l Storage, End> {
+        find_storage(&link.storages, &job.storage, self.has_two_ways(job))
+    }
+
+    /// Whether the other connection of the phone can have described the original. That stays so for
+    /// a transfer that runs while its owner says that they are two phones after all.
+    fn has_two_ways(&self, job: &Job) -> bool {
+        self.shared.manager.has_two_ways(self.device) || job.own != *self.device
+    }
+
+    /// The transfer as this connection describes it. It can have been added while the other one
+    /// was there, and then the date of a single file looks different. `None` if nothing changes.
+    ///
+    /// The file has to be the same as far as anybody can tell. Everything else is found out by
+    /// the copy, which compares the size and the date again.
+    async fn translate(&mut self, job: &Job) -> Result<Option<Job>, End> {
+        let Route::ToMac {
+            original,
+            kind: kind @ EntryKind::File { size },
+            modified: Some(modified),
+            into,
+        } = &*job.route
+        else {
+            return Ok(None);
+        };
+        if job.is_complete() || !self.has_two_ways(job) {
+            return Ok(None);
+        }
+        let link = self.link().await?;
+        let storage = self.find_storage(&link, job)?;
+        let Some((folder, name)) = original.split() else {
+            return Ok(None);
+        };
+        let session = &link.session;
+        let found = async {
+            let folder = session.find_folder(storage.id, &folder).await?;
+            session.locate(folder, name).await
+        };
+        let seen = match found.await {
+            Ok(seen) => seen,
+            // The copy finds out what that means.
+            Err(Error::NotFound | Error::NotAFolder | Error::Changed) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let date = seen.modified.filter(|date| {
+            !seen.is_folder
+                && seen.size == *size
+                && date != modified
+                && date.can_be(*modified, storage.removable)
+        });
+        Ok(date.map(|date| Job {
+            route: Arc::new(Route::ToMac {
+                original: original.clone(),
+                kind: *kind,
+                modified: Some(date),
+                into: into.clone(),
+            }),
+            ..job.clone()
+        }))
+    }
+
     /// Whether somebody else has imported this photo since it was added.
     fn is_imported(&self, job: &Job) -> bool {
         let Some(photo) = job.photo().filter(|_| job.import.is_some()) else {
             return false;
         };
-        let place = Place::new(self.device, job.device_name.as_ref(), &job.storage);
+        let place = Place::new(&job.own, job.device_name.as_ref(), &job.storage);
         // In any doubt it is copied again.
         let known = self.shared.history.contains(&[(&place, Some(photo))]);
         known.is_ok_and(|(known, _)| known == [true])
@@ -322,8 +383,10 @@ impl Worker<'_> {
     /// Finds out what a transfer needs. Changes nothing but the notes about an earlier
     /// attempt.
     async fn prepare(&mut self, job: &Job) -> Result<Prepared, End> {
+        let translated = self.translate(job).await?;
+        let job = translated.as_ref().unwrap_or(job);
         let mut link = self.link().await?;
-        let storage = find_storage(&link.storages, &job.storage)?;
+        let storage = &self.find_storage(&link, job)?.clone();
         if job.is_complete() {
             return Ok(Prepared {
                 survey: Survey::default(),
@@ -426,8 +489,10 @@ impl Worker<'_> {
             board.note(job.id, |outcome| outcome.skipped += 1);
             return Ok(());
         }
+        let translated = self.translate(job).await?;
+        let job = translated.as_ref().unwrap_or(job);
         let link = self.link().await?;
-        let storage = find_storage(&link.storages, &job.storage)?.id;
+        let storage = self.find_storage(&link, job)?.id;
         let shared = self.shared;
         let reports = &self.reports;
         let mut progress = |progress: Progress| {
@@ -738,7 +803,7 @@ impl Worker<'_> {
         goes_on: bool,
     ) -> Result<(Vec<QueueLeftover>, bool), End> {
         let link = self.link().await?;
-        let storage = find_storage(&link.storages, &job.storage)?.id;
+        let storage = self.find_storage(&link, job)?.id;
         let into = DevicePath::new(folder)?;
         let leftover = |kind| {
             let path = into.child(name).ok();
@@ -1259,7 +1324,14 @@ impl From<TransferError> for End {
 }
 
 fn is_same(done: Option<&Version>, file: &Version) -> bool {
-    file.stamp != Stamp::Unknown && done == Some(file)
+    let Some(done) = done.filter(|_| file.stamp != Stamp::Unknown) else {
+        return false;
+    };
+    // It can have come over the other connection of the phone, which says dates in another way.
+    let dates = done.stamp.device().zip(file.stamp.device());
+    done == file
+        || (&done.path, done.size) == (&file.path, file.size)
+            && dates.is_some_and(|(a, b)| a.can_be(b, false))
 }
 
 /// Whether an original is gone because everything in it was moved.
@@ -1329,7 +1401,15 @@ async fn begun_bytes(
 }
 
 /// Finds the storage that a transfer is about. Devices may number them anew.
-fn find_storage<'a>(storages: &'a [Storage], wanted: &Storage) -> Result<&'a Storage, End> {
+///
+/// Over Wi-Fi, a storage can have another name than over the cable, and the phone itself another
+/// size. If this is a phone with `two_ways`, its only storage of that kind is the one, but a card
+/// needs the same size: people change them.
+fn find_storage<'a>(
+    storages: &'a [Storage],
+    wanted: &Storage,
+    two_ways: bool,
+) -> Result<&'a Storage, End> {
     let is_same = |storage: &&Storage| {
         (&storage.name, storage.removable, storage.capacity)
             == (&wanted.name, wanted.removable, wanted.capacity)
@@ -1338,7 +1418,12 @@ fn find_storage<'a>(storages: &'a [Storage], wanted: &Storage) -> Result<&'a Sto
     if let [storage] = same[..] {
         return Ok(storage);
     }
-    let found = same.into_iter().find(|storage| storage.id == wanted.id);
+    let mut found = same.into_iter().find(|storage| storage.id == wanted.id);
+    if found.is_none() && two_ways {
+        let mut kind = storages.iter().filter(|s| s.removable == wanted.removable);
+        let only = kind.next().filter(|_| kind.next().is_none());
+        found = only.filter(|only| !only.removable || only.capacity == wanted.capacity);
+    }
     found.ok_or(End::Failed(TransferError::StorageMissing))
 }
 
@@ -1476,7 +1561,7 @@ mod tests {
             shares: Shares::AllFiles,
         };
         let found = |storages: &[Storage], wanted: &Storage| {
-            find_storage(storages, wanted)
+            find_storage(storages, wanted, false)
                 .ok()
                 .map(|storage| storage.id.0)
         };

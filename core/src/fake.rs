@@ -135,6 +135,8 @@ pub(crate) struct State {
     pub(crate) faults: HashMap<usize, Fault>,
     /// The number of the storage now, instead of the usual one.
     pub(crate) storage: Option<StorageId>,
+    /// The name of the storage, whether it is a card, and its size, instead of the usual ones.
+    pub(crate) looks_like: Option<(&'static str, bool, u64)>,
     /// Reading the storages fails like this.
     pub(crate) storages_error: Option<Error>,
     /// Reading a folder fails like this. A lost connection stays lost.
@@ -259,9 +261,11 @@ impl Transport for Vec<FakePhone> {
             state.looks += 1;
             assert!(!state.panics, "expected by the test");
             let id = state.id.clone();
+            let id = id.unwrap_or_else(|| DeviceId::new(format!("fake-{address}")));
             (!state.unplugged).then(|| Discovered {
+                own: id.clone(),
                 device: FoundDevice {
-                    id: id.unwrap_or_else(|| DeviceId::new(format!("fake-{address}"))),
+                    id,
                     name: Some("Fake".into()),
                 },
                 address: Address::Cable(address),
@@ -323,6 +327,7 @@ impl Transport for Wireless {
             let state = phone.state();
             let absent = state.absent.clone().unwrap_or(Error::Away);
             Discovered {
+                own: DeviceId::paired([number; 16]),
                 device: FoundDevice {
                     id: DeviceId::paired([number; 16]),
                     name: Some("Fake".into()),
@@ -420,14 +425,16 @@ impl Connection for FakeConnection {
                 return Err(error);
             }
             let id = self.state()?.storage.unwrap_or(STORAGE);
+            let looks = self.state()?.looks_like;
+            let (name, removable, capacity) = looks.unwrap_or(("Internal storage", false, 2));
             Ok(if self.state()?.locked {
                 Vec::new()
             } else {
                 vec![Storage {
                     id,
-                    name: "Internal storage".into(),
-                    removable: false,
-                    capacity: 2,
+                    name: name.into(),
+                    removable,
+                    capacity,
                     free: self.state()?.free.unwrap_or(1),
                     shares: crate::Shares::AllFiles,
                 }]

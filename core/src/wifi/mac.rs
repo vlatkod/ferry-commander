@@ -339,6 +339,7 @@ impl Transport for WifiPhones {
     fn discover(&self) -> BoxFuture<'_, Result<Vec<Discovered>, Error>> {
         let state = self.state();
         let found = state.phones.iter().map(|phone| Discovered {
+            own: phone.paired.id.clone(),
             device: FoundDevice {
                 id: phone.paired.id.clone(),
                 name: phone.paired.name.clone(),
