@@ -534,7 +534,7 @@ impl Both {
 
 /// SAME-1 to SAME-6, and IMP-3.
 #[test]
-fn only_the_photo_that_failed_over_the_cable_is_offered_over_wifi() {
+fn only_the_photo_that_failed_over_the_cable_is_offered_without_it() {
     let both = Both::new();
     for number in 1..=10 {
         both.take(number, &[number; 2500]);
