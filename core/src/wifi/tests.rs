@@ -208,6 +208,18 @@ impl Mac {
         self.link.sender.send(&request.encode().unwrap()).unwrap();
     }
 
+    /// The notice comes from another thread, so some answers can be faster.
+    fn hear_of_changes(&mut self, count: usize) {
+        for _ in 0..500 {
+            if self.changes >= count {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+            assert_eq!(self.ask(&Request::Ping), Answer::Done);
+        }
+        assert_eq!(self.changes, count);
+    }
+
     fn hear(&mut self) -> Result<Answer, LinkError> {
         loop {
             let answer = Answer::decode(&self.link.receiver.receive()?).unwrap();
@@ -768,13 +780,13 @@ fn with_less_access_nothing_else_is_shown_or_changed() {
             assert!(!(can.move_items || can.delete));
         }
         // The Mac was told, and nothing has changed.
-        assert_eq!(mac.changes, 1);
+        mac.hear_of_changes(1);
         assert_eq!(snapshot(&phone), before);
 
         phone.allow(Access::AllFiles);
         assert_eq!(mac.ask(&read(secret, 0, 5)), Answer::Done);
         assert_eq!(mac.ask(&resume), Answer::Done);
-        assert_eq!(mac.changes, 2);
+        mac.hear_of_changes(2);
     }
 }
 
