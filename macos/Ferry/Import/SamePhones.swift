@@ -37,17 +37,29 @@ final class SamePhones {
         return try await transfers.knownPhones(name: name)
     }
 
+    /// The phones to choose from when an answer is changed. If there are none, there is nothing left
+    /// that it could be the same as, so the next import asks again.
+    func choices(for paired: DeviceId, name: String?) async throws -> [KnownPhone] {
+        var phones = try await phones(for: name)
+        // It can have had another name when that was answered.
+        if let known = answers[paired]?.key, !phones.contains(where: { $0.key == known }) {
+            phones.append(KnownPhone(id: known.id, name: known.name, lastImport: nil, newestPhoto: nil))
+        }
+        if phones.isEmpty { try await say(.open, about: paired) }
+        return phones
+    }
+
     /// Remembers the answer. From then on, the phone has the ID of the cable, or its own one again.
     func say(_ answer: SamePhone, about paired: DeviceId) async throws {
         try await transfers.setSamePhone(paired: paired, answer: answer)
         let before = answers[paired]?.phone
         if case .open = answer { answers[paired] = nil } else { answers[paired] = answer }
-        moves.removeAll { $0.old == paired || $0.new == paired }
-        if let now = answer.phone {
-            if now != before { moves.append((paired, now)) }
-        } else if let before, devices[before]?.isOverWifi ?? devices.isAway(before) {
-            // With the cable, it stays what it is.
-            moves.append((before, paired))
+        moves.removeAll { [paired, before].contains($0.old) || $0.new == paired }
+        let now = answer.phone ?? paired
+        if now != before {
+            if now != paired { moves.append((paired, now)) }
+            // With the cable, the phone from before stays what it is.
+            if let before, devices[before]?.isOverWifi ?? devices.isAway(before) { moves.append((before, now)) }
         }
         devicesChanged()
     }
@@ -61,7 +73,21 @@ final class SamePhones {
     }
 }
 
+extension KnownPhone {
+    /// Two models can have the same serial number.
+    struct Key: Hashable {
+        let id: DeviceId
+        let name: String?
+    }
+
+    var key: Key { Key(id: id, name: name) }
+}
+
 extension SamePhone {
+    var key: KnownPhone.Key? {
+        if case .same(let phone, let name) = self { KnownPhone.Key(id: phone, name: name) } else { nil }
+    }
+
     /// The ID over the cable.
     var phone: DeviceId? {
         if case .same(let phone, _) = self { phone } else { nil }

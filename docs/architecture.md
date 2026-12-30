@@ -1033,9 +1033,12 @@ then:
   size, because people change cards.
 - The dates are compared [as for photos](#the-same-phone), without the 2 seconds of cards for
   files that were copied already.
-- A transfer keeps the ID with which it was added (`own` in the queue's file), so taking the
-  answer back moves it to its own connection again. A thread first finishes the file it is at.
-  What is left moves after that (`move_transfers` in `queue/board.rs`).
+- A transfer remembers the connection that was in use when it was added (`own` in the queue's
+  file). It belongs to the phone that this connection stands for, whatever was answered in
+  between, so taking the answer back moves it back. If no connection was open, nobody knows which
+  phone was meant. Then taking the answer back pauses it, and the user decides.
+- The thread of a phone first finishes the transfer it is at, which can be a large folder. The
+  others move after that (`move_transfers` in `queue/board.rs`), and none begins until then.
 
 ### Equal names
 
@@ -1058,8 +1061,11 @@ After a move, the copy is the only one there is. So there is one rule, and one f
 The number of a drive on the Mac changes when it is connected again, and so does that of a
 storage of a phone. So the guard opens the folders of earlier copies again, and tells
 storages apart by phone and by whether they are a card. Two cards of one phone count as the same,
-so the user is asked more often than necessary, never less. It does that before it decides, and holds a
-lock from then on until the copy has its name. So no other copy can come in between.
+so a file can be kept that could have been replaced (`NameTaken`), but never the other way round.
+A copy on a phone with [two connections](#the-same-phone) counts for the IDs of both (`known_as`
+in the queue's file), also after the user has said that they are two phones. The guard does all
+this before it decides, and holds a lock from then on until the copy has its name. So no other
+copy can come in between.
 
 A file that the queue made is not replaced: the transfer says `NameTaken` for it. A copy that
 somebody renamed or moved on a phone, or moved to another drive, can only be recognised by
@@ -1126,6 +1132,9 @@ Nothing is merged: each photo stays noted under the connection that brought it. 
 can be taken back, and version 1.0, which skips such lines, still reads the file. A test has the
 code of 1.0 for that. The last answer about a phone counts. If the app is installed again on the
 phone, it has a new ID, and the question comes back.
+
+The terminal app shares the history of the Homebrew version, so it follows the answers. It can't ask
+or change them yet.
 
 Between linked connections, a photo is the same if its path and size are equal, and it is on a
 card in both or in none, and the dates fit:
@@ -1203,7 +1212,7 @@ read or a line is added. If another app holds it for ten seconds, the error is `
 | What is found | What happens |
 |---|---|
 | The last line is cut off | It was being written during a crash. It is ignored, and removed before the next line is added |
-| Another line is damaged | Only its photo is offered again. `is_history_damaged` says so. Before the next line is added, the file is kept as `imported.jsonl.damaged-1`, and the readable lines go to a new one. So does what the app has read before the damage |
+| Another line is damaged | Its photo is offered again. It could also have taken an answer back, so each "[the same phone](#the-same-phone)" before it is asked again. `is_history_damaged` says so. Before the next line is added, the file is kept as `imported.jsonl.damaged-1`, and the readable lines go to a new one. So does what the app has read before the damage |
 | Fields or lines that this version doesn't know | They are ignored and kept |
 | A line for which a newer version is needed | The file isn't touched, and nothing is imported (`Newer`). Otherwise photos could be copied twice |
 | No file | Everything is new |

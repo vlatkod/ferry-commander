@@ -567,7 +567,7 @@ offered again. Only its owner can say that it is the same phone.
 
 | ID | Requirement |
 |---|---|
-| SAME-1 | Ask at the first import over Wi-Fi, and only if the history has a phone of the same model that was imported over the cable. Never ask while pairing. |
+| SAME-1 | Ask at the first import over Wi-Fi, and only if the history has a phone of the same model that was imported over the cable. A phone that only says "Android" there, such as `SAMSUNG_Android`, can be any model. Never ask while pairing. |
 | SAME-2 | "Same Phone" links the two histories, and "Different Phone" keeps them apart. The question doesn't come back after either. |
 | SAME-3 | "Not Sure" links nothing and goes on with the import. The question comes back next time. |
 | SAME-4 | Until the histories are linked, the import says that it only knows what was imported over Wi-Fi, so photos from the cable can be in the list. |

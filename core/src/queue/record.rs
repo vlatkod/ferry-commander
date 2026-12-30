@@ -79,6 +79,12 @@ pub(super) struct Saved {
         deserialize_with = "load_own"
     )]
     pub(super) own: Option<DeviceId>,
+    /// The phone had two connections when this was added, and nobody knew which one was meant.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub(super) is_own_unknown: bool,
+    /// The keys of all IDs under which the copies on the device have to be protected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) known_as: Vec<String>,
 }
 
 /// What a transfer has to know if it imports a photo.
@@ -193,6 +199,21 @@ impl Saved {
     /// The ID of the connection that it was added for.
     pub(super) fn own(&self) -> &DeviceId {
         self.own.as_ref().unwrap_or(&self.device)
+    }
+
+    /// Notes that the device can also have these IDs. Returns whether that is new.
+    pub(super) fn know_as<'a>(&mut self, ids: impl IntoIterator<Item = &'a DeviceId>) -> bool {
+        // On the Mac, a copy doesn't depend on the phone.
+        if matches!(*self.route, Route::ToMac { .. }) {
+            return false;
+        }
+        let before = self.known_as.len();
+        for id in ids {
+            if self.known_as.iter().all(|known| known != id.key()) {
+                self.known_as.push(id.key().into());
+            }
+        }
+        self.known_as.len() > before
     }
 
     pub(super) fn needs(&self) -> Shares {

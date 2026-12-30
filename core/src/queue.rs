@@ -481,7 +481,8 @@ impl Queue {
     ///
     /// Returns an error if nothing was added.
     pub fn add(&self, operation: NewOperation) -> Result<OperationId, AddError> {
-        self.0.change(|board| board.add(operation))
+        let own = self.0.manager.own_id(&operation.device);
+        self.0.change(|board| board.add(operation, own.as_ref()))
     }
 
     /// Finds the photos and videos in the camera folder of a phone that weren't imported yet,
@@ -522,8 +523,7 @@ impl Queue {
         paired: &DeviceId,
         answer: &SamePhone,
     ) -> Result<(), HistoryError> {
-        self.0.history.set_same_phone(paired, answer)?;
-        self.0.follow_answer(paired, answer);
+        self.0.answer(paired, answer)?;
         self.0.source.check_now();
         Ok(())
     }

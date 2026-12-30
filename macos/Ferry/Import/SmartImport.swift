@@ -171,13 +171,11 @@ final class SmartImport: Identifiable {
             if case .asking = stage { problem = ImportWording.problem(error, name: name) }
             return
         }
+        // It appears with that ID in a moment, or once the file that is being copied is done.
+        if let phone = answer.phone, phone != device { next = phone }
         // The sheet can be closed, or the phone away. The answer still counts.
         guard case .asking = stage else { return devicesChanged() }
-        guard let phone = answer.phone else {
-            return finished(.found(counted, counted.summary()))
-        }
-        // It appears with that ID in a moment, or once the file that is being copied is done.
-        next = phone
+        guard next != nil else { return finished(.found(counted, counted.summary())) }
         stage = .finding
         devicesChanged()
     }
@@ -191,6 +189,15 @@ final class SmartImport: Identifiable {
         // What was counted is about the other ID.
         searched = nil
         return false
+    }
+
+    /// The phone has another ID from now on, because the answer was changed in Settings.
+    func follow(_ old: DeviceId, to new: DeviceId) {
+        guard device == old else { return }
+        device = new
+        next = nil
+        searched = nil
+        devicesChanged()
     }
 
     /// For “Look Again”, after a search has failed.

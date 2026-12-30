@@ -187,6 +187,15 @@ impl DeviceManager {
         self.same().remove(paired);
     }
 
+    /// The ID of the connection that is open to a device, which differs from that of the device if
+    /// it is a paired phone that is known by its cable.
+    pub(crate) fn own_id(&self, id: &DeviceId) -> Option<DeviceId> {
+        let slot = Arc::clone(self.slots().get(id)?);
+        let state = slot.state();
+        let session = state.session.as_ref().filter(|session| session.is_open());
+        session.map(|session| session.own_id().clone())
+    }
+
     /// Whether a paired phone counts as this one.
     pub(crate) fn has_two_ways(&self, cable: &DeviceId) -> bool {
         self.same().values().any(|known| known == cable)

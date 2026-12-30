@@ -261,7 +261,7 @@ fn the_last_answer_counts_and_survives_a_repair() {
     assert_eq!(answers(), expected);
     history.add(&phone(), &photo(2)).unwrap();
 
-    // Damaged in the middle. The answer before it counts again, which offers too much at most.
+    // Damaged in the middle. The answer before it counts again, because it offers everything.
     let file = fs::read_to_string(history.path()).unwrap();
     fs::write(
         history.path(),
@@ -812,4 +812,36 @@ fn removing_the_mac_app_keeps_the_history() {
     for path in paths {
         assert!(!path.contains('*') && !folder.starts_with(path), "{path}");
     }
+}
+
+#[test]
+fn a_damaged_answer_does_not_bring_an_earlier_one_back() {
+    let (folder, history) = history(1);
+    let wifi = Place::new(&paired(1), None, &storage("Phone"));
+    history.set_same_phone(&paired(1), &same()).unwrap();
+    history.set_same_phone(&paired(1), &SamePhone::No).unwrap();
+    let hidden = |h: &ImportHistory| h.contains(&[(&wifi, Some(photo(0)))]).unwrap();
+    assert_eq!(hidden(&history), (vec![false], false));
+    let file = fs::read_to_string(history.path()).unwrap();
+    fs::write(history.path(), file.replace("different", "diffErent")).unwrap();
+    let history = ImportHistory::new(folder.path());
+    history.add(&phone(), &photo(5)).unwrap();
+    assert_eq!(
+        hidden(&ImportHistory::new(folder.path())).0,
+        [false],
+        "{:?}",
+        history.same_phones()
+    );
+}
+
+#[test]
+fn two_models_with_one_serial_number_are_two_phones() {
+    let (_folder, history) = history(0);
+    for model in ["SAMSUNG_Android", "Other Android"] {
+        history
+            .add(&place("04e8:0123", Some(model)), &photo(1))
+            .unwrap();
+    }
+    let phones = history.known_phones(Some("SM-G991B")).unwrap();
+    assert_eq!(phones.len(), 2, "{phones:?}");
 }

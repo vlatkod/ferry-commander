@@ -499,7 +499,8 @@ impl Known {
     /// The phones that can be this model and that photos were imported from over the cable, the
     /// latest first.
     fn phones(&self, model: &str) -> Vec<KnownPhone> {
-        let mut phones: BTreeMap<&str, KnownPhone> = BTreeMap::new();
+        // Two models with the same serial number are two phones.
+        let mut phones: BTreeMap<(&str, Option<&str>), KnownPhone> = BTreeMap::new();
         for (place, photos) in &self.photos {
             let id = DeviceId::new(place.device.clone());
             let is_model = place
@@ -509,7 +510,8 @@ impl Known {
             if !is_model || !is_cable(&id) {
                 continue;
             }
-            let phone = phones.entry(&place.device).or_insert(KnownPhone {
+            let key = (&*place.device, place.model.as_deref());
+            let phone = phones.entry(key).or_insert(KnownPhone {
                 id,
                 model: place.model.clone(),
                 photos: 0,
@@ -541,13 +543,22 @@ impl Known {
             };
         }
         let mut bad = (0, 0);
+        // One that a crash has cut off has no end.
+        let mut is_whole = false;
         let mut position = self.len;
         read_lines(file, self.len, |line| {
             position += line.len() as u64;
-            match read_line(line) {
+            let found = read_line(line);
+            // Only the end can be missing after a crash, but not the middle. This comes first,
+            // because an answer that follows counts.
+            if !matches!(found, Found::Bad) && std::mem::take(&mut bad) != (0, 0) {
+                self.note_damage();
+            }
+            match found {
                 Found::Newer => return Err(HistoryError::Newer),
                 Found::Bad => {
                     bad = (bad.0 + 1, bad.1 + line.len() as u64);
+                    is_whole |= line.ends_with(b"\n");
                     return Ok(());
                 }
                 Found::Photo(line) => {
@@ -562,13 +573,24 @@ impl Known {
                 }
                 Found::Other => {}
             }
-            // Only the end can be missing after a crash, but not the middle.
-            self.is_damaged |= std::mem::take(&mut bad) != (0, 0);
             self.len = position;
             Ok(())
         })?;
-        self.is_damaged |= bad.0 > 1 || bad.1 > MAX_CUT_OFF;
+        if bad.0 > 1 || bad.1 > MAX_CUT_OFF || is_whole && bad.0 > 0 {
+            self.note_damage();
+        }
         Ok(())
+    }
+
+    /// Something can't be read. It could have been a line that took an answer back, so a phone
+    /// counts as another one until its owner is asked again. Otherwise photos could be hidden.
+    fn note_damage(&mut self) {
+        self.is_damaged = true;
+        for answer in self.answers.values_mut() {
+            if matches!(answer, SamePhone::Yes { .. }) {
+                *answer = SamePhone::Unknown;
+            }
+        }
     }
 }
 

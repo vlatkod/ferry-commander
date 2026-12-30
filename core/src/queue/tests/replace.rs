@@ -73,7 +73,7 @@ impl Queue {
     fn pause_new(&self, item: Route) {
         // At once, or it could be over before.
         self.0.change(|board| {
-            board.add(copy_all(vec![item])).unwrap();
+            board.add(copy_all(vec![item]), None).unwrap();
             board.pause(&[board.last()]);
         });
         self.wait_for(|s| {

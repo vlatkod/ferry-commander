@@ -140,7 +140,10 @@ final class BrowserModel {
         preferences.onChange = { all.forEach { $0.preferencesChanged() } }
         copies.onTaken = { [preferences] in preferences.onTaken.answer }
         access.onChange = { all.forEach { $0.foldersChanged() } }
-        samePhones.onMove = { old, new in all.forEach { $0.follow(old, to: new) } }
+        samePhones.onMove = { [weak self] old, new in
+            all.forEach { $0.follow(old, to: new) }
+            self?.smartImport?.follow(old, to: new)
+        }
         devices.onChange { [samePhones] in samePhones.devicesChanged() }
         // The panes come first, so that their folders are read before the shortcuts.
         devices.onChange { all.forEach { $0.devicesChanged() } }

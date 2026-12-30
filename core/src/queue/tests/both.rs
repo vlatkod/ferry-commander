@@ -369,3 +369,265 @@ fn a_file_for_the_phone_goes_over_wifi_after_the_cable() {
     assert_eq!(both.world.phone_files().len(), 0);
     queue.end();
 }
+
+fn over_wifi_storage() -> Storage {
+    Storage {
+        id: StorageId(77),
+        name: "Phone".into(),
+        capacity: 128,
+        ..storage()
+    }
+}
+
+fn other_cable() -> DeviceId {
+    DeviceId::new("18d1:OTHER".into())
+}
+
+/// the answer changes twice, or to another phone, while a photo is copied.
+fn change_the_answer_during_a_copy(last: &SamePhone, wanted: &DeviceId, via_no: bool) {
+    let both = Both::new();
+    both.put(1..=4, |number| vec![number; 10 * PIECE]);
+    let queue = both.world.open();
+    queue.set_same_phone(&paired(), &same()).unwrap();
+    both.pull_out();
+    let (say, hear) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let mut first = true;
+    both.wifi.state().on_read = Some(Box::new(move |_, _| {
+        if std::mem::take(&mut first) {
+            say.send(()).unwrap();
+            let _ = wait.recv_timeout(LIMIT);
+        }
+    }));
+    assert_eq!(both.import(&queue, &id(0), false), 4);
+    hear.recv_timeout(LIMIT).unwrap();
+    if via_no {
+        queue.set_same_phone(&paired(), &SamePhone::No).unwrap();
+    }
+    queue.set_same_phone(&paired(), last).unwrap();
+    both.world.source.remove(&id(0));
+    go.send(()).unwrap();
+    let start = Instant::now();
+    queue.wait_for(|s| {
+        s.transfers.iter().any(|t| t.state == TransferState::Done)
+            && !s.transfers.iter().any(|t| t.state.is_running())
+    });
+    thread::sleep(Duration::from_millis(500));
+    loop {
+        let snapshot = queue.wait_for(|_| true);
+        let waiting: Vec<_> = snapshot
+            .transfers
+            .iter()
+            .filter(|t| !t.state.is_finished())
+            .map(|t| (t.device.key().to_owned(), t.state))
+            .collect();
+        if !waiting.is_empty() && waiting.iter().all(|(d, _)| *d == wanted.key()) {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "wanted {}, history {:?}, but {waiting:?}",
+            wanted.key(),
+            queue.history().same_phones()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    queue.end();
+}
+
+#[test]
+fn an_answer_can_change_twice_during_a_copy() {
+    change_the_answer_during_a_copy(&same(), &id(0), true);
+}
+
+#[test]
+fn an_answer_can_change_to_another_phone_during_a_copy() {
+    let answer = SamePhone::Yes {
+        cable: other_cable(),
+        model: None,
+    };
+    change_the_answer_during_a_copy(&answer, &other_cable(), false);
+}
+
+#[test]
+fn an_answer_can_be_taken_back_while_the_app_is_not_open() {
+    let both = Both::new();
+    both.put(1..=3, contents);
+    let queue = both.world.open();
+    assert_eq!(both.import(&queue, &paired(), false), 3);
+    queue.set_same_phone(&paired(), &same()).unwrap();
+    queue.wait_for(|s| s.transfers.iter().all(|t| t.device == id(0)));
+    queue.end();
+    let history = ImportHistory::new(both.world.files.path());
+    history
+        .set_same_phone(&paired(), &SamePhone::Unknown)
+        .unwrap();
+    let queue = both.world.open();
+    both.find(&queue, &paired());
+    thread::sleep(Duration::from_millis(500));
+    let snapshot = queue.wait_for(|_| true);
+    let devices: Vec<_> = snapshot
+        .transfers
+        .iter()
+        .map(|t| t.device.key().to_owned())
+        .collect();
+    assert!(devices.iter().all(|d| d == paired().key()), "{devices:?}");
+    queue.end();
+}
+
+/// a pane still shows the earlier ID for a moment.
+#[test]
+fn a_transfer_for_the_earlier_id_belongs_to_the_phone() {
+    let both = Both::new();
+    both.world.write("a.jpg", &contents(1));
+    let queue = both.world.open();
+    both.connect(&paired());
+    queue.set_same_phone(&paired(), &same()).unwrap();
+    let mut operation = copy_all(vec![both.world.to_device("a.jpg")]);
+    operation.device = paired();
+    both.world.source.remove(&paired());
+    queue.add(operation).unwrap();
+    both.pull_out();
+    // What another search does.
+    both.find(&queue, &id(0));
+    thread::sleep(Duration::from_secs(1));
+    let snapshot = queue.wait_for(|_| true);
+    let t = &snapshot.transfers[0];
+    assert_eq!(
+        (t.device.key(), t.state),
+        (id(0).key(), TransferState::Done)
+    );
+    queue.end();
+}
+
+/// a wrong answer is taken back. `links` is false for the control.
+fn replace_after_taking_back(links: bool, restarts: bool) {
+    let both = Both::new();
+    both.world.write("one/a.jpg", &contents(1));
+    both.world.write("two/a.jpg", &contents(2));
+    both.world.write("later.jpg", &contents(3));
+    let mut queue = both.world.open();
+    let mut device = paired();
+    if links {
+        queue.set_same_phone(&paired(), &same()).unwrap();
+        device = id(0);
+        both.pull_out();
+    } else {
+        both.connect(&paired());
+    }
+    // Something waits for another phone, so nothing is over.
+    let mut waits = copy_all(vec![both.world.to_device("later.jpg")]);
+    waits.device = other_cable();
+    queue.add(waits).unwrap();
+    let mut first = copy_all(vec![both.world.to_device("one/a.jpg")]);
+    first.device = device;
+    if !links {
+        first.storage = over_wifi_storage();
+    }
+    first.moves = true;
+    queue.add(first).unwrap();
+    queue.wait_for(|s| s.transfers.iter().any(|t| t.state == TransferState::Done));
+    assert!(!both.world.mac("one/a.jpg").exists());
+    if links {
+        queue.set_same_phone(&paired(), &SamePhone::No).unwrap();
+        both.world.source.remove(&id(0));
+        both.connect(&paired());
+    }
+    if restarts {
+        queue.end();
+        queue = both.world.open();
+    }
+    let mut second = copy_all(vec![both.world.to_device("two/a.jpg")]);
+    second.device = paired();
+    second.storage = over_wifi_storage();
+    second.on_conflict = Some(OnConflict::Replace);
+    queue.add(second).unwrap();
+    let s = queue.wait_for(|s| {
+        s.transfers.len() == 3 && {
+            let t = &s.transfers[2];
+            t.state.is_finished() || t.state.wants_answer()
+        }
+    });
+    let files = phone_files(&both.wifi.state());
+    assert!(
+        files.values().any(|c| *c == contents(1)),
+        "links {links}: the only copy of one/a.jpg is gone, {:?}",
+        s.transfers[2].state
+    );
+    queue.end();
+}
+
+#[test]
+fn a_moved_file_is_protected() {
+    replace_after_taking_back(false, true);
+}
+
+#[test]
+fn a_moved_file_stays_protected_after_an_answer_is_taken_back() {
+    replace_after_taking_back(true, false);
+    // It is in the queue's file, too.
+    replace_after_taking_back(true, true);
+}
+
+/// a move that was added over Wi-Fi while the wrong answer counted.
+#[test]
+fn a_move_never_goes_to_a_phone_that_nobody_chose() {
+    let both = Both::new();
+    // The phone with the cable is another one, with other photos.
+    both.wifi
+        .state()
+        .put(CAMERA, 101, "a.jpg", Some(over_wifi(DATE)), &contents(1));
+    both.world
+        .state()
+        .put(CAMERA, 101, "a.jpg", Some(DATE), &contents(1));
+    both.world
+        .state()
+        .put(CAMERA, 102, "b.jpg", Some(DATE), &contents(7));
+    let queue = both.world.open();
+    queue.set_same_phone(&paired(), &same()).unwrap();
+    // Chosen in the folder of the phone over Wi-Fi, which is away before it begins.
+    let mut operation = copy_all(vec![both.world.camera_to_mac()]);
+    operation.moves = true;
+    queue.add(operation).unwrap();
+    queue.set_same_phone(&paired(), &SamePhone::No).unwrap();
+    both.plug_in();
+    thread::sleep(Duration::from_secs(1));
+    let state = queue.wait_for(|_| true).transfers[0].state;
+    assert_eq!(state, TransferState::Paused);
+    let left = both.world.phone_files();
+    assert_eq!(
+        left.len(),
+        2,
+        "the phone with the cable has lost files to the move"
+    );
+    queue.end();
+}
+
+/// The same with a phone that is there: then it is known which one was meant.
+#[test]
+fn a_waiting_copy_stays_with_the_connection_it_was_added_for() {
+    let both = Both::new();
+    both.world.write("a.jpg", &contents(1));
+    both.world.write("b.jpg", &contents(2));
+    let queue = both.world.open();
+    queue.set_same_phone(&paired(), &same()).unwrap();
+    let add = |name: &str| {
+        both.world.source.remove(&id(0));
+        let item = copy_all(vec![both.world.to_device(name)]);
+        queue.add(item).unwrap();
+    };
+    both.pull_out();
+    add("a.jpg");
+    // As the watch does it.
+    block_on(both.world.manager.close(&id(0)));
+    both.plug_in();
+    add("b.jpg");
+    queue.set_same_phone(&paired(), &SamePhone::No).unwrap();
+    let devices = || {
+        let transfers = &queue.wait_for(|_| true).transfers;
+        let devices = transfers.iter().map(|t| t.device.clone());
+        devices.collect::<Vec<_>>()
+    };
+    assert_eq!(devices(), [paired(), id(0)]);
+    queue.end();
+}
