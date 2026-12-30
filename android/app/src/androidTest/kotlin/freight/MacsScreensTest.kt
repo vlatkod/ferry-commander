@@ -8,9 +8,13 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -30,6 +34,8 @@ import freight.core.KnownMac
 import freight.core.MacCopy
 import freight.core.PairingProblem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -181,6 +187,31 @@ class MacsScreensTest {
         text(R.string.connection_to, "Studio Mac").assertDoesNotExist()
         tap(R.string.macs)
         wait(R.string.mac_away)
+    }
+
+    /** The state is spoken when it changes, on every page. Percentages would never end. */
+    @Test
+    fun theStateIsSpokenButNoPercentages() {
+        show(studio)
+        wait(hasText("Studio Mac"))
+        tap(R.string.files)
+        compose.runOnUiThread { macs.list.connect("1") }
+        macs.show("1", ConnectionState.Connected)
+        macs.list.open(null)
+        val spoken = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+        for (done in 1..4) {
+            macs.copying("1", copy(done))
+            // Who asks, hears how far it is.
+            wait(hasProgressBarRangeInfo(ProgressBarRangeInfo(done / 5f, 0f..1f)))
+            wait(spoken and hasText(string(R.string.copy_to_mac, "Studio Mac")))
+            for (node in compose.onAllNodes(spoken).fetchSemanticsNodes()) {
+                val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+                assertTrue("$texts", texts.none { text -> text.any(Char::isDigit) })
+                assertNull(node.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo))
+            }
+        }
+        macs.show("1", ConnectionState.Looking(again = true, trouble = null))
+        wait(spoken and hasText(string(R.string.copy_paused)))
     }
 
     @Test

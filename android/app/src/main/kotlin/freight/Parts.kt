@@ -138,9 +138,10 @@ fun Title(text: String, centered: Boolean = false) {
 }
 
 @Composable
-fun Explanation(text: String, centered: Boolean = false) {
+fun Explanation(text: String, modifier: Modifier = Modifier, centered: Boolean = false) {
     Text(
         text,
+        modifier,
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = if (centered) TextAlign.Center else TextAlign.Start,

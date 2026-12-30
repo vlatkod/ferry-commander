@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -89,10 +90,12 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -195,7 +198,7 @@ private fun StartPage(
     val title = stringResource(R.string.files)
     Scaffold(
         Modifier.semantics { paneTitle = title },
-        topBar = { TopAppBar(title = { Text(title) }) },
+        topBar = { TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }) },
         bottomBar = { ChangeBars(changes) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
@@ -336,7 +339,7 @@ private fun FolderPage(
                     if (query == null) Crumbs(place, storageName, isEnabled = false) {}
                 } else if (query == null) {
                     TopAppBar(
-                        title = { Text(shown(title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        title = { Text(shown(title), Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         navigationIcon = { BackButton(browser) },
                         actions = {
                             IconButton(browser::startSearch) {
@@ -596,7 +599,7 @@ private fun FileRow(
     ) {
         if (use == RowUse.Selected) Check() else Picture(kind, picture)
         Column(Modifier.weight(1f)) {
-            Text(shown(item.name), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(shown(item.name), maxLines = if (isLargeText()) 2 else 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             // Always as many lines, also before the count is there, so that all rows have the same height.
             val lines = if (isLargeText()) 2 else 1
             Text(
@@ -647,6 +650,8 @@ private fun Picture(kind: Kind, picture: Bitmap?) {
         if (picture != null) {
             Image(remember(picture) { picture.asImageBitmap() }, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
+        // Pictures can be as bright as the sign.
+        if (picture != null && kind == Kind.Video) Box(Modifier.size(32.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape))
         if (picture == null || kind == Kind.Video) {
             Icon(
                 painterResource(
@@ -679,7 +684,8 @@ private fun Message(@DrawableRes icon: Int, title: String, body: String? = null,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(painterResource(icon), contentDescription = null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Explanation(title, centered = true)
+        // Spoken, such as when a search has found nothing.
+        Explanation(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, centered = true)
         if (body != null) Explanation(body, centered = true)
         if (action != null) TextButton(onAction) { Text(stringResource(action)) }
     }

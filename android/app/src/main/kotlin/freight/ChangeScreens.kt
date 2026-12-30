@@ -52,6 +52,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -241,6 +242,7 @@ private fun NameDialog(naming: Naming, changes: Changes) {
         val end = if (old == null || old.isFolder) name.length else name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
         mutableStateOf(TextFieldValue(name, TextRange(0, end)))
     }
+    val issue = naming.issue?.let { text(it) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
@@ -253,14 +255,13 @@ private fun NameDialog(naming: Naming, changes: Changes) {
                     if (it.text != value.text) changes.clearIssue()
                     value = it
                 },
-                Modifier.fillMaxWidth().focusRequester(focus),
+                // Otherwise only "Invalid input" is spoken.
+                Modifier.fillMaxWidth().focusRequester(focus).semantics { if (issue != null) error(issue) },
                 enabled = !naming.isBusy,
                 textStyle = typedStyle(),
                 label = { Text(stringResource(R.string.name)) },
-                supportingText = naming.issue?.let { issue ->
-                    { Text(text(issue), Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
-                },
-                isError = naming.issue != null,
+                supportingText = issue?.let { { Text(it) } },
+                isError = issue != null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { changes.name(value.text) }),

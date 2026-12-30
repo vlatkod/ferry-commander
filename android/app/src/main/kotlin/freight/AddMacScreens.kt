@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -195,18 +196,20 @@ private fun AddressPage(macs: MacList) {
     ) {
         Title(stringResource(R.string.address_title))
         Explanation(stringResource(R.string.address_body))
+        val wrong = stringResource(R.string.address_wrong)
         OutlinedTextField(
             text,
             {
                 text = it
                 isWrong = false
             },
-            Modifier.fillMaxWidth().focusRequester(focus),
+            // Otherwise only "Invalid input" is spoken.
+            Modifier.fillMaxWidth().focusRequester(focus).semantics { if (isWrong) error(wrong) },
             // Numbers with points are read from the left in every language. The texts around them aren't.
             textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
             label = { Text(stringResource(R.string.address_label)) },
             supportingText = {
-                Text(stringResource(if (isWrong) R.string.address_wrong else R.string.address_help))
+                Text(if (isWrong) wrong else stringResource(R.string.address_help))
             },
             isError = isWrong,
             singleLine = true,

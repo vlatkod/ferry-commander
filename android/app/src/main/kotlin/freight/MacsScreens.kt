@@ -95,7 +95,7 @@ fun MacsScreen(macs: MacList, access: FileAccess, onChangeAccess: () -> Unit) {
     if (rows?.isEmpty() == true) {
         Step(
             title,
-            topBar = { TopAppBar(title = { Text(title) }) },
+            topBar = { TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }) },
             actions = { Button({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) } },
             centered = true,
             snackbar = snackbar,
@@ -109,7 +109,7 @@ fun MacsScreen(macs: MacList, access: FileAccess, onChangeAccess: () -> Unit) {
     }
     Scaffold(
         Modifier.semantics { paneTitle = title },
-        topBar = { TopAppBar(title = { Text(title) }) },
+        topBar = { TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
@@ -130,7 +130,7 @@ fun MacsScreen(macs: MacList, access: FileAccess, onChangeAccess: () -> Unit) {
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(stringResource(R.string.mac_remove_title, mac.shownName())) },
-            text = { Text(stringResource(R.string.mac_remove_body)) },
+            text = { Text(stringResource(R.string.mac_remove_body), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton({
                     removing = null
@@ -162,7 +162,9 @@ private fun MacCard(mac: MacRow, macs: MacList, onRemove: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(painterResource(R.drawable.ic_mac), contentDescription = null)
-            Column(Modifier.weight(1f)) {
+            // Read together, or nobody would know which Mac is connected. A card that can be tapped
+            // does that by itself, and takes its name from here.
+            Column(Modifier.weight(1f).semantics(mergeDescendants = !mac.isWanted) {}) {
                 Text(shown(name), style = MaterialTheme.typography.titleMedium)
                 Text(
                     stringResource(status(mac)),
@@ -244,10 +246,17 @@ internal fun Help(trouble: ConnectionTrouble, name: String) {
         ConnectionTrouble.NOT_OPEN, ConnectionTrouble.NOT_FOUND -> stringResource(R.string.missing_title, name) to MISSING
     }
     Column(
-        Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+        Text(
+            title,
+            Modifier.semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+            },
+            style = MaterialTheme.typography.titleSmall,
+        )
         Points(points)
     }
 }
