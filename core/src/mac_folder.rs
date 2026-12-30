@@ -27,6 +27,7 @@ use crate::device::stable_hash;
 use crate::follow::Mark;
 use crate::guard::{Guard, Numbers, Verdict};
 use crate::steps::step;
+use crate::transport::Proof;
 use crate::{DateTime, DeviceId, DevicePath, OnConflict, PullError, StorageId};
 
 mod read;
@@ -167,7 +168,8 @@ impl MacFolder {
 
     /// How many bytes of this source are here already, from an unfinished copy.
     pub(crate) fn unfinished(&self, source: &Source) -> Result<u64, PullError> {
-        Ok(self.find_unfinished(source)?.map_or(0, |(_, _, kept)| kept))
+        let found = self.find_unfinished(source)?;
+        Ok(found.map_or(0, |(_, _, kept)| kept.len))
     }
 
     /// Continues the unfinished copy of this source, or starts a new one. `old` is the
@@ -180,15 +182,19 @@ impl MacFolder {
         // Whoever opens the file in time can read everything that is written to it
         // later. So at first it is private if the old file may be.
         let mode = Mode::from_raw_mode(if old.is_some() { 0o600 } else { 0o666 });
-        let (name, file, len) = match self.find_unfinished(&source)? {
-            Some(found) => found,
-            None => self.create_unfinished(&source, mode)?,
+        let found = self.find_unfinished(&source)?;
+        let (name, file, Kept { len, proof }) = if let Some(found) = found {
+            found
+        } else {
+            let (name, file) = self.create_unfinished(&source, mode)?;
+            (name, file, Kept::default())
         };
         let mut partial = Partial {
             folder: self,
             name,
             file,
             source,
+            proof,
             len: 0,
             saved: 0,
             fate: Fate::Keep,
@@ -218,7 +224,7 @@ impl MacFolder {
     /// An empty file without a note is used too, but only if there is nothing
     /// better. It is left over from a crash right after it was created, or another
     /// copy is about to lock it and will then choose another name.
-    fn find_unfinished(&self, source: &Source) -> Result<Option<(String, File, u64)>, PullError> {
+    fn find_unfinished(&self, source: &Source) -> Result<Option<(String, File, Kept)>, PullError> {
         let flags = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
         let mut empty = None;
         for number in 0..4 {
@@ -234,11 +240,16 @@ impl MacFolder {
                 continue;
             };
             let record = read_note(&file);
-            if let Some(kept) = record.and_then(|record| source.trusted_len(&record)) {
-                return Ok(Some((name, file, if kept <= size { kept } else { 0 })));
+            if let Some(kept) = record.and_then(|record| source.trusted(&record)) {
+                let kept = if kept.len <= size {
+                    kept
+                } else {
+                    Kept::default()
+                };
+                return Ok(Some((name, file, kept)));
             }
             if size == 0 {
-                empty = empty.or(Some((name, file, 0)));
+                empty = empty.or(Some((name, file, Kept::default())));
             }
         }
         Ok(empty)
@@ -364,11 +375,7 @@ impl MacFolder {
                 .is_some_and(|found| distance(found) <= Duration::from_secs(2))
     }
 
-    fn create_unfinished(
-        &self,
-        source: &Source,
-        mode: Mode,
-    ) -> Result<(String, File, u64), PullError> {
+    fn create_unfinished(&self, source: &Source, mode: Mode) -> Result<(String, File), PullError> {
         let flags = OFlags::RDWR
             | OFlags::CREATE
             | OFlags::EXCL
@@ -391,7 +398,7 @@ impl MacFolder {
             }
             // Or that copy is done with it already.
             if self.size_if_temporary(&name, &file)? == Some(0) {
-                return Ok((name, file, 0));
+                return Ok((name, file));
             }
         }
         Err(PullError::NameTaken)
@@ -628,22 +635,54 @@ impl Source {
         temporary_name(self.place, number)
     }
 
-    fn record(&self, len: u64) -> String {
+    fn record(&self, kept: Kept) -> String {
         let version = self.version.as_deref().unwrap_or("unknown");
-        format!("1 {:016x} {len} {version}", self.place)
+        let proof = match kept.proof {
+            Proof::Looks => String::new(),
+            Proof::Revision(revision) => format!(" r{revision:x}"),
+            Proof::JustChanged => " changed".into(),
+        };
+        format!("1 {:016x} {} {version}{proof}", self.place, kept.len)
     }
 
     /// Reads a record. `None` means that it belongs to another source.
-    fn trusted_len(&self, record: &str) -> Option<u64> {
+    fn trusted(&self, record: &str) -> Option<Kept> {
         let mut parts = record.splitn(4, ' ');
         let is_same_place = parts.next()? == "1" && parts.next()? == format!("{:016x}", self.place);
         let len = parts.next()?.parse().ok()?;
         let version = parts.next()?;
-        is_same_place.then_some(if self.version.as_deref() == Some(version) {
-            len
-        } else {
-            0
-        })
+        if !is_same_place {
+            return None;
+        }
+        let known = self.version.as_deref();
+        let proof = match known.and_then(|known| version.strip_prefix(known)) {
+            Some("") => Some(Proof::Looks),
+            Some(" changed") => Some(Proof::JustChanged),
+            Some(rest) => rest
+                .strip_prefix(" r")
+                .and_then(|revision| u64::from_str_radix(revision, 16).ok())
+                .map(Proof::Revision),
+            None => None,
+        };
+        Some(proof.map_or(Kept::default(), |proof| Kept { len, proof }))
+    }
+}
+
+/// What an unfinished copy already has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Kept {
+    /// Bytes that can be trusted.
+    len: u64,
+    /// What the device said about the file that they came from.
+    proof: Proof,
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self {
+            len: 0,
+            proof: Proof::Looks,
+        }
     }
 }
 
@@ -678,6 +717,8 @@ pub(crate) struct Partial<'a> {
     name: String,
     file: File,
     source: Source,
+    /// What the device said about the file that the bytes came from.
+    proof: Proof,
     /// Bytes written without an error.
     len: u64,
     /// Bytes that are safe on the disk and noted in the record.
@@ -722,6 +763,17 @@ impl<'a> Partial<'a> {
 
     pub(crate) fn len(&self) -> u64 {
         self.len
+    }
+
+    /// Whether the bytes that are here come from the file that is being read now. If it was
+    /// changed right before they were read, nobody knows.
+    pub(crate) fn goes_on_with(&self, now: Proof) -> bool {
+        self.proof == now && now != Proof::JustChanged
+    }
+
+    /// Notes what the device says about the file, before the bytes that belong to it.
+    pub(crate) fn set_proof(&mut self, proof: Proof) {
+        self.proof = proof;
     }
 
     pub(crate) fn write(&mut self, bytes: &[u8]) -> Result<(), PullError> {
@@ -1073,7 +1125,8 @@ impl<'a> Partial<'a> {
         if faults::NO_NOTES.get() {
             return Err(Errno::NOTSUP);
         }
-        let record = self.source.record(len);
+        let proof = self.proof;
+        let record = self.source.record(Kept { len, proof });
         rustix::fs::fsetxattr(&self.file, RECORD, record.as_bytes(), XattrFlags::empty())
     }
 }
@@ -1394,6 +1447,36 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"");
         drop(partial);
         assert_eq!(names(&directory), [""; 0]);
+    }
+
+    #[test]
+    fn the_revision_that_the_bytes_belong_to_is_kept() {
+        let (_directory, folder) = folder();
+        for (noted, now, goes_on) in [
+            (Proof::Looks, Proof::Looks, true),
+            (Proof::Revision(7), Proof::Revision(7), true),
+            (Proof::Revision(7), Proof::Revision(8), false),
+            (Proof::Revision(7), Proof::Looks, false),
+            (Proof::Looks, Proof::Revision(7), false),
+            (Proof::Revision(7), Proof::JustChanged, false),
+            (Proof::JustChanged, Proof::Revision(7), false),
+            (Proof::JustChanged, Proof::JustChanged, false),
+        ] {
+            let mut partial = folder.partial(source(5), None).unwrap();
+            partial.restart().unwrap();
+            partial.set_proof(noted);
+            partial.write(b"abc").unwrap();
+            drop(partial);
+            let partial = folder.partial(source(5), None).unwrap();
+            assert_eq!((partial.len(), partial.proof), (3, noted));
+            assert_eq!(partial.goes_on_with(now), goes_on, "{noted:?} {now:?}");
+        }
+        // Something else after the version is a version of its own.
+        let record = source(5).record(Kept::default());
+        for more in ["0", " r", " rx", " other"] {
+            let kept = source(5).trusted(&format!("{record}{more}"));
+            assert_eq!(kept, Some(Kept::default()));
+        }
     }
 
     #[test]

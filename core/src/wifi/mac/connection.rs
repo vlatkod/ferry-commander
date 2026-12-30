@@ -104,24 +104,25 @@ impl Pace {
     pub(super) fn length(&self) -> u32 {
         let length = self.length.load(Ordering::Relaxed);
         if self.players.load(Ordering::Relaxed) > 0 {
-            let share = PART.as_millis() / WHILE_PLAYING.as_millis();
-            return (length / u32::try_from(share).unwrap_or(1)).max(SHORTEST);
+            let share = u128::from(length) * WHILE_PLAYING.as_millis() / PART.as_millis();
+            return u32::try_from(share).unwrap_or(length).max(SHORTEST);
         }
         length
     }
 
     /// Learns from a part how fast the network is. The time contains the turns of others, which
-    /// makes the next part shorter while there are some.
+    /// makes the next part shorter while there are some. It also contains the time that this Mac
+    /// was busy with something else, so `asked` is when the part was asked for.
     pub(super) async fn measure(
         &self,
         length: u32,
+        asked: Instant,
         answer: impl Future<Output = Result<Reply, Error>>,
     ) -> Result<Reply, Error> {
-        let start = Instant::now();
         let reply = answer.await?;
         // Short ones say more about the way there and back than about the speed.
         if length >= SHORTEST {
-            let best = f64::from(length) * PART.as_secs_f64() / start.elapsed().as_secs_f64();
+            let best = f64::from(length) * PART.as_secs_f64() / asked.elapsed().as_secs_f64();
             let most = f64::from(length) * 2.0;
             #[expect(
                 clippy::cast_possible_truncation,
@@ -241,7 +242,8 @@ impl Connection for WifiConnection {
                 start: Instant::now(),
                 list: None,
                 ready: VecDeque::new(),
-                unreadable: 0,
+                is_incomplete: false,
+                has_said_so: false,
                 seen: HashSet::new(),
                 readings: 0,
                 is_done: false,
@@ -512,8 +514,10 @@ struct WifiItems {
     /// The phone has more.
     list: Option<u32>,
     ready: VecDeque<Listed>,
-    /// How many items that can't be read are still to be reported.
-    unreadable: u32,
+    /// Some items can't be read. Once is enough to say that the folder isn't complete, because
+    /// the phone could send any number.
+    is_incomplete: bool,
+    has_said_so: bool,
     /// Everything so far, so that nothing comes twice if the folder is read again.
     seen: HashSet<u64>,
     /// How often the folder was read to its end.
@@ -547,16 +551,14 @@ impl WifiItems {
             .into_iter()
             .filter(|item| self.seen.insert(item.object));
         self.ready.extend(new);
-        if self.readings == 0 {
-            self.unreadable = self.unreadable.saturating_add(unreadable);
-        }
+        self.is_incomplete |= unreadable > 0;
         if more.is_none() {
             self.readings += 1;
             self.is_done = !has_changed || self.readings > READ_AGAIN;
         }
         if self.seen.len() >= MAX_FOLDER {
             // There can be more, and nobody may take this for all.
-            self.unreadable = self.unreadable.max(1);
+            self.is_incomplete = true;
             self.is_done = true;
         }
         if !self.is_done && self.start.elapsed() > LONGEST_ANSWER {
@@ -575,10 +577,8 @@ impl Items for WifiItems {
                     let object = ObjectId(item.object);
                     return Some(Ok(Item::Known(object, entry(item))));
                 }
-                if self.unreadable > 0 {
-                    // One is enough to say that the folder isn't complete. The phone could send
-                    // any number.
-                    self.unreadable = 0;
+                if self.is_incomplete && !self.has_said_so {
+                    self.has_said_so = true;
                     return Some(Ok(Item::Unreadable));
                 }
                 if self.is_done {
@@ -698,8 +698,9 @@ impl WifiContents {
             length,
         };
         self.at = self.at.saturating_add(length.get().into());
-        let (pace, answer) = (Arc::clone(&self.pace), self.line.ask(request));
-        let answer = async move { pace.measure(length.get(), answer).await };
+        let (pace, asked) = (Arc::clone(&self.pace), Instant::now());
+        let answer = self.line.ask(request);
+        let answer = async move { pace.measure(length.get(), asked, answer).await };
         self.next = Some(Box::pin(answer));
     }
 

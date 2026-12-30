@@ -5,6 +5,7 @@
 //! Sending a file to a phone.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use ferry_messages::{Answer, Problem, Request};
 use futures_util::lock::OwnedMutexGuard;
@@ -61,9 +62,10 @@ impl WifiUpload {
             return Ok(());
         };
         let pace = Arc::clone(&self.pace);
+        let asked = Instant::now();
         let answer = self.line.ask_with(Request::Write { length }, part);
         self.running = Some(Box::pin(async move {
-            let done = pace.measure(length.get(), answer).await?;
+            let done = pace.measure(length.get(), asked, answer).await?;
             check(done).map(drop)
         }));
         Ok(())

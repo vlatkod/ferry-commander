@@ -160,7 +160,7 @@ phone tries what it finds, and the fingerprint decides.
 | 4 | Using a photo of the code | One use, two minutes, digits that have to be equal on both screens, and an end if the key comes twice (PAIR-1) | #121 |
 | 5 | Guessing keys or digits, also by ending an attempt early and trying again | 128 bits, and limits for attempts on both sides (SEC-5) | #121 |
 | 6 | Making somebody tap "Allow" out of habit | Only while the code is on the screen, never the default button, and one question at a time | #127, #139 |
-| 7 | Coming back after being removed | The entry is deleted first, then the open connection ends (SEC-4) | #121, #128 |
+| 7 | Coming back after being removed | The saved entry is deleted first, then the open connection ends and the other side is told why, then the key is forgotten (SEC-4) | #121, #128 |
 | 8 | Messages that crash the reader or fill the memory | Limits before memory is taken, no recursion without a limit, and random tests (SEC-5, WIFI-5) | #119 |
 | 9 | Many connections, or slow ones that never finish | Limits for number and time, before and after the handshake (SEC-5) | #120 |
 | 10 | Paths that lead out of the shared folders | Names are checked on both sides, and each folder is opened one step at a time without following links (WIFI-6) | #114, #122 |

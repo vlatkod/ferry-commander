@@ -65,6 +65,8 @@ pub(crate) struct State {
     pub(crate) on_read: Option<OnRead>,
     /// Runs once, right after the next question about a single object.
     pub(crate) after_child: Option<AfterChild>,
+    /// What proves later that a file is still the same. `None` for a USB device.
+    pub(crate) proof: Option<crate::transport::Proof>,
     /// Files can only be read from the start.
     pub(crate) whole_files_only: bool,
     /// The small pictures that the phone has.
@@ -506,6 +508,7 @@ impl Connection for FakeConnection {
                 file,
                 entry,
                 position: usize::try_from(from).unwrap(),
+                proof: state.proof.unwrap_or(crate::transport::Proof::Looks),
                 is_over: false,
             }) as Box<dyn Contents>))
         })
@@ -639,6 +642,7 @@ struct FakeContents {
     phone: FakePhone,
     file: ObjectId,
     entry: Entry,
+    proof: crate::transport::Proof,
     position: usize,
     is_over: bool,
 }
@@ -671,6 +675,10 @@ impl Contents for FakeContents {
 
     fn modified(&self) -> Option<DateTime> {
         self.entry.modified
+    }
+
+    fn proof(&self) -> crate::transport::Proof {
+        self.proof
     }
 
     fn next(&mut self) -> BoxFuture<'_, Option<Result<Vec<u8>, Error>>> {

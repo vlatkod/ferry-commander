@@ -339,6 +339,39 @@ fn a_changed_original_starts_again() {
     }
 }
 
+/// The change is in the part that is here already, where nobody looks again.
+#[test]
+fn a_copy_only_goes_on_with_the_same_revision() {
+    let long: Vec<u8> = photo().repeat(20);
+    let mut changed = long.clone();
+    changed[0] ^= 1;
+    let first = Proof::Revision(1);
+    let from = 150 * PIECE as u64 - OVERLAP;
+    for (before, now, reads) in [
+        (first, first, vec![0, from]),
+        (first, Proof::Revision(2), vec![0, from, 0]),
+        (first, Proof::JustChanged, vec![0, from, 0]),
+        (Proof::JustChanged, first, vec![0, from, 0]),
+    ] {
+        let mut setup = setup();
+        let put = |contents: &[u8], proof| {
+            let mut state = setup.phone.state();
+            state.put(DCIM, PHOTO, "a.jpg", Some(DATE), contents);
+            state.proof = Some(proof);
+        };
+        put(&long, before);
+        setup.on_read(|state, position| state.broken = position == 150 * PIECE);
+        error(setup.pull_photo());
+        setup.phone.state().on_read = None;
+        let contents = if reads.len() == 2 { &long } else { &changed };
+        put(contents, now);
+        setup.session = connect(&setup.phone);
+        assert_eq!(copy(setup.pull_photo()).proof, now);
+        assert!(setup.read("a.jpg") == *contents);
+        assert_eq!(setup.phone.state().reads, reads);
+    }
+}
+
 #[test]
 fn a_phone_that_only_sends_whole_files_starts_again() {
     let setup = setup();

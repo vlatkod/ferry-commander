@@ -206,6 +206,76 @@ fn the_reason_for_a_goodbye_arrives() {
 }
 
 #[test]
+fn the_reason_arrives_during_an_upload_too() {
+    let phone = Phone::new();
+    for number in 0..10 {
+        let (phones, serving) = connected(&phone);
+        let connection = open(&phones);
+        let name = number.to_string();
+        let upload = connection.send(STORAGE, None, &name, 50_000_000, None);
+        let mut upload = block_on(upload).unwrap();
+        block_on(upload.write(vec![1; 5_000_000])).unwrap();
+        phones.disconnect(&id(), Farewell::Stopped);
+        assert_eq!(serving.join().unwrap(), ServeEnd::ByMac(Farewell::Stopped));
+    }
+}
+
+#[test]
+fn a_phone_that_is_expected_back_can_be_given_up() {
+    let phone = Phone::new();
+    let phones = WifiPhones::with_patience([paired(&phone)], Patience::default());
+    let (link, _serving) = phone.links_to(key());
+    assert!(phones.connected(link));
+    ask(&phones);
+    phone.server.stop(Farewell::Ended);
+    wait_for(&phones, &Error::Reconnecting);
+    let mut changes = phones.changes().unwrap();
+    phones.disconnect(&id(), Farewell::Stopped);
+    assert_eq!(look(&phones).1, Some(Error::Away));
+    assert_eq!(changes.next().now_or_never(), Some(Some(Change::Arrived)));
+
+    // One that has removed this Mac doesn't come back, whatever happens here.
+    phone.server.start();
+    let (link, _serving) = phone.links_to(key());
+    assert!(phones.connected(link));
+    ask(&phones);
+    phone.server.stop(Farewell::Removed);
+    wait_for(&phones, &Error::NotPaired);
+    phones.disconnect_all(Farewell::Ended);
+    assert_eq!(look(&phones).1, Some(Error::NotPaired));
+}
+
+#[test]
+fn a_phone_that_is_paired_again_is_there_once() {
+    let phone = Phone::new();
+    let (phones, serving) = connected(&phone);
+    let old = look(&phones).0;
+    let again = PairedPhone {
+        id: DeviceId::paired([8; 16]),
+        ..paired(&phone)
+    };
+    phones.add(again.clone());
+    assert!(matches!(serving.join().unwrap(), ServeEnd::Lost(_)));
+    let (link, _serving) = phone.links_to(key());
+    assert!(phones.connected(link));
+    let found = block_on(phones.discover()).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!((&found[0].device.id, &found[0].absent), (&again.id, &None));
+    assert_ne!(found[0].address, old);
+
+    // The same ID with another key is another phone.
+    let other = PairedPhone {
+        fingerprint: key().public_key().fingerprint(),
+        ..again
+    };
+    phones.add(other);
+    let found = block_on(phones.discover()).unwrap();
+    assert_eq!((found.len(), &found[0].absent), (1, &Some(Error::Away)));
+    let (link, _serving) = phone.links_to(key());
+    assert!(!phones.connected(link));
+}
+
+#[test]
 fn a_new_connection_replaces_the_old_one() {
     let phone = Phone::new();
     let (phones, old) = connected(&phone);
@@ -581,6 +651,60 @@ fn a_folder_that_changes_meanwhile_is_read_again() {
         assert_eq!(found, ["a", "b", "c"].map(|name| Ok(name.to_owned())));
         let found = names(items(connection));
         assert_eq!(found, ["a"].map(|name| Ok(name.to_owned())));
+    });
+}
+
+#[test]
+fn a_folder_is_incomplete_if_any_reading_was() {
+    let script = |mut phone: Script| {
+        phone.answers(&[page(vec![item(1, "a")], None, true)]);
+        for _ in 0..3 {
+            phone.answers(&[Answer::Items {
+                items: vec![item(1, "a")],
+                more: None,
+                has_changed: true,
+                has_hidden: false,
+                unreadable: 1,
+            }]);
+        }
+        phone.next();
+    };
+    play(QUICK, script, |_, connection| {
+        let found = items(connection);
+        assert!(matches!(
+            found[..],
+            [Ok(Item::Known(..)), Ok(Item::Unreadable)]
+        ));
+    });
+}
+
+/// It says that it is still working, for ever.
+#[test]
+fn a_phone_that_ignores_the_goodbye_is_cut_off() {
+    let (asked, is_asked) = mpsc::channel();
+    let (gone, is_gone) = mpsc::channel();
+    let script = move |mut phone: Script| {
+        assert_eq!(phone.next(), Some(Request::Storages));
+        asked.send(()).unwrap();
+        while phone
+            .0
+            .sender
+            .send(&Answer::Working.encode().unwrap())
+            .is_ok()
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+        gone.send(()).unwrap();
+    };
+    play(QUICK, script, |phones, connection| {
+        // Dropped earlier, it might never be asked.
+        let mut storages = connection.storages();
+        assert!((&mut storages).now_or_never().is_none());
+        is_asked.recv().unwrap();
+        let start = Instant::now();
+        phones.disconnect(&id(), Farewell::Stopped);
+        is_gone.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(4));
     });
 }
 

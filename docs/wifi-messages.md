@@ -39,7 +39,7 @@ also if it isn't full or even empty.
 - A list has one number from its first page to its last. The phone never uses it for another one
   during this connection.
 - The phone keeps up to 8 lists open and closes the one that wasn't used for the longest time, so
-  the Mac doesn't read more than 8 folders at once. It keeps fewer if they have more than
+  a Mac that reads more than 8 folders at once has to start some again. It keeps fewer if they have more than
   1,000,000 items together. `More` for a list that isn't open fails with
   `Changed`, and `CloseList` is ignored. After `Failed`, the list is closed too.
 - Everything that was in the folder the whole time under the same name comes exactly once. If
@@ -65,7 +65,9 @@ moment in which another file could take its place unnoticed.
 A revision stays the same when the devices connect again or the app is updated, so an interrupted
 copy can go on. A change right after another one can have the same revision, because storages
 don't keep the time exactly. So a part also says whether the file had **just been changed**. If
-any part of a file said that, the Mac never deletes the original.
+any part of a file said that, the Mac never deletes the original. With an interrupted copy, the
+Mac keeps the revision. If the file has another one later, or had just been changed, it starts
+again.
 
 **Numbers.** The phone chooses them. A storage keeps its number for ever. The number of a file or
 folder is valid during one connection, also after it was renamed or moved. The phone may forget it
@@ -204,8 +206,9 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
 
 - `CreateFolder`, `Rename`, `Move` and `Send` never replace anything.
 - `Delete` removes a folder with everything in it. With a revision, it fails with `Changed` if
-  the file isn't exactly the one that was seen or read, or if it is a folder. The Mac always sends the revision when it
-  deletes the original of a move or a file that is to be replaced. `DeleteEmpty` fails if
+  the file isn't exactly the one that was seen or read, or if it is a folder. The Mac always sends
+  the revision when it deletes the original of a move. Before it replaces a file, it compares the
+  size and the date, as over the cable. `DeleteEmpty` fails if
   anything is in the folder. The phone checks both right when it deletes, so that nothing is lost
   that appeared a moment ago. If only a part of a folder could be deleted, the phone answers with
   `PartlyDeleted`.

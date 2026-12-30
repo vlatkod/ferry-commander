@@ -24,6 +24,9 @@ use crate::stopwatch::Stopwatch;
 /// So often, somebody who gets [`Problem::Busy`] asks again.
 const TRIES: u32 = 5;
 
+/// The phone has so long to hang up after a goodbye.
+const HANGS_UP: Duration = Duration::from_secs(1);
+
 /// Why a connection is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum End {
@@ -48,6 +51,8 @@ struct State {
     current: Option<Current>,
     /// Nothing can be asked any more.
     is_over: bool,
+    /// Nothing is received any more either.
+    is_silent: bool,
     /// The phone has a file that is neither complete nor cancelled. It ends the connection if it
     /// is asked to go on with a file after that.
     is_sending: bool,
@@ -125,6 +130,8 @@ impl Line {
             let end = hearing.hear_all(&mut receiver);
             hearing.stop();
             drop(receiver);
+            hearing.state().is_silent = true;
+            hearing.wake.notify_all();
             drop(hearing);
             ended(end);
         });
@@ -205,10 +212,16 @@ impl Line {
     /// Ends the connection and says why. Can take two seconds.
     pub(super) fn say_goodbye(&self, why: Farewell) {
         self.stop();
-        match (Request::Goodbye { reason: why }).encode() {
-            Ok(goodbye) => self.sender.end_with(&goodbye),
-            Err(_) => self.sender.close(),
+        if let Ok(goodbye) = (Request::Goodbye { reason: why }).encode() {
+            self.sender.end_with(&goodbye);
+            // Normally the phone hangs up at once. It mustn't keep the connection by going on.
+            let is_open = |state: &mut State| !state.is_silent;
+            let waited = self
+                .wake
+                .wait_timeout_while(self.state(), HANGS_UP, is_open);
+            drop(waited);
         }
+        self.sender.close();
     }
 
     fn ask_all(&self) {
@@ -224,7 +237,9 @@ impl Line {
                 }
                 Ok(())
             });
-            if sent.is_err() || !self.wait_for_answer() {
+            let has_failed = sent.is_err() || !self.wait_for_answer();
+            // If somebody has ended it, the phone still gets to know why.
+            if has_failed && !self.state().is_over {
                 self.cut();
             }
         }

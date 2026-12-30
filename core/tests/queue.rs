@@ -158,8 +158,9 @@ fn two_phones_are_emptied_at_the_same_time() {
     for name in names {
         fill(&folder.path().join(name));
     }
-    // Over Wi-Fi, nothing is deleted that was changed right before.
-    std::thread::sleep(std::time::Duration::from_millis(2_500));
+    // Over Wi-Fi, nothing is deleted that was changed right before. Whole seconds are compared,
+    // and more than two have to lie between.
+    std::thread::sleep(std::time::Duration::from_millis(3_200));
     let cable = register(names[0], &folder.path().join(names[0]));
     let wifi = network::WifiPhone::new(1, &folder.path().join(names[1]));
     let phones = WifiPhones::new([wifi.paired(names[1])]);

@@ -318,7 +318,10 @@ pub(crate) fn is_same_date(sent: DateTime, now: DateTime) -> bool {
         // Over Wi-Fi, phones tell their time zone, which can be another one.
         let here = TimeZone::try_system().unwrap_or(TimeZone::UTC);
         let times = (system_time(sent, &here), system_time(now, &here));
-        return matches!(times, (Some(sent), Some(now)) if is_close(sent, now));
+        if matches!(times, (Some(sent), Some(now)) if is_close(sent, now)) {
+            return true;
+        }
+        // Over the cable, some name a time zone that their clock isn't in.
     }
     let clock = |date| {
         let date = DateTime {

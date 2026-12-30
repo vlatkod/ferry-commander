@@ -115,7 +115,7 @@ Wi-Fi.
 - The phone answers one request after the other. Two threads for each connection send them in the
   order in which they were asked, so nobody who asks ever blocks, and somebody who doesn't want an
   answer any more can't leave a request half done.
-- Files go in parts that take about 0.7 seconds, or a quarter while a video plays. So folders and
+- Files go in parts that take about 0.7 seconds, or 0.25 while a video plays. So folders and
   previews don't wait long while a large file is copied.
 - Parts are put together only if the phone says each time that it is the same file. An original is
   deleted after a move only with the revision that was copied, and never if it had been changed

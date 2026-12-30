@@ -100,14 +100,51 @@ impl State {
         self.phones.iter_mut().find(|phone| phone.paired.id == *id)
     }
 
+    /// Returns the connections that end with this.
+    fn add(&mut self, paired: PairedPhone) -> Vec<Arc<Line>> {
+        let known = self.phone(&paired.id);
+        if let Some(phone) = known.filter(|old| old.paired.fingerprint == paired.fingerprint) {
+            phone.paired.name = paired.name;
+            if phone.absent == Error::NotPaired {
+                phone.absent = Error::Away;
+            }
+            return Vec::new();
+        }
+        let is_old =
+            |old: &PairedPhone| old.id == paired.id || old.fingerprint == paired.fingerprint;
+        let all = std::mem::take(&mut self.phones).into_iter();
+        let (old, others) = all.partition(|phone| is_old(&phone.paired));
+        self.phones = others;
+        self.phones.push(Phone {
+            paired,
+            line: None,
+            address: 0,
+            absent: Error::Away,
+        });
+        let mut lines = Vec::new();
+        for Phone { line, address, .. } in old {
+            if let Some(line) = line {
+                self.tell(Change::Left(Address::Wifi(address)));
+                lines.push(line);
+            }
+        }
+        lines
+    }
+
     /// Takes the connection away and says why the phone isn't there now.
     fn take_line(&mut self, id: &DeviceId, absent: Error) -> Option<Arc<Line>> {
         let phone = self.phone(id)?;
-        phone.absent = absent;
-        let line = phone.line.take()?;
-        let address = Address::Wifi(phone.address);
-        self.tell(Change::Left(address));
-        Some(line)
+        let line = phone.line.take();
+        if line.is_some() {
+            phone.absent = absent;
+            let address = Address::Wifi(phone.address);
+            self.tell(Change::Left(address));
+        } else if phone.absent == Error::Reconnecting && absent != Error::Reconnecting {
+            // Nobody waits for it any more. One that isn't paired stays like that.
+            phone.absent = absent;
+            self.tell(Change::Arrived);
+        }
+        line
     }
 }
 
@@ -133,23 +170,26 @@ impl WifiPhones {
         self.0.state()
     }
 
-    /// A phone was paired. If it is known already, only its name can change.
+    /// A phone was paired. It takes the place of an entry with the same ID or the same key,
+    /// whose connection ends: a phone that was paired once more has another ID, but still its key.
+    ///
+    /// If both are the same, only the name can change.
     pub fn add(&self, paired: PairedPhone) {
         let mut state = self.state();
-        match state.phone(&paired.id) {
-            Some(phone) => phone.paired.name = paired.name,
-            None => state.phones.push(Phone {
-                paired,
-                line: None,
-                address: 0,
-                absent: Error::Away,
-            }),
-        }
+        let lines = state.add(paired);
         state.tell(Change::Arrived);
+        drop(state);
+        for line in lines {
+            line.cut();
+        }
     }
 
-    /// Forgets a phone, and tells it so if it is connected. Remove it where the keys are kept
-    /// first, so that it can't connect again. Can take two seconds.
+    /// Forgets a phone, and tells it so if it is connected. Can take two seconds.
+    ///
+    /// First delete it where the pairing is saved, then call this, and then remove its key from
+    /// [`Devices`](ferry_link::Devices). That cuts the connection, so the other way round the
+    /// phone wouldn't get to know why. One that connects in between is refused by
+    /// [`connected`](Self::connected).
     pub fn remove(&self, id: &DeviceId) {
         let line = {
             let mut state = self.state();
@@ -188,7 +228,7 @@ impl WifiPhones {
     }
 
     /// Takes over the connection of a phone that has just proved who it is. If it had another
-    /// one, that ends. Returns `false` if it isn't one of the phones. The connection is cut then.
+    /// one, that ends, so call this in the order in which they connect. Returns `false` if it isn't one of the phones. The connection is cut then.
     #[expect(
         clippy::must_use_candidate,
         reason = "the connection is over then anyway"
@@ -205,7 +245,10 @@ impl WifiPhones {
                 return false;
             };
             let id = state.phones[place].paired.id.clone();
-            let old = state.take_line(&id, Error::Reconnecting);
+            let old = match state.phones[place].line {
+                Some(_) => state.take_line(&id, Error::Reconnecting),
+                None => None,
+            };
             state.connections += 1;
             let number = state.connections;
             let inside = Arc::downgrade(&self.0);
@@ -217,6 +260,8 @@ impl WifiPhones {
             phone.address = number;
             phone.line = started;
             if phone.line.is_none() {
+                // Nobody would end the waiting for it.
+                phone.absent = Error::Away;
                 sender.close();
             }
             state.tell(Change::Arrived);
