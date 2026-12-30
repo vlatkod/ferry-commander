@@ -138,11 +138,12 @@ struct BrowserCommands: Commands {
             Button { browser.ifWindowInFront(browser.copyFromMac) } label: { Text(verbatim: CopyText.copyFromMac) }
                 .disabled(pane.placeForCopies?.phone == nil)
             Divider()
+            Button(action: browser.showAddPhone) { WifiText.add }
             Button {
                 if let device = browser.ejectable { browser.ifWindowInFront { browser.eject(device) } }
             } label: {
                 if browser.ejectable != nil, let name = pane.deviceName {
-                    EjectText.text(name)
+                    EjectText.text(name, isOverWifi: browser.ejectable.flatMap { browser.devices[$0] }?.isOverWifi ?? false)
                 } else {
                     Text("Eject", bundle: #bundle, comment: "Menu command while there is no phone to eject.")
                 }

@@ -403,11 +403,28 @@ end of the name says what a file is.
   service, and `InfoPlist.xcstrings` the reason in the other languages. Nothing may be opened in the
   network before a person wants to add a phone or has one, so that the question never comes as a
   surprise.
-- **If something is blocked** (planned, #127). If the person refuses, announcing the service fails
-  with `kDNSServiceErr_PolicyDenied` (-65570). Then the app will show the way to System Settings,
-  Privacy & Security, Local Network. The firewall can't be asked: an app only sees that nothing
-  arrives. So if no phone comes within ten seconds, the screen will add what usually helps: the
-  same Wi-Fi, the firewall, a VPN, or a cable.
+- **If something is blocked.** If the person refuses, announcing the service fails with
+  `kDNSServiceErr_PolicyDenied` (-65570). Then the app shows the way to System Settings, Privacy &
+  Security, Local Network. macOS doesn't tell when the person has allowed it, so `Bonjour` tries
+  again whenever the app comes to the front. The firewall can't be asked: an app only sees that nothing arrives. So
+  if no phone comes within 20 seconds, the window for adding a phone says what usually helps: a
+  cable, another network, the firewall or a VPN.
+- **Who does what.** `CoreWifi` (`ffi/src/wifi.rs`) listens, pairs and hands the connections over.
+  It listens only while a phone is being added, or if at least one is known. The app does what only
+  macOS can do, behind the protocol `WifiCore`: `Bonjour` announces, `SavedPhones` keeps the list,
+  and `WifiConnection` calls the core on a queue of its own, because the Keychain can ask a
+  question and then takes as long as the person does. The key is made when the first phone is added.
+- **The window for adding a phone** follows `PhoneAdding`, which has one stage for each page. News
+  carry the number of their attempt, so an old one can't change a new page. While it asks whether a
+  phone may connect, no button reacts to the Return key. `open` and `close` go to the queue in the
+  order in which they were called, so nothing goes on listening after the window was closed.
+- **Another network, or sleep.** If the addresses change while a code is shown, the core says
+  `Moved` and the window shows a new one. Before the Mac sleeps, `rest` ends adding a phone and says
+  goodbye to the others. They connect again by themselves.
+- **Disconnecting** a phone over Wi-Fi closes it like ejecting does, but nobody can unplug it. So
+  `DeviceManager::has_disconnected` lets it back in as soon as the phone connects again.
+- **Phones that aren't here** are in `DeviceList.away` and not in `devices`. So nothing that looks
+  for a connected phone, such as an import or the start of the app, can choose one by mistake.
 - **The key** of this Mac is an `InstallationKey` in `macos/Ferry/Wifi/`. `CoreKey` checks it before
   the core uses it. [connection-security.md](connection-security.md) says where it is kept.
 
@@ -639,7 +656,8 @@ invisible right-to-left mark (U+200F) before it, or the whole line runs the wron
 
 **Help › Export Diagnostics** shows a report and saves it only if the user wants to. `Diagnostics`
 only takes numbers and the names of cases in the code, never a text from the phone or from macOS.
-The model is the one exception. That leaves out names of files, serial numbers and paths, also in
+The model is the one exception, and only with a cable: over Wi-Fi it would be the name that a
+person gave the phone. That leaves out names of files, serial numbers and paths, also in
 errors that are added later. Android doesn't tell its version over USB, so the user can type it.
 
 **The About window** shows `Licenses.txt`, which `scripts/licenses.py` makes from the packages in

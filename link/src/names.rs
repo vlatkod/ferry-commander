@@ -16,8 +16,22 @@ use crate::LinkError;
 /// Returns an error if the system has no random numbers.
 pub fn random_name() -> Result<String, LinkError> {
     let mut bytes = [0; 8];
-    SystemRandom::new()
-        .fill(&mut bytes)
-        .map_err(|_| LinkError::Encryption("no random numbers".into()))?;
+    fill(&mut bytes)?;
     Ok(format!("{:016x}", u64::from_be_bytes(bytes)))
+}
+
+/// A number for a phone that was just paired. It is always another one.
+///
+/// # Errors
+///
+/// Returns an error if the system has no random numbers.
+pub fn random_number() -> Result<[u8; 16], LinkError> {
+    let mut bytes = [0; 16];
+    fill(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn fill(bytes: &mut [u8]) -> Result<(), LinkError> {
+    let filled = SystemRandom::new().fill(bytes);
+    filled.map_err(|_| LinkError::Encryption("no random numbers".into()))
 }

@@ -173,7 +173,7 @@ extension BrowserModel {
     /// With a queue in a folder of its own, and without any dialogs. A question is answered
     /// with the safe button.
     convenience init(
-        core: any PhoneCore, defaults: UserDefaults, chooser: any FolderChooser = FakeChooser(),
+        core: any PhoneCore, wifi: any WifiCore = StandInWifi(), defaults: UserDefaults, chooser: any FolderChooser = FakeChooser(),
         system: any FolderSystem = FakeFolderSystem(), deliveries: Deliveries = Deliveries(),
         confirm: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { _ in .alertFirstButtonReturn },
         queueFolder: String? = nil, notifications: (any NotificationSystem)? = nil,
@@ -181,7 +181,7 @@ extension BrowserModel {
         patience: @escaping @Sendable () async throws -> Void = {}, announce: @escaping @MainActor (String) -> Void
     ) {
         self.init(
-            core: core, access: FolderAccess(store: FolderStore(defaults: defaults), chooser: chooser, system: system),
+            core: core, wifi: wifi, access: FolderAccess(store: FolderStore(defaults: defaults), chooser: chooser, system: system),
             chooser: chooser, defaults: defaults,
             // The import history is next to it, so tests that import pass one of their own.
             queueFolder: queueFolder ?? "\(NSTemporaryDirectory())/FerryTests-queue-\(UUID().uuidString)", deliveries: deliveries,

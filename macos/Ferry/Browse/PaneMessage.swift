@@ -7,7 +7,7 @@ import Foundation
 /// What a pane says in place of the files.
 struct PaneMessage: Equatable {
     enum Action: Equatable {
-        case tryAgain, clearSearch, chooseFolder
+        case tryAgain, clearSearch, chooseFolder, addPhone
         #if HOMEBREW
             case fixConnection
         #endif
@@ -181,6 +181,65 @@ extension PaneMessage {
                 ),
                 action: .tryAgain
             )
+        case .away:
+            self.init(
+                symbol: "wifi.slash",
+                title: DeviceWording.away(device),
+                text: String(
+                    localized: "Your Mac can’t wake the phone, so start the connection there.", bundle: #bundle,
+                    comment: "Below “… isn’t connected”, for a phone that was added over Wi-Fi."
+                ),
+                steps: [
+                    String(
+                        localized: "Open Freight Commander on \(SafeText.quoted(device)).", bundle: #bundle,
+                        comment: "Step 1 of 2 for connecting a known phone over Wi-Fi. “Freight Commander” is the app’s name. The variable is the name of the phone."
+                    ),
+                    String(
+                        localized: "Tap the name of this Mac.", bundle: #bundle,
+                        comment: "Step 2 of 2 for connecting a known phone over Wi-Fi."
+                    ),
+                ]
+            )
+        case .reconnecting:
+            self.init(
+                symbol: "wifi",
+                title: DeviceWording.reconnecting(device),
+                text: String(
+                    localized: "The Wi‑Fi connection dropped. Keep Freight Commander open on the phone. A cable works too.", bundle: #bundle,
+                    comment: "Below “Reconnecting to …”. “Freight Commander” is the app’s name."
+                ),
+                isBusy: true
+            )
+        case .notPaired:
+            self.init(
+                symbol: "wifi.exclamationmark",
+                title: DeviceWording.notPaired(device),
+                text: String(
+                    localized: "This Mac was removed on the phone. Show a new code and scan it there.", bundle: #bundle,
+                    comment: "Below “… has to be added again”."
+                ),
+                action: .addPhone
+            )
+        case .networkBlocked:
+            self.init(
+                symbol: "wifi.exclamationmark",
+                title: DeviceWording.networkBlocked(device),
+                text: String(
+                    localized: "Use a cable, or connect both to another Wi‑Fi network.", bundle: #bundle,
+                    comment: "Below “This network keeps your Mac and … apart”."
+                ),
+                action: .tryAgain
+            )
+        case .notAllowed:
+            self.init(
+                symbol: "lock",
+                title: DeviceWording.notAllowed(device),
+                text: String(
+                    localized: "Open Freight Commander on the phone and give it access to your files.", bundle: #bundle,
+                    comment: "Below “… shares no files”. “Freight Commander” is the app’s name."
+                ),
+                action: .tryAgain
+            )
         case .closed:
             self.init(
                 symbol: "eject",
@@ -205,7 +264,8 @@ extension PaneMessage {
             String(localized: "Android doesn’t give access to this folder", bundle: #bundle, comment: "Title in place of the file list.")
         case .DuplicateName, .InvalidPath:
             cannotOpen
-        case .Discovery, .Disconnected, .NotReady, .InUse, .Changed, .Device, .Internal:
+        case .Discovery, .Disconnected, .NotReady, .InUse, .Changed, .Device, .Internal, .Away, .Reconnecting, .NotPaired,
+             .NetworkBlocked, .NotAllowed:
             String(localized: "The folder couldn’t be loaded", bundle: #bundle, comment: "Title in place of the file list.")
         }
     }
@@ -227,6 +287,8 @@ extension PaneMessage {
                 localized: "The device didn’t answer. Check that it’s unlocked and that the cable is connected.", bundle: #bundle,
                 comment: "Below “The folder couldn’t be loaded”. The device is a phone."
             )
+        case .Away, .Reconnecting, .NotPaired, .NetworkBlocked, .NotAllowed:
+            ChangeWording.text(error, name: "")
         case .NotFound, .NotAFolder, .AccessDenied, .InvalidPath, .Internal:
             nil
         }

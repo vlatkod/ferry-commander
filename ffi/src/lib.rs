@@ -42,6 +42,7 @@ mod transfer;
 mod types;
 #[cfg(any(test, feature = "virtual-phone"))]
 mod virtual_phone;
+mod wifi;
 
 pub use devices::{CoreDevices, CoreUpdates};
 pub use error::{ChangeError, Detail, DeviceError, NameError, check_name};
@@ -64,5 +65,9 @@ pub use types::{
 };
 #[cfg(any(test, feature = "virtual-phone"))]
 pub use virtual_phone::VirtualPhone;
+pub use wifi::{
+    CoreWifi, PairedPhone, PairingCode, PairingFailure, PairingNews, PairingOffer,
+    WifiAnnouncement, WifiApp, WifiProblem, paired_id,
+};
 
 uniffi::setup_scaffolding!();

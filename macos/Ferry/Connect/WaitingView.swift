@@ -6,6 +6,8 @@ import SwiftUI
 
 /// Explains how to connect a phone while none is available (CON-1).
 struct WaitingView: View {
+    var addPhone: () -> Void = {}
+
     static var title: String {
         String(
             localized: "Connect your Android device",
@@ -23,7 +25,7 @@ struct WaitingView: View {
             .multilineTextAlignment(.center)
             .accessibilityAddTraits(.isHeader)
 
-            ConnectSteps()
+            ConnectSteps(addPhone: addPhone)
         }
         // Without this, long steps are cut off instead of wrapping.
         .fixedSize(horizontal: false, vertical: true)
@@ -36,6 +38,9 @@ struct WaitingView: View {
 
 /// How to connect a phone, here and in the welcome.
 struct ConnectSteps: View {
+    /// `nil` where there is no room for another window.
+    var addPhone: (() -> Void)?
+
     var body: some View {
         VStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
@@ -68,15 +73,20 @@ struct ConnectSteps: View {
 
             Label {
                 Text(
-                    "Freight Commander connects over USB.",
+                    "Prefer no cable? Use the free Freight Commander app for Android.",
                     bundle: #bundle,
                     comment: "Note below the steps for connecting a phone. “Freight Commander” is the app’s name."
                 )
             } icon: {
-                Image(systemName: "info.circle")
+                Image(systemName: "wifi")
                     .accessibilityHidden(true)
             }
             .foregroundStyle(.secondary)
+            if let addPhone {
+                Button(action: addPhone) {
+                    Text("Connect over Wi‑Fi…", bundle: #bundle, comment: "Button that opens the window for connecting a phone over Wi-Fi.")
+                }
+            }
         }
     }
 }

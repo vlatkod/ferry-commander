@@ -59,6 +59,11 @@ final class DeviceManager: Sendable {
         try await core.close(id: id)
     }
 
+    /// Lists phones that were paired over Wi-Fi, from now on together with the others.
+    func makeWifi(phones: [PairedPhone], app: any WifiApp) -> CoreWifi {
+        CoreWifi(devices: core, phones: phones, app: app)
+    }
+
     /// See `CoreDevices.openQueue`.
     func openCoreQueue(in folder: String, folders: any MacFolders, passage: String) async throws -> CoreQueue {
         try await core.openQueue(folder: folder, folders: folders, passage: passage)

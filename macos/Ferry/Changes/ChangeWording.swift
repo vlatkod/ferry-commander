@@ -125,7 +125,8 @@ enum ChangeWording {
 
     private static func isAboutPhone(_ error: DeviceError) -> Bool {
         switch error {
-        case .Disconnected, .NotReady, .InUse, .Discovery, .Internal: true
+        case .Disconnected, .NotReady, .InUse, .Discovery, .Internal, .Away, .Reconnecting, .NotPaired, .NetworkBlocked, .NotAllowed:
+            true
         case .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .Changed, .Device: false
         }
     }
@@ -207,6 +208,16 @@ enum ChangeWording {
             TransferWording().text(.accessDenied)
         case .Changed:
             String(localized: "Something in this folder changed at the same moment. Try again.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed.")
+        case .Away:
+            String(localized: "The phone isn’t connected. Open Freight Commander on it, tap the name of this Mac, and try again.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed. “Freight Commander” is the app’s name.")
+        case .Reconnecting:
+            String(localized: "The Wi‑Fi connection dropped. Try again in a moment.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed.")
+        case .NotPaired:
+            String(localized: "This Mac was removed on the phone. Add the phone again.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed.")
+        case .NetworkBlocked:
+            String(localized: "This network keeps your Mac and the phone apart. Use a cable, or another Wi‑Fi network.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed.")
+        case .NotAllowed:
+            String(localized: "The app on the phone has no access to the files. Allow it there, and try again.", bundle: #bundle, comment: "Why something on a phone couldn’t be changed.")
         case .Discovery(let detail), .Device(let detail):
             TransferWording().text(.device(detail: detail))
         case .Internal:

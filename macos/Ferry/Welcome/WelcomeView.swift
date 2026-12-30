@@ -83,7 +83,7 @@ struct WelcomeView: View {
             VStack(alignment: .leading, spacing: 12) {
                 point(Text("No price, no subscription, no in-app purchases.", bundle: #bundle, comment: "In the welcome window."))
                 point(Text("No account, no ads, no tracking.", bundle: #bundle, comment: "In the welcome window."))
-                point(Text("Files go straight over the cable — nothing is uploaded.", bundle: #bundle, comment: "In the welcome window."))
+                point(Text("Files go straight between your phone and your Mac. Nothing is uploaded.", bundle: #bundle, comment: "In the welcome window."))
             }
             .frame(maxWidth: 420, alignment: .leading)
         case .folders:

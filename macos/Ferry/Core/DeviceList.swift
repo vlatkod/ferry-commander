@@ -10,6 +10,8 @@ import Observation
 @Observable
 final class DeviceList {
     private(set) var devices: [Device] = []
+    /// Phones that were added over Wi-Fi and aren't connected (PAIR-7).
+    private(set) var away: [Device] = []
     /// macOS can't list USB devices right now, so `devices` may be out of date or empty.
     var hasProblem: Bool { problem != nil }
     private(set) var problem: DeviceError?
@@ -65,10 +67,12 @@ final class DeviceList {
 
     private func receive(_ snapshot: DeviceSnapshot) {
         if problem != snapshot.error { problem = snapshot.error }
-        guard snapshot.devices != devices else { return }
+        let (here, absent) = (snapshot.devices.filter { !$0.isAway }, snapshot.devices.filter(\.isAway))
+        guard here != devices || absent != away else { return }
         let old = devices
-        devices = snapshot.devices
-        for device in devices { names[device.id] = name(of: device) }
+        devices = here
+        away = absent
+        for device in snapshot.devices { names[device.id] = name(of: device) }
         // A result is only about the state that the user asked about.
         requestedChecks = requestedChecks.filter { id, _ in
             old.first { $0.id == id }?.status == status(of: id)
@@ -81,6 +85,7 @@ final class DeviceList {
         following = nil
         requestedChecks = [:]
         devices = []
+        away = []
         problem = error
         listeners.forEach { $0() }
     }
@@ -95,6 +100,8 @@ final class DeviceList {
         self[id]?.status
     }
 
+    func isAway(_ id: DeviceId) -> Bool { away.contains { $0.id == id } }
+
     /// Empty unless the device is ready.
     func storages(of id: DeviceId) -> [DeviceStorage] {
         if case .ready(let storages) = status(of: id) { storages } else { [] }
@@ -107,7 +114,7 @@ final class DeviceList {
     /// The name to show. Two phones of the same model get their short IDs as well (CON-5).
     func name(of device: Device) -> String {
         let name = DeviceWording.name(device)
-        let isShared = devices.contains { $0.id != device.id && DeviceWording.name($0) == name }
+        let isShared = (devices + away).contains { $0.id != device.id && DeviceWording.name($0) == name }
         return isShared ? "\(name) (\(device.id.short()))" : name
     }
 
@@ -136,8 +143,8 @@ final class DeviceList {
         requestedChecks.filter { id, check in
             guard check == lastToTell, stillFails(id) else { return false }
             return switch status(of: id) {
-            case .notReady, .inUse, .unavailable: true
-            case .ready, .connecting, .closed, nil: false
+            case .notReady, .inUse, .unavailable, .notPaired, .networkBlocked, .notAllowed: true
+            case .ready, .connecting, .closed, .away, .reconnecting, nil: false
             }
         }
     }
@@ -158,7 +165,7 @@ final class DeviceList {
     func canEject(_ id: DeviceId) -> Bool {
         guard !ejecting.contains(id) else { return false }
         return switch status(of: id) {
-        case .ready, .notReady: true
+        case .ready, .notReady, .notAllowed: true
         default: false
         }
     }
@@ -184,4 +191,10 @@ final class DeviceList {
             ejectProblem = EjectProblem(name: name(of: device))
         }
     }
+}
+
+extension Device {
+    fileprivate var isAway: Bool { status == .away }
+    /// Nothing has to be unplugged then. The phone is in the list as long as it is connected.
+    var isOverWifi: Bool { location == nil }
 }

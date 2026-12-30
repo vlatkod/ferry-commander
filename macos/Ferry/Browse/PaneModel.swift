@@ -59,7 +59,7 @@ final class PaneModel {
 
     /// Call this after every change of the devices.
     func devicesChanged() {
-        for device in devices.devices { names[device.id] = devices.name(of: device) }
+        for device in devices.devices + devices.away { names[device.id] = devices.name(of: device) }
         chooseDevice()
         for device in devices.devices {
             if case .ready(let storages) = device.status {
@@ -77,6 +77,8 @@ final class PaneModel {
     private func chooseDevice() {
         // The user went to the Mac, and a phone must not take that away.
         guard !isOnMac else { return }
+        // The user has chosen a phone that isn't there, and reads how to connect it.
+        if let device, isChosen, contents == nil, devices.isAway(device) { return }
         guard !devices.devices.isEmpty else {
             isAdrift = true
             return
@@ -253,7 +255,7 @@ final class PaneModel {
                 // The folder is gone, or it is another phone after all.
                 self?.contents = nil
                 self?.openIfPossible()
-            case .Disconnected, .NotReady, .InUse, .Device:
+            case .Disconnected, .NotReady, .InUse, .Device, .Away, .Reconnecting, .NotPaired, .NetworkBlocked, .NotAllowed:
                 // Something is wrong with the phone. The core finds out what.
                 devices.core.checkNow()
             case .Discovery, .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied, .Changed, .Internal, nil:
@@ -452,6 +454,7 @@ final class PaneModel {
             if case .unavailable(let problem) = contents.reading { return .macFolder(problem) }
             return screen(of: contents)
         }
+        if let device, devices.isAway(device) { return .device(.away) }
         guard !devices.devices.isEmpty, let device else { return .waiting }
         guard let status = devices.status(of: device) else { return .disconnected }
         guard case .ready = status else { return .device(status) }
@@ -480,7 +483,9 @@ final class PaneModel {
         case .files, .failed, .emptyFolder, .noResults:
             switch contents?.reading {
             case .complete, .unavailable: break
-            case .failed(.Disconnected), .failed(.NotReady), .failed(.InUse), .underway, .notRead, nil: return .undecided
+            case .failed(.Disconnected), .failed(.NotReady), .failed(.InUse), .failed(.Away), .failed(.Reconnecting), .underway,
+                 .notRead, nil:
+                return .undecided
             case .failed: break
             }
         }

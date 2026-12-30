@@ -35,7 +35,7 @@ pub use key::{Fingerprint, KeyError, KeyStore, PrivateKey, PublicKey, SoftwareKe
 pub use key_file::KeyFile;
 pub use link::{Link, Receiver, Sender, Stranger, connect, connect_to_pair, look};
 #[cfg(not(target_os = "android"))]
-pub use names::random_name;
+pub use names::{random_name, random_number};
 pub use pairing::{
     Answerer, Code, Digits, MacPairing, Offer, Paired, PairingError, PhonePairing, Question,
     Refusal, Way,

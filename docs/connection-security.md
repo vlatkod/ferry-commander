@@ -143,6 +143,16 @@ messages of up to 64 bytes.
 | Android app | Keystore, not exportable. Left out of backups together with the list of Macs |
 | Terminal app | A file with the mode 0600, left out of Time Machine. The app refuses to use it if it belongs to somebody else, or if its mode lets others read it. A command that is started by hand or by a script can't count on a Keychain without questions. Every other program of the same user could read it, as with the keys of `ssh` |
 
+**The list of phones** on the Mac is `phones.json` in the app's own folder, with the mode 0600. It
+holds a random number, the fingerprint, the name and the day for each phone. It isn't secret, but
+whoever can write it can let a phone in. That is any program of the same user, or with the App
+Store version, any that may open the data of other apps. It is left out of backups, so that a
+backup can't bring back a phone that was removed. A damaged list counts as empty, and one that
+can't be read lets nobody in and is never replaced. If a phone can't be saved it isn't added, and
+if one can't be removed from the list the app says so, because it would be known again after the
+next start. Saving and removing happen under one lock, so a phone that is added again at the moment
+when it is removed doesn't stay in the file.
+
 A key from the Secure Enclave is never in the memory of the app. The others are while they are in
 use. A key that can't be read is never replaced, because no phone would know the Mac any more: the
 app says so instead, and only the person can decide to make a new one and pair the phones again.

@@ -290,7 +290,8 @@ final class FolderContents {
         case .NotFound, .NotAFolder, .DuplicateName, .InvalidPath, .AccessDenied:
             // The folder can't be opened, so nothing can be said about what is in it.
             forget(keepingPlace: false)
-        case .Discovery, .Disconnected, .NotReady, .InUse, .Changed, .Device, .Internal:
+        case .Discovery, .Disconnected, .NotReady, .InUse, .Changed, .Device, .Internal, .Away, .Reconnecting, .NotPaired,
+             .NetworkBlocked, .NotAllowed:
             break
         }
         reading = .failed(error)
