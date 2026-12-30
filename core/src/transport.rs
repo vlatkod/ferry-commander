@@ -271,10 +271,6 @@ impl From<Error> for SendError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(
-    target_os = "android",
-    expect(dead_code, reason = "only USB uses it so far")
-)]
 pub(crate) enum SendFailure {
     /// The storage is full.
     Full,
@@ -283,10 +279,6 @@ pub(crate) enum SendFailure {
 
 /// One item in a folder.
 #[derive(Debug, Clone)]
-#[cfg_attr(
-    target_os = "android",
-    expect(dead_code, reason = "only USB uses it so far")
-)]
 pub(crate) enum Item {
     /// A file or folder.
     Known(ObjectId, Entry),

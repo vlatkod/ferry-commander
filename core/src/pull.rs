@@ -733,6 +733,20 @@ impl PullPlan {
         })
     }
 
+    /// The name of the folder that is copied. `None` for a single file or a whole storage.
+    pub(crate) fn top_folder(&self) -> Option<&str> {
+        self.folders.first()?.on_mac.first().map(String::as_str)
+    }
+
+    /// Gives the copy of the folder another name.
+    pub(crate) fn rename_top_folder(&mut self, name: &str) {
+        for folder in &mut self.folders {
+            if let Some(top) = folder.on_mac.first_mut() {
+                name.clone_into(top);
+            }
+        }
+    }
+
     /// The folders on the device, each after the one it is in.
     pub(crate) fn paths(&self) -> Vec<DevicePath> {
         let copied = self

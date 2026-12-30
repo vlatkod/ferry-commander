@@ -29,7 +29,8 @@ pub(crate) type Folder = (StorageId, Option<ObjectId>);
 /// of a [`Listing`], stopping is always safe.
 pub struct Session {
     device: DeviceId,
-    address: Address,
+    /// `None` for the files of the phone that this program runs on.
+    address: Option<Address>,
     connection: Box<dyn Connection>,
     open: AtomicBool,
     /// There is a better connection to the device. This one ends as soon as nobody uses it.
@@ -73,7 +74,11 @@ pub(crate) struct Seen {
 }
 
 impl Session {
-    pub(crate) fn new(device: DeviceId, address: Address, connection: Box<dyn Connection>) -> Self {
+    pub(crate) fn new(
+        device: DeviceId,
+        address: Option<Address>,
+        connection: Box<dyn Connection>,
+    ) -> Self {
         Self {
             device,
             address,
@@ -127,7 +132,7 @@ impl Session {
         self.requests.load(Ordering::Acquire) > 0
     }
 
-    pub(crate) fn address(&self) -> Address {
+    pub(crate) fn address(&self) -> Option<Address> {
         self.address
     }
 

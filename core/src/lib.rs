@@ -37,11 +37,13 @@ mod fake;
 mod follow;
 mod guard;
 mod import;
+mod local;
 mod mac_folder;
 mod manager;
 mod moving;
 mod name;
 mod path;
+mod phone_files;
 mod preview;
 mod previews;
 mod pull;
@@ -65,11 +67,13 @@ pub use import::{
     HistoryError, ImportError, ImportHistory, ImportItem, ImportKind, ImportPlan, ImportReport,
     ImportResult, ImportTarget, ImportedFile,
 };
+pub use local::LocalStorage;
 pub use mac_folder::MacFolder;
 pub use manager::DeviceManager;
 pub use moving::KeptReason;
 pub use name::{NameError, check_name, device_name_key, mac_name_key};
 pub use path::DevicePath;
+pub use phone_files::{MoveReport, PhoneCopyError, PhoneFiles};
 pub use preview::{Planned, PreviewedPull, PreviewedPush, PullPreview, PushPreview, SpaceNeeded};
 pub use previews::{
     MediaStream, Preview, PreviewError, PreviewFile, PreviewLack, PreviewRequest, PreviewSnapshot,

@@ -67,6 +67,12 @@ const MAX_NAME: usize = 255;
 #[derive(Debug)]
 pub struct MacFolder(OwnedFd);
 
+impl From<OwnedFd> for MacFolder {
+    fn from(folder: OwnedFd) -> Self {
+        Self(folder)
+    }
+}
+
 impl MacFolder {
     /// Opens a folder.
     ///
@@ -440,6 +446,10 @@ impl MacFolder {
     /// If `._a.jpg` appears right after this check, it is still replaced. There is
     /// no way to rename without that.
     fn check_companion(&self, name: &str) -> Result<(), Errno> {
+        // Android has no such files. There, these are names like any other.
+        if cfg!(target_os = "android") {
+            return Ok(());
+        }
         if name.starts_with("._") {
             return Err(Errno::INVAL);
         }
@@ -740,7 +750,12 @@ impl<'a> Partial<'a> {
         set_quarantine(&self.file);
         // The contents matter more than the date.
         let date_kept = modified
-            .and_then(|date| system_time(date, &TimeZone::try_system().ok()?))
+            .and_then(|date| {
+                // The time zone matters only if the date doesn't have its own.
+                let zone = TimeZone::try_system().ok();
+                let zone = zone.or(date.utc_offset_minutes.map(|_| TimeZone::UTC));
+                system_time(date, &zone?)
+            })
             .is_some_and(|date| self.file.set_modified(date).is_ok());
         flush(&self.file)?;
         step("the copy is complete");
@@ -987,14 +1002,25 @@ impl<'a> Partial<'a> {
         Ok(())
     }
 
-    fn note(&self, len: u64) -> Result<(), PullError> {
+    /// Notes how much of the file can be trusted. Android's shared storage and some network
+    /// drives can't store that. The copy goes on there, but nobody can continue it later.
+    fn note(&mut self, len: u64) -> Result<(), PullError> {
+        match self.write_note(len) {
+            Err(error) if is_unsupported(error) => {
+                self.source.version = None;
+                Ok(())
+            }
+            noted => Ok(noted?),
+        }
+    }
+
+    fn write_note(&self, len: u64) -> Result<(), Errno> {
         #[cfg(test)]
         if faults::NO_NOTES.get() {
-            return Err(Errno::NOTSUP.into());
+            return Err(Errno::NOTSUP);
         }
         let record = self.source.record(len);
-        rustix::fs::fsetxattr(&self.file, RECORD, record.as_bytes(), XattrFlags::empty())?;
-        Ok(())
+        rustix::fs::fsetxattr(&self.file, RECORD, record.as_bytes(), XattrFlags::empty())
     }
 }
 
@@ -1007,6 +1033,8 @@ impl Drop for Partial<'_> {
                 self.len > 0
                     && self.source.version.is_some()
                     && (self.saved == self.len || self.save().is_ok())
+                    // The disk may have refused the note just now.
+                    && self.source.version.is_some()
             }
         };
         if !is_kept && self.folder.is_at(&self.name, &self.file) == Ok(true) {
@@ -1091,7 +1119,7 @@ pub(crate) fn with_suffix(name: &str, suffix: &str, max: usize) -> String {
 }
 
 /// Whether a file system says that it can't do something.
-fn is_unsupported(error: Errno) -> bool {
+pub(crate) fn is_unsupported(error: Errno) -> bool {
     // On Linux, the first two are the same.
     error == Errno::NOTSUP
         || error == Errno::OPNOTSUPP
@@ -1129,7 +1157,7 @@ fn local_time(time: SystemTime, zone: &TimeZone) -> Option<DateTime> {
 /// Mac's local time, with the rules for that day, so the copy shows the same clock
 /// time as the phone. An hour that happens twice, when clocks go back, means the
 /// first one.
-fn system_time(date: DateTime, zone: &TimeZone) -> Option<SystemTime> {
+pub(crate) fn system_time(date: DateTime, zone: &TimeZone) -> Option<SystemTime> {
     let civil = civil::DateTime::new(
         i16::try_from(date.year).ok()?,
         i8::try_from(date.month).ok()?,

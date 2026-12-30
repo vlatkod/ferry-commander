@@ -752,7 +752,7 @@ mod tests {
                 let objects = direct.list_objects(None).await.unwrap();
                 let session = Arc::new(Session::new(
                     DeviceId::new("usb-dropped".into()),
-                    Address::Cable(info.location_id),
+                    Some(Address::Cable(info.location_id)),
                     Box::new(UsbConnection::from(Opened {
                         device,
                         storages: HashMap::new(),
@@ -904,7 +904,7 @@ mod tests {
                     .unwrap();
                 let session = Arc::new(Session::new(
                     DeviceId::new("usb-dropped-copy".into()),
-                    Address::Cable(info.location_id),
+                    Some(Address::Cable(info.location_id)),
                     Box::new(UsbConnection::from(Opened {
                         device,
                         storages: HashMap::new(),

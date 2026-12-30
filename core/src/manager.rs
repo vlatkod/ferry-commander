@@ -53,7 +53,7 @@ impl State {
     /// The open session over this connection.
     fn session_at(&self, address: Address) -> Option<&Arc<Session>> {
         let session = self.open_session();
-        session.filter(|session| session.address() == address)
+        session.filter(|session| session.address() == Some(address))
     }
 
     fn set_leaving(&mut self, is_leaving: bool) {
@@ -315,7 +315,7 @@ impl DeviceManager {
         let is_leaving = used.is_some() && (must_leave || found.iter().any(by_cable));
         state.set_leaving(is_leaving);
         let stays = used.filter(|session| is_leaving && session.is_in_use());
-        let stays = stays.map(|session| session.address());
+        let stays = stays.and_then(|session| session.address());
         drop(state);
 
         let best = found.iter().position(|f| Some(f.address) == stays);
@@ -412,7 +412,9 @@ impl DeviceManager {
         let transport = transport.ok_or(Error::Disconnected)?;
         let connection = transport.connect(found.address).await;
         connection
-            .map(|connection| Session::new(found.device.id.clone(), found.address, connection))
+            .map(|connection| {
+                Session::new(found.device.id.clone(), Some(found.address), connection)
+            })
             .map_err(Error::or_not_ready)
     }
 
@@ -621,7 +623,7 @@ impl DeviceManager {
     /// Ends a session if there is a better connection and nobody uses it any more. Returns
     /// whether it did.
     fn end_old(session: &Session, found: &Discovered) -> bool {
-        let is_old = session.is_leaving() || session.address() != found.address;
+        let is_old = session.is_leaving() || session.address() != Some(found.address);
         is_old && session.end_if_unused()
     }
 

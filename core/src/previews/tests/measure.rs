@@ -304,11 +304,7 @@ fn slow_phone(video: u64, (look, picture): (Duration, Duration)) -> (Arc<Slow>, 
         ..Slow::default()
     });
     let phone = SlowPhone(Arc::clone(&slow));
-    let session = Session::new(
-        DeviceId::new("slow".into()),
-        crate::transport::Address::Cable(0),
-        Box::new(phone),
-    );
+    let session = Session::new(DeviceId::new("slow".into()), None, Box::new(phone));
     let session = Arc::new(session);
     block_on(async {
         session.storages().await.unwrap();

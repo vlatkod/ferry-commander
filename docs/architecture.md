@@ -60,6 +60,21 @@ only Android can do. The USB part isn't in it.
    over USB                sides known         shared parts of the core
 ```
 
+**The phone's files:** on the phone, `PhoneFiles` copies and moves files between storages with
+the same code that copies to a Mac folder, so an interrupted copy never looks complete there
+either. Below it, `Local` (in `local.rs`) is a transport like MTP, but for the phone's own
+storages. The connection to the Mac will use it too.
+
+- It opens the folders of a path one after another and never follows a link. So nothing outside
+  the shared storage can be reached, even if a folder is replaced by a link at that moment.
+- A card that was taken out or replaced is noticed by the number of its file system.
+- Nothing is ever replaced. Android's shared storage can't promise that in one step, so there
+  the core looks first. Changing only upper and lower case takes two steps, because Android
+  otherwise reports success and does nothing.
+
+`scripts/test-android-core.sh` runs the tests for this in an emulator, also in the shared
+storage.
+
 The rules are in [requirements.md](requirements.md#version-11-planned).
 
 ## Who owns what
