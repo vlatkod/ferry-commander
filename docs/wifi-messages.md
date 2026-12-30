@@ -34,9 +34,19 @@ announces the part, so that a problem with its own file doesn't leave half of on
 
 **Pages instead of whole folders.** `List` returns the first items, and `More` the next ones.
 Between two pages, a copy can go on. The phone sends a page after half a second at the latest,
-also if it isn't full, unless nothing was found yet. It keeps up to 8 lists open and closes the one
-that wasn't used for the longest time. After 1,000,000 items, the Mac stops and says that there
-are more. While a copy is running, the phone can answer a request for a preview with `Busy`.
+also if it isn't full or even empty.
+
+- A list has one number from its first page to its last. The phone never uses it for another one
+  during this connection.
+- The phone keeps up to 8 lists open and closes the one that wasn't used for the longest time, so
+  the Mac doesn't read more than 8 folders at once. `More` for a list that isn't open fails with
+  `Changed`, and `CloseList` is ignored. After `Failed`, the list is closed too.
+- Everything that was in the folder the whole time under the same name comes exactly once. If
+  something was added, removed or renamed meanwhile, the last page says so. Before the Mac calls a
+  copy of the folder complete, it reads such a folder again.
+- After 1,000,000 items, the Mac stops and says that there are more.
+
+While a copy is running, the phone can answer a request for a preview with `Busy`.
 
 **Whether it is still the same file.** Every part that is read begins with the size, the date and
 a `revision`, a number that is different once the file is another one. The Mac puts parts together
@@ -44,6 +54,11 @@ only if the size, the seconds of the date and the revision are the same. The off
 count, because it changes with the time zone of the phone. `Done` after a part says that these were
 all the bytes up to the end of the part or of the file, and that the phone has looked at the
 revision again after reading them.
+
+`Rename` and `Move` can change the revision, so their answer has the new one. With a revision
+in the request, they fail with `Changed` if the file isn't the one that the Mac has seen. That
+way, a file that is to be replaced can first get another name and then be deleted, without a
+moment in which another file could take its place unnoticed.
 
 A revision stays the same when the devices connect again or the app is updated, so an interrupted
 copy can go on. A change right after another one can have the same revision, because storages
@@ -59,19 +74,24 @@ answer, it looks again before it repeats something.
 
 | Time | |
 |---|---|
-| The phone sends `Working` if an answer takes longer, every | 5 seconds |
+| From reading a request until its answer is complete, the phone sends something at least every | 5 seconds |
 | The Mac sends `Ping` if it has nothing to ask, every | 10 seconds |
-| The connection is lost if nothing has arrived for | 30 seconds, on both sides |
-| The Mac gives up a request, even if the phone is still working on it, after | 30 minutes |
+| The connection is lost if not a single byte has arrived for | 30 seconds |
+| After `Busy`, the Mac asks again after | 2 seconds |
+| The Mac ends the connection if a request, or all pages of a folder together, take longer than | 30 minutes |
+
+If the phone has nothing else to send, it sends `Working`, also while the bytes of a `Write` are
+still arriving. The 30 seconds count on the phone only while it waits for the Mac: for a request
+or for the bytes of a `Write`. While the phone answers, the Mac has nothing to say.
 
 **An incomplete file** that is being sent stays on the phone if the connection is lost, if one side
 says `Goodbye`, and after `Cancel` with "keep". The Mac continues it later with `Resume`, or
-deletes it.
+deletes it. The phone remembers which files a Mac has begun, also after the app was ended.
 
 ## The form of a message
 
 A length of 4 bytes, one byte that says which message it is, and its fields without gaps. The
-length counts everything after itself.
+length counts everything after itself. KB and MB mean 1,024 and 1,048,576 bytes here.
 
 | Type | Bytes |
 |---|---|
@@ -80,23 +100,23 @@ length counts everything after itself.
 | Optional field | `00`, or `01` and the field |
 | Name | Length in 2 bytes, then UTF-8. Not empty, `.` or `..`, without `/` and the zero byte |
 | Text | Length in 2 bytes, then UTF-8 |
-| Date | Seconds since 1970 in UTC (8 bytes, signed), then minutes east of UTC (2 bytes, signed) |
+| Date | Seconds since 1970 in UTC (8 bytes, signed), then minutes east of UTC (2 bytes, signed). Only the years 1 to 9998 in UTC and up to 18 hours. Anything else is sent as no date |
 | List | Number of items in 2 bytes, then the items |
 | Folder | Number of the storage (8), optional number of the folder (8). Without it, the top |
 | Item | Number of the storage (8), its own number (8) |
 | Entry of a folder | Its own number (8), name, `00` for a folder or `01` for a file, size and revision (8 each, only for a file), optional date |
 | Storage | Number (8), text with its name, whether it can be taken out, size and free space (8 each), and five times yes or no: files can be sent to it, folders created, items renamed, moved, deleted |
-| Bytes of a file or picture | Everything up to the end of the message |
+| Bytes of a file or picture | Everything up to the end of the message, at least one byte |
 
 There is exactly one way to write a message. Bytes that are left over, an unknown number or
 any other value end the connection.
 
 | Limit | |
 |---|---|
-| Message | 512 KB |
+| Message, without the 4 bytes of its length | 512 KB |
 | Bytes of a file in one message | 256 KB |
 | Picture | 500,000 bytes |
-| Part of a file | 4 MB |
+| Part of a file in `Read` and `Write` | 1 byte to 4 MB |
 | Items in one message | 1,000, or fewer if the names are long |
 | Items in one folder | 1,000,000 |
 | Storages | 32 |
@@ -107,7 +127,7 @@ Messages have no lists inside lists, so there is no depth to limit.
 ## Hello
 
 Both sides send it right after the encryption is ready, without waiting for each other: a length of 8, the four letters `Frgt`,
-the oldest and the newest version they understand, with 2 bytes each. Both use the newest version
+the oldest and the newest version they understand, with 2 bytes each. The oldest is at least 1. Both use the newest version
 that both know. If there is none, the side with the lower number needs an update, and both say so.
 
 The first 8 bytes stay the same for ever. Later versions may add something after them, up to 64
@@ -124,12 +144,12 @@ Numbers from `60` to `7f` and from `e0` to `ff` are reserved for pairing.
 | `12` | `List` | folder | `Items` |
 | `13` | `Child` | folder, number of the item (8) | `Child` |
 | `14` | `Read` | item, first byte (8), length (4) | `Reading`, any number of `Data`, then `Done` |
-| `15` | `Thumbnail` | item, wanted length of the longer edge (2) | `Picture` or `NoPicture` |
+| `15` | `Thumbnail` | item, wanted length of the longer edge in pixels, not 0 (2) | `Picture` or `NoPicture` |
 | `16` | `More` | number of the list (4) | `Items` |
 | `17` | `CloseList` | number of the list (4) | none |
 | `20` | `CreateFolder` | folder, name | `Done` |
-| `21` | `Rename` | item, name | `Done` |
-| `22` | `Move` | item, optional number of the new folder (8) | `Done` |
+| `21` | `Rename` | item, name, optional revision (8) | `Renamed` |
+| `22` | `Move` | item, optional number of the new folder (8), optional revision (8) | `Renamed` |
 | `23` | `Delete` | item, optional revision (8) | `Done` |
 | `24` | `DeleteEmpty` | item | `Done` |
 | `30` | `Send` | folder, name, size (8), optional date | `Done` |
@@ -142,12 +162,12 @@ Numbers from `60` to `7f` and from `e0` to `ff` are reserved for pairing.
 | `41` | `Progress` | whether files are copied, and if so: [direction](#numbers-with-a-meaning) (1), optional name of the current file, files done, files, bytes done, bytes (8 each) | none |
 | `42` | `Goodbye` | [why](#numbers-with-a-meaning) (1) | none |
 
-Instead of its answer, every request can get `Failed`, and `Send`, `Resume`, `Write`, `Finish` and
-`Cancel` get `NotSent`. That ends the sending, so the Mac doesn't cancel it too.
+Instead of its answer, `Send`, `Resume`, `Write`, `Finish` and `Cancel` can get `NotSent`. That ends
+the sending, so the Mac doesn't cancel it too. All other requests with an answer can get `Failed`.
 
 - `CreateFolder`, `Rename`, `Move` and `Send` never replace anything.
 - `Delete` removes a folder with everything in it. With a revision, it fails with `Changed` if
-  the file isn't exactly the one that was seen or read. The Mac always sends the revision when it
+  the file isn't exactly the one that was seen or read, or if it is a folder. The Mac always sends the revision when it
   deletes the original of a move or a file that is to be replaced. `DeleteEmpty` fails if
   anything is in the folder. The phone checks both right when it deletes, so that nothing is lost
   that appeared a moment ago. If only a part of a folder could be deleted, the phone answers with
@@ -157,7 +177,7 @@ Instead of its answer, every request can get `Failed`, and `Send`, `Resume`, `Wr
 - `Resume` is allowed only for a file that this Mac has begun to send and hasn't finished. The Mac
   compares what is there with its original first, and sends the revision of what it has compared.
   If that is another one by now, or the file is shorter than the first byte that would be sent, the
-  phone answers with `NotSent` and `Changed`.
+  phone answers with `NotSent` and `Changed`. A first byte beyond the size ends the connection.
 - After `Write`, the phone always waits for all the bytes before it answers.
 
 ## What the phone says
@@ -166,13 +186,14 @@ Instead of its answer, every request can get `Failed`, and `Send`, `Resume`, `Wr
 |---|---|---|
 | `90` | `Phone` | texts with manufacturer and model |
 | `91` | `Storages` | what is [shared](#numbers-with-a-meaning) (1), list of storages |
-| `92` | `Items` | list of entries, optional number for `More` (4), how many entries of this page can't be read (4), whether some aren't shared |
+| `92` | `Items` | list of entries, optional number for `More` (4), whether the folder has changed, how many entries of this page can't be read (4), whether some aren't shared |
 | `94` | `Child` | optional entry. Nothing if it is somewhere else now |
 | `95` | `Reading` | size (8), optional date, revision (8), whether it had just been changed |
 | `96` | `Picture` | bytes |
 | `97` | `NoPicture` | |
 | `a0` | `Done` | |
 | `a1` | `Failed` | [problem](#numbers-with-a-meaning) (1) |
+| `a2` | `Renamed` | optional revision (8), only for a file |
 | `b0` | `Created` | number of the file (8) |
 | `b1` | `Canceled` | optional number of the incomplete file (8), if it is still there |
 | `b2` | `NotSent` | [problem](#numbers-with-a-meaning) (1), optional number of the incomplete file (8), if it is still there |

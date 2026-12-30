@@ -30,11 +30,15 @@ messages! {
         /// Some items of a folder. The phone sends what it has found within a short time, so
         /// that other requests get their turn.
         0x92 Items {
-            /// The items. There is at least one, unless this is the end.
+            /// The items. There can be none, for example if none of many files is shared.
             items: Vec<Item>,
             /// How to ask for the rest with [`Request::More`](crate::Request::More). `None` if
-            /// this is the end of the folder.
+            /// this is the end of the folder. A folder keeps its number until the end, and no
+            /// other one gets it as long as the connection lasts.
             more: Option<u32>,
+            /// On the last page: something was added, removed or renamed in the folder since the
+            /// first page, so items can be missing.
+            has_changed: bool,
             /// So many items of this message can't be read, or have a name that can't be sent.
             unreadable: u32,
             /// There are items that the person doesn't share.
@@ -73,6 +77,12 @@ messages! {
         0xa1 Failed {
             /// Why.
             problem: Problem,
+        },
+        /// The item has its new name or place, for [`Request::Rename`](crate::Request::Rename) and
+        /// [`Request::Move`](crate::Request::Move).
+        0xa2 Renamed {
+            /// The revision of a file, because it can be another one now. `None` for a folder.
+            revision: Option<u64>,
         },
         /// The file is complete and safe, for [`Request::Finish`](crate::Request::Finish).
         0xb0 Created {

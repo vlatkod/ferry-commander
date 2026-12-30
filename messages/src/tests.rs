@@ -37,6 +37,7 @@ fn page(items: Vec<Item>, more: Option<u32>) -> Answer {
     Answer::Items {
         items,
         more,
+        has_changed: false,
         unreadable: 0,
         has_hidden: false,
     }
@@ -99,14 +100,17 @@ fn requests() -> Vec<Request> {
         Request::Rename {
             item: FILE,
             name: name("b.jpg"),
+            revision: None,
         },
         Request::Move {
             item: FILE,
             to: None,
+            revision: Some(6),
         },
         Request::Move {
             item: FILE,
             to: Some(2),
+            revision: Some(6),
         },
         Request::Delete {
             item: FILE,
@@ -178,12 +182,14 @@ fn answers() -> Vec<Answer> {
         Answer::Items {
             items: vec![item(), folder],
             more: Some(7),
+            has_changed: false,
             unreadable: 0,
             has_hidden: false,
         },
         Answer::Items {
             items: vec![],
             more: None,
+            has_changed: true,
             unreadable: 8,
             has_hidden: true,
         },
@@ -199,6 +205,8 @@ fn answers() -> Vec<Answer> {
             bytes: Picture::new(vec![1, 2]).unwrap(),
         },
         Answer::NoPicture,
+        Answer::Renamed { revision: Some(6) },
+        Answer::Renamed { revision: None },
         Answer::Done,
         Answer::Created { object: 3 },
         Answer::Canceled { left: None },
@@ -355,7 +363,9 @@ fn every_message_is_described() {
         );
         assert_eq!(table.lines().count(), choices.len(), "{last}");
     }
-    for time in [WORKING_EVERY, PING_EVERY, LOST_AFTER] {
+    assert_eq!(PAGE_AFTER.as_millis(), 500);
+    assert!(text.contains("after half a second at the latest"));
+    for time in [BUSY_FOR, WORKING_EVERY, PING_EVERY, LOST_AFTER] {
         assert!(text.contains(&format!("| {} seconds", time.as_secs())));
     }
     assert!(text.contains(&format!("| {} minutes", LONGEST_ANSWER.as_secs() / 60)));
@@ -724,6 +734,7 @@ fn only_answers_that_fit_are_accepted() {
     for (request, answers) in [
         (&list, vec![Answer::Working, items(2, Some(1))]),
         (&Request::More { list: 1 }, vec![items(0, None)]),
+        (&list, vec![items(0, Some(1))]),
         (&list, vec![failed.clone()]),
         (&read, vec![reading.clone(), data(1), data(3), Answer::Done]),
         // The file ends before the part does, or before it begins.
@@ -751,8 +762,6 @@ fn only_answers_that_fit_are_accepted() {
     }
     for (request, answers) in [
         (&list, vec![Answer::Done]),
-        // With such an answer, a folder could go on for ever.
-        (&list, vec![items(0, Some(1))]),
         (&list, vec![items(1, None), items(1, None)]),
         (&read, vec![data(1)]),
         // Bytes are missing.
@@ -796,7 +805,7 @@ fn whatever_is_beyond_a_limit_is_refused() {
     let items = |count: usize| {
         let one = [&[0; 8][..], &text(1), &[0, 0]].concat();
         let count_field = u16::try_from(count).unwrap().to_be_bytes();
-        [&[0x92][..], &count_field, &one.repeat(count), &[0; 6]].concat()
+        [&[0x92][..], &count_field, &one.repeat(count), &[0; 7]].concat()
     };
     let read = |length: u32| [&[0x14][..], &[0; 24], &length.to_be_bytes()].concat();
     let write = |length: u32| [&[0x32][..], &length.to_be_bytes()].concat();

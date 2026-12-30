@@ -47,13 +47,20 @@ pub const MAX_LISTS: usize = 8;
 /// The most storages of one phone.
 pub const MAX_STORAGES: usize = 32;
 
-/// If an answer takes longer, the phone sends [`Answer::Working`] this often.
+/// From the moment when the phone has read a request until its answer is complete, it sends
+/// something at least this often. If there is nothing else, that is [`Answer::Working`].
 pub const WORKING_EVERY: Duration = Duration::from_secs(5);
 /// If the Mac has nothing to ask, it sends [`Request::Ping`] this often.
 pub const PING_EVERY: Duration = Duration::from_secs(10);
-/// The connection is lost if nothing has arrived for so long, on both sides.
+/// The connection is lost if not a single byte has arrived for so long. On the phone, this
+/// counts only while it waits for the Mac, and not while it answers.
 pub const LOST_AFTER: Duration = Duration::from_secs(30);
-/// The Mac gives up a request after so long, even if the phone is still working on it.
+/// A page of a folder is sent after so long, even if nothing was found yet.
+pub const PAGE_AFTER: Duration = Duration::from_millis(500);
+/// After [`Problem::Busy`], the Mac waits so long before it asks again.
+pub const BUSY_FOR: Duration = Duration::from_secs(2);
+/// If a request, or all pages of one folder together, take longer than this, the Mac ends the
+/// connection, even if the phone is still working on it.
 pub const LONGEST_ANSWER: Duration = Duration::from_mins(30);
 
 /// Why bytes aren't a message, or a message can't be sent. The connection has to end.

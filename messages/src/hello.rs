@@ -16,8 +16,8 @@ pub const NEWEST: u16 = VERSION_1;
 
 const MARK: [u8; 4] = *b"Frgt";
 
-/// The first message of both sides. Each sends it without waiting for the other one, once it
-/// knows who the other side is.
+/// The first message of both sides. Each sends it without waiting for the other one, right after
+/// the encryption is ready, even if the devices don't know each other yet.
 ///
 /// Its beginning stays the same in all versions. Later ones may add something at the end, which
 /// older ones ignore.

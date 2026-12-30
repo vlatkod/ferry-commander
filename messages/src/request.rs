@@ -64,7 +64,8 @@ messages! {
             /// From the last [`Answer::Items`](crate::Answer::Items).
             list: u32,
         },
-        /// Nobody wants the rest of a folder any more. Not answered.
+        /// Nobody wants the rest of a folder any more. Not answered, and ignored if the phone
+        /// has closed the list already.
         0x17 CloseList {
             /// From the last [`Answer::Items`](crate::Answer::Items).
             list: u32,
@@ -76,19 +77,27 @@ messages! {
             /// Its name.
             name: Name,
         },
-        /// Renames an item. Never replaces anything.
+        /// Renames an item. Never replaces anything. Answered with
+        /// [`Answer::Renamed`](crate::Answer::Renamed).
         0x21 Rename {
             /// The item.
             item: Object,
             /// Its new name.
             name: Name,
+            /// For a file: only if it still has this revision, otherwise it fails with
+            /// [`Problem::Changed`](crate::Problem::Changed).
+            revision: Option<u64>,
         },
-        /// Moves an item to another folder of its storage. Never replaces anything.
+        /// Moves an item to another folder of its storage. Never replaces anything. Answered
+        /// with [`Answer::Renamed`](crate::Answer::Renamed).
         0x22 Move {
             /// The item.
             item: Object,
             /// The number of the folder. `None` is the top of the storage.
             to: Option<u64>,
+            /// For a file: only if it still has this revision, otherwise it fails with
+            /// [`Problem::Changed`](crate::Problem::Changed).
+            revision: Option<u64>,
         },
         /// Deletes a file, or a folder with everything in it.
         0x23 Delete {

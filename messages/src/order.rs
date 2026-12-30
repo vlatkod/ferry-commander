@@ -96,6 +96,7 @@ enum Expected {
     /// How many bytes are missing.
     Data(u64),
     Picture,
+    Renamed,
     Done,
     /// `Done`, or that the sending has ended.
     Sent,
@@ -115,9 +116,8 @@ impl Answers {
             Request::Child { .. } => Expected::Child,
             Request::Read { from, length, .. } => Expected::Reading(*from, length.get()),
             Request::Thumbnail { .. } => Expected::Picture,
+            Request::Rename { .. } | Request::Move { .. } => Expected::Renamed,
             Request::CreateFolder { .. }
-            | Request::Rename { .. }
-            | Request::Move { .. }
             | Request::Delete { .. }
             | Request::DeleteEmpty { .. }
             | Request::Ping => Expected::Done,
@@ -151,7 +151,9 @@ impl Answers {
         self.expected = match (&self.expected, answer) {
             (Expected::Phone, Answer::Phone { .. })
             | (Expected::Storages, Answer::Storages { .. })
+            | (Expected::Items, Answer::Items { .. })
             | (Expected::Child, Answer::Child { .. })
+            | (Expected::Renamed, Answer::Renamed { .. })
             | (Expected::Picture, Answer::Picture { .. } | Answer::NoPicture)
             | (Expected::Data(0) | Expected::Done | Expected::Sent, Answer::Done)
             | (Expected::Sent | Expected::Created | Expected::Canceled, Answer::NotSent { .. })
@@ -165,15 +167,10 @@ impl Answers {
                 | Expected::Reading(..)
                 | Expected::Data(_)
                 | Expected::Picture
+                | Expected::Renamed
                 | Expected::Done,
                 Answer::Failed { .. },
             ) => Expected::Nothing,
-            // An empty page would allow going on for ever.
-            (Expected::Items, Answer::Items { items, more, .. })
-                if more.is_none() || !items.is_empty() =>
-            {
-                Expected::Nothing
-            }
             (Expected::Reading(from, most), Answer::Reading { size, .. }) => {
                 Expected::Data(size.saturating_sub(*from).min(u64::from(*most)))
             }
