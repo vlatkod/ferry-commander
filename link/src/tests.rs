@@ -115,6 +115,11 @@ fn ping() -> Vec<u8> {
     Request::Ping.encode().unwrap()
 }
 
+/// How it arrives, without its length.
+fn ping_body() -> Vec<u8> {
+    ping().split_off(4)
+}
+
 /// A key that shows one public key and signs with another.
 struct Copied {
     public: PublicKey,
@@ -659,8 +664,7 @@ fn a_farewell_is_heard_even_if_sending_fails() {
     };
     assert_eq!(failed, LinkError::Lost);
     assert_eq!(mac.sender.send(&ping()), Err(LinkError::Lost));
-    let heard = mac.receiver.receive();
-    assert!(heard.is_ok() || heard == Err(LinkError::Lost));
+    assert_eq!(mac.receiver.receive(), Ok(ping_body()));
     assert_eq!(mac.receiver.receive(), Err(LinkError::Lost));
 }
 
@@ -672,6 +676,20 @@ fn after_the_end_answers_can_still_come() {
     assert_eq!(phone.receiver.receive(), Err(LinkError::Ended));
     phone.sender.send(&ping()).unwrap();
     assert!(mac.receiver.receive().is_ok());
+}
+
+/// The copy of the sender keeps the socket open.
+#[test]
+fn closing_reaches_a_side_that_has_ended_already() {
+    let (mac, mut phone) = Pair::known().links();
+    let (first, _sender) = (mac.sender.clone(), phone.sender.clone());
+    first.end();
+    assert_eq!(phone.receiver.receive(), Err(LinkError::Ended));
+    drop(phone.receiver);
+    let mut receiver = mac.receiver;
+    let start = Instant::now();
+    assert_eq!(receiver.receive(), Err(LinkError::Lost));
+    assert!(start.elapsed() < Duration::from_secs(5));
 }
 
 /// The other side doesn't read, and a thread is stuck because of that.
@@ -687,11 +705,51 @@ fn ending_never_takes_long() {
     stuck.join().unwrap();
 }
 
+/// Somebody presses "Disconnect" during a copy. The other side has to hear that, and not take it
+/// for a lost connection.
+#[test]
+fn a_busy_connection_ends_properly() {
+    for _ in 0..5 {
+        let (mac, mut phone) = Pair::known().links();
+        let senders = [(); 2].map(|()| {
+            let sender = mac.sender.clone();
+            let part = [0, 0, 0, 1, 7].repeat(50_000);
+            thread::spawn(move || while sender.send(&part).is_ok() {})
+        });
+        let heard = thread::spawn(move || {
+            let mut last = Vec::new();
+            loop {
+                match phone.receiver.receive() {
+                    Ok(message) => last = message,
+                    Err(error) => return (last, error),
+                }
+            }
+        });
+        thread::sleep(Duration::from_millis(50));
+        mac.sender.end_with(&ping());
+        assert_eq!(heard.join().unwrap(), (ping_body(), LinkError::Ended));
+        for sender in senders {
+            sender.join().unwrap();
+        }
+    }
+}
+
 #[test]
 fn only_so_many_strangers_stay() {
+    only_two_stay(2, 9);
+    // Or from one address.
+    only_two_stay(9, 2);
+}
+
+fn only_two_stay(strangers: usize, from_one: usize) {
     let pair = Pair::strangers();
     pair.phones.let_strangers_in(true);
-    let door = pair.door();
+    let limits = Limits {
+        strangers,
+        strangers_from_one: from_one,
+        ..Limits::default()
+    };
+    let door = Door::new(pair.mac, pair.phones, limits).unwrap();
     let connect = || {
         let (end, socket) = sockets();
         let visitor = door.enter(end).unwrap();
@@ -700,7 +758,7 @@ fn only_so_many_strangers_stay() {
         let phone = connect_to_pair(socket, key(), any, TIME);
         (met.join().unwrap(), phone)
     };
-    let mut open: Vec<_> = (0..4).map(|_| connect()).collect();
+    let mut open: Vec<_> = (0..2).map(|_| connect()).collect();
     assert!(open.iter().all(|(mac, _)| mac.is_ok()));
     assert_eq!(connect().0.unwrap_err(), LinkError::TooMany);
     // One that is gone makes room for another.

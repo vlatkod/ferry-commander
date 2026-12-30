@@ -29,6 +29,8 @@ pub struct Limits {
     pub pause: Duration,
     /// How many devices can be connected that want to pair.
     pub strangers: usize,
+    /// How many of them can come from one address.
+    pub strangers_from_one: usize,
 }
 
 impl Default for Limits {
@@ -40,6 +42,7 @@ impl Default for Limits {
             failures: 20,
             pause: Duration::from_mins(1),
             strangers: 4,
+            strangers_from_one: 2,
         }
     }
 }
@@ -63,26 +66,32 @@ struct State {
     waiting: HashMap<IpAddr, usize>,
     /// How many attempts have failed since when.
     failures: HashMap<IpAddr, (u32, Instant)>,
-    strangers: usize,
+    strangers: Vec<IpAddr>,
 }
 
 /// The place of a [`Stranger`]. It is free again once this is dropped.
-pub(crate) struct Place(Door);
+pub(crate) struct Place(Door, IpAddr);
 
 impl Place {
-    fn take(door: &Door) -> Option<Self> {
+    fn take(door: &Door, address: IpAddr) -> Option<Self> {
         let mut state = door.0.state();
-        if state.strangers >= door.0.limits.strangers {
+        let from_one = state.strangers.iter().filter(|other| **other == address);
+        if from_one.count() >= door.0.limits.strangers_from_one
+            || state.strangers.len() >= door.0.limits.strangers
+        {
             return None;
         }
-        state.strangers += 1;
-        Some(Self(door.clone()))
+        state.strangers.push(address);
+        Some(Self(door.clone(), address))
     }
 }
 
 impl Drop for Place {
     fn drop(&mut self) {
-        self.0.0.state().strangers -= 1;
+        let mut state = self.0.0.state();
+        if let Some(place) = state.strangers.iter().position(|other| *other == self.1) {
+            state.strangers.swap_remove(place);
+        }
     }
 }
 
@@ -207,7 +216,7 @@ impl Visitor {
     fn stranger(&self, greeted: Greeted) -> Result<Met, LinkError> {
         // The screen could have been closed since the handshake.
         self.door.0.devices.check_stranger()?;
-        let place = Place::take(&self.door).ok_or(LinkError::TooMany)?;
+        let place = Place::take(&self.door, self.address).ok_or(LinkError::TooMany)?;
         Ok(Met::Stranger(Stranger::new(greeted, Some(place))))
     }
 }

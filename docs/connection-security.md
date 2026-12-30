@@ -124,7 +124,7 @@ Removing also cancels an open pairing, and the phone looks at the entry before e
 **Limits.** On the Mac, 16 connections can be in the handshake at the same time, 3 of them from one
 address, and each has 10 seconds. After 20 failures within a minute, an address waits until the
 minute is over. A device has only one connection, and a new one replaces the old one. While
-pairing is open, up to 4 unknown devices can be connected, for three minutes at most, and only with
+pairing is open, up to 4 unknown devices can be connected (2 from one address), for three minutes at most, and only with
 messages of up to 64 bytes.
 
 **Keys at rest.**

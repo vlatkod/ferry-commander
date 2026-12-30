@@ -7,11 +7,12 @@
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferry_messages::{Agreement, Frames, Hello, LOST_AFTER, MAX_BODY};
+use ferry_messages::{Agreement, Frames, Hello, LONGEST_ANSWER, LOST_AFTER, MAX_BODY};
 use rustls::Connection;
 
 use crate::door::Place;
@@ -29,6 +30,8 @@ pub(crate) struct Wire {
     tls: Mutex<Connection>,
     /// Held from the encryption until the bytes are sent, because their order matters.
     sending: Mutex<Sending>,
+    /// Nothing new may be sent, so that the last message gets its turn.
+    is_ending: AtomicBool,
     /// Why this side has cut the connection.
     cut: OnceLock<LinkError>,
     /// When the last byte has arrived or left.
@@ -55,8 +58,10 @@ impl Wire {
     /// halves return the first reason.
     pub(crate) fn close(&self, why: LinkError) {
         let _ = self.cut.set(why);
-        // It may have ended already.
-        let _ = self.socket.shutdown(Shutdown::Both);
+        // One after the other, because macOS refuses to end both directions at once if the other
+        // side has ended its own already. It would wait for ever then.
+        let _ = self.socket.shutdown(Shutdown::Write);
+        let _ = self.socket.shutdown(Shutdown::Read);
     }
 
     fn check(&self) -> Result<(), LinkError> {
@@ -78,7 +83,10 @@ impl Wire {
         if let Some(error) = &sending.ended {
             return Err(error.clone());
         }
-        let sent = self.send_portions(message);
+        if self.is_ending.load(Ordering::SeqCst) {
+            return Err(LinkError::Closed);
+        }
+        let sent = self.send_portions(message, Instant::now() + LONGEST_ANSWER);
         sent.map_err(|error| {
             let error = self.reason(error);
             // Nobody knows how much has arrived. But what the other side has sent before it went
@@ -89,7 +97,7 @@ impl Wire {
         })
     }
 
-    fn send_portions(&self, message: &[u8]) -> Result<(), LinkError> {
+    fn send_portions(&self, message: &[u8], end: Instant) -> Result<(), LinkError> {
         let mut bytes = Vec::new();
         for portion in message.chunks(PORTION) {
             {
@@ -99,14 +107,14 @@ impl Wire {
             }
             // Without the lock on the encryption. Otherwise both sides could wait for each other
             // if both send a lot.
-            self.write(&bytes, None)?;
+            self.write(&bytes, end)?;
             bytes.clear();
         }
         Ok(())
     }
 
-    /// Until `end`, or as long as bytes arrive or leave.
-    fn write(&self, mut bytes: &[u8], end: Option<Instant>) -> Result<(), LinkError> {
+    /// Until `end` at most, and only as long as bytes arrive or leave.
+    fn write(&self, mut bytes: &[u8], end: Instant) -> Result<(), LinkError> {
         self.touch();
         while !bytes.is_empty() {
             match (&self.socket).write(bytes) {
@@ -116,8 +124,7 @@ impl Wire {
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) if is_timeout(&error) => {
-                    let is_over = end.is_some_and(|end| Instant::now() >= end);
-                    if is_over || lock(&self.last).elapsed() >= LOST_AFTER {
+                    if Instant::now() >= end || lock(&self.last).elapsed() >= LOST_AFTER {
                         return Err(LinkError::Lost);
                     }
                 }
@@ -128,8 +135,10 @@ impl Wire {
     }
 
     /// Says that nothing more comes, so that the other side can tell it from a lost connection.
-    fn end(&self) {
+    fn end(&self, last: Option<&[u8]>) {
         let end = Instant::now() + ENDING;
+        // Otherwise a thread that sends one message after the other would never let this one in.
+        self.is_ending.store(true, Ordering::SeqCst);
         let mut sending = loop {
             match self.sending.try_lock() {
                 Ok(sending) => break sending,
@@ -145,13 +154,18 @@ impl Wire {
             return;
         }
         sending.ended = Some(LinkError::Closed);
+        if let Some(last) = last
+            && self.send_portions(last, end).is_err()
+        {
+            return self.close(LinkError::Closed);
+        }
         let mut bytes = Vec::new();
         {
             let mut tls = lock(&self.tls);
             tls.send_close_notify();
             let _ = encrypted(&mut tls, &mut bytes);
         }
-        let _ = self.write(&bytes, Some(end));
+        let _ = self.write(&bytes, end);
         let _ = self.socket.shutdown(Shutdown::Write);
     }
 }
@@ -177,8 +191,12 @@ pub struct Sender(Arc<Wire>);
 
 impl Sender {
     /// Sends one message as `encode` returns it, with its length in front. Waits if the other
-    /// side is slow, and gives up if no byte could be sent and none has arrived for
-    /// [`LOST_AFTER`]. So the other side has to receive all the time, even if it is busy.
+    /// side is slow. Gives up if no byte could be sent and none has arrived for [`LOST_AFTER`],
+    /// and always after [`LONGEST_ANSWER`].
+    ///
+    /// Only [`Receiver::receive`] notices that bytes arrive. So the Mac receives on another
+    /// thread while it sends the bytes of a file: the phone says `Working` if its storage is
+    /// slow and it can't take them yet.
     ///
     /// # Errors
     ///
@@ -191,7 +209,13 @@ impl Sender {
     /// Ends the connection after everything that was sent. This can take two seconds if the
     /// other side doesn't read, so don't call it where a person would notice.
     pub fn end(&self) {
-        self.0.end();
+        self.0.end(None);
+    }
+
+    /// Like [`end`](Self::end), but sends this message as the last one, for example why. Messages
+    /// that other threads are still waiting to send aren't sent any more.
+    pub fn end_with(&self, message: &[u8]) {
+        self.0.end(Some(message));
     }
 
     /// Cuts the connection at once, without waiting for anything.
@@ -391,6 +415,7 @@ pub(crate) fn greet(
         socket,
         tls: Mutex::new(tls),
         sending: Mutex::default(),
+        is_ending: AtomicBool::new(false),
         cut: OnceLock::new(),
         last: Mutex::new(Instant::now()),
     };
