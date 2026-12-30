@@ -370,8 +370,12 @@ pub fn over(jobs: &[&Job]) -> Option<(Tone, String)> {
 }
 
 fn more_there(folders: usize) -> String {
-    let folders = plural(folders, "folder has", "folders have");
-    format!("{folders} more in it that the phone doesn't share.")
+    let folders = plural(
+        folders,
+        "folder may have more in it",
+        "folders may have more in them",
+    );
+    format!("{folders} that the phone doesn't share.")
 }
 
 /// The state of a transfer in a word or two.

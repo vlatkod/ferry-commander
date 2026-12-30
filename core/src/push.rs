@@ -533,6 +533,9 @@ impl Session {
             abilities => abilities?,
         };
         if abilities.read_only {
+            if self.shares_less(storage).await? {
+                return Err(Error::NotShared.into());
+            }
             return Err(PushError::ReadOnly);
         }
         // Files and folders are created in the same way.

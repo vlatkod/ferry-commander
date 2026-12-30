@@ -162,7 +162,8 @@ impl PullReport {
         &self.incomplete_folders
     }
 
-    /// Folders from which something is missing, because the person doesn't share it with the Mac.
+    /// Folders from which something can be missing, because the person doesn't share all files with
+    /// the Mac. Those inside of them aren't named.
     #[must_use]
     pub fn not_shared(&self) -> &[DevicePath] {
         &self.not_shared
@@ -762,10 +763,24 @@ impl PullPlan {
         self.folders.iter().flat_map(|folder| &folder.files)
     }
 
-    /// Folders from which something is missing, because the person doesn't share it.
+    /// Folders from which something can be missing, because the person doesn't share all files.
+    /// Without those that are inside of another one.
     pub(crate) fn not_shared(&self) -> Vec<DevicePath> {
-        let folders = self.folders.iter().filter(|folder| folder.hides);
-        folders.map(|folder| folder.path.clone()).collect()
+        let mut outer: HashSet<String> = HashSet::new();
+        let mut folders = Vec::new();
+        // Each one comes after the one it is in.
+        for folder in self.folders.iter().filter(|folder| folder.hides) {
+            let path = folder.path.to_string();
+            let is_inside = match folder.path.split() {
+                Some((parent, _)) => outer.contains(&parent.to_string()),
+                None => false,
+            };
+            if !is_inside {
+                folders.push(folder.path.clone());
+            }
+            outer.insert(path);
+        }
+        folders
     }
 
     /// The number of files, and their bytes.
@@ -889,6 +904,9 @@ impl Run<'_> {
             if is_done {
                 self.meter.end_file();
                 continue;
+            }
+            if self.ended.is_none() && self.follow.is_withheld() {
+                self.ended = Some(Error::NotShared.into());
             }
             let mut result = match (&into, &self.ended) {
                 (_, Some(error)) | (Err(error), None) => Err(error.clone()),

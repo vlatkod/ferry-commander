@@ -504,11 +504,17 @@ fn read_older_version(version: u32) {
         let Some((_, json)) = line.split_once(' ').filter(|_| !line.starts_with('{')) else {
             return line.replace("\"version\":5", &format!("\"version\":{version}")) + "\n";
         };
-        let json = if version == 1 {
-            json.replace(",\"import\":null", "")
-        } else {
-            json.to_owned()
-        };
+        let mut json = json.to_owned();
+        if version == 1 {
+            json = json.replace(",\"import\":null", "");
+        }
+        // They came with version 5.
+        for (new, count) in [(",\"shares\":\"AllFiles\"", 1), (",\"not_shared\":0", 1)] {
+            if json.contains("\"route\"") {
+                assert_eq!(json.matches(new).count(), count, "{json}");
+            }
+            json = json.replace(new, "");
+        }
         let hash = crate::device::stable_hash(&json);
         format!("{hash:016x} {json}\n")
     });

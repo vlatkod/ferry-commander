@@ -41,7 +41,8 @@ messages! {
             has_changed: bool,
             /// So many items of this message can't be read, or have a name that can't be sent.
             unreadable: u32,
-            /// There are items that the person doesn't share.
+            /// The person doesn't share all files, so there can be more items than these. The
+            /// phone doesn't know whether there are.
             has_hidden: bool,
         },
         /// The item, for [`Request::Child`](crate::Request::Child).

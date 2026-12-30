@@ -391,9 +391,10 @@ impl Session {
         }
     }
 
-    /// The names in a folder, read from the device now. `None` if the device
-    /// couldn't describe every item, or doesn't share every one, so that any name might be
-    /// missing.
+    /// The names in a folder, read from the device now, for changing something there. `None` if
+    /// the device couldn't describe every item, so that any name might be missing. If it doesn't
+    /// share every file, that is an error, because nothing can be changed then, and nothing here
+    /// may take a hidden file for one that is gone.
     pub(crate) async fn names(
         self: &Arc<Self>,
         folder: Folder,
@@ -407,8 +408,19 @@ impl Session {
                 Err(error) => return Err(error),
             }
         }
-        let is_complete = listing.unreadable() == 0 && !listing.has_unshared();
+        if listing.has_unshared() {
+            return Err(Error::NotShared);
+        }
+        let is_complete = listing.unreadable() == 0;
         Ok(is_complete.then(|| Arc::clone(&listing.names)))
+    }
+
+    /// Whether nothing can be changed because the person doesn't share all files any more, and
+    /// not because the storage is read-only.
+    pub(crate) async fn shares_less(&self, storage: StorageId) -> Result<bool, Error> {
+        let storages = self.storages().await?;
+        let mut storages = storages.iter();
+        Ok(storages.any(|found| found.id == storage && found.shares != crate::Shares::AllFiles))
     }
 
     /// Forgets all remembered names, when IDs turn out to be out of date.

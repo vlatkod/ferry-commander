@@ -1240,7 +1240,140 @@ fn what_needs_all_files_waits_until_they_are_shared_again() {
     }
 }
 
-/// Even in the middle of a file nothing is lost, and the copy goes on.
+impl Air {
+    /// Lets the queue look again and again, until the first transfer is in this state.
+    fn report_until(&self, queue: &Queue, state: TransferState) -> Transfer {
+        let start = Instant::now();
+        loop {
+            let first = queue.wait_for(|_| true).transfers[0].clone();
+            if first.state == state {
+                return first;
+            }
+            assert!(start.elapsed() < LIMIT, "{first:?}");
+            self.report();
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// Alone in its operation, so nothing else has found out about the access before.
+#[test]
+fn an_upload_waits_instead_of_calling_the_phone_read_only() {
+    let air = Air::new();
+    air.write("a.txt", noise(1, 100));
+    let queue = air.open();
+    air.phone.allow(Shared::Photos);
+    let operation = air.operation(false, vec![air.to_phone("a.txt")]);
+    queue.add(operation).unwrap();
+    air.report_until(&queue, TransferState::NotShared);
+    air.phone.allow(Shared::AllFiles);
+    let done = air.report_until(&queue, TransferState::Done);
+    assert_eq!((done.outcome.copied, done.outcome.failed), (1, 0));
+    queue.end();
+}
+
+/// With only photos shared, the part is hidden too. That must not be taken for gone.
+#[test]
+fn a_canceled_upload_is_removed_once_all_files_are_shared_again() {
+    let air = Air::new();
+    air.write("video.mp4", noise(1, LARGE));
+    let queue = air.open();
+    let operation = air.operation(false, vec![air.to_phone("video.mp4")]);
+    queue.add(operation).unwrap();
+    let ids = [queue.wait_for(|_| true).transfers[0].id];
+    air.wait_for_part();
+    queue.pause(&ids);
+    queue.wait_for(|snapshot| snapshot.transfers[0].state == TransferState::Paused);
+    queue.wait_until_idle();
+    assert_eq!(air.on_phone().len(), 1);
+    // The queue doesn't know about it yet.
+    air.phone.allow(Shared::Photos);
+    queue.cancel(&ids);
+    for _ in 0..20 {
+        air.report();
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(air.on_phone().len(), 1);
+    air.phone.allow(Shared::AllFiles);
+    let start = Instant::now();
+    while !air.on_phone().is_empty() {
+        assert!(start.elapsed() < LIMIT, "{:?}", air.on_phone().keys());
+        air.report();
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(queue.leftovers(), []);
+    queue.end();
+}
+
+/// Photos can still be read, so the copy would go on, and every original would stay for good.
+#[test]
+fn a_move_waits_as_soon_as_originals_cannot_be_deleted() {
+    let air = Air::new();
+    for number in 0..60 {
+        let name = format!("DCIM/Trip/{number:02}.jpg");
+        air.phone.write(&name, noise(number, 20_000));
+    }
+    thread::sleep(Duration::from_millis(3200));
+    let queue = air.open();
+    let operation = air.operation(true, vec![air.folder_to_mac("/DCIM/Trip")]);
+    queue.add(operation).unwrap();
+    queue.wait_for(|snapshot| snapshot.transfers[0].outcome.copied >= 5);
+    air.phone.allow(Shared::Photos);
+    let waiting = air.report_until(&queue, TransferState::NotShared);
+    assert!(waiting.outcome.kept <= 1, "{waiting:?}");
+    assert!(waiting.outcome.copied < 60, "{waiting:?}");
+    air.phone.allow(Shared::AllFiles);
+    let done = air.report_until(&queue, TransferState::Done);
+    assert_eq!((done.outcome.copied, done.outcome.failed), (60, 0));
+    // At most one, which was just copied, and the folder that it is in.
+    assert!(done.outcome.kept <= 2, "{done:?}");
+    assert_eq!(air.on_mac().len(), 60);
+    assert_eq!(air.on_phone().len(), usize::from(done.outcome.kept > 0));
+    queue.end();
+}
+
+/// Android hides the others without a word, and only the access shows that something is missing.
+#[test]
+fn a_folder_added_with_photos_waits_while_only_some_are_shared() {
+    let air = Air::new();
+    air.phone.write("DCIM/Trip/a.jpg", noise(1, 100));
+    air.phone.allow(Shared::Photos);
+    air.report();
+    let queue = air.open();
+    let operation = air.operation(false, vec![air.folder_to_mac("/DCIM/Trip")]);
+    air.phone.allow(Shared::ChosenPhotos);
+    queue.add(operation).unwrap();
+    air.report_until(&queue, TransferState::NotShared);
+    assert!(air.on_mac().is_empty());
+    air.phone.allow(Shared::Photos);
+    let done = air.report_until(&queue, TransferState::Done);
+    assert_eq!((done.outcome.copied, done.outcome.not_shared), (1, 1));
+    queue.end();
+}
+
+/// Such as an import that was started with the cable.
+#[test]
+fn a_single_photo_goes_on_while_photos_are_shared() {
+    let air = Air::new();
+    air.phone.write("DCIM/a.jpg", noise(1, 100));
+    let queue = air.open();
+    let route = Route::ToMac {
+        original: device_path("/DCIM/a.jpg"),
+        kind: EntryKind::File { size: 100 },
+        modified: None,
+        into: air.mac(""),
+    };
+    let operation = air.operation(false, vec![route]);
+    air.phone.allow(Shared::ChosenPhotos);
+    queue.add(operation).unwrap();
+    air.report();
+    thread::sleep(Duration::from_millis(50));
+    air.phone.allow(Shared::Photos);
+    air.report_until(&queue, TransferState::Done);
+    assert_eq!(air.on_mac().keys().collect::<Vec<_>>(), ["a.jpg"]);
+    queue.end();
+}
+
 #[test]
 fn an_upload_goes_on_after_the_access_was_gone() {
     let air = Air::new();
