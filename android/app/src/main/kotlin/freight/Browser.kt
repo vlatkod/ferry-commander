@@ -12,6 +12,7 @@ import freight.core.FileProblem
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -40,6 +41,9 @@ interface BrowserMemory {
     var base: Int
     var query: String?
 
+    /** The name of the storage, to say which one is gone. */
+    var storageName: String?
+
     /** This one stays for good. */
     var order: SortOrder?
 }
@@ -57,6 +61,7 @@ sealed interface Event {
     data class StorageRemoved(val name: String) : Event
     data object FolderGone : Event
     data object NoAppToOpen : Event
+    data object IsAnApp : Event
     data object FileGone : Event
 }
 
@@ -94,27 +99,44 @@ class Browser(
     private var searching: Job? = null
     private var looking: Job? = null
 
-    val order: SortOrder get() = chosenOrder ?: place?.let(::usualOrder) ?: SortOrder.Name
+    /** What [found] is for, as long as it is complete. */
+    private var foundFor: Pair<Place, String>? = null
+
+    val order: SortOrder get() = place?.let(::orderOf) ?: SortOrder.Name
     val storage: Storage? get() = storages?.find { it.id == place?.storage }
+
+    /** The order in which a folder is shown. */
+    fun orderOf(place: Place): SortOrder = chosenOrder ?: usualOrder(place)
 
     /** Looks at everything again that is on the screen. What is there stays until then. */
     fun refresh() {
         looking?.cancel()
         looking = scope.launch {
-            val before = storages.orEmpty()
-            val now = withContext(background) { runCatching(source::storages).getOrDefault(emptyList()) }
-            storages = now
+            val now = lookForStorages()
             shortcuts = withContext(background) { shortcuts(now) }
             val open = place ?: return@launch
-            if (now.none { it.id == open.storage }) {
-                showStart()
-                val name = before.find { it.id == open.storage }?.name
-                if (name != null) event = Event.StorageRemoved(name)
-                return@launch
-            }
             read(open)
-            query?.let(::search)
+            // One that is still going on would only have to begin again.
+            if (searching?.isActive != true) query?.let(::search)
         }
+    }
+
+    /** Also leaves the open folder if its storage is gone, and says so. */
+    private suspend fun lookForStorages(): List<Storage> {
+        val now = withContext(background) { runCatching(source::storages).getOrDefault(emptyList()) }
+        currentCoroutineContext().ensureActive()
+        storages = now
+        val open = place ?: return now
+        val storage = now.find { it.id == open.storage }
+        if (storage == null) {
+            // Remembered, because Android can have ended the app meanwhile.
+            val name = memory.storageName
+            showStart()
+            if (name != null) event = Event.StorageRemoved(name)
+        } else {
+            memory.storageName = storage.name
+        }
+        return now
     }
 
     private fun shortcuts(storages: List<Storage>): Map<Shortcut, Place> {
@@ -136,6 +158,7 @@ class Browser(
         endSearch()
         place = next
         memory.place = next
+        memory.storageName = storages?.find { it.id == next.storage }?.name ?: memory.storageName
         folder = known[next]?.copy(isLoading = true) ?: Listed(isLoading = true)
         read(next)
     }
@@ -179,15 +202,17 @@ class Browser(
             val old = known[open]
             if (old == null && folder.rows.isEmpty()) folder = Listed(isLoading = true)
             val rows = ArrayList<Entry>()
+            // A damaged card can have a name twice. Only one of them can be opened.
+            val names = HashSet<String>()
             val pace = Pace()
             val result = runCatching {
                 withContext(background) {
                     val unreadable = source.read(open) { page ->
                         ensureActive()
-                        page.mapTo(rows) { Entry(open, it) }
+                        page.filter { names.add(it.name) }.mapTo(rows) { Entry(open, it) }
                         // Slow storage shows what it has. What was known already stays until the end.
                         if (old == null && rows.isNotEmpty() && pace.isDue()) {
-                            val part = Listed(source.sort(rows, order), isLoading = true)
+                            val part = pace.show { Listed(source.sort(rows, order), isLoading = true) }
                             scope.launch { if (reading?.isActive == true && place == open && folder.isLoading) folder = part }
                         }
                     }
@@ -203,9 +228,13 @@ class Browser(
                 }
                 is FileProblem.Gone -> {
                     known -= open
-                    event = Event.FolderGone
-                    val above = open.parent
-                    if (above == null) showStart() else open(above)
+                    // A card that was taken out comes here before Android tells about it.
+                    lookForStorages()
+                    if (place == open) {
+                        event = Event.FolderGone
+                        val above = open.parent
+                        if (above == null) showStart() else open(above)
+                    }
                 }
                 else -> {
                     known -= open
@@ -242,25 +271,35 @@ class Browser(
             return
         }
         val order = order
+        val wish = open to wanted
+        // The same search again, for example after a file was opened: what is there stays until the end.
+        val stays = foundFor == wish
         found = (found ?: Listed()).copy(isLoading = true)
         searching = scope.launch {
             // While somebody types.
             delay(TYPING)
+            if (!stays) foundFor = null
             val rows = ArrayList<Entry>()
+            val paths = HashSet<Pair<Place, String>>()
             val pace = Pace()
             val mine = searching
-            val all = withContext(background) {
-                source.search(open, wanted) { more ->
-                    ensureActive()
-                    rows += more
-                    if (rows.isNotEmpty() && pace.isDue()) {
-                        val part = Listed(source.sort(rows, order), isLoading = true)
-                        scope.launch { if (mine === searching && mine?.isActive == true) found = part }
+            val result = runCatching {
+                withContext(background) {
+                    source.search(open, wanted) { more ->
+                        ensureActive()
+                        more.filterTo(rows) { paths.add(it.folder to it.item.name) }
+                        if (!stays && rows.isNotEmpty() && pace.isDue()) {
+                            val part = pace.show { Listed(source.sort(rows, order), isLoading = true) }
+                            scope.launch { if (mine === searching && mine?.isActive == true) found = part }
+                        }
                     }
+                    Listed(source.sort(rows, order))
                 }
-                Listed(source.sort(rows, order))
             }
-            found = all
+            ensureActive()
+            // The storage can have been taken out a moment ago.
+            found = result.getOrElse { Listed(problem = it as? FileProblem ?: FileProblem.Storage()) }
+            foundFor = wish.takeIf { result.isSuccess }
         }
     }
 
@@ -270,15 +309,21 @@ class Browser(
         query = null
         memory.query = null
         found = null
+        foundFor = null
     }
 
-    /** Says when it is time to show something again. */
+    /** Says when it is time to show something again. Sorting many rows takes a small part of the time. */
     private class Pace {
-        private var last = System.nanoTime()
+        private var next = System.nanoTime() + SHOW_AFTER
 
-        fun isDue(): Boolean {
-            val now = System.nanoTime()
-            return (now - last >= SHOW_AFTER).also { if (it) last = now }
+        fun isDue(): Boolean = System.nanoTime() - next >= 0
+
+        fun show(make: () -> Listed): Listed {
+            val start = System.nanoTime()
+            val listed = make()
+            val end = System.nanoTime()
+            next = end + maxOf(SHOW_AFTER, (end - start) * 5)
+            return listed
         }
     }
 

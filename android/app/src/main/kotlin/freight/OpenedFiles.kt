@@ -56,6 +56,7 @@ class OpenedFiles : ContentProvider() {
 
     companion object {
         private const val UNKNOWN = "application/octet-stream"
+        private const val APP = "application/vnd.android.package-archive"
         private const val MOST = 100
         private val random = SecureRandom()
 
@@ -75,9 +76,11 @@ class OpenedFiles : ContentProvider() {
 
         /** Shows a file in the app that the person uses for it. Returns what went wrong. */
         fun show(context: Context, file: File): Event? {
-            if (!file.isFile) return Event.FileGone
+            val type = typeOf(file.name) ?: UNKNOWN
+            // Android would need a permission to install apps for that, and ends it without a word.
+            if (type == APP) return Event.IsAnApp
             val view = Intent(Intent.ACTION_VIEW)
-                .setDataAndType(address(context, file), typeOf(file.name) ?: UNKNOWN)
+                .setDataAndType(address(context, file), type)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             return try {
                 context.startActivity(view)

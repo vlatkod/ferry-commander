@@ -398,7 +398,8 @@ end of the name says what a file is.
   row has stayed for a moment, three at a time, so fast scrolling asks for nothing.
 - **Other apps** get a file through `OpenedFiles`: a random address, for reading only, with Android's
   permission for that one file. The address says nothing about the path. Which files were opened is
-  only in the memory.
+  only in the memory. So after the app was ended, another app can't open the address again. Apps
+  (APK files) aren't opened, because that would need a permission to install them.
 - Names that start with a dot aren't shown, as on the Mac.
 
 ## Previews

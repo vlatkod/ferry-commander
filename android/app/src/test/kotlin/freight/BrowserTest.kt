@@ -9,6 +9,7 @@ import freight.core.FileProblem
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,7 +52,11 @@ class BrowserTest {
             return 0uL
         }
 
+        val searches = AtomicInteger()
+
         override fun search(place: Place, text: String, found: (List<Entry>) -> Unit) {
+            searches.incrementAndGet()
+            if (storages.isNotEmpty() && storages.none { it.id == place.storage }) throw FileProblem.Gone()
             for ((folder, items) in folders) {
                 if (!folder.path.startsWith(place.path)) continue
                 found(items.filter { text in it.name }.map { Entry(folder, it) })
@@ -66,6 +71,7 @@ class BrowserTest {
         override var place: Place? = null
         override var base = 0
         override var query: String? = null
+        override var storageName: String? = null
         override var order: SortOrder? = null
     }
 
@@ -251,11 +257,88 @@ class BrowserTest {
         browser.openAndWait(top)
         source.gate = Semaphore(0)
         browser.search("a")
-        delay(300)
+        until { source.searches.get() == 1 }
         browser.back()
         source.gate?.release(100)
         delay(100)
         assertNull(browser.found)
+    }
+
+    /** Whoever comes back from a file wants to be where they were. */
+    @Test
+    fun theSameSearchAgainKeepsWhatIsThere() = test { browser ->
+        source.storages = listOf(phone)
+        source.folders[top] = listOf(file("one a"), file("two a"))
+        source.folders[top.child("b")] = listOf(file("three a"))
+        browser.openAndWait(top)
+        browser.search("a")
+        until { browser.found?.isLoading == false }
+        assertEquals(3, browser.found?.rows?.size)
+        val gate = Semaphore(0)
+        source.gate = gate
+        browser.refresh()
+        until { source.searches.get() == 2 }
+        // A second time doesn't begin again.
+        browser.refresh()
+        delay(400)
+        gate.release()
+        delay(100)
+        assertEquals(3, browser.found?.rows?.size)
+        assertEquals(2, source.searches.get())
+        gate.release(10)
+        until { browser.found?.isLoading == false }
+        assertEquals(3, browser.found?.rows?.size)
+    }
+
+    @Test
+    fun aSearchOnACardThatIsGoneEnds() = test { browser ->
+        somePlaces()
+        browser.refresh()
+        until { browser.storages != null }
+        browser.openAndWait(Place(2uL), isStart = true)
+        source.storages = listOf(phone)
+        browser.search("card")
+        until { browser.found?.isLoading == false }
+        assertTrue(browser.found?.problem is FileProblem.Gone)
+    }
+
+    /** Android tells about it later than the first read fails. */
+    @Test
+    fun aCardThatIsTakenOutWhileItIsReadIsNamed() = test { browser ->
+        somePlaces()
+        browser.refresh()
+        until { browser.storages != null }
+        val card = Place(2uL)
+        source.storages = listOf(phone)
+        source.folders -= card
+        browser.open(card, isStart = true)
+        until { browser.place == null }
+        assertEquals(Event.StorageRemoved("SD card"), browser.event)
+        assertEquals(listOf(phone), browser.storages)
+    }
+
+    @Test
+    fun aCardThatIsGoneAfterTheAppWasEndedIsNamed() {
+        somePlaces()
+        source.storages = listOf(phone)
+        memory.place = Place(2uL)
+        memory.storageName = "SD card"
+        test { browser ->
+            browser.refresh()
+            until { browser.place == null }
+            assertEquals(Event.StorageRemoved("SD card"), browser.event)
+        }
+    }
+
+    @Test
+    fun aNameThatIsThereTwiceIsShownOnce() = test { browser ->
+        source.storages = listOf(phone)
+        source.folders[top] = listOf(file("a"), file("a"), file("b"), file("a"))
+        browser.openAndWait(top)
+        assertEquals(listOf("a", "b"), browser.folder.names())
+        browser.search("a")
+        until { browser.found?.isLoading == false }
+        assertEquals(listOf("a"), browser.found?.names())
     }
 
     @Test

@@ -60,11 +60,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,7 +100,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** What the pages with files need. Tests have their own. */
 interface FilesOnScreen {
@@ -105,11 +110,12 @@ interface FilesOnScreen {
     val details: Details
 
     /** Shows a file in another app. Returns what went wrong. */
-    fun open(context: Context, row: Entry): Event?
+    suspend fun open(context: Context, row: Entry): Event?
 }
 
 /** So long a row has to be on the screen before its picture is loaded. Fast scrolling needs none. */
 private const val SETTLED = 160L
+private const val SEARCH = "?"
 
 /** The first tab. */
 @Composable
@@ -127,6 +133,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, onChangeAccess: () -> 
             is Event.StorageRemoved -> resources.getString(R.string.storage_removed, event.name)
             Event.FolderGone -> resources.getString(R.string.folder_gone)
             Event.NoAppToOpen -> resources.getString(R.string.open_no_app)
+            Event.IsAnApp -> resources.getString(R.string.open_is_app)
             Event.FileGone -> resources.getString(R.string.open_gone)
         }
         snackbar.showSnackbar(text)
@@ -256,16 +263,20 @@ private fun FolderPage(files: FilesOnScreen, place: Place, note: (@Composable ()
     var menu by remember { mutableStateOf<Entry?>(null) }
     // Keeps where each folder was scrolled to.
     val positions = rememberSaveableStateHolder()
-    fun positionOf(place: Place) = "${place.storage}${place.path}|${browser.order}"
+    fun positionOf(place: Place) = "${place.storage}${place.path}|${browser.orderOf(place)}"
     val query = browser.query
     val listed = if (query.isNullOrBlank()) browser.folder else browser.found ?: Listed(isLoading = true)
+
+    LaunchedEffect(query == null) { if (query == null) positions.removeState(SEARCH) }
+    val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf<Job?>(null) }
 
     fun open(row: Entry) {
         if (row.item.isFolder) {
             positions.removeState(positionOf(row.place))
             browser.open(row.place)
-        } else {
-            files.open(context, row)?.let { browser.event = it }
+        } else if (opening?.isActive != true) {
+            opening = scope.launch { files.open(context, row)?.let { browser.event = it } }
         }
     }
     Scaffold(
@@ -303,19 +314,22 @@ private fun FolderPage(files: FilesOnScreen, place: Place, note: (@Composable ()
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
-        val key = if (query.isNullOrBlank()) positionOf(place) else "?$query|${browser.order}"
-        positions.SaveableStateProvider(key) {
-            Listing(
-                files.details,
-                listed,
-                storageName,
-                isSearch = !query.isNullOrBlank(),
-                insets,
-                note,
-                onOpen = ::open,
-                onMenu = { menu = it },
-                onRetry = browser::refresh,
-            )
+        val isSearch = !query.isNullOrBlank()
+        positions.SaveableStateProvider(if (isSearch) SEARCH else positionOf(place)) {
+            // Another text or order starts at the top.
+            key(if (isSearch) "$query|${browser.order}" else "") {
+                Listing(
+                    files.details,
+                    listed,
+                    storageName,
+                    isSearch,
+                    insets,
+                    note,
+                    onOpen = ::open,
+                    onMenu = { menu = it },
+                    onRetry = browser::refresh,
+                )
+            }
         }
     }
     if (isSorting) {
@@ -428,7 +442,14 @@ private fun Listing(
         return
     }
     val days = rememberDays()
-    LazyColumn(Modifier.fillMaxSize().imePadding(), rememberLazyListState(), contentPadding = insets) {
+    val list = rememberLazyListState()
+    // The list follows its first row. Whoever is at the top wants to see what is first now.
+    remember(listed.rows) {
+        Snapshot.withoutReadObservation {
+            if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize().imePadding(), list, contentPadding = insets) {
         if (note != null) item("note", "note") { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { note() } }
         items(listed.rows, key = { it.place.path }, contentType = { "row" }) { row ->
             val folderName = if (isSearch) (listOf(storageName) + row.folder.names).joinToString(" › ") else null

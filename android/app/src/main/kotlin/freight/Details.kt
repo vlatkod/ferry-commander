@@ -35,13 +35,16 @@ class PhoneDetails(private val files: PhoneFiles) : Details {
     }
     private val counts = LruCache<Entry, ULong>(2_000)
 
+    /** Those that have no picture, so that nobody tries again whenever they come into view. */
+    private val without = LruCache<Entry, Unit>(2_000)
+
     // The rest of the app needs the processor and the storage too.
     private val few = Dispatchers.IO.limitedParallelism(3)
 
     override fun knownPicture(row: Entry): Bitmap? = pictures[row]
     override fun knownCount(row: Entry): ULong? = counts[row]
 
-    override suspend fun picture(row: Entry, kind: Kind, edge: Int): Bitmap? = pictures[row] ?: withContext(few) {
+    override suspend fun picture(row: Entry, kind: Kind, edge: Int): Bitmap? = pictures[row] ?: if (without[row] != null) null else withContext(few) {
         val file = files.file(row.place) ?: return@withContext null
         val signal = CancellationSignal()
         // The row can leave the screen while this waits for the storage.
@@ -63,14 +66,20 @@ class PhoneDetails(private val files: PhoneFiles) : Details {
             null
         } catch (_: RuntimeException) {
             null
+        } catch (_: OutOfMemoryError) {
+            // It says that it is larger than anything a phone can show.
+            null
         } finally {
             watch.cancel()
         }
         ensureActive()
-        picture?.also { pictures.put(row, it) }
+        if (picture != null) pictures.put(row, picture) else if (file.canRead()) without.put(row, Unit)
+        picture
     }
 
     override suspend fun count(row: Entry): ULong? = counts[row] ?: withContext(few) {
-        runCatching { files.count(row.place) }.getOrNull()?.also { counts.put(row, it) }
+        val count = runCatching { files.count(row.place) { ensureActive() } }
+        ensureActive()
+        count.getOrNull()?.also { counts.put(row, it) }
     }
 }

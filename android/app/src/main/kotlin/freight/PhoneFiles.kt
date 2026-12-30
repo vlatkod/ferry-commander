@@ -24,6 +24,7 @@ import freight.core.storageId
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The files on this phone, read by the shared Rust code. */
 class PhoneFiles(private val context: Context) : FileSource {
@@ -66,8 +67,11 @@ class PhoneFiles(private val context: Context) : FileSource {
             }
         }
 
-    /** How many items a folder has. */
-    fun count(place: Place): ULong = opened.files.count(place.storage, place.path)
+    /** How many items a folder has. Calls [goOn] in between, which can throw to end it. */
+    fun count(place: Place, goOn: () -> Unit): ULong = opened.files.count(place.storage, place.path).use { count ->
+        while (count.next()) goOn()
+        count.items()
+    }
 
     /** For the parts of Android that need a path. */
     fun file(place: Place): File? =
@@ -101,6 +105,9 @@ class FilesModel(app: Application, private val saved: SavedStateHandle) : Androi
         override var query: String?
             get() = saved["query"]
             set(value) = saved.set("query", value)
+        override var storageName: String?
+            get() = saved["storageName"]
+            set(value) = saved.set("storageName", value)
         override var order: SortOrder?
             get() = SortOrder.entries.find { it.name == settings.getString("order", null) }
             set(value) = settings.edit { putString("order", value?.name) }
@@ -109,8 +116,9 @@ class FilesModel(app: Application, private val saved: SavedStateHandle) : Androi
     override val browser = Browser(files, memory, viewModelScope, Dispatchers.IO)
     override val details: Details = PhoneDetails(files)
 
-    override fun open(context: Context, row: Entry): Event? {
-        val file = files.file(row.place) ?: return Event.FileGone
+    override suspend fun open(context: Context, row: Entry): Event? {
+        // A card that doesn't answer must not stop the screen.
+        val file = withContext(Dispatchers.IO) { files.file(row.place)?.takeIf(File::isFile) } ?: return Event.FileGone
         return OpenedFiles.show(context, file)
     }
 

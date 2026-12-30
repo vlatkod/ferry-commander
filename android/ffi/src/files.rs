@@ -7,7 +7,8 @@
 //! Every call waits for the storage, so none of them belongs on the thread that draws.
 
 use std::collections::VecDeque;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use ferry_core::{
@@ -115,7 +116,19 @@ pub struct FoundItem {
 pub struct Files {
     storages: Vec<LocalStorage>,
     phone: PhoneFiles,
+    counting: Mutex<Counting>,
 }
+
+/// Counts the items of folders. It knows the folders above, which would otherwise be read again
+/// for every single one, and forgets them from time to time, because it remembers every name.
+#[derive(Default)]
+struct Counting {
+    phone: Option<Arc<PhoneFiles>>,
+    items: Arc<AtomicUsize>,
+}
+
+/// So many names are remembered at most, and those of one more folder.
+const MOST_COUNTED: usize = 50_000;
 
 #[uniffi::export]
 impl Files {
@@ -135,6 +148,7 @@ impl Files {
         Self {
             phone: PhoneFiles::new(storages.clone()),
             storages,
+            counting: Mutex::default(),
         }
     }
 
@@ -177,23 +191,30 @@ impl Files {
         Ok(FolderReader(Mutex::new(listing)))
     }
 
-    /// How many items a folder has.
+    /// Starts to count the items of a folder.
     ///
     /// # Errors
     ///
-    /// Returns an error if the folder can't be read to its end.
+    /// Returns an error if the folder can't be opened.
     #[allow(
         clippy::needless_pass_by_value,
         reason = "UniFFI hands over values of its own"
     )]
-    pub fn count(&self, storage: u64, path: String) -> Result<u64, FileProblem> {
-        let phone = self.aside();
-        let mut listing = open(&phone, self.storage(storage)?, &DevicePath::new(&path)?)?;
-        let mut count = 0;
-        while let Some(page) = block_on(listing.next_page())? {
-            count += page.iter().filter(|entry| is_shown(entry)).count();
-        }
-        Ok((count + listing.unreadable()) as u64)
+    pub fn count(&self, storage: u64, path: String) -> Result<FolderCount, FileProblem> {
+        let (phone, remembered) = {
+            let mut counting = lock(&self.counting);
+            if counting.items.load(Ordering::Relaxed) > MOST_COUNTED {
+                *counting = Counting::default();
+            }
+            let phone = counting.phone.get_or_insert_with(|| Arc::new(self.aside()));
+            (Arc::clone(phone), Arc::clone(&counting.items))
+        };
+        let listing = open(&phone, self.storage(storage)?, &DevicePath::new(&path)?)?;
+        Ok(FolderCount {
+            listing: Mutex::new(listing),
+            items: AtomicUsize::new(0),
+            remembered,
+        })
     }
 
     /// Looks for names that contain `text`, in a folder and everything below it.
@@ -257,6 +278,39 @@ impl FolderReader {
     /// How many items can't be shown, because the storage or their names are damaged.
     pub fn unreadable(&self) -> u64 {
         lock(&self.0).unreadable() as u64
+    }
+}
+
+/// Counts the items of a folder. To end it early, don't ask for more.
+#[derive(uniffi::Object)]
+pub struct FolderCount {
+    listing: Mutex<Listing>,
+    items: AtomicUsize,
+    remembered: Arc<AtomicUsize>,
+}
+
+#[uniffi::export]
+impl FolderCount {
+    /// Counts some more. Returns whether there can be more after that.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the folder can't be read to its end.
+    pub fn next(&self) -> Result<bool, FileProblem> {
+        let mut listing = lock(&self.listing);
+        let Some(page) = block_on(listing.next_page())? else {
+            return Ok(false);
+        };
+        self.remembered.fetch_add(page.len(), Ordering::Relaxed);
+        let shown = page.iter().filter(|entry| is_shown(entry)).count();
+        self.items.fetch_add(shown, Ordering::Relaxed);
+        Ok(true)
+    }
+
+    /// How many there were until now, also those that can't be shown.
+    pub fn items(&self) -> u64 {
+        let unreadable = lock(&self.listing).unreadable();
+        (self.items.load(Ordering::Relaxed) + unreadable) as u64
     }
 }
 
@@ -392,6 +446,39 @@ mod tests {
         items
     }
 
+    fn count(files: &Files, path: &str) -> u64 {
+        let count = files.count(1, path.into()).unwrap();
+        while count.next().unwrap() {}
+        count.items()
+    }
+
+    /// Reading the folder above for every single one would take minutes on a card.
+    #[test]
+    fn counting_many_folders_reads_the_one_above_once() {
+        let folder = tempfile::tempdir().unwrap();
+        for number in 0..3_000 {
+            fs::write(folder.path().join(format!("file {number}")), "").unwrap();
+        }
+        for number in 0..60 {
+            fs::create_dir(folder.path().join(format!("{number}"))).unwrap();
+        }
+        let files = files(folder.path());
+        let start = Instant::now();
+        assert_eq!(count(&files, "/0"), 0);
+        let first = start.elapsed();
+        let start = Instant::now();
+        for number in 1..60 {
+            assert_eq!(count(&files, &format!("/{number}")), 0);
+        }
+        assert!(start.elapsed() < first * 10);
+        // Nor does it remember everything for ever.
+        lock(&files.counting)
+            .items
+            .store(MOST_COUNTED + 1, Ordering::Relaxed);
+        assert_eq!(count(&files, "/1"), 0);
+        assert!(lock(&files.counting).items.load(Ordering::Relaxed) <= MOST_COUNTED);
+    }
+
     fn found(search: &FileSearch) -> Vec<String> {
         let mut all = Vec::new();
         while let Some(found) = search.next() {
@@ -425,8 +512,11 @@ mod tests {
             modified: Some(1_700_000_001),
         };
         assert_eq!(items[1..], [text]);
-        assert_eq!(files.count(1, "/".into()), Ok(2));
-        assert_eq!(files.count(1, "/DCIM".into()), Ok(0));
+        assert_eq!(count(&files, "/"), 2);
+        assert_eq!(count(&files, "/DCIM"), 0);
+        // The next count sees what is new.
+        fs::write(folder.path().join("DCIM/new"), "").unwrap();
+        assert_eq!(count(&files, "/DCIM"), 1);
         assert!(files.spaces().unwrap()[0].capacity > 0);
     }
 

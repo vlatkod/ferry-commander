@@ -86,5 +86,6 @@
     <string name="storage_removed">%1$s was removed</string>
     <string name="folder_gone">This folder isn’t there any more</string>
     <string name="open_no_app">No app on this phone can open this file</string>
+    <string name="open_is_app">Freight Commander doesn\'t install apps</string>
     <string name="open_gone">This file isn’t there any more</string>
 </resources>

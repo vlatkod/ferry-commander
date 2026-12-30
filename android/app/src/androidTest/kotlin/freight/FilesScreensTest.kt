@@ -110,6 +110,24 @@ class FilesScreensTest {
         assertEquals(before, heights())
     }
 
+    /** The list follows its first row, which is the last one in the other order. */
+    @Test
+    fun anotherOrderShowsWhatIsFirstNow() {
+        files.folders[camera] = List(60) { FileItem("IMG_${100 + it}.jpg", 5uL, 1_700_000_000L + it) }
+        waitFor(string(R.string.shortcut_camera))
+        text(string(R.string.shortcut_camera)).performClick()
+        waitFor("IMG_159.jpg")
+        button(string(R.string.sort)).performClick()
+        text(string(R.string.sort_name)).performClick()
+        waitFor("IMG_100.jpg")
+        text("IMG_100.jpg").assertIsDisplayed()
+        // Something new that comes first is seen too.
+        files.folders[camera] = files.folders.getValue(camera) + FileItem("A new one.jpg", 5uL, 1_700_000_000L)
+        compose.runOnUiThread { files.browser.refresh() }
+        waitFor("A new one.jpg")
+        text("A new one.jpg").assertIsDisplayed()
+    }
+
     @Test
     fun onlyVisibleRowsExistAndAskForPictures() {
         waitFor(string(R.string.shortcut_camera))

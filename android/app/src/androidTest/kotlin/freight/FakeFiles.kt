@@ -24,7 +24,7 @@ class FakeFiles(private val sorter: PhoneFiles) : FilesOnScreen, FileSource, Det
     override val browser = Browser(this, Nowhere(), CoroutineScope(Dispatchers.Main + SupervisorJob()), Dispatchers.IO)
     override val details: Details get() = this
 
-    override fun open(context: Context, row: Entry): Event? {
+    override suspend fun open(context: Context, row: Entry): Event? {
         opened += row
         return Event.NoAppToOpen
     }
@@ -57,6 +57,7 @@ class FakeFiles(private val sorter: PhoneFiles) : FilesOnScreen, FileSource, Det
         override var place: Place? = null
         override var base = 0
         override var query: String? = null
+        override var storageName: String? = null
         override var order: SortOrder? = null
     }
 }
