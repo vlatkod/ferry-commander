@@ -270,10 +270,11 @@ class BrowserTest {
         source.storages = listOf(phone)
         source.folders[top] = listOf(file("one a"), file("two a"))
         source.folders[top.child("b")] = listOf(file("three a"))
+        source.folders[top.child("c")] = listOf(file("four a"))
         browser.openAndWait(top)
         browser.search("a")
         until { browser.found?.isLoading == false }
-        assertEquals(3, browser.found?.rows?.size)
+        assertEquals(4, browser.found?.rows?.size)
         val gate = Semaphore(0)
         source.gate = gate
         browser.refresh()
@@ -283,11 +284,11 @@ class BrowserTest {
         delay(400)
         gate.release()
         delay(100)
-        assertEquals(3, browser.found?.rows?.size)
+        assertEquals(4, browser.found?.rows?.size)
         assertEquals(2, source.searches.get())
         gate.release(10)
         until { browser.found?.isLoading == false }
-        assertEquals(3, browser.found?.rows?.size)
+        assertEquals(4, browser.found?.rows?.size)
     }
 
     @Test

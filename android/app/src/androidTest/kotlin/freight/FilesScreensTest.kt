@@ -117,15 +117,17 @@ class FilesScreensTest {
         waitFor(string(R.string.shortcut_camera))
         text(string(R.string.shortcut_camera)).performClick()
         waitFor("IMG_159.jpg")
+        fun top(name: String) = compose.onNode(hasClickAction().and(hasText(name))).fetchSemanticsNode().positionInRoot.y
+        val first = top("IMG_159.jpg")
         button(string(R.string.sort)).performClick()
         text(string(R.string.sort_name)).performClick()
         waitFor("IMG_100.jpg")
-        text("IMG_100.jpg").assertIsDisplayed()
+        assertEquals(first, top("IMG_100.jpg"))
         // Something new that comes first is seen too.
         files.folders[camera] = files.folders.getValue(camera) + FileItem("A new one.jpg", 5uL, 1_700_000_000L)
         compose.runOnUiThread { files.browser.refresh() }
         waitFor("A new one.jpg")
-        text("A new one.jpg").assertIsDisplayed()
+        assertEquals(first, top("A new one.jpg"))
     }
 
     @Test
