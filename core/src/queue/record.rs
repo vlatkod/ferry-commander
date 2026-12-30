@@ -92,19 +92,15 @@ pub(super) struct Unfinished {
     #[serde(default)]
     pub(super) mark: Option<Mark>,
     /// So many bytes on the device were right when the last attempt went on with them.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub(super) arrived: u64,
     /// The last attempt couldn't go on with it, although the device has it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub(super) is_doubted: bool,
 }
 
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "Serde wants it like this"
-)]
-fn is_zero(number: &u64) -> bool {
-    *number == 0
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// What a state means after a restart. Everything that is unfinished waits again.
