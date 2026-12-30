@@ -19,7 +19,7 @@ use mtp_rs::{
 use crate::stopwatch::Stopwatch;
 use crate::transport::{
     Address, BoxFuture, Change, Changes, Connection, Contents, Discovered, Item, Items, ObjectId,
-    Part, SendError, Transport, Upload,
+    Part, SendError, Small, Transport, Upload,
 };
 use crate::{
     ConnectedBy, DateTime, DeviceId, Entry, EntryKind, Error, FoundDevice, Storage, StorageId,
@@ -316,23 +316,19 @@ impl Connection for UsbConnection {
         })
     }
 
-    fn thumbnail(
-        &self,
-        storage: StorageId,
-        file: ObjectId,
-    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>> {
+    fn thumbnail(&self, storage: StorageId, file: ObjectId) -> BoxFuture<'_, Result<Small, Error>> {
         Box::pin(async move {
             if !self.device()?.capabilities().supports_thumbnails {
-                return Ok(None);
+                return Ok(Small::Nothing);
             }
             let storage = self.storage(storage).await?;
             // `mtp-rs` keeps the whole answer in memory, however long the phone says it is.
             match storage.thumbnail(ObjectHandle(file.0)).await {
-                Ok(bytes) => Ok(Some(bytes)),
+                Ok(bytes) => Ok(Small::Picture(bytes)),
                 // Phones have no common way to say that there is no thumbnail. The second is
                 // a code that `mtp-rs` has no name for, such as "no thumbnail" itself or the
                 // "general error" of Android.
-                Err(mtp_rs::Error::Unsupported | mtp_rs::Error::Other { .. }) => Ok(None),
+                Err(mtp_rs::Error::Unsupported | mtp_rs::Error::Other { .. }) => Ok(Small::Nothing),
                 Err(error) => Err(from_mtp(error)),
             }
         })

@@ -210,6 +210,10 @@ pub trait MacsApp: Send + Sync {
     /// itself. Return at once.
     fn arrived(&self, path: String);
 
+    /// A small picture of a photo or video as JPEG, whose longer edge has about so many pixels.
+    /// Nothing if there is none. This can take its time: it has a thread of its own.
+    fn picture(&self, path: String, edge: u16) -> Option<Vec<u8>>;
+
     /// Whether a known Mac can be reached.
     fn nearby(&self, mac: String, is_nearby: bool);
 
@@ -289,9 +293,8 @@ impl PhoneApp for Phone {
         storages.into_iter().map(LocalStorage::from).collect()
     }
 
-    /// There are no pictures yet, see issue #134.
-    fn thumbnail(&self, _: &Path, _: u16) -> Option<Vec<u8>> {
-        None
+    fn thumbnail(&self, file: &Path, edge: u16) -> Option<Vec<u8>> {
+        self.0.picture(file.to_str()?.to_owned(), edge)
     }
 
     fn named(&self, file: &Path) {

@@ -43,6 +43,7 @@ class PhoneMacs(private val context: Context, private val events: MacEvents) : M
     }
 
     private val gallery = Gallery(context)
+    private val pictures = SmallPictures(context)
 
     /** What the core asks for. It decides about every request, so nothing is remembered here. */
     private val app = object : MacsApp {
@@ -55,6 +56,7 @@ class PhoneMacs(private val context: Context, private val events: MacEvents) : M
 
         override fun storages(): List<StoragePlace> = context.storagePlaces()
         override fun arrived(path: String) = gallery.tell(path)
+        override fun picture(path: String, edge: UShort): ByteArray? = pictures.make(path, edge.toInt())
         override fun nearby(mac: String, isNearby: Boolean) = events.nearby(mac, isNearby)
         override fun show(mac: String, state: ConnectionState) = events.show(mac, state)
         override fun copying(mac: String, copy: MacCopy?) = events.copying(mac, copy)

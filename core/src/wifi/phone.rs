@@ -97,6 +97,9 @@ pub struct PhoneServer {
     pub(super) digests: super::tests::Digests,
 }
 
+/// No Mac gets a larger picture this way, whatever it asks for. It would take much memory.
+const MAX_EDGE: u16 = 1024;
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Times {
     /// How often something is sent at least while an answer takes longer.
@@ -116,7 +119,8 @@ impl Default for Times {
             working: WORKING_EVERY.saturating_sub(Duration::from_millis(500)),
             page: PAGE_AFTER,
             names: MAX_FOLDER,
-            picture: [Duration::from_secs(20), Duration::from_millis(200)],
+            // The Mac asks again, and other requests don't have to wait for long.
+            picture: [Duration::from_secs(1), Duration::from_millis(75)],
         }
     }
 }
@@ -795,6 +799,7 @@ impl Visit<'_> {
     }
 
     fn thumbnail(&self, file: Object, edge: u16) -> Result<Answer, Problem> {
+        let edge = edge.min(MAX_EDGE);
         let revision = self.open(file)?.revision();
         let path = self.local.real_path(file).ok_or(Problem::Changed)?;
         let is_copying =

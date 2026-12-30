@@ -19,6 +19,8 @@ pub(super) struct Job {
     pub(super) stage: Stage,
     /// The device isn't asked before this.
     pub(super) due: Instant,
+    /// How often the device has said that the thumbnail isn't ready yet.
+    pub(super) waited: u8,
 }
 
 /// What to try next.

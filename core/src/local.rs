@@ -41,7 +41,7 @@ use crate::mac_folder::{MacFolder, flush, is_unsupported, numbered, system_time}
 use crate::pull::MAX_DEPTH;
 use crate::transport::{
     BoxFuture, Connection, Contents, Item, Items, ObjectId, Part, Proof, SendError, SendFailure,
-    Upload,
+    Small, Upload,
 };
 use crate::{DateTime, Entry, EntryKind, Error, Stop, Storage, StorageId};
 
@@ -678,13 +678,9 @@ impl Connection for Local {
         })
     }
 
-    fn thumbnail(
-        &self,
-        _: StorageId,
-        _: ObjectId,
-    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>> {
+    fn thumbnail(&self, _: StorageId, _: ObjectId) -> BoxFuture<'_, Result<Small, Error>> {
         // Android makes those, not this part.
-        Box::pin(async { Ok(None) })
+        Box::pin(async { Ok(Small::Nothing) })
     }
 
     fn read_part(

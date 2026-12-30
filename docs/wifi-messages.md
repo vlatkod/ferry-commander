@@ -81,7 +81,7 @@ answer, it looks again before it repeats something.
 | From reading a request until its answer is complete, the phone sends something at least every | 5 seconds |
 | The Mac sends `Ping` if it has nothing to ask, every | 10 seconds |
 | The connection is lost if not a single byte has arrived for | 30 seconds |
-| After `Busy`, the Mac asks again after | 2 seconds |
+| After `Busy`, the Mac asks again after | 2 seconds, for a small picture 0.2 seconds |
 | The Mac ends the connection if a request, or all pages of a folder together, take longer than | 30 minutes |
 
 If the phone has nothing else to send, it sends `Working`, also while the bytes of a `Write` are

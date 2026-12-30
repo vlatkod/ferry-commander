@@ -66,6 +66,10 @@ impl MacsApp for App {
 
     fn arrived(&self, _: String) {}
 
+    fn picture(&self, _: String, _: u16) -> Option<Vec<u8>> {
+        None
+    }
+
     fn nearby(&self, _: String, is_nearby: bool) {
         lock(&self.near).push(is_nearby);
     }

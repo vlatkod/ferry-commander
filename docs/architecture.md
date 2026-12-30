@@ -82,8 +82,9 @@ between `start` and `stop`, which the person on the phone decides.
   nothing, and shows only folders, photos and videos. That doesn't depend on what Android hides.
 - One thread per connection answers one request after the other. A second one says that the phone
   is still there while an answer takes longer.
-- Small pictures are made on a thread of their own. While a file is copied, the server waits for
-  them only for a moment, and then lets the Mac ask again.
+- Small pictures are made on a thread of their own, one at a time and with at most 1024 pixels on
+  the longer edge. The server waits a second for one, or 75 ms while a file is copied, and then
+  lets the Mac ask again. So a large video doesn't keep other requests waiting.
 - The files that a Mac has begun to send are written down in a private file of the app, with their
   number on the storage while they arrive, and with their size and dates afterwards. Only those
   can be continued, only by the same Mac, only until they are complete, and not after somebody
@@ -487,6 +488,10 @@ end of the name says what a file is.
   shows it, but doesn't connect.
 - **`Gallery`** tells Android about files that Macs have copied, several at once. Android notices
   by itself what is moved, renamed or deleted, but not what is copied.
+- **`SmallPictures`** makes the pictures that a Mac asks for. If Android's gallery knows the file
+  with the same size and date, it gets the picture from there: Android keeps those for all apps, and
+  decodes them in another process. Otherwise the system's decoders make one, but not if a photo claims
+  more than 400 million pixels. The Mac gets a new JPEG, without the place, date or camera.
 - **Nothing is sent before the person agrees.** Reading a code or typing an address only fills a
   page that asks. The bridge refuses to pair unless such a page is open.
 - **The camera** is asked for when the person wants to scan, and runs only on that page. CameraX
@@ -530,6 +535,9 @@ pauses. Previews then wait, and `Loading` says so with `waits_for_copy`.
 
 **Other requests go first.** The lock in `mtp-rs` isn't fair. So before each request, previews
 wait until nobody else has asked the phone for 5 ms, but at most half a second.
+
+**Over Wi-Fi,** the phone can say that a thumbnail isn't ready yet. Then the request goes back to
+the board and is asked again after 0.2 seconds, at most ten times. Meanwhile, others get their turn.
 
 **Quitting and ejecting.** `stop` drops everything, and `stopped` waits for the one request that
 is with the phone. `shut_down` in `ffi/` does both.

@@ -241,6 +241,7 @@ fn job(setup: &Setup, id: u64, wanted: Wanted, stage: Stage, due: Instant) -> Jo
         slot,
         stage,
         due,
+        waited: 0,
     }
 }
 
@@ -1095,6 +1096,7 @@ fn quitting_does_not_wait_for_the_check_of_a_large_cached_file() {
 }
 
 mod measure;
+mod wifi;
 
 fn start_of(stream: &MediaStream) -> Result<Vec<u8>, StreamError> {
     wait_for(stream.read(0, 100))

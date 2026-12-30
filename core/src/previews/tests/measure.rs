@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::*;
 use crate::change::{Abilities, Answer, Modify};
 use crate::session::lock;
-use crate::transport::{BoxFuture, Connection, Contents, Items, Part, SendError, Upload};
+use crate::transport::{BoxFuture, Connection, Contents, Items, Part, SendError, Small, Upload};
 use crate::{Entry, EntryKind, PullRequest, Storage};
 
 const MS: Duration = Duration::from_millis(1);
@@ -204,15 +204,11 @@ impl Connection for SlowPhone {
         })
     }
 
-    fn thumbnail(
-        &self,
-        _: StorageId,
-        file: ObjectId,
-    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>> {
+    fn thumbnail(&self, _: StorageId, file: ObjectId) -> BoxFuture<'_, Result<Small, Error>> {
         Box::pin(async move {
             self.0.work(self.0.picture).await;
             self.0.thumbnails.fetch_add(1, Ordering::SeqCst);
-            Ok(Some(picture(file.0)))
+            Ok(Small::Picture(picture(file.0)))
         })
     }
 

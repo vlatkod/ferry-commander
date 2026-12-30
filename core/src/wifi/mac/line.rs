@@ -390,7 +390,9 @@ impl Line {
                 problem: Problem::Busy
             })
         );
-        if is_busy && job.tries < TRIES && only_looks(&job.request) {
+        // Whoever wants a small picture does something else until it is ready.
+        let is_picture = matches!(job.request, Request::Thumbnail { .. });
+        if is_busy && job.tries < TRIES && only_looks(&job.request) && !is_picture {
             job.tries += 1;
             job.not_before = Some(Instant::now() + self.patience.busy);
             state.waiting.push_back(job);

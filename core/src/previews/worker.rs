@@ -20,6 +20,7 @@ use super::{
     State, Wanted,
 };
 use crate::session::{Folder, Seen};
+use crate::transport::Small;
 use crate::watch::Alarm;
 use crate::{DevicePath, EntryKind, Error, Session};
 
@@ -31,6 +32,11 @@ const IDLE: Duration = Duration::from_mins(1);
 const OTHERS_FIRST: Duration = Duration::from_millis(500);
 const LOOK_AGAIN: Duration = Duration::from_millis(2);
 const QUIET: Duration = Duration::from_millis(5);
+
+/// When to ask again for a thumbnail that isn't ready yet, and how often. One that takes longer
+/// than a few seconds is probably never ready.
+const NOT_YET: Duration = Duration::from_millis(200);
+const PATIENCE: u8 = 10;
 
 /// Photos that usually have a small picture near their start.
 const WITH_PICTURE: [&str; 17] = [
@@ -161,6 +167,7 @@ pub(super) fn ask(shared: &Arc<Shared>, slot: &Arc<Slot>, key: Key, stage: Stage
         key,
         stage,
         due: slot.asked + settle,
+        waited: 0,
     };
     let mut all = shared.state();
     if all.is_stopped {
@@ -385,7 +392,7 @@ impl Step<'_> {
                 slot.end(PreviewState::Ready);
                 Ok(None)
             }
-            Stage::Thumbnail => self.thumbnail(&slot, &job.key, file).await,
+            Stage::Thumbnail => self.thumbnail(job, file).await,
             Stage::Start => self.start(&slot, &job.key, file).await,
             Stage::File(incoming) => {
                 let mut incoming = if let Some(incoming) = incoming {
@@ -424,19 +431,28 @@ impl Step<'_> {
 
     async fn thumbnail(
         &mut self,
-        slot: &Slot,
-        key: &Key,
+        job: &mut Job,
         file: (Folder, Seen),
     ) -> Result<Option<Stage>, PreviewError> {
+        let (slot, key) = (&*Arc::clone(&job.slot), &job.key);
         let connection = self.session.connection();
-        let bytes = connection.thumbnail(slot.source.storage, file.1.object);
-        let bytes = match self.session.request(bytes).await {
+        let answer = connection.thumbnail(slot.source.storage, file.1.object);
+        let answer = match self.session.request(answer).await {
             // It couldn't make sense of the answer, or there was none. There are other ways,
             // unless the phone hangs.
-            Err(Error::Device { .. }) => self.session.storages().await.map(|_| None),
-            bytes => bytes,
+            Err(Error::Device { .. }) => self.session.storages().await.map(|_| Small::Nothing),
+            answer => answer,
         };
-        let Some(bytes) = bytes?.filter(|bytes| is_picture(bytes)) else {
+        let bytes = match answer? {
+            Small::Picture(bytes) if is_picture(&bytes) => Some(bytes),
+            Small::NotYet if job.waited < PATIENCE => {
+                job.waited += 1;
+                job.due = Instant::now() + NOT_YET;
+                return Ok(Some(Stage::Thumbnail));
+            }
+            _ => None,
+        };
+        let Some(bytes) = bytes else {
             if is_start_useful(slot) {
                 return Ok(Some(Stage::Start));
             }

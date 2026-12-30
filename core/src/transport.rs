@@ -99,6 +99,22 @@ pub(crate) struct Discovered {
     pub(crate) absent: Option<Error>,
 }
 
+/// What a device answers when it is asked for a small picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Small {
+    Picture(Vec<u8>),
+    /// There is none.
+    Nothing,
+    /// It is still being made. Asking again a little later can find it.
+    NotYet,
+}
+
+impl From<Option<Vec<u8>>> for Small {
+    fn from(picture: Option<Vec<u8>>) -> Self {
+        picture.map_or(Self::Nothing, Self::Picture)
+    }
+}
+
 /// An open connection to one device.
 ///
 /// A device handles one request at a time. The connection queues requests made
@@ -144,15 +160,11 @@ pub(crate) trait Connection: Modify + Send + Sync {
         from: u64,
     ) -> BoxFuture<'_, Result<Option<Box<dyn Contents>>, Error>>;
 
-    /// Asks the device for the small picture that it has of a file. Returns `None` if there
-    /// is none. The bytes can be anything, and of any size.
+    /// Asks the device for the small picture that it has of a file. The bytes can be anything,
+    /// and of any size.
     ///
     /// Returns [`Error::Changed`] if the file's ID is no longer valid.
-    fn thumbnail(
-        &self,
-        storage: StorageId,
-        file: ObjectId,
-    ) -> BoxFuture<'_, Result<Option<Vec<u8>>, Error>>;
+    fn thumbnail(&self, storage: StorageId, file: ObjectId) -> BoxFuture<'_, Result<Small, Error>>;
 
     /// Reads `len` bytes of a file from byte `from` on, or up to its end. Keeps nobody
     /// waiting for longer than that takes. Returns `None` if the device can only read
