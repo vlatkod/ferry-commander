@@ -19,6 +19,8 @@ publish.workspace = true
 stand-ins = ["mtp-rs/virtual-device"]
 
 [dependencies]
+ferry-link.workspace = true
+ferry-messages.workspace = true
 futures-executor.workspace = true
 futures-util.workspace = true
 jiff.workspace = true
@@ -39,6 +41,7 @@ jiff = { workspace = true, features = ["tzdb-concatenated"] }
 [dev-dependencies]
 futures-util = { workspace = true, features = ["async-await-macro"] }
 tempfile.workspace = true
+zeroize.workspace = true
 # The crate itself, so that all its tests are built with this feature.
 ferry-core = { workspace = true, features = ["stand-ins"] }
 

@@ -8,12 +8,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Phones with 64 and 32 bits, and the emulator on Intel computers.
-targets=(aarch64-linux-android armv7-linux-androideabi x86_64-linux-android)
-rustup target add "${targets[@]}"
+source scripts/android-compilers.sh
 
 for target in "${targets[@]}"; do
-  cargo clippy --locked --package ferry-core --lib --target "$target" -- -D warnings
+  cargo clippy --locked --package ferry-core --package ferry-link --lib --target "$target" -- -D warnings
   packages=$(cargo tree --locked --package ferry-core --edges normal --prefix none --target "$target")
   # Makes sure that the next check looks at the right list.
   grep -q "^ferry-core " <<<"$packages"

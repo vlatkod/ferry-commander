@@ -292,7 +292,7 @@ fn split(name: &str) -> (&str, &str) {
     }
 }
 
-fn media_kind(name: &str) -> Option<ImportKind> {
+pub(crate) fn media_kind(name: &str) -> Option<ImportKind> {
     let extension = split(name).1.to_ascii_lowercase();
     if PHOTOS.contains(&&*extension) {
         Some(ImportKind::Photo)

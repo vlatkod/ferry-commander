@@ -58,6 +58,7 @@ mod transport;
 #[cfg(not(target_os = "android"))]
 mod usb;
 mod watch;
+mod wifi;
 
 pub use change::{Abilities, ChangeError};
 pub use device::{ConnectedBy, Device, DeviceId, DeviceStatus, FoundDevice, Storage, StorageId};
@@ -100,3 +101,4 @@ pub use usb::virtual_bus::{
     register_virtual_device, unregister_virtual_device,
 };
 pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};
+pub use wifi::{Access, Direction, Farewell, MacProgress, PhoneApp, PhoneServer, ServeEnd};

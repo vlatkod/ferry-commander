@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-sdk=${ANDROID_HOME:-$(sed -n 's/^sdk.dir=//p' android/local.properties)}
+source scripts/android-compilers.sh
 adb="$sdk/platform-tools/adb"
 if [[ $("$adb" shell getprop ro.kernel.qemu | tr -d '\r') != 1 ]]; then
   echo "This needs exactly one emulator. It never runs on a phone with somebody's files." >&2
@@ -23,19 +23,6 @@ case $("$adb" shell getprop ro.product.cpu.abi | tr -d '\r') in
   x86_64) target=x86_64-linux-android ;;
   *) echo "Unknown processor." >&2 && exit 1 ;;
 esac
-ndk=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/app/build.gradle.kts)
-compilers=$(echo "$sdk/ndk/$ndk"/toolchains/llvm/prebuilt/*/bin)
-use_compilers() {
-  local name=${1//-/_} compiler=$compilers/${1/armv7-/armv7a-}30-clang
-  export "CARGO_TARGET_$(tr a-z A-Z <<<"$name")_LINKER=$compiler" "CC_$name=$compiler" \
-    "AR_$name=$compilers/llvm-ar"
-}
-# The emulator has only one kind of processor, but the encryption contains C code for each.
-for other in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
-  use_compilers "$other"
-  rustup target add "$other"
-  cargo clippy --locked --package ferry-link --target "$other" --target-dir target/android -- -D warnings
-done
 
 build() {
   CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked --package "$1" --lib --no-run \
@@ -51,5 +38,6 @@ trap '"$adb" shell "rm -rf $work $shared"' EXIT
 "$adb" push "$core" "$work/core" >/dev/null
 "$adb" push "$link" "$work/link" >/dev/null
 "$adb" shell "TMPDIR=$work $work/link"
-"$adb" shell "TMPDIR=$work $work/core phone_files local"
-"$adb" shell "TMPDIR=$shared $work/core phone_files local"
+"$adb" shell "TMPDIR=$work $work/core phone_files local wifi"
+# Shared storage has no links.
+"$adb" shell "TMPDIR=$shared $work/core phone_files local wifi --skip links_are_never_followed"

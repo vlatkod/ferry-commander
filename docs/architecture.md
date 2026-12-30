@@ -23,8 +23,8 @@ tables below say which parts exist. The behaviour each part must have is in
 | `macos/` | Xcode project: SwiftUI and AppKit, linking the core | Started. Browses connected phones and chosen folders on the Mac in one or two panes, copies and moves between them, renames, deletes, imports new photos, shows previews and plays videos. Has a welcome and settings |
 | `.github/` | Workflows, website link check, issue and pull request templates | In use. The release workflow has only built, and never released |
 | `scripts/` | `check.sh` runs the checks of the workflows on a Mac. `release/` builds, signs and publishes [releases](releasing.md) | Exists. Signing and publishing were never tried for real |
-| `messages/` | What Mac and phone say to each other over Wi-Fi, see [wifi-messages.md](wifi-messages.md) | In progress for 1.1, not used yet |
-| `link/` | The encrypted connection over Wi-Fi, see [connection-security.md](connection-security.md) | In progress for 1.1, not used yet |
+| `messages/` | What Mac and phone say to each other over Wi-Fi, see [wifi-messages.md](wifi-messages.md) | In progress for 1.1, not used by the apps yet |
+| `link/` | The encrypted connection over Wi-Fi, see [connection-security.md](connection-security.md) | In progress for 1.1, not used by the apps yet |
 | `android/` | The Android app: Kotlin and Jetpack Compose, on top of the core | Started. One screen that shows a text from Rust. `android/ffi/` is the Rust crate behind it |
 
 Releases to Homebrew go through a separate tap repository,
@@ -64,7 +64,7 @@ only Android can do. The USB part isn't in it.
 **The phone's files:** on the phone, `PhoneFiles` copies and moves files between storages with
 the same code that copies to a Mac folder, so files get their final name only when they are
 complete. Below it, `Local` (in `local.rs`) is a transport like MTP, but for the phone's own
-storages. The connection to the Mac will use it too.
+storages. The connection to the Mac uses it too.
 
 - It opens the folders of a path one after another and never follows a link. So nothing outside
   the shared storage can be reached, even if a folder is replaced by a link at that moment.
@@ -73,6 +73,23 @@ storages. The connection to the Mac will use it too.
 - A moved original is deleted only if its size and its dates are the same as when it was opened,
   as exactly as the storage keeps them, and never if it had been changed in the two seconds before. A folder is deleted
   only while it is empty, which the system checks in the same step.
+
+**The phone's side of the connection:** `PhoneServer` (in `wifi/phone.rs`) answers the requests of
+a paired Mac. It only takes a `Link`, which exists only after the Mac was recognised, and only
+between `start` and `stop`, which the person on the phone decides.
+
+- It asks the app before every request what is shared now. With less than all files, it changes
+  nothing, and shows only folders, photos and videos. That doesn't depend on what Android hides.
+- One thread per connection answers one request after the other. A second one says that the phone
+  is still there while an answer takes longer.
+- Small pictures are made on a thread of their own. While a file is copied, the server waits for
+  them only for a moment, and then lets the Mac ask again.
+- The files that a Mac has begun to send are written down in a private file of the app, with their
+  number on the storage while they arrive, and with their size and dates afterwards. Only those
+  can be continued, only by the same Mac, only until they are complete, and not after somebody
+  has changed or replaced them. If Android ended the app in the middle, or a card was taken out,
+  the last size and date are missing. Then a change within the file goes unnoticed, so the Mac
+  compares what is there before it continues.
 - Nothing is replaced on purpose, but Android's shared storage can't promise that in one step.
   So a copy reserves its final name with an empty file first, and if Android ends the app right
   then, that file stays. Renaming looks first, and a file that appears in the same moment can be

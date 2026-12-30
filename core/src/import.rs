@@ -19,6 +19,8 @@ use crate::{DateTime, DeviceId, DevicePath, IncompleteFolder, PullError, Storage
 
 mod copy;
 mod find;
+
+pub(crate) use find::media_kind;
 mod history;
 
 pub use copy::{ImportReport, ImportResult, ImportTarget, ImportedFile};

@@ -125,10 +125,12 @@ abstract class BuildRust : DefaultTask() {
             // Either would silently replace the flags in .cargo/config.toml.
             environment.remove("RUSTFLAGS")
             environment.remove("CARGO_ENCODED_RUSTFLAGS")
-            environment(
-                "CARGO_TARGET_${name.uppercase().replace('-', '_')}_LINKER",
-                compilers.resolve("${driver.get()}-clang").path,
-            )
+            val variable = name.replace('-', '_')
+            val compiler = compilers.resolve("${driver.get()}-clang").path
+            environment("CARGO_TARGET_${variable.uppercase()}_LINKER", compiler)
+            // The encryption contains C code.
+            environment("CC_$variable", compiler)
+            environment("AR_$variable", compilers.resolve("llvm-ar").path)
             commandLine(
                 "cargo", "rustc", "--locked", "--package", "ferry-android", "--lib", "--crate-type", "cdylib",
                 "--profile", "android", "--target", name, "--target-dir", work.get().asFile.path,
@@ -168,6 +170,7 @@ abstract class WriteBindings : DefaultTask() {
 val rustSources = repository.asFileTree.matching {
     include("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml")
     include("core/Cargo.toml", "core/src/**", "android/ffi/**")
+    include("link/Cargo.toml", "link/src/**", "messages/Cargo.toml", "messages/src/**")
 }
 
 androidComponents {
