@@ -41,12 +41,17 @@ in the same pull request.
 5. The Mac sends requests, and the phone answers.
 
 Until step 4 is through, neither side sends a name, a model, a version of the system or
-anything about files. Only pairing with an address shows the key of the phone to a Mac that it
-doesn't know yet.
+anything about files. The first message has only the versions of the
+[message format](wifi-messages.md#hello), so that both can say if one needs an update. Only
+pairing with an address shows the key of the phone to a Mac that it doesn't know yet.
 
 ## Decisions
 
-**Encryption.** TLS 1.3 only, from [`rustls`](https://github.com/rustls/rustls) with `ring`.
+**Encryption.** TLS 1.3 only, from [`rustls`](https://github.com/rustls/rustls) with
+[AWS-LC](https://github.com/aws/aws-lc-rs). The first plan was `ring`, but `rustls` advises against
+it since version 0.23.48, because it has nothing against quantum computers. With AWS-LC, both
+sides agree on a key with X25519 and ML-KEM together, so a recording made today can't be read
+later either, even if one of the two is broken by then.
 Older versions of TLS are not compiled in. Session tickets, resumption and early data are
 off: early data can be replayed, and connections last long enough not to need the rest.
 Nothing here is our own cryptography.
@@ -115,6 +120,11 @@ button.
 **Removing.** Checking the entry of a device and registering its connection happen under one
 lock, which removing takes too. So no connection slips through that was checked a moment before.
 Removing also cancels an open pairing, and the phone looks at the entry before each answer.
+
+**Limits.** On the Mac, 16 connections can be in the handshake at the same time, 3 of them from one
+address, and each has 10 seconds. After 20 failures within a minute, an address waits until the
+minute is over. A device has only one connection, and a new one replaces the old one. Somebody
+unknown can send only messages of up to 64 bytes, and only for three minutes.
 
 **Keys at rest.**
 

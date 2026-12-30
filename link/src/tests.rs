@@ -4,7 +4,6 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::unix::fs::{PermissionsExt, symlink};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -642,94 +641,6 @@ fn an_answer_that_is_no_hello_ends_the_connection() {
 }
 
 #[test]
-fn a_key_stays_the_same() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("key");
-    let store = KeyFile::new(&path);
-    let first = SoftwareKey::load_or_make(&store).unwrap().public_key();
-    let again = SoftwareKey::load_or_make(&store).unwrap().public_key();
-    assert_eq!(first, again);
-    assert_ne!(first, key().public_key());
-    assert_eq!(PublicKey::from_info(first.as_info()), Some(first.clone()));
-    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-    assert_eq!(mode & 0o7777, 0o600);
-    // Nothing else is left there.
-    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
-    // Never replaced.
-    assert_eq!(store.store_first(b"other"), Ok(false));
-    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
-    let last = SoftwareKey::load_or_make(&store).unwrap();
-    assert_eq!(last.public_key(), first);
-    // Neither key nor fingerprint can get into a log.
-    let shown = format!("{last:?} {first:?} {:?}", first.fingerprint());
-    assert_eq!(
-        shown,
-        "SoftwareKey(…) PublicKey(Fingerprint(…)) Fingerprint(…)"
-    );
-}
-
-#[test]
-fn many_programs_that_start_together_get_the_same_key() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("key");
-    let keys: Vec<_> = (0..8)
-        .map(|_| {
-            let store = KeyFile::new(&path);
-            thread::spawn(move || SoftwareKey::load_or_make(&store).unwrap().public_key())
-        })
-        .collect();
-    let mut keys = keys.into_iter().map(|key| key.join().unwrap());
-    let first = keys.next().unwrap();
-    assert!(keys.all(|key| key == first));
-}
-
-#[test]
-fn a_key_that_others_can_read_is_refused() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("key");
-    let store = KeyFile::new(&path);
-    let load = || SoftwareKey::load_or_make(&store).map(|_| ());
-    load().unwrap();
-    let key = std::fs::read(&path).unwrap();
-    for mode in [0o640, 0o604, 0o620, 0o601, 0o644] {
-        std::fs::set_permissions(&path, PermissionsExt::from_mode(mode)).unwrap();
-        assert_eq!(load(), Err(KeyError::NotSecret), "{mode:o}");
-    }
-    std::fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
-    load().unwrap();
-
-    // A damaged key isn't replaced, because no phone would know this Mac any more.
-    for wrong in [&b""[..], &key[1..], &[7; 5_000]] {
-        std::fs::write(&path, wrong).unwrap();
-        assert_eq!(load(), Err(KeyError::Damaged));
-        assert_eq!(std::fs::read(&path).unwrap(), wrong);
-    }
-
-    // Something else with this name.
-    std::fs::rename(&path, folder.path().join("real")).unwrap();
-    symlink(folder.path().join("real"), &path).unwrap();
-    assert_eq!(load(), Err(KeyError::NotSecret));
-    std::fs::remove_file(&path).unwrap();
-    std::fs::create_dir(&path).unwrap();
-    assert_eq!(load(), Err(KeyError::NotSecret));
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn time_machine_leaves_the_key_out() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("key");
-    SoftwareKey::load_or_make(&KeyFile::new(&path)).unwrap();
-    let asked = std::process::Command::new("/usr/bin/tmutil")
-        .arg("isexcluded")
-        .arg(&path)
-        .output()
-        .unwrap();
-    let answer = String::from_utf8_lossy(&asked.stdout).into_owned();
-    assert!(answer.contains("[Excluded]"), "{answer}");
-}
-
-#[test]
 fn only_one_kind_of_key_is_accepted() {
     let info = key().public_key().as_info().to_vec();
     assert!(PublicKey::from_info(&info[..90]).is_none());
@@ -739,5 +650,100 @@ fn only_one_kind_of_key_is_accepted() {
         let mut other = info.clone();
         other[at] ^= 1;
         assert!(PublicKey::from_info(&other).is_none(), "{at}");
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+mod key_file {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    use super::*;
+
+    #[test]
+    fn a_key_stays_the_same() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("key");
+        let store = KeyFile::new(&path);
+        let first = SoftwareKey::load_or_make(&store).unwrap().public_key();
+        let again = SoftwareKey::load_or_make(&store).unwrap().public_key();
+        assert_eq!(first, again);
+        assert_ne!(first, key().public_key());
+        assert_eq!(PublicKey::from_info(first.as_info()), Some(first.clone()));
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o600);
+        // Nothing else is left there.
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        // Never replaced.
+        assert_eq!(store.store_first(b"other"), Ok(false));
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        let last = SoftwareKey::load_or_make(&store).unwrap();
+        assert_eq!(last.public_key(), first);
+        // Neither key nor fingerprint can get into a log.
+        let shown = format!("{last:?} {first:?} {:?}", first.fingerprint());
+        assert_eq!(
+            shown,
+            "SoftwareKey(…) PublicKey(Fingerprint(…)) Fingerprint(…)"
+        );
+    }
+
+    #[test]
+    fn many_programs_that_start_together_get_the_same_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("key");
+        let keys: Vec<_> = (0..8)
+            .map(|_| {
+                let store = KeyFile::new(&path);
+                thread::spawn(move || SoftwareKey::load_or_make(&store).unwrap().public_key())
+            })
+            .collect();
+        let mut keys = keys.into_iter().map(|key| key.join().unwrap());
+        let first = keys.next().unwrap();
+        assert!(keys.all(|key| key == first));
+    }
+
+    #[test]
+    fn a_key_that_others_can_read_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("key");
+        let store = KeyFile::new(&path);
+        let load = || SoftwareKey::load_or_make(&store).map(|_| ());
+        load().unwrap();
+        let key = std::fs::read(&path).unwrap();
+        for mode in [0o640, 0o604, 0o620, 0o601, 0o644] {
+            std::fs::set_permissions(&path, PermissionsExt::from_mode(mode)).unwrap();
+            assert_eq!(load(), Err(KeyError::NotSecret), "{mode:o}");
+        }
+        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
+        load().unwrap();
+
+        // A damaged key isn't replaced, because no phone would know this Mac any more.
+        for wrong in [&b""[..], &key[1..], &[7; 5_000]] {
+            std::fs::write(&path, wrong).unwrap();
+            assert_eq!(load(), Err(KeyError::Damaged));
+            assert_eq!(std::fs::read(&path).unwrap(), wrong);
+        }
+
+        // Something else with this name.
+        std::fs::rename(&path, folder.path().join("real")).unwrap();
+        symlink(folder.path().join("real"), &path).unwrap();
+        assert_eq!(load(), Err(KeyError::NotSecret));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert_eq!(load(), Err(KeyError::NotSecret));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn time_machine_leaves_the_key_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("key");
+        SoftwareKey::load_or_make(&KeyFile::new(&path)).unwrap();
+        let asked = std::process::Command::new("/usr/bin/tmutil")
+            .arg("isexcluded")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let answer = String::from_utf8_lossy(&asked.stdout).into_owned();
+        assert!(answer.contains("[Excluded]"), "{answer}");
     }
 }

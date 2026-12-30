@@ -12,6 +12,8 @@
 mod devices;
 mod door;
 mod key;
+// Android keeps the key in its Keystore, where not even the app can read it.
+#[cfg(not(target_os = "android"))]
 mod key_file;
 mod link;
 #[cfg(test)]
@@ -25,6 +27,7 @@ use ferry_messages::FormatError;
 pub use devices::Devices;
 pub use door::{Door, Limits, Met, TooMany, Visitor};
 pub use key::{Fingerprint, KeyError, KeyStore, PrivateKey, PublicKey, SoftwareKey};
+#[cfg(not(target_os = "android"))]
 pub use key_file::KeyFile;
 pub use link::{Link, Receiver, Sender, Stranger, connect, connect_to_pair};
 pub use tls::WhichMac;
