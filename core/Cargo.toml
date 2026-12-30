@@ -21,6 +21,7 @@ stand-ins = ["mtp-rs/virtual-device"]
 [dependencies]
 ferry-link.workspace = true
 ferry-messages.workspace = true
+futures-channel.workspace = true
 futures-executor.workspace = true
 futures-util.workspace = true
 jiff.workspace = true

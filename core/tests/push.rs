@@ -20,6 +20,8 @@ use futures_executor::block_on;
 use futures_util::FutureExt;
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig};
 
+mod network;
+
 const MIB: u64 = 1024 * 1024;
 
 fn phone(serial: &str, folder: &Path) -> VirtualDeviceConfig {
@@ -54,12 +56,20 @@ fn phones(name: &str, folder: &Path) -> Vec<VirtualDeviceConfig> {
             android: false,
             ..phone(&format!("{name}-camera"), folder)
         },
+        // This one is connected over Wi-Fi.
+        phone(&format!("{name}{WIFI}"), folder),
     ]
 }
+
+/// How the serial numbers of phones end that aren't connected with a cable.
+const WIFI: &str = "-wifi";
 
 /// Connects a virtual phone, opens it and passes its session to `test`.
 #[expect(clippy::unwrap_used, reason = "a failed setup should fail the test")]
 fn with_phone(config: &VirtualDeviceConfig, test: impl AsyncFnOnce(Arc<Session>, StorageId)) {
+    if config.serial.ends_with(WIFI) {
+        return network::with_wifi_phone(&config.storages[0].backing_dir, test);
+    }
     let info = register_virtual_device(config);
     block_on(async {
         let manager = DeviceManager::for_virtual_phones();

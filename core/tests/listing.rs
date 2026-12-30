@@ -15,6 +15,8 @@ use ferry_core::{
 use futures_executor::block_on;
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, rekey_virtual_object};
 
+mod network;
+
 fn phone(serial: &str, folder: &Path) -> VirtualDeviceConfig {
     VirtualDeviceConfig {
         model: serial.into(),
@@ -115,7 +117,7 @@ fn delivers_ten_thousand_files_in_pages() {
         supports_object_prop_list: false,
         ..phone("freight-ls-many", folder.path())
     };
-    with_phone(&config, async |session, storage| {
+    let test = async |session: Arc<Session>, storage| {
         let mut listing = list(&session, storage, "/Camera").await.unwrap();
         let mut names = Vec::new();
         while let Some(page) = listing.next_page().await.unwrap() {
@@ -126,7 +128,9 @@ fn delivers_ten_thousand_files_in_pages() {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), 10_000);
-    });
+    };
+    with_phone(&config, test);
+    network::with_wifi_phone(folder.path(), test);
 }
 
 #[test]

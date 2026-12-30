@@ -53,6 +53,8 @@ mod session;
 #[cfg(all(feature = "stand-ins", not(target_os = "android")))]
 mod stand_in;
 mod steps;
+#[cfg(not(target_os = "android"))]
+mod stopwatch;
 mod traffic;
 mod transport;
 mod usage;
@@ -107,3 +109,5 @@ pub use usb::virtual_bus::{
 };
 pub use watch::{DeviceSnapshot, DeviceWatch, WatchedDevice};
 pub use wifi::{Access, Direction, Farewell, MacProgress, PhoneApp, PhoneServer, ServeEnd};
+#[cfg(not(target_os = "android"))]
+pub use wifi::{PairedPhone, WifiPhones};
