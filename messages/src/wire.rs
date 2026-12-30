@@ -4,6 +4,8 @@
 
 //! Writing and reading the parts of a message.
 
+use std::num::NonZeroU16;
+
 use crate::FormatError;
 use crate::frames::{HEADER, MAX_BODY};
 
@@ -118,6 +120,16 @@ impl Field for bool {
     }
 }
 
+impl Field for NonZeroU16 {
+    fn write(&self, to: &mut Writer) {
+        self.get().write(to);
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, FormatError> {
+        Self::new(u16::read(from)?).ok_or(FormatError::Invalid)
+    }
+}
+
 impl<T: Field> Field for Option<T> {
     fn write(&self, to: &mut Writer) {
         self.is_some().write(to);
@@ -129,6 +141,13 @@ impl<T: Field> Field for Option<T> {
     fn read(from: &mut Reader<'_>) -> Result<Self, FormatError> {
         bool::read(from)?.then(|| T::read(from)).transpose()
     }
+}
+
+/// How many bytes a field takes.
+pub(crate) fn size(field: &impl Field) -> usize {
+    let mut to = Writer::default();
+    field.write(&mut to);
+    to.bytes.len()
 }
 
 /// Writes a list with its length.
@@ -222,6 +241,12 @@ pub(crate) use messages;
 /// An enum without contents that is one byte.
 macro_rules! choices {
     ($name:ident { $($kind:literal $choice:ident,)* }) => {
+        #[cfg(test)]
+        impl $name {
+            /// For the test of the description.
+            pub(crate) const CHOICES: &[(u8, &str)] = &[$(($kind, stringify!($choice)),)*];
+        }
+
         impl $crate::wire::Field for $name {
             fn write(&self, to: &mut $crate::wire::Writer) {
                 let kind: u8 = match self {

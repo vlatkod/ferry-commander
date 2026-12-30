@@ -4,9 +4,11 @@
 
 //! What the phone says.
 
+use std::collections::VecDeque;
+
 use crate::fields::{Abilities, Date, Item, Picture, Piece, Text};
-use crate::wire::{Field, Reader, Writer, choices, fields, messages, read_list, write_list};
-use crate::{FormatError, MAX_ITEMS, MAX_STORAGES};
+use crate::wire::{Field, Reader, Writer, choices, fields, messages, read_list, size, write_list};
+use crate::{FormatError, MAX_BODY, MAX_ITEMS, MAX_STORAGES};
 
 messages! {
     /// What the phone answers, and what it tells the Mac.
@@ -25,15 +27,16 @@ messages! {
             /// Internal storage, SD cards and so on.
             storages: Vec<StorageInfo>,
         },
-        /// Some items of a folder.
+        /// Some items of a folder. The phone sends what it has found within a short time, so
+        /// that other requests get their turn.
         0x92 Items {
-            /// The items.
+            /// The items. There is at least one, unless this is the end.
             items: Vec<Item>,
-        },
-        /// That was everything in the folder.
-        0x93 End {
-            /// There are items that couldn't be read, or have a name that can't be sent.
-            has_unreadable: bool,
+            /// How to ask for the rest with [`Request::More`](crate::Request::More). `None` if
+            /// this is the end of the folder.
+            more: Option<u32>,
+            /// So many items of this message can't be read, or have a name that can't be sent.
+            unreadable: u32,
             /// There are items that the person doesn't share.
             has_hidden: bool,
         },
@@ -49,10 +52,11 @@ messages! {
             /// When it was last changed.
             modified: Option<Date>,
             /// Another number means that it isn't the same any more, even if size and date are
-            /// equal. Two parts belong together only if this is equal.
+            /// equal. Two parts belong together only if this is equal. It stays the same when
+            /// the devices connect again or the app is updated.
             revision: u64,
-            /// It had been changed right before, so another change could go unnoticed. The Mac
-            /// doesn't delete such an original.
+            /// It had been changed right before, so another change could go unnoticed. If any
+            /// part of a file says so, the Mac never deletes that original.
             just_changed: bool,
         },
         /// A small picture.
@@ -62,7 +66,8 @@ messages! {
         },
         /// There is no small picture of this file.
         0x97 NoPicture,
-        /// It was done, or everything was sent.
+        /// It was done. After [`Answer::Data`], it means that these were all the bytes, and that
+        /// the file still has the same revision.
         0xa0 Done,
         /// It wasn't done, or the reading ends here.
         0xa1 Failed {
@@ -127,14 +132,14 @@ pub enum Access {
 
 choices!(Access { 0 Nothing, 1 AllFiles, 2 Photos, 3 ChosenPhotos, });
 
-/// Why the phone ends the connection.
+/// Why one side ends the connection. If there was no farewell, it was lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Farewell {
-    /// The person has disconnected.
+    /// The person has disconnected, so the phone doesn't connect again by itself.
     Stopped,
-    /// The person has removed this Mac.
+    /// The person has removed the other device.
     Removed,
-    /// Android ends the app.
+    /// The app ends, or the computer sleeps. The phone may try again.
     Ended,
 }
 
@@ -167,6 +172,10 @@ pub enum Problem {
     Unsupported,
     /// Something is in the folder.
     NotEmpty,
+    /// The folder couldn't be deleted completely, and something in it is gone.
+    PartlyDeleted,
+    /// Not now, because a copy is running. Ask again later.
+    Busy,
     /// Anything else.
     Other,
 }
@@ -184,13 +193,15 @@ choices!(Problem {
     9 StorageGone,
     10 Unsupported,
     11 NotEmpty,
-    12 Other,
+    12 PartlyDeleted,
+    13 Busy,
+    14 Other,
 });
 
 /// A storage of the phone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorageInfo {
-    /// Its number, valid only during one connection.
+    /// Its number. It stays the same for ever, so that an interrupted copy finds it again.
     pub id: u64,
     /// What Android calls it.
     pub name: Text,
@@ -231,4 +242,20 @@ impl Field for Vec<Item> {
     fn read(from: &mut Reader<'_>) -> Result<Self, FormatError> {
         read_list(MAX_ITEMS, from)
     }
+}
+
+/// Takes as many items from the front as fit into one [`Answer::Items`].
+#[must_use]
+pub fn take_page(items: &mut VecDeque<Item>) -> Vec<Item> {
+    // More than the other fields need.
+    let mut left = MAX_BODY - 64;
+    let mut page = Vec::new();
+    while page.len() < MAX_ITEMS
+        && let Some(rest) = items.front().and_then(|item| left.checked_sub(size(item)))
+        && let Some(item) = items.pop_front()
+    {
+        left = rest;
+        page.push(item);
+    }
+    page
 }

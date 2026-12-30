@@ -33,5 +33,15 @@ for number, line in enumerate(pathlib.Path("../tests/version-1.txt").read_text()
         body = bytes.fromhex(text)
         pathlib.Path(f"corpus/start-{number}").write_bytes(b"\x08" + len(body).to_bytes(4, "big") + body)
 EOF
+status=0
 "target/$host/release/messages" corpus -max_total_time="${1:-60}" -max_len=4096 \
-  -rss_limit_mb=512 -timeout=5 -artifact_prefix=artifacts/ -print_final_stats=1
+  -rss_limit_mb=512 -timeout=5 -artifact_prefix=artifacts/ -print_final_stats=1 || status=$?
+if [[ $status != 0 ]]; then
+  # On GitHub, the files are gone afterwards. To get one back: base64 -d
+  for find in artifacts/*; do
+    [[ -f $find ]] || continue
+    echo "$find:"
+    base64 <"$find"
+  done
+fi
+exit "$status"

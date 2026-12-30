@@ -5,6 +5,9 @@
 //! What the Mac says.
 
 use crate::FormatError;
+use std::num::NonZeroU16;
+
+use crate::answer::Farewell;
 use crate::fields::{Date, Folder, Name, Object, Part, Piece};
 use crate::wire::{choices, fields, messages};
 
@@ -19,9 +22,8 @@ messages! {
         /// Which storages are there? Answered with
         /// [`Answer::Storages`](crate::Answer::Storages).
         0x11 Storages,
-        /// What is in a folder? Answered with any number of
-        /// [`Answer::Items`](crate::Answer::Items) and one
-        /// [`Answer::End`](crate::Answer::End).
+        /// What is in a folder? Answered with the first
+        /// [`Answer::Items`](crate::Answer::Items).
         0x12 List {
             /// The folder.
             folder: Folder,
@@ -53,7 +55,19 @@ messages! {
             /// The file.
             file: Object,
             /// The wanted length of the longer edge in pixels. The phone may send another one.
-            edge: u16,
+            edge: NonZeroU16,
+        },
+        /// The next items of a folder. Answered with [`Answer::Items`](crate::Answer::Items).
+        /// Fails with [`Problem::Changed`](crate::Problem::Changed) if the phone has closed the
+        /// list, because it keeps only the [`MAX_LISTS`](crate::MAX_LISTS) that were used last.
+        0x16 More {
+            /// From the last [`Answer::Items`](crate::Answer::Items).
+            list: u32,
+        },
+        /// Nobody wants the rest of a folder any more. Not answered.
+        0x17 CloseList {
+            /// From the last [`Answer::Items`](crate::Answer::Items).
+            list: u32,
         },
         /// Creates a folder. Never replaces anything.
         0x20 CreateFolder {
@@ -76,23 +90,17 @@ messages! {
             /// The number of the folder. `None` is the top of the storage.
             to: Option<u64>,
         },
-        /// Deletes a file, or a folder with everything in it. Only for a delete that the person
-        /// asked for.
+        /// Deletes a file, or a folder with everything in it.
         0x23 Delete {
             /// The item.
             item: Object,
-        },
-        /// Deletes a file that was moved to the Mac, if nothing about it has changed since. It
-        /// fails with [`Problem::Changed`](crate::Problem::Changed) if it isn't this file any
-        /// more, or if it had been changed right before it was read.
-        0x24 DeleteCopied {
-            /// The file.
-            file: Object,
-            /// From [`Answer::Reading`](crate::Answer::Reading).
-            revision: u64,
+            /// For a file: only if it still has this revision, otherwise it fails with
+            /// [`Problem::Changed`](crate::Problem::Changed). Always given when the original of
+            /// a move is deleted.
+            revision: Option<u64>,
         },
         /// Deletes a folder if nothing is in it. The phone checks that in the same step.
-        0x25 DeleteEmpty {
+        0x24 DeleteEmpty {
             /// The folder.
             item: Object,
         },
@@ -113,7 +121,11 @@ messages! {
         0x31 Resume {
             /// The incomplete file.
             file: Object,
-            /// Where to go on. Whatever the file has after it is cut off.
+            /// What the Mac has compared with its original. If it is another one by now, this
+            /// fails with [`Problem::Changed`](crate::Problem::Changed).
+            revision: u64,
+            /// Where to go on. Whatever the file has after it is cut off. If the file is
+            /// shorter, this fails with [`Problem::Changed`](crate::Problem::Changed).
             from: u64,
             /// Its size when it is complete.
             size: u64,
@@ -129,9 +141,12 @@ messages! {
         /// Everything was sent. Answered with [`Answer::Created`](crate::Answer::Created) once
         /// the file is safe.
         0x33 Finish,
-        /// The file isn't wanted any more. Answered with
+        /// Stops sending the file. Answered with
         /// [`Answer::Canceled`](crate::Answer::Canceled).
-        0x34 Cancel,
+        0x34 Cancel {
+            /// Keep what has arrived, to continue it later with [`Request::Resume`].
+            keep: bool,
+        },
         /// Bytes that [`Request::Write`] has announced.
         0x3f Data {
             /// The bytes.
@@ -144,8 +159,12 @@ messages! {
             /// `None` if nothing is being copied.
             progress: Option<Progress>,
         },
-        /// The Mac ends the connection. Not answered.
-        0x42 Goodbye,
+        /// The Mac ends the connection. Not answered. Can come at any time, even instead of
+        /// [`Request::Data`].
+        0x42 Goodbye {
+            /// Why.
+            reason: Farewell,
+        },
     }
 }
 
@@ -156,7 +175,10 @@ impl Request {
     pub fn is_answered(&self) -> bool {
         !matches!(
             self,
-            Self::Data { .. } | Self::Progress { .. } | Self::Goodbye
+            Self::Data { .. }
+                | Self::CloseList { .. }
+                | Self::Progress { .. }
+                | Self::Goodbye { .. }
         )
     }
 }

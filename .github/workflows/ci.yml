@@ -88,6 +88,7 @@ jobs:
         run: rustup toolchain install --no-self-update
 
       - run: cargo fmt --check
+      - run: cargo fmt --check --manifest-path messages/fuzz/Cargo.toml
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --no-fail-fast --locked --workspace
       # The steps above turn on the virtual phone. Only builds without it, as released, have
@@ -136,6 +137,9 @@ jobs:
           tar -xzf cargo-deny.tar.gz --strip-components=1 "$name/cargo-deny"
 
       - run: '"$RUNNER_TEMP/cargo-deny" --config deny.toml --locked check'
+      - run: >-
+          "$RUNNER_TEMP/cargo-deny" --manifest-path messages/fuzz/Cargo.toml --config deny.toml
+          --locked check advisories sources
 
       - name: Check the licences in the About window
         run: python3 -I scripts/licenses.py --check

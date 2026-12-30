@@ -4,9 +4,11 @@
 
 //! Which message may come when. Anything else ends the connection.
 
-use crate::{Answer, FormatError, MAX_FOLDER, Request};
+use crate::{Answer, FormatError, Request};
 
 /// On the phone: checks that the requests of the Mac follow each other as they should.
+///
+/// Give it each message right before it is handled, one after the other.
 #[derive(Debug, Default)]
 pub struct Requests {
     /// How many bytes are missing in the file that is being sent.
@@ -23,8 +25,15 @@ impl Requests {
     ///
     /// Returns an error if it can't come now.
     pub fn accept(&mut self, request: &Request) -> Result<(), FormatError> {
+        if self.has_ended {
+            return Err(FormatError::OutOfOrder);
+        }
+        if let Request::Goodbye { .. } = request {
+            self.has_ended = true;
+            return Ok(());
+        }
         let is_data = matches!(request, Request::Data { .. });
-        if self.has_ended || is_data != (self.announced > 0) {
+        if is_data != self.waits_for_data() {
             return Err(FormatError::OutOfOrder);
         }
         match request {
@@ -40,18 +49,17 @@ impl Requests {
                 self.missing = Some(missing);
             }
             Request::Write { length } => {
-                let missing = self
-                    .missing
-                    .and_then(|missing| missing.checked_sub(length.get().into()));
+                let missing = self.missing.ok_or(FormatError::OutOfOrder)?;
+                let missing = missing.checked_sub(length.get().into());
                 self.missing = Some(missing.ok_or(FormatError::OutOfOrder)?);
                 self.announced = length.get();
             }
             Request::Finish if self.missing == Some(0) => self.missing = None,
-            Request::Cancel if self.missing.is_some() => self.missing = None,
-            Request::Send { .. } | Request::Resume { .. } | Request::Finish | Request::Cancel => {
-                return Err(FormatError::OutOfOrder);
-            }
-            Request::Goodbye => self.has_ended = true,
+            Request::Cancel { .. } if self.missing.is_some() => self.missing = None,
+            Request::Send { .. }
+            | Request::Resume { .. }
+            | Request::Finish
+            | Request::Cancel { .. } => return Err(FormatError::OutOfOrder),
             _ => {}
         }
         Ok(())
@@ -72,22 +80,21 @@ impl Requests {
 
 /// On the Mac: checks that the answers fit the request.
 #[derive(Debug)]
-pub struct Answers(Expected);
+pub struct Answers {
+    expected: Expected,
+    has_ended: bool,
+}
 
 #[derive(Debug)]
 enum Expected {
     Phone,
     Storages,
-    Items {
-        most: u32,
-    },
+    Items,
     Child,
-    Reading {
-        most: u32,
-    },
-    Data {
-        most: u32,
-    },
+    /// From which byte, and how many at most.
+    Reading(u64, u32),
+    /// How many bytes are missing.
+    Data(u64),
     Picture,
     Done,
     /// `Done`, or that the sending has ended.
@@ -101,25 +108,31 @@ impl Answers {
     /// What can follow after this request.
     #[must_use]
     pub fn to(request: &Request) -> Self {
-        Self(match request {
+        let expected = match request {
             Request::Describe => Expected::Phone,
             Request::Storages => Expected::Storages,
-            Request::List { .. } => Expected::Items { most: MAX_FOLDER },
+            Request::List { .. } | Request::More { .. } => Expected::Items,
             Request::Child { .. } => Expected::Child,
-            Request::Read { length, .. } => Expected::Reading { most: length.get() },
+            Request::Read { from, length, .. } => Expected::Reading(*from, length.get()),
             Request::Thumbnail { .. } => Expected::Picture,
             Request::CreateFolder { .. }
             | Request::Rename { .. }
             | Request::Move { .. }
             | Request::Delete { .. }
-            | Request::DeleteCopied { .. }
             | Request::DeleteEmpty { .. }
             | Request::Ping => Expected::Done,
             Request::Send { .. } | Request::Resume { .. } | Request::Write { .. } => Expected::Sent,
             Request::Finish => Expected::Created,
-            Request::Cancel => Expected::Canceled,
-            Request::Data { .. } | Request::Progress { .. } | Request::Goodbye => Expected::Nothing,
-        })
+            Request::Cancel { .. } => Expected::Canceled,
+            Request::Data { .. }
+            | Request::CloseList { .. }
+            | Request::Progress { .. }
+            | Request::Goodbye { .. } => Expected::Nothing,
+        };
+        Self {
+            expected,
+            has_ended: false,
+        }
     }
 
     /// Checks the next message of the phone before it is used.
@@ -128,40 +141,46 @@ impl Answers {
     ///
     /// Returns an error if it can't come now.
     pub fn accept(&mut self, answer: &Answer) -> Result<(), FormatError> {
+        if self.has_ended {
+            return Err(FormatError::OutOfOrder);
+        }
         if answer.is_notice() {
+            self.has_ended = matches!(answer, Answer::Goodbye { .. });
             return Ok(());
         }
-        self.0 = match (&self.0, answer) {
+        self.expected = match (&self.expected, answer) {
             (Expected::Phone, Answer::Phone { .. })
             | (Expected::Storages, Answer::Storages { .. })
-            | (Expected::Items { .. }, Answer::End { .. })
             | (Expected::Child, Answer::Child { .. })
             | (Expected::Picture, Answer::Picture { .. } | Answer::NoPicture)
-            | (Expected::Data { .. } | Expected::Done | Expected::Sent, Answer::Done)
+            | (Expected::Data(0) | Expected::Done | Expected::Sent, Answer::Done)
             | (Expected::Sent | Expected::Created | Expected::Canceled, Answer::NotSent { .. })
             | (Expected::Created, Answer::Created { .. })
             | (Expected::Canceled, Answer::Canceled { .. })
             | (
                 Expected::Phone
                 | Expected::Storages
-                | Expected::Items { .. }
+                | Expected::Items
                 | Expected::Child
-                | Expected::Reading { .. }
-                | Expected::Data { .. }
+                | Expected::Reading(..)
+                | Expected::Data(_)
                 | Expected::Picture
                 | Expected::Done,
                 Answer::Failed { .. },
             ) => Expected::Nothing,
-            (Expected::Reading { most }, Answer::Reading { .. }) => Expected::Data { most: *most },
-            // An empty one would allow answering for ever.
-            (Expected::Items { most }, Answer::Items { items }) if !items.is_empty() => {
-                Expected::Items {
-                    most: less(*most, items.len())?,
-                }
+            // An empty page would allow going on for ever.
+            (Expected::Items, Answer::Items { items, more, .. })
+                if more.is_none() || !items.is_empty() =>
+            {
+                Expected::Nothing
             }
-            (Expected::Data { most }, Answer::Data { bytes }) => Expected::Data {
-                most: less(*most, bytes.as_slice().len())?,
-            },
+            (Expected::Reading(from, most), Answer::Reading { size, .. }) => {
+                Expected::Data(size.saturating_sub(*from).min(u64::from(*most)))
+            }
+            (Expected::Data(missing), Answer::Data { bytes }) => {
+                let missing = missing.checked_sub(bytes.as_slice().len() as u64);
+                Expected::Data(missing.ok_or(FormatError::TooLarge)?)
+            }
             _ => return Err(FormatError::OutOfOrder),
         };
         Ok(())
@@ -170,12 +189,6 @@ impl Answers {
     /// Whether the answer is complete, so that the next request can be sent.
     #[must_use]
     pub fn is_complete(&self) -> bool {
-        matches!(self.0, Expected::Nothing)
+        matches!(self.expected, Expected::Nothing)
     }
-}
-
-fn less(most: u32, count: usize) -> Result<u32, FormatError> {
-    let count = u32::try_from(count).ok();
-    let left = count.and_then(|count| most.checked_sub(count));
-    left.ok_or(FormatError::TooLarge)
 }

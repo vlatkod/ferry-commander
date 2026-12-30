@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::collections::VecDeque;
 use std::fmt::Write as _;
+use std::num::NonZeroU16;
 
 use super::*;
 
@@ -31,6 +33,15 @@ fn piece(length: usize) -> Piece {
     Piece::new(vec![7; length]).unwrap()
 }
 
+fn page(items: Vec<Item>, more: Option<u32>) -> Answer {
+    Answer::Items {
+        items,
+        more,
+        unreadable: 0,
+        has_hidden: false,
+    }
+}
+
 fn date() -> Option<Date> {
     Date::new(1_767_225_600, -90)
 }
@@ -39,7 +50,10 @@ fn item() -> Item {
     Item {
         object: 3,
         name: name("a.jpg"),
-        kind: ItemKind::File { size: 5 },
+        kind: ItemKind::File {
+            size: 5,
+            revision: 6,
+        },
         modified: date(),
     }
 }
@@ -74,8 +88,10 @@ fn requests() -> Vec<Request> {
         },
         Request::Thumbnail {
             file: FILE,
-            edge: 256,
+            edge: NonZeroU16::new(256).unwrap(),
         },
+        Request::More { list: 7 },
+        Request::CloseList { list: 7 },
         Request::CreateFolder {
             folder: TOP,
             name: name("New"),
@@ -92,10 +108,13 @@ fn requests() -> Vec<Request> {
             item: FILE,
             to: Some(2),
         },
-        Request::Delete { item: FILE },
-        Request::DeleteCopied {
-            file: FILE,
-            revision: 6,
+        Request::Delete {
+            item: FILE,
+            revision: None,
+        },
+        Request::Delete {
+            item: FILE,
+            revision: Some(6),
         },
         Request::DeleteEmpty { item: FILE },
         Request::Send {
@@ -106,13 +125,15 @@ fn requests() -> Vec<Request> {
         },
         Request::Resume {
             file: FILE,
+            revision: 6,
             from: 2,
             size: 5,
             modified: None,
         },
         Request::Write { length: part(5) },
         Request::Finish,
-        Request::Cancel,
+        Request::Cancel { keep: false },
+        Request::Cancel { keep: true },
         Request::Data { bytes: piece(2) },
         Request::Ping,
         Request::Progress { progress: None },
@@ -122,26 +143,27 @@ fn requests() -> Vec<Request> {
         Request::Progress {
             progress: Some(unnamed),
         },
-        Request::Goodbye,
+        Request::Goodbye {
+            reason: Farewell::Stopped,
+        },
+        Request::Goodbye {
+            reason: Farewell::Removed,
+        },
+        Request::Goodbye {
+            reason: Farewell::Ended,
+        },
     ]
 }
 
 /// One of every answer, with all choices.
 fn answers() -> Vec<Answer> {
-    let abilities = |all| Abilities {
-        send: true,
-        create_folder: all,
-        rename: all,
-        move_items: all,
-        delete: all,
-    };
     let storage = StorageInfo {
         id: 1,
         name: Text::new("SD"),
         removable: true,
         capacity: 9,
         free: 8,
-        abilities: abilities(false),
+        abilities: Abilities::default(),
     };
     let folder = Item {
         kind: ItemKind::Folder,
@@ -155,10 +177,15 @@ fn answers() -> Vec<Answer> {
         },
         Answer::Items {
             items: vec![item(), folder],
-        },
-        Answer::End {
-            has_unreadable: true,
+            more: Some(7),
+            unreadable: 0,
             has_hidden: false,
+        },
+        Answer::Items {
+            items: vec![],
+            more: None,
+            unreadable: 8,
+            has_hidden: true,
         },
         Answer::Child { item: None },
         Answer::Child { item: Some(item()) },
@@ -189,15 +216,22 @@ fn answers() -> Vec<Answer> {
         Access::Photos,
         Access::ChosenPhotos,
     ];
+    // One for each ability, so that none can trade places with another.
+    let storages: Vec<_> = (0..5)
+        .map(|number| StorageInfo {
+            abilities: Abilities {
+                send: number == 0,
+                create_folder: number == 1,
+                rename: number == 2,
+                move_items: number == 3,
+                delete: number == 4,
+            },
+            ..storage.clone()
+        })
+        .collect();
     answers.extend(accesses.map(|access| Answer::Storages {
         access,
-        storages: vec![
-            storage.clone(),
-            StorageInfo {
-                abilities: abilities(true),
-                ..storage.clone()
-            },
-        ],
+        storages: storages.clone(),
     }));
     let reasons = [Farewell::Stopped, Farewell::Removed, Farewell::Ended];
     answers.extend(reasons.map(|reason| Answer::Goodbye { reason }));
@@ -214,6 +248,8 @@ fn answers() -> Vec<Answer> {
         Problem::StorageGone,
         Problem::Unsupported,
         Problem::NotEmpty,
+        Problem::PartlyDeleted,
+        Problem::Busy,
         Problem::Other,
     ];
     answers.extend(problems.map(|problem| Answer::Failed { problem }));
@@ -295,6 +331,35 @@ fn every_message_is_described() {
         }
         assert_eq!(text.matches("\n| `").count(), kinds.len());
     }
+    let (_, numbers) = from_phone.split_once("## Numbers with a meaning").unwrap();
+    for choices in [
+        Access::CHOICES,
+        Direction::CHOICES,
+        Farewell::CHOICES,
+        Problem::CHOICES,
+    ] {
+        let rows = choices
+            .iter()
+            .map(|(kind, name)| format!("| {kind} | `{name}`: "));
+        let (first, last) = (
+            rows.clone().next().unwrap(),
+            rows.clone().next_back().unwrap(),
+        );
+        let table = &numbers[numbers.find(&first).unwrap()..];
+        let table = table.split("\n\n").next().unwrap();
+        assert!(
+            table
+                .lines()
+                .zip(rows)
+                .all(|(line, row)| line.starts_with(&row))
+        );
+        assert_eq!(table.lines().count(), choices.len(), "{last}");
+    }
+    for time in [WORKING_EVERY, PING_EVERY, LOST_AFTER] {
+        assert!(text.contains(&format!("| {} seconds", time.as_secs())));
+    }
+    assert!(text.contains(&format!("| {} minutes", LONGEST_ANSWER.as_secs() / 60)));
+    assert!(text.contains(&format!("keeps up to {MAX_LISTS} lists")));
     // The tests above really have all of them.
     let mut seen: Vec<_> = bodies().iter().map(|(_, body)| body[0]).collect();
     seen.sort_unstable();
@@ -399,9 +464,7 @@ fn the_largest_messages_fit() {
         name: name(&"a".repeat(255)),
         ..item()
     };
-    let items = |count| Answer::Items {
-        items: vec![long.clone(); count],
-    };
+    let items = |count| page(vec![long.clone(); count], None);
     assert!(items(MAX_ITEMS).encode().is_ok());
     assert_eq!(items(MAX_ITEMS + 1).encode(), Err(FormatError::TooLarge));
     let long = Item {
@@ -409,7 +472,23 @@ fn the_largest_messages_fit() {
         ..item()
     };
     let items = vec![long; MAX_ITEMS];
-    assert_eq!(Answer::Items { items }.encode(), Err(FormatError::TooLarge));
+    assert_eq!(
+        page(items.clone(), None).encode(),
+        Err(FormatError::TooLarge)
+    );
+    // So the phone takes as many as fit.
+    let mut left = VecDeque::from(items);
+    let mut count = 0;
+    while !left.is_empty() {
+        let items = take_page(&mut left);
+        count += items.len();
+        assert!(items.len() > 400 || left.is_empty());
+        assert!(page(items, Some(u32::MAX)).encode().is_ok());
+    }
+    assert_eq!(count, MAX_ITEMS);
+    let mut many = VecDeque::from(vec![item(); MAX_ITEMS + 1]);
+    assert_eq!(take_page(&mut many).len(), MAX_ITEMS);
+    assert_eq!(many.len(), 1);
 }
 
 #[test]
@@ -503,6 +582,12 @@ fn the_hello_of_a_later_version_can_be_read() {
     assert_eq!(Hello::decode(&bytes[HEADER..10]), Err(FormatError::Invalid));
 }
 
+fn goodbye() -> Request {
+    Request::Goodbye {
+        reason: Farewell::Ended,
+    }
+}
+
 fn send(size: u64) -> Request {
     Request::Send {
         folder: TOP,
@@ -536,6 +621,7 @@ fn first_refused(requests: &[Request]) -> Option<usize> {
 fn a_file_is_sent_in_the_right_order() {
     let resume = |from| Request::Resume {
         file: FILE,
+        revision: 6,
         from,
         size: 5,
         modified: None,
@@ -557,8 +643,12 @@ fn a_file_is_sent_in_the_right_order() {
         resume(5),
         Request::Finish,
         resume(3),
-        Request::Cancel,
+        Request::Cancel { keep: true },
         list.clone(),
+        send(5),
+        write(3),
+        // The Mac can always go, also in the middle of a part.
+        goodbye(),
     ];
     assert_eq!(first_refused(&fine), None);
 
@@ -566,16 +656,19 @@ fn a_file_is_sent_in_the_right_order() {
         (vec![data(1)], 0),
         (vec![write(1)], 0),
         (vec![Request::Finish], 0),
-        (vec![Request::Cancel], 0),
+        (vec![Request::Cancel { keep: true }], 0),
         (vec![resume(6)], 0),
         (vec![send(5), send(5)], 1),
         (vec![send(5), resume(0)], 1),
         (vec![send(5), write(6)], 1),
         (vec![send(5), write(3), data(4)], 2),
         (vec![send(5), write(3), data(2), list.clone()], 3),
-        (vec![send(5), write(3), data(2), Request::Cancel], 3),
+        (
+            vec![send(5), write(3), data(2), Request::Cancel { keep: true }],
+            3,
+        ),
         (vec![send(5), write(3), data(3), Request::Finish], 3),
-        (vec![Request::Goodbye, list], 1),
+        (vec![goodbye(), list], 1),
     ] {
         assert_eq!(first_refused(&wrong), Some(at), "{wrong:?}");
     }
@@ -601,13 +694,7 @@ fn after_a_failed_part_another_file_can_be_sent() {
 
 #[test]
 fn only_answers_that_fit_are_accepted() {
-    let items = |count| Answer::Items {
-        items: vec![item(); count],
-    };
-    let end = Answer::End {
-        has_unreadable: false,
-        has_hidden: false,
-    };
+    let items = |count, more| page(vec![item(); count], more);
     let reading = Answer::Reading {
         size: 9,
         modified: None,
@@ -625,20 +712,24 @@ fn only_answers_that_fit_are_accepted() {
         left: None,
     };
     let list = Request::List { folder: TOP };
-    let read = Request::Read {
+    let read_from = |from| Request::Read {
         file: FILE,
-        from: 0,
+        from,
         length: part(4),
     };
+    let read = read_from(0);
+    let bye = Answer::Goodbye {
+        reason: Farewell::Ended,
+    };
     for (request, answers) in [
-        (
-            &list,
-            vec![items(1), Answer::Working, items(2), end.clone()],
-        ),
-        (&list, vec![end.clone()]),
-        (&list, vec![items(1), failed.clone()]),
+        (&list, vec![Answer::Working, items(2, Some(1))]),
+        (&Request::More { list: 1 }, vec![items(0, None)]),
+        (&list, vec![failed.clone()]),
         (&read, vec![reading.clone(), data(1), data(3), Answer::Done]),
-        (&read, vec![reading.clone(), data(1), Answer::Done]),
+        // The file ends before the part does, or before it begins.
+        (&read_from(8), vec![reading.clone(), data(1), Answer::Done]),
+        (&read_from(9), vec![reading.clone(), Answer::Done]),
+        (&read_from(u64::MAX), vec![reading.clone(), Answer::Done]),
         (
             &read,
             vec![reading.clone(), data(1), Answer::Changed, failed.clone()],
@@ -660,15 +751,25 @@ fn only_answers_that_fit_are_accepted() {
     }
     for (request, answers) in [
         (&list, vec![Answer::Done]),
-        (&list, vec![items(0)]),
+        // With such an answer, a folder could go on for ever.
+        (&list, vec![items(0, Some(1))]),
+        (&list, vec![items(1, None), items(1, None)]),
         (&read, vec![data(1)]),
+        // Bytes are missing.
+        (&read, vec![reading.clone(), Answer::Done]),
+        (&read, vec![reading.clone(), data(3), Answer::Done]),
+        (&read_from(8), vec![reading.clone(), data(2)]),
+        (&read_from(9), vec![reading.clone(), data(1)]),
+        // Nothing comes after the farewell.
+        (&list, vec![bye.clone(), items(1, None)]),
+        (&list, vec![bye, Answer::Working]),
         (&read, vec![reading.clone(), data(5)]),
         (&read, vec![reading.clone(), reading]),
         (&write(1), vec![failed]),
         (&Request::Finish, vec![Answer::Done]),
         (&Request::Storages, vec![Answer::Child { item: None }]),
         (&Request::Ping, vec![not_sent]),
-        (&Request::Goodbye, vec![Answer::Done]),
+        (&goodbye(), vec![Answer::Done]),
     ] {
         let mut order = Answers::to(request);
         let (wrong, before) = answers.split_last().unwrap();
@@ -679,16 +780,70 @@ fn only_answers_that_fit_are_accepted() {
     }
 }
 
+/// These can't be made with the types of this crate, so they are written by hand.
 #[test]
-fn a_folder_without_end_is_refused() {
-    let mut order = Answers::to(&Request::List { folder: TOP });
-    let page = Answer::Items {
-        items: vec![item(); MAX_ITEMS],
+fn whatever_is_beyond_a_limit_is_refused() {
+    let text = |length: usize| {
+        let length_field = u16::try_from(length).unwrap().to_be_bytes();
+        [&length_field[..], &vec![b'a'; length]].concat()
     };
-    for _ in 0..MAX_FOLDER as usize / MAX_ITEMS {
-        order.accept(&page).unwrap();
+    let phone = |length| [&[0x90][..], &text(length), &text(1)].concat();
+    let create = |length| [&[0x20][..], &[0; 9], &text(length)].concat();
+    let storages = |count: u8| {
+        let one = [&[0; 8][..], &text(1), &[0; 1 + 8 + 8 + 5]].concat();
+        [&[0x91, 0, 0, count][..], &one.repeat(count.into())].concat()
+    };
+    let items = |count: usize| {
+        let one = [&[0; 8][..], &text(1), &[0, 0]].concat();
+        let count_field = u16::try_from(count).unwrap().to_be_bytes();
+        [&[0x92][..], &count_field, &one.repeat(count), &[0; 6]].concat()
+    };
+    let read = |length: u32| [&[0x14][..], &[0; 24], &length.to_be_bytes()].concat();
+    let write = |length: u32| [&[0x32][..], &length.to_be_bytes()].concat();
+    let thumbnail = |edge: u8| [&[0x15][..], &[0; 17], &[edge]].concat();
+    let bytes = |kind: u8, length: usize| [&[kind][..], &vec![0; length]].concat();
+    let send = |seconds: i64, offset: i16| {
+        let date = [&seconds.to_be_bytes()[..], &offset.to_be_bytes()].concat();
+        [&[0x30][..], &[0; 9], &text(1), &[0; 8], &[1], &date].concat()
+    };
+    for (is_request, fits, too_much) in [
+        (false, phone(Text::MAX), phone(Text::MAX + 1)),
+        (true, create(Name::MAX), create(Name::MAX + 1)),
+        (true, create(1), create(0)),
+        (false, storages(32), storages(33)),
+        (false, items(MAX_ITEMS), items(MAX_ITEMS + 1)),
+        (true, read(MAX_PART), read(MAX_PART + 1)),
+        (true, read(1), read(0)),
+        (true, write(MAX_PART), write(MAX_PART + 1)),
+        (true, thumbnail(1), thumbnail(0)),
+        (true, bytes(0x3f, Piece::MAX), bytes(0x3f, Piece::MAX + 1)),
+        (false, bytes(0xbf, Piece::MAX), bytes(0xbf, Piece::MAX + 1)),
+        (false, bytes(0xbf, 1), bytes(0xbf, 0)),
+        (
+            false,
+            bytes(0x96, Picture::MAX),
+            bytes(0x96, Picture::MAX + 1),
+        ),
+        (true, send(0, 18 * 60), send(0, 18 * 60 + 1)),
+        (true, send(0, -18 * 60), send(0, -18 * 60 - 1)),
+        (true, send(253_370_764_799, 0), send(253_370_764_800, 0)),
+        (true, send(-62_135_596_800, 0), send(-62_135_596_801, 0)),
+    ] {
+        assert!(
+            check(is_request, &fits),
+            "{:x?}",
+            &fits[..20.min(fits.len())]
+        );
+        assert!(!check(is_request, &too_much), "{:x}", too_much[0]);
     }
-    assert_eq!(order.accept(&page), Err(FormatError::TooLarge));
+}
+
+#[test]
+fn the_times_fit_together() {
+    // One lost message doesn't end the connection.
+    assert!(2 * WORKING_EVERY < LOST_AFTER);
+    assert!(2 * PING_EVERY < LOST_AFTER);
+    assert!(LOST_AFTER < LONGEST_ANSWER);
 }
 
 /// Every request that is answered can also fail, so the phone never has to stay silent.

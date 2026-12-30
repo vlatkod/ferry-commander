@@ -187,7 +187,10 @@ impl Field for Part {
     }
 }
 
-/// A moment, with the difference to UTC that the phone had then.
+/// A moment, with the difference to UTC that the phone's clock had or would have had then.
+///
+/// The phone works out the offset with the time zone that it has now. So compare only
+/// [`seconds`](Self::seconds) to find out whether a file is still the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Date {
     seconds: i64,
@@ -239,7 +242,8 @@ pub struct Folder {
 
 fields!(Folder { storage, folder });
 
-/// A file or folder. Its number is valid only during one connection.
+/// A file or folder. Its number is valid only during one connection, also after renaming or
+/// moving it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Object {
     /// The number of the storage.
@@ -279,6 +283,8 @@ pub enum ItemKind {
     File {
         /// Its size in bytes.
         size: u64,
+        /// See [`Answer::Reading`](crate::Answer::Reading).
+        revision: u64,
     },
 }
 
@@ -286,9 +292,10 @@ impl Field for ItemKind {
     fn write(&self, to: &mut Writer) {
         match self {
             Self::Folder => 0_u8.write(to),
-            Self::File { size } => {
+            Self::File { size, revision } => {
                 1_u8.write(to);
                 size.write(to);
+                revision.write(to);
             }
         }
     }
@@ -298,6 +305,7 @@ impl Field for ItemKind {
             0 => Ok(Self::Folder),
             1 => Ok(Self::File {
                 size: u64::read(from)?,
+                revision: u64::read(from)?,
             }),
             _ => Err(FormatError::Invalid),
         }
