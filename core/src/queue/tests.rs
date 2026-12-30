@@ -26,6 +26,8 @@ mod import;
 mod random;
 mod replace;
 mod trouble;
+#[cfg(not(target_os = "android"))]
+mod wifi;
 
 const CAMERA: Option<u64> = Some(2);
 const GIB: u64 = 1 << 30;
@@ -386,6 +388,15 @@ impl Queue {
         let is_it = |transfer: &Transfer| transfer.state == state;
         let snapshot = self.wait_for(|snapshot| snapshot.transfers.iter().all(is_it));
         snapshot.transfers.clone()
+    }
+
+    /// What was left on the device or the Mac, after everything is done.
+    #[track_caller]
+    fn leftovers(&self) -> Vec<QueueLeftover> {
+        self.wait_until_idle();
+        let transfers = self.wait_for(|_| true).transfers.clone();
+        let all = transfers.into_iter();
+        all.flat_map(|one| one.outcome.leftovers.clone()).collect()
     }
 
     /// Waits until there is nothing left to do, such as cleaning up.

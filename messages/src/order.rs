@@ -54,6 +54,7 @@ impl Requests {
                 self.missing = Some(missing.ok_or(FormatError::OutOfOrder)?);
                 self.announced = length.get();
             }
+            Request::Digest { from, to, .. } if from >= to => return Err(FormatError::Invalid),
             Request::Finish if self.missing == Some(0) => self.missing = None,
             Request::Cancel { .. } if self.missing.is_some() => self.missing = None,
             Request::Send { .. }
@@ -96,6 +97,8 @@ enum Expected {
     /// How many bytes are missing.
     Data(u64),
     Picture,
+    /// After which byte it has to end, and where at the latest.
+    Digest(u64, u64),
     Renamed,
     Done,
     /// `Done`, or that the sending has ended.
@@ -116,6 +119,7 @@ impl Answers {
             Request::Child { .. } => Expected::Child,
             Request::Read { from, length, .. } => Expected::Reading(*from, length.get()),
             Request::Thumbnail { .. } => Expected::Picture,
+            Request::Digest { from, to, .. } => Expected::Digest(*from, *to),
             Request::Rename { .. } | Request::Move { .. } => Expected::Renamed,
             Request::CreateFolder { .. }
             | Request::Delete { .. }
@@ -167,10 +171,16 @@ impl Answers {
                 | Expected::Reading(..)
                 | Expected::Data(_)
                 | Expected::Picture
+                | Expected::Digest(..)
                 | Expected::Renamed
                 | Expected::Done,
                 Answer::Failed { .. },
             ) => Expected::Nothing,
+            (Expected::Digest(from, most), Answer::Digest { to, .. })
+                if from < to && to <= most =>
+            {
+                Expected::Nothing
+            }
             (Expected::Reading(from, most), Answer::Reading { size, .. }) => {
                 Expected::Data(size.saturating_sub(*from).min(u64::from(*most)))
             }

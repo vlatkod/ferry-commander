@@ -25,8 +25,8 @@ use crate::guard::{Answer, DeviceCopy, Findings, Ledger, MacCopy, StorageKey};
 use crate::import::{Photo, Place};
 use crate::name::fold;
 use crate::{
-    DateTime, DeviceId, DeviceSnapshot, DeviceStatus, EntryKind, ImportItem, ImportPlan,
-    KeptReason, OnConflict, Progress, Stop, Storage, StorageId,
+    DateTime, DeviceId, DevicePath, DeviceSnapshot, DeviceStatus, EntryKind, ImportItem,
+    ImportPlan, KeptReason, LeftoverKind, OnConflict, Progress, Stop, Storage, StorageId,
 };
 
 /// So many transfers are prepared at once.
@@ -408,7 +408,30 @@ impl TransferOutcome {
     }
 
     pub(super) fn add_leftover(&mut self, leftover: QueueLeftover) {
-        if self.leftovers.len() < MAX_DETAILS && !self.leftovers.contains(&leftover) {
+        // The next attempt can find the same file again, and know more about it.
+        let known = self
+            .leftovers
+            .iter_mut()
+            .find(|known| match (known, &leftover) {
+                (
+                    QueueLeftover::OnDevice { path: known, .. },
+                    QueueLeftover::OnDevice { path, .. },
+                ) => known == path,
+                (known, leftover) => *known == leftover,
+            });
+        if let Some(known) = known {
+            // From its name alone, nobody can tell that a file is complete.
+            let is_guess = matches!(
+                leftover,
+                QueueLeftover::OnDevice {
+                    kind: LeftoverKind::Incomplete,
+                    ..
+                }
+            );
+            if !is_guess {
+                *known = leftover;
+            }
+        } else if self.leftovers.len() < MAX_DETAILS {
             self.leftovers.push(leftover);
         }
     }
@@ -1574,6 +1597,64 @@ impl Board {
         }
     }
 
+    /// Whether something of this original can still be unfinished.
+    pub(super) fn has_unfinished(&self, id: u64, path: &str) -> bool {
+        let entry = self.entries.get(&id);
+        entry.is_some_and(|entry| {
+            let mut copies = entry.saved.unfinished.iter();
+            copies.any(|copy| copy.original.path == path)
+        })
+    }
+
+    /// Whether a transfer goes on with the file that has this temporary name in this folder, or
+    /// removes it.
+    pub(super) fn is_noted(&self, wanted: &DevicePath, file: &str) -> bool {
+        let wanted = wanted.to_string();
+        let mut copies = self
+            .entries
+            .values()
+            .flat_map(|entry| &entry.saved.unfinished);
+        copies.any(|copy| {
+            matches!(&copy.temporary, Temporary::Device { folder, name }
+                if name == file && *folder == wanted)
+        })
+    }
+
+    /// A device goes on with a file after so many bytes. Only if that is more than the last time
+    /// has the attempt before this one achieved something.
+    pub(super) fn went_on(&mut self, id: u64, wanted: &str, arrived: u64) {
+        let Some(entry) = self.entry(id) else { return };
+        let mut copies = entry.saved.unfinished.iter_mut();
+        let copy = copies.find(
+            |copy| matches!(&copy.temporary, Temporary::Device { name, .. } if name == wanted),
+        );
+        let Some(copy) = copy else { return };
+        let was_doubted = std::mem::take(&mut copy.is_doubted);
+        let has_more = arrived > copy.arrived;
+        if has_more {
+            copy.arrived = arrived;
+            entry.attempts = 0;
+        }
+        if has_more || was_doubted {
+            self.save_entries(&[id]);
+        }
+    }
+
+    /// Notes that a device can't go on with a file. Returns whether that was noted already.
+    pub(super) fn doubt(&mut self, id: u64, wanted: &str) -> bool {
+        let entry = self.entry(id);
+        let copy = entry.and_then(|entry| {
+            let mut copies = entry.saved.unfinished.iter_mut();
+            copies.find(
+                |copy| matches!(&copy.temporary, Temporary::Device { name, .. } if name == wanted),
+            )
+        });
+        let Some(copy) = copy else { return true };
+        let was_doubted = std::mem::replace(&mut copy.is_doubted, true);
+        self.save_entries(&[id]);
+        was_doubted
+    }
+
     /// None of the unfinished copies of this original has got its final name. A mark that
     /// stayed could match a file of the user, because some disks use a number again.
     pub(super) fn forget_marks(&mut self, id: u64, path: &str) {
@@ -1610,7 +1691,14 @@ impl Board {
     }
 
     /// A transfer that had its turn is over, for now or for good.
-    pub(super) fn finish(&mut self, id: u64, end: Result<(), End>, findings: Findings) {
+    /// `goes_on` is whether the next attempt certainly continues in the middle of a file.
+    pub(super) fn finish(
+        &mut self,
+        id: u64,
+        end: Result<(), End>,
+        findings: Findings,
+        goes_on: bool,
+    ) {
         self.read_progress(id, None);
         self.running.remove(&id);
         let Some(entry) = self.entry(id) else {
@@ -1620,9 +1708,7 @@ impl Board {
             return;
         };
         entry.prepared = None;
-        let has_advanced = entry.files.len() > run.files_before
-            // Only a copy to the Mac continues in the middle of a file.
-            || matches!(*entry.saved.route, Route::ToMac { .. }) && run.transferred > 0;
+        let has_advanced = entry.files.len() > run.files_before || goes_on && run.transferred > 0;
         entry.attempts = if has_advanced { 0 } else { entry.attempts + 1 };
         // With "Replace", only what the answer doesn't cover is skipped.
         let is_open = matches!(entry.saved.decision, None | Some(OnConflict::Replace));
@@ -1677,6 +1763,7 @@ impl Board {
                     *id,
                     Err(End::Failed(TransferError::Internal)),
                     Findings::default(),
+                    false,
                 );
                 continue;
             }
@@ -1859,8 +1946,14 @@ impl Entry {
         let mut copy = copy;
         // On the Mac, the name of the unfinished copy is the same each time, unless the device
         // has given its storage another number. Then the earlier one has to be removed too.
+        let unfinished = &mut self.saved.unfinished;
+        if let Temporary::Device { .. } = copy.temporary {
+            // It goes on under the same name.
+            unfinished.retain(|other| {
+                (&other.original.path, &other.temporary) != (&copy.original.path, &copy.temporary)
+            });
+        }
         if let Temporary::Mac { .. } = copy.temporary {
-            let unfinished = &mut self.saved.unfinished;
             unfinished.retain_mut(|other| {
                 if other.original.path != copy.original.path {
                     return true;

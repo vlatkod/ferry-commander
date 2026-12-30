@@ -91,6 +91,16 @@ pub(super) struct Unfinished {
     /// final name is this copy. Since version 3.
     #[serde(default)]
     pub(super) mark: Option<Mark>,
+    /// So many bytes on the device were right when the last attempt went on with them.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub(super) arrived: u64,
+    /// The last attempt couldn't go on with it, although the device has it.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub(super) is_doubted: bool,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// What a state means after a restart. Everything that is unfinished waits again.

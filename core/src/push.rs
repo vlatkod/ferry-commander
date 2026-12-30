@@ -26,6 +26,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use aws_lc_rs::digest::{Context, SHA256};
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
@@ -35,7 +36,7 @@ use crate::mac_folder::{Copied, MacItem, Original, is_same_date, numbered, with_
 use crate::name::{fold, is_same_name, is_taken};
 use crate::pull::{MAX_DEPTH, Meter};
 use crate::session::{Folder, Names, Seen, lock};
-use crate::transport::{ObjectId, SendError, SendFailure, Upload};
+use crate::transport::{Continues, ObjectId, SendError, SendFailure, Upload};
 use crate::{
     ChangeError, DateTime, DevicePath, Entry, EntryKind, Error, MacFolder, NameError, OnConflict,
     Progress, PullError, Session, Stop, StorageId, check_name,
@@ -141,6 +142,8 @@ pub struct PushedFile {
     pub result: PushResult,
     /// What this copy left on the device besides the finished copy.
     pub leftovers: Vec<Leftover>,
+    /// The temporary names under which nothing of it is on the device any more.
+    pub(crate) removed: Vec<String>,
 }
 
 /// What became of one file.
@@ -506,13 +509,13 @@ impl Session {
         self: &Arc<Self>,
         request: PushRequest<'_>,
         plan: &PushPlan,
-        is_done: &(dyn Fn(&Version) -> bool + Sync),
+        (is_done, there): Done<'_>,
         guard: &Guard<'_>,
         cache: Option<&mut Option<Known>>,
     ) -> Result<(Survey, bool), PushError> {
         let can_delete = self.check_target(request.storage).await?;
         let survey = self
-            .survey_device(request, &plan.0, can_delete, (is_done, guard), cache)
+            .survey_device(request, &plan.0, can_delete, (is_done, there, guard), cache)
             .await?;
         Ok((survey, can_delete))
     }
@@ -554,8 +557,15 @@ impl Session {
     ) -> Result<PushReport, PushError> {
         let _busy = self.busy();
         let is_done = |file: &Version| follow.is_done(file);
+        let there = |file: &Version| follow.there(file);
         let (survey, can_delete) = self
-            .survey_push(request, &plan, &is_done, guard, cache.as_deref_mut())
+            .survey_push(
+                request,
+                &plan,
+                (&is_done, &there),
+                guard,
+                cache.as_deref_mut(),
+            )
             .await?;
         let needed = survey.space.needed();
         self.check_space(request.storage, needed).await?;
@@ -575,6 +585,7 @@ impl Session {
             meter: Meter::new(progress, files().map(|file| file.size)),
             used: HashSet::new(),
             left: Vec::new(),
+            removed: Vec::new(),
             found: Vec::new(),
             is_first: true,
             known: cache.as_deref_mut().and_then(Option::take),
@@ -612,7 +623,7 @@ impl Session {
         request: PushRequest<'_>,
         plan: &[PlannedFolder],
         can_delete: bool,
-        (is_done, guard): (&(dyn Fn(&Version) -> bool + Sync), &Guard<'_>),
+        (is_done, there_of, guard): (IsDone<'_>, There<'_>, &Guard<'_>),
         mut cache: Option<&mut Option<Known>>,
     ) -> Result<Survey, PushError> {
         let into = self.looked_up(
@@ -691,11 +702,17 @@ impl Session {
                         if can_delete { seen.size } else { 0 }
                     }
                 };
-                survey.space.add(file.size, freed);
+                let there = there_of(&folder.version(file));
+                survey.space.add(file.size.saturating_sub(there), freed);
             }
             there.push(names);
         }
         Ok(survey)
+    }
+
+    /// Whether the device can go on with a file that was only sent in part.
+    pub(crate) fn can_go_on(&self) -> bool {
+        self.connection().continues().is_some()
     }
 
     /// Removes a file that an interrupted copy has left, and returns whether it is gone.
@@ -1278,6 +1295,8 @@ struct Run<'a> {
     used: HashSet<String>,
     /// What the current file leaves on the device.
     left: Vec<Leftover>,
+    /// See [`PushedFile::removed`].
+    removed: Vec<String>,
     /// What earlier copies left in the current folder.
     found: Vec<Leftover>,
     /// Nobody has looked for that yet.
@@ -1304,6 +1323,8 @@ struct Unfinished<'a> {
     size: u64,
     /// `None` as long as nobody knows the ID.
     object: Option<ObjectId>,
+    /// It is left as it is, because somebody goes on with it later.
+    stays: bool,
 }
 
 impl Unfinished<'_> {
@@ -1321,9 +1342,53 @@ fn leftover(folder: &DevicePath, name: &str, kind: LeftoverKind) -> Option<Lefto
 /// copy to the same folder doesn't take the file for a leftover.
 struct Sending<'a>(&'a Session, String);
 
+/// Whether an earlier run has copied an original.
+type IsDone<'a> = &'a (dyn Fn(&Version) -> bool + Sync);
+/// See [`Follow::there`].
+type There<'a> = &'a (dyn Fn(&Version) -> u64 + Sync);
+type Done<'a> = (IsDone<'a>, There<'a>);
+
+/// So much of a file is compared at once at most.
+const COMPARED: u64 = 16 * 1024 * 1024;
+
+/// What an earlier attempt has sent of a file.
+struct Begun<'a> {
+    name: Sending<'a>,
+    seen: Seen,
+    revision: u64,
+    /// How many bytes are the same as in the original.
+    same: u64,
+}
+
+impl Begun<'_> {
+    /// Whether the device has completed it. Only then does it have the date of the original.
+    fn is_finished(&self, size: u64, date: Option<DateTime>) -> bool {
+        let dates = date.zip(self.seen.modified);
+        self.seen.size == size && dates.is_some_and(|(date, now)| is_same_date(date, now))
+    }
+}
+
+impl Begun<'_> {
+    /// Asks for the revision once more. The device can also refuse to go on because somebody has
+    /// just written to the file.
+    async fn is_still_the_same(
+        &self,
+        session: &Session,
+        continues: &dyn Continues,
+        storage: StorageId,
+    ) -> bool {
+        let digest = continues.digest(storage, self.seen.object, self.same - 1, self.same);
+        let digest = session.request(digest).await;
+        digest.is_ok_and(|digest| digest.revision == self.revision)
+    }
+}
+
 impl<'a> Sending<'a> {
     fn new(session: &'a Session) -> Self {
-        let name = temporary_name();
+        Self::with_name(session, temporary_name())
+    }
+
+    fn with_name(session: &'a Session, name: String) -> Self {
         lock(&session.sending).insert(name.clone());
         Self(session, name)
     }
@@ -1343,7 +1408,7 @@ impl Job<'_> {
         &self,
         into: &DevicePath,
         (name, original): (&str, &str),
-        temporary: &str,
+        temporary: Option<&str>,
         known: Option<&Known>,
     ) -> Result<(Folder, Arc<Names>, bool), ChangeError> {
         let session = self.session;
@@ -1356,7 +1421,7 @@ impl Job<'_> {
             }
         };
         let target = self.target(&names, into, name, original)?;
-        if is_taken(temporary, names.keys().map(String::as_str)) {
+        if temporary.is_some_and(|name| is_taken(name, names.keys().map(String::as_str))) {
             return Err(NameError::Taken.into());
         }
         session.confirm(&path).await?;
@@ -1388,7 +1453,21 @@ impl Job<'_> {
         upload: Box<dyn Upload>,
         unfinished: &mut Unfinished<'_>,
         problem: PushError,
+        goes_on_later: bool,
     ) -> PushError {
+        if goes_on_later
+            && problem == PushError::Stopped
+            && self.session.connection().continues().is_some()
+        {
+            unfinished.stays = true;
+            let pause = async {
+                upload.pause().await;
+                Ok(())
+            };
+            // If the connection was lost right now, the device has it all the same.
+            let _ = self.session.request(pause).await;
+            return problem;
+        }
         let cancel = async { Ok(upload.cancel().await) };
         unfinished.object = self.session.request(cancel).await.ok().flatten();
         problem
@@ -1487,6 +1566,7 @@ impl Run<'_> {
                 original,
                 result,
                 leftovers: Vec::new(),
+                removed: Vec::new(),
             };
             self.follow.end(&file, None).await;
             report.files.push(file);
@@ -1531,6 +1611,7 @@ impl Run<'_> {
                 original: path.join(file.name),
                 result,
                 leftovers: std::mem::take(&mut self.left),
+                removed: std::mem::take(&mut self.removed),
             };
             self.follow.end(&file, None).await;
             self.meter.end_file();
@@ -1652,12 +1733,147 @@ impl Run<'_> {
         result
     }
 
+    /// Looks for what an earlier attempt has sent of this original. Afterwards `original` goes on
+    /// after the bytes that are there. If nothing of it can be used, it is removed, so that
+    /// nothing is left when the file is sent again.
+    ///
+    /// The device only says what is there. Each byte before the first one that is different is
+    /// compared with the original, because a power failure can take what had arrived, and
+    /// somebody could have written to the file.
+    async fn begun<'a>(
+        &mut self,
+        version: &Version,
+        original: &mut Original,
+        into: &DevicePath,
+        session: &'a Arc<Session>,
+    ) -> Result<Option<Begun<'a>>, PushError> {
+        let mut parts = self.follow.begun(version);
+        parts.retain(|part| part.folder == into.to_string());
+        if parts.is_empty() {
+            return Ok(None);
+        }
+        let Some(continues) = session.connection().continues() else {
+            return Ok(None);
+        };
+        let storage = self.job.request.storage;
+        let find = async || {
+            let (folder, _) = session.trace(storage, into).await?;
+            Ok(session.names(folder).await?)
+        };
+        let names = session.looked_up(find(), find()).await?;
+        let mut newest = None;
+        for part in parts {
+            let seen = names.as_ref().and_then(|names| names.get(&part.name));
+            let Some(seen) = seen.filter(|seen| !seen.is_folder && !seen.is_duplicate) else {
+                continue;
+            };
+            let name = Sending::with_name(session, part.name);
+            if part.is_same && newest.is_none() {
+                newest = Some((name, *seen));
+            } else if part.is_same || seen.size < part.size {
+                self.remove_begun(original, into, name).await?;
+            } else {
+                // A complete copy of what the original was before. Nobody else may have that.
+                self.left
+                    .extend(leftover(into, &name.1, LeftoverKind::Unnamed));
+            }
+        }
+        let Some((name, seen)) = newest else {
+            return Ok(None);
+        };
+        let compared = match self.compare(continues, (storage, seen), original).await {
+            // It may work the next time, but not if the card is damaged there.
+            Err(PushError::Device(error))
+                if !error.ends_everything() && self.follow.doubt(&name.1) =>
+            {
+                None
+            }
+            compared => compared?,
+        };
+        if let Some((revision, same)) = compared {
+            original.go_to(same)?;
+            return Ok(Some(Begun {
+                name,
+                seen,
+                revision,
+                same,
+            }));
+        }
+        self.remove_begun(original, into, name).await?;
+        Ok(None)
+    }
+
+    /// Removes what an earlier attempt has sent, and `original` begins at the start again.
+    async fn remove_begun(
+        &mut self,
+        original: &mut Original,
+        into: &DevicePath,
+        name: Sending<'_>,
+    ) -> Result<(), PushError> {
+        original.go_to(0)?;
+        self.known = None;
+        let storage = self.job.request.storage;
+        let session = self.job.session;
+        if session.remove_unfinished(storage, into, &name.1).await? {
+            self.removed.push(name.1.clone());
+        } else {
+            self.left
+                .extend(leftover(into, &name.1, LeftoverKind::Incomplete));
+        }
+        Ok(())
+    }
+
+    /// Finds out how many bytes of a file on the device are the same as in the original. `None`
+    /// if there are none, or if the file is another one by now. Also returns the revision of the file.
+    async fn compare(
+        &mut self,
+        continues: &dyn Continues,
+        (storage, seen): (StorageId, Seen),
+        original: &mut Original,
+    ) -> Result<Option<(u64, u64)>, PushError> {
+        let session = self.job.session;
+        let there = seen.size.min(original.version().size());
+        let mut revision = None;
+        let mut same = 0;
+        while same < there {
+            check_stop(self.job.stop)?;
+            // A power failure takes the end of a file. What was before that is still of use.
+            let to = there.min(same.saturating_add(COMPARED));
+            let digest = continues.digest(storage, seen.object, same, to);
+            let digest = match session.request(digest).await {
+                Ok(digest) => digest,
+                Err(Error::Changed | Error::NotFound) => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+            if *revision.get_or_insert(digest.revision) != digest.revision {
+                return Ok(None);
+            }
+            let mut hash = Context::new(&SHA256);
+            let mut missing = digest.to.saturating_sub(same);
+            while missing > 0 {
+                let piece = original.read(missing.min(PIECE))?;
+                if piece.is_empty() {
+                    return Err(PushError::OriginalChanged);
+                }
+                hash.update(&piece);
+                missing -= piece.len() as u64;
+            }
+            if hash.finish().as_ref() != digest.sha256 {
+                break;
+            }
+            same = digest.to;
+            self.meter.advance(same, 0);
+        }
+        Ok(revision
+            .map(|revision| (revision, same))
+            .filter(|_| same > 0))
+    }
+
     /// Sends a file under a temporary name and checks what has arrived. Returns
     /// `false` if the file is to be skipped.
     ///
     /// `unfinished` is set as soon as the device may have something. An error comes
     /// with the number of bytes that weren't sent.
-    #[expect(clippy::too_many_lines, reason = "its steps share the lock")]
     async fn send<'a>(
         &mut self,
         (from, file, version): (&MacFolder, &PlannedFile, Version),
@@ -1666,24 +1882,49 @@ impl Run<'_> {
         session: &'a Arc<Session>,
         unfinished: &mut Option<Unfinished<'a>>,
     ) -> Result<bool, (PushError, u64)> {
+        let begun = self.begun(&version, original, into, session).await;
+        let mut begun = begun.map_err(|error| (error, 0))?;
+        loop {
+            let what = (from, file, version.clone());
+            let sent = self.send_from(begun.take(), what, original, into, session, unfinished);
+            if let Some(is_sent) = sent.await? {
+                return Ok(is_sent);
+            }
+        }
+    }
+
+    /// Like [`send`](Self::send), but goes on with what has `begun`. Returns `None` if the device
+    /// doesn't want that. Then it is removed, and the file has to be sent from the start.
+    #[expect(clippy::too_many_lines, reason = "its steps share the lock")]
+    async fn send_from<'a>(
+        &mut self,
+        begun: Option<Begun<'a>>,
+        (from, file, version): (&MacFolder, &PlannedFile, Version),
+        original: &mut Original,
+        into: &DevicePath,
+        session: &'a Arc<Session>,
+        unfinished: &mut Option<Unfinished<'a>>,
+    ) -> Result<Option<bool>, (PushError, u64)> {
         let nothing_sent = |error: PushError| (error, 0);
         let storage = self.job.request.storage;
         let size = original.version().size();
+        let mut sent = begun.as_ref().map_or(0, |begun| begun.same);
         // Read before the device starts to wait for it.
         let mut piece = original
-            .read(size.min(PIECE))
+            .read((size - sent).min(PIECE))
             .map_err(|e| nothing_sent(e.into()))?;
-        let space = session.check_space(storage, size).await;
+        let space = session.check_space(storage, size - sent).await;
         if !matches!(space, Ok(()) | Err(PushError::NotEnoughSpace { .. })) {
             space.clone().map_err(nothing_sent)?;
         }
 
-        let temporary = Sending::new(session);
-        let name = &temporary.1.clone();
+        // One that goes on has its name already.
+        let new = begun.is_none().then(|| Sending::new(session));
         let changing = session.changing.lock().await;
         let known = self.known.as_ref();
         let names = (file.name.as_str(), version.path.as_str());
-        let lookup = || self.job.find_for_send(into, names, name, known);
+        let new_name = new.as_ref().map(|name| name.1.as_str());
+        let lookup = || self.job.find_for_send(into, names, new_name, known);
         let (folder, names, is_skipped) = session
             .looked_up(lookup(), lookup())
             .await
@@ -1694,46 +1935,126 @@ impl Run<'_> {
         };
         if std::mem::take(&mut self.is_first) && !is_reported {
             let sending = lock(&session.sending);
-            let others = names.keys().filter(|name| !sending.contains(*name));
-            self.found
-                .extend(others.filter_map(|name| leftover(into, name, recognise(name)?)));
+            for name in names.keys() {
+                // Only a few names say something, and only for those is it worth to ask.
+                if let Some(kind) = recognise(name)
+                    && !sending.contains(name)
+                    && !self.follow.is_noted(into, name)
+                {
+                    self.found.extend(leftover(into, name, kind));
+                }
+            }
         }
         self.known = Some(Known {
             is_reported: true,
             ..Known::new(folder, names)
         });
         if is_skipped {
-            return Ok(false);
+            drop(changing);
+            if let Some(begun) = begun {
+                let removed = self.remove_begun(original, into, begun.name).await;
+                removed.map_err(nothing_sent)?;
+            }
+            return Ok(Some(false));
         }
         space.map_err(nothing_sent)?;
 
-        let place = Temporary::Device {
-            folder: into.to_string(),
-            name: name.clone(),
-        };
-        if !self.follow.begin(version, place) {
-            return Err(nothing_sent(PushError::OriginalChanged));
-        }
-        let unfinished = unfinished.insert(Unfinished {
-            folder,
-            into: into.clone(),
-            name: temporary,
-            size,
-            object: None,
-        });
-        let upload =
-            session
+        let date = original.version().date();
+        let goes_on = begun.and_then(|begun| Some((begun, session.connection().continues()?)));
+        let mut upload = if let Some((begun, continues)) = goes_on {
+            let upload =
+                continues.go_on(storage, begun.seen.object, begun.revision, sent, size, date);
+            match session.send_request(upload).await {
+                Ok(upload) => {
+                    self.follow.went_on(&begun.name.1, sent);
+                    *unfinished = Some(Unfinished {
+                        folder,
+                        into: into.clone(),
+                        name: begun.name,
+                        size,
+                        object: Some(begun.seen.object),
+                        stays: false,
+                    });
+                    upload
+                }
+                // The next attempt goes on.
+                Err(SendError {
+                    reason: SendFailure::Device(error),
+                    ..
+                }) if error.ends_everything() => return Err((error.into(), size - sent)),
+                // It was finished already, and only the answer or the name is missing.
+                Err(SendError {
+                    reason: SendFailure::Device(Error::AccessDenied),
+                    ..
+                }) if sent == size
+                    && begun.is_finished(size, date)
+                    && begun.is_still_the_same(session, continues, storage).await =>
+                {
+                    match original.is_unchanged(from, &file.name) {
+                        Ok(true) => {}
+                        Ok(false) => return Err(nothing_sent(PushError::OriginalChanged)),
+                        Err(error) => return Err(nothing_sent(error.into())),
+                    }
+                    self.follow.went_on(&begun.name.1, sent);
+                    *unfinished = Some(Unfinished {
+                        folder,
+                        into: into.clone(),
+                        name: begun.name,
+                        size,
+                        object: Some(begun.seen.object),
+                        stays: false,
+                    });
+                    return Ok(Some(true));
+                }
+                // The device doesn't know it any more, for example. Anything else may pass.
+                Err(SendError { reason, .. }) => {
+                    let is_gone = matches!(
+                        reason,
+                        SendFailure::Device(Error::Changed | Error::NotFound | Error::AccessDenied)
+                    );
+                    if !is_gone && !self.follow.doubt(&begun.name.1) {
+                        return Err((reason.into(), size - sent));
+                    }
+                    drop(changing);
+                    let removed = self.remove_begun(original, into, begun.name).await;
+                    removed.map_err(nothing_sent)?;
+                    return Ok(None);
+                }
+            }
+        } else {
+            let temporary = new.unwrap_or_else(|| Sending::new(session));
+            let place = Temporary::Device {
+                folder: into.to_string(),
+                name: temporary.1.clone(),
+            };
+            if !self.follow.begin(version, place) {
+                return Err(nothing_sent(PushError::OriginalChanged));
+            }
+            let unfinished = unfinished.insert(Unfinished {
+                folder,
+                into: into.clone(),
+                name: temporary,
+                size,
+                object: None,
+                stays: false,
+            });
+            let name = &unfinished.name.1;
+            let upload = session
                 .connection()
-                .send(storage, folder.1, name, size, original.version().date());
-        let mut upload = session
-            .send_request(upload)
-            .await
-            .map_err(|error| failed(error, unfinished, size))?;
+                .send(storage, folder.1, name, size, date);
+            session
+                .send_request(upload)
+                .await
+                .map_err(|error| failed(error, unfinished, size))?
+        };
+        let Some(unfinished) = unfinished else {
+            return Err(nothing_sent(Error::Changed.into()));
+        };
+        let goes_on_later = self.follow.goes_on_later();
         // Previews say that they wait for this.
         let _held = upload.holds_device().then(|| session.traffic.hold());
         // Until the device has created the file, no other change may take the name.
         let mut changing = Some(changing);
-        let mut sent = 0;
         while sent < size {
             let len = piece.len() as u64;
             let problem = if len == 0 {
@@ -1743,7 +2064,8 @@ impl Run<'_> {
                 check_stop(self.job.stop).err()
             };
             if let Some(problem) = problem {
-                return Err((self.job.cancel(upload, unfinished, problem).await, 0));
+                let cancel = self.job.cancel(upload, unfinished, problem, goes_on_later);
+                return Err((cancel.await, 0));
             }
             session
                 .send_request(upload.write(std::mem::take(&mut piece)))
@@ -1755,7 +2077,8 @@ impl Run<'_> {
             match original.read((size - sent).min(PIECE)) {
                 Ok(next) => piece = next,
                 Err(error) => {
-                    return Err((self.job.cancel(upload, unfinished, error.into()).await, 0));
+                    let cancel = self.job.cancel(upload, unfinished, error.into(), false);
+                    return Err((cancel.await, 0));
                 }
             }
         }
@@ -1766,7 +2089,8 @@ impl Run<'_> {
             Err(error) => Some(error.into()),
         };
         if let Some(problem) = problem {
-            return Err((self.job.cancel(upload, unfinished, problem).await, 0));
+            let cancel = self.job.cancel(upload, unfinished, problem, goes_on_later);
+            return Err((cancel.await, 0));
         }
         let object = session
             .send_request(upload.finish())
@@ -1775,8 +2099,8 @@ impl Run<'_> {
         drop(changing);
         unfinished.object = Some(object);
 
-        match session.file(folder, object, name).await {
-            Ok(Some((actual, _))) if actual == size => Ok(true),
+        match session.file(folder, object, &unfinished.name.1).await {
+            Ok(Some((actual, _))) if actual == size => Ok(Some(true)),
             Ok(Some((actual, _))) => Err(nothing_sent(PushError::WrongSize {
                 expected: size,
                 actual,
@@ -1805,7 +2129,11 @@ impl Run<'_> {
         let Some(object) = new.object else {
             return Ok(None);
         };
-        check_stop(self.job.stop).map_err(no_space_missing)?;
+        // Otherwise all that has arrived would be removed. This is soon done.
+        let is_kept = self.follow.goes_on_later() && session.can_go_on();
+        if !is_kept {
+            check_stop(self.job.stop).map_err(no_space_missing)?;
+        }
         let _changing = session.changing.lock().await;
         let names = (file.name.as_str(), path);
         let lookup = || self.job.find_for_place(new, object, names);
@@ -1872,6 +2200,7 @@ impl Run<'_> {
                 return Err(no_space_missing(error.into()));
             }
         };
+        self.removed.push(new.name.1.clone());
         *unfinished = None;
 
         if let Some(old) = &old {
@@ -1921,9 +2250,11 @@ impl Run<'_> {
     async fn clean_up(&mut self, unfinished: &Unfinished<'_>) {
         // Without a device that answers, there is nothing to try.
         let is_lost = matches!(self.ended, Some(PushError::Device(_)));
-        if is_lost || !self.job.is_removed(unfinished).await {
+        if unfinished.stays || is_lost || !self.job.is_removed(unfinished).await {
             self.left
                 .extend(unfinished.leftover(LeftoverKind::Incomplete));
+        } else {
+            self.removed.push(unfinished.name.1.clone());
         }
     }
 }

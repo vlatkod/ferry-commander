@@ -74,7 +74,9 @@ impl DeviceId {
         !self.0.starts_with(PORT)
     }
 
-    pub(crate) fn is_paired(&self) -> bool {
+    /// Whether it was paired over Wi-Fi, and nobody knows which phone with a cable it is.
+    #[must_use]
+    pub fn is_paired(&self) -> bool {
         self.0.starts_with(WIFI)
     }
 

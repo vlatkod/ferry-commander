@@ -21,9 +21,13 @@ use super::upload::{WifiUpload, check};
 use crate::change::{Abilities, Answer as Changed, Modify};
 use crate::mac_folder::system_time;
 use crate::transport::{
-    BoxFuture, Connection, Contents, Item, Items, ObjectId, Part, Proof, SendError, Upload,
+    BoxFuture, Connection, Contents, Continues, Digest, Item, Items, ObjectId, Part, Proof,
+    SendError, Upload,
 };
 use crate::{DateTime, Entry, EntryKind, Error, Storage, StorageId};
+
+/// A phone says something about at least so many bytes at once, or about all that it was asked for.
+const SMALLEST_DIGEST: u64 = 1024 * 1024;
 
 /// How long the longer edge of a small picture should be. As on phones with a cable.
 const EDGE: std::num::NonZeroU16 = std::num::NonZeroU16::new(512).unwrap();
@@ -65,6 +69,20 @@ impl WifiConnection {
             Answer::Failed { problem } => Err(from_problem(problem)),
             _ => return Err(unexpected()),
         })
+    }
+
+    /// Asks to begin a file, or to go on with one.
+    async fn begin(&self, request: Request) -> Result<Box<dyn Upload>, SendError> {
+        let line = self.line()?;
+        let turn = Arc::clone(&line.sending).lock_owned().await;
+        let answer = line.ask(request);
+        // If this is dropped now, the file must not stay open on the phone.
+        let upload = WifiUpload::new(line, Arc::clone(&self.pace), turn);
+        let begun = match answer.await {
+            Ok(reply) => check(reply),
+            Err(error) => Err(error.into()),
+        };
+        begun.map(|_| Box::new(upload) as Box<dyn Upload>)
     }
 
     async fn infos(&self) -> Result<Vec<StorageInfo>, Error> {
@@ -370,17 +388,12 @@ impl Connection for WifiConnection {
                 size,
                 modified: modified.and_then(to_date),
             };
-            let line = self.line()?;
-            let turn = Arc::clone(&line.sending).lock_owned().await;
-            let answer = line.ask(request);
-            // If this is dropped now, the file must not stay open on the phone.
-            let upload = WifiUpload::new(line, Arc::clone(&self.pace), turn);
-            let begun = match answer.await {
-                Ok(reply) => check(reply),
-                Err(error) => Err(error.into()),
-            };
-            begun.map(|_| Box::new(upload) as Box<dyn Upload>)
+            self.begin(request).await
         })
+    }
+
+    fn continues(&self) -> Option<&dyn Continues> {
+        Some(self)
     }
 
     fn close(&self) -> BoxFuture<'_, ()> {
@@ -391,6 +404,54 @@ impl Connection for WifiConnection {
     fn release(&self) {
         let mut line = self.line.lock().unwrap_or_else(PoisonError::into_inner);
         line.take();
+    }
+}
+
+impl Continues for WifiConnection {
+    fn digest(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        from: u64,
+        to: u64,
+    ) -> BoxFuture<'_, Result<Digest, Error>> {
+        Box::pin(async move {
+            let file = object(storage, file);
+            let wanted = to;
+            match self.ask(Request::Digest { file, from, to }).await? {
+                // Whether it is at the right place was checked with the order of the answers.
+                Answer::Digest {
+                    revision,
+                    to,
+                    sha256,
+                } if to == wanted || to - from >= SMALLEST_DIGEST => Ok(Digest {
+                    revision,
+                    to,
+                    sha256,
+                }),
+                // The file has become shorter. Or the phone wants to be asked for ever.
+                Answer::Digest { .. } => Err(Error::Changed),
+                _ => Err(unexpected()),
+            }
+        })
+    }
+
+    fn go_on(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        revision: u64,
+        from: u64,
+        size: u64,
+        modified: Option<DateTime>,
+    ) -> BoxFuture<'_, Result<Box<dyn Upload>, SendError>> {
+        Box::pin(self.begin(Request::Resume {
+            file: object(storage, file),
+            revision,
+            from,
+            size,
+            modified: modified.and_then(to_date),
+        }))
     }
 }
 

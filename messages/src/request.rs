@@ -70,6 +70,17 @@ messages! {
             /// From the last [`Answer::Items`](crate::Answer::Items).
             list: u32,
         },
+        /// Asks for a checksum of a part of a file, so that the Mac can compare it with its own
+        /// bytes without reading it. Answered with [`Answer::Digest`](crate::Answer::Digest).
+        0x18 Digest {
+            /// The file.
+            file: Object,
+            /// The first byte.
+            from: u64,
+            /// The byte after the last one. The phone can stop earlier, so that other requests
+            /// get their turn.
+            to: u64,
+        },
         /// Creates a folder. Never replaces anything.
         0x20 CreateFolder {
             /// Where.

@@ -10,9 +10,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::DateTime;
 use crate::mac_folder::MacFolder;
 use crate::transport::BoxFuture;
+use crate::{DateTime, DevicePath};
 
 /// One state of an original, to recognise it later.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,7 +80,40 @@ pub(crate) trait Follow<File>: Send + Sync {
     /// Whether an earlier run has copied this original. It is then left out.
     fn is_done(&self, original: &Version) -> bool;
 
-    /// A file is about to be created under a temporary name. Returns `false` if this
+    /// What earlier attempts have sent to the device of the original with this path, the newest
+    /// first. It can be gone.
+    fn begun(&self, _: &Version) -> Vec<Part> {
+        Vec::new()
+    }
+
+    /// How many bytes of them were on the device before this copy began. They are used, or removed
+    /// before more is sent.
+    fn there(&self, _: &Version) -> u64 {
+        0
+    }
+
+    /// Whether somebody takes care of the file with this temporary name.
+    fn is_noted(&self, _: &DevicePath, _: &str) -> bool {
+        false
+    }
+
+    /// Something about the file with this temporary name doesn't work. Returns whether that has
+    /// happened before, since the device last went on with it.
+    fn doubt(&mut self, _: &str) -> bool {
+        true
+    }
+
+    /// The device goes on with the file that has this temporary name, after so many bytes that are
+    /// right.
+    fn went_on(&mut self, _: &str, _: u64) {}
+
+    /// Whether somebody goes on later with a file that is stopped now, or removes it.
+    fn goes_on_later(&self) -> bool {
+        false
+    }
+
+    /// A file is about to be created under a temporary name, or to be continued under the one that
+    /// it has. Returns `false` if this
     /// version of the original must not be copied.
     fn begin(&mut self, original: Version, temporary: Temporary) -> bool;
 
@@ -91,6 +124,17 @@ pub(crate) trait Follow<File>: Send + Sync {
     /// The result of a file is known. `copies` is the folder of the copy, if that is on
     /// the Mac.
     fn end<'a>(&'a mut self, file: &'a File, copies: Option<&'a MacFolder>) -> BoxFuture<'a, ()>;
+}
+
+/// What an earlier attempt has sent to a device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Part {
+    pub(crate) folder: String,
+    pub(crate) name: String,
+    /// The size of the original that it belongs to.
+    pub(crate) size: u64,
+    /// That is still the same original.
+    pub(crate) is_same: bool,
 }
 
 /// For a copy without a queue.

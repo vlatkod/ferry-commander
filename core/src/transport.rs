@@ -186,12 +186,54 @@ pub(crate) trait Connection: Modify + Send + Sync {
         modified: Option<DateTime>,
     ) -> BoxFuture<'a, Result<Box<dyn Upload>, SendError>>;
 
+    /// For devices that can go on with a file that was cut off.
+    fn continues(&self) -> Option<&dyn Continues> {
+        None
+    }
+
     /// Tells the device that the connection ends, then releases it.
     fn close(&self) -> BoxFuture<'_, ()>;
 
     /// Lets go of the device without telling it, so it can be opened again. Later
     /// requests return [`Error::Disconnected`].
     fn release(&self);
+}
+
+/// What it takes to go on with a file that was only sent in part.
+pub(crate) trait Continues: Send + Sync {
+    /// Asks for the checksum of a file from byte `from` up to `to` at most, which is after it.
+    ///
+    /// Returns [`Error::Changed`] if the file's ID is no longer valid, or if the file ends before
+    /// that.
+    fn digest(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        from: u64,
+        to: u64,
+    ) -> BoxFuture<'_, Result<Digest, Error>>;
+
+    /// Like [`Connection::send`], for a file that this Mac has begun. Everything after byte `from`
+    /// is cut off. Fails if the file has another revision than this by now.
+    fn go_on(
+        &self,
+        storage: StorageId,
+        file: ObjectId,
+        revision: u64,
+        from: u64,
+        size: u64,
+        modified: Option<DateTime>,
+    ) -> BoxFuture<'_, Result<Box<dyn Upload>, SendError>>;
+}
+
+/// The checksum of a part of a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Digest {
+    /// As in [`Proof::Revision`].
+    pub(crate) revision: u64,
+    /// The byte after the last one that is in it.
+    pub(crate) to: u64,
+    pub(crate) sha256: [u8; 32],
 }
 
 /// The contents of one folder, read bit by bit.
@@ -272,6 +314,17 @@ pub(crate) trait Upload: Send {
     /// Stops early and leaves the device ready for the next request. Returns what is
     /// left on the device, if anything is known to be.
     fn cancel(self: Box<Self>) -> BoxFuture<'static, Option<ObjectId>>;
+
+    /// Stops early and leaves what has arrived, so that it can go on later. Only for
+    /// connections that [continue](Connection::continues).
+    fn pause(self: Box<Self>) -> BoxFuture<'static, ()>
+    where
+        Self: 'static,
+    {
+        Box::pin(async {
+            self.cancel().await;
+        })
+    }
 }
 
 /// Why a file wasn't sent.

@@ -41,6 +41,8 @@ class PhoneMacs(private val context: Context, private val events: MacEvents) : M
         override fun wait(): KnownMac = question.wait().mac
     }
 
+    private val gallery = Gallery(context)
+
     /** What the core asks for. It decides about every request, so nothing is remembered here. */
     private val app = object : MacsApp {
         override fun shared(): SharedFiles = when (context.fileAccess()) {
@@ -51,6 +53,7 @@ class PhoneMacs(private val context: Context, private val events: MacEvents) : M
         }
 
         override fun storages(): List<StoragePlace> = context.storagePlaces()
+        override fun arrived(path: String) = gallery.tell(path)
         override fun nearby(mac: String, isNearby: Boolean) = events.nearby(mac, isNearby)
         override fun show(mac: String, state: ConnectionState) = events.show(mac, state)
     }

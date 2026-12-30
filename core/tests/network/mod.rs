@@ -61,6 +61,8 @@ impl PhoneApp for App {
         self.storages.clone()
     }
 
+    fn named(&self, _: &Path) {}
+
     fn thumbnail(&self, _: &Path, _: u16) -> Option<Vec<u8>> {
         None
     }

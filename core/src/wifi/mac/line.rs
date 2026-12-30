@@ -279,7 +279,7 @@ impl Line {
                 }
             }
             match job.request {
-                Request::Send { .. } => state.is_sending = true,
+                Request::Send { .. } | Request::Resume { .. } => state.is_sending = true,
                 Request::Write { .. } | Request::Finish | Request::Cancel { .. }
                     if !state.is_sending =>
                 {
@@ -411,6 +411,7 @@ fn only_looks(request: &Request) -> bool {
             | Request::Storages
             | Request::Child { .. }
             | Request::Read { .. }
+            | Request::Digest { .. }
             | Request::Thumbnail { .. }
     )
 }

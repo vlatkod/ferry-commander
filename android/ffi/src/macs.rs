@@ -206,6 +206,10 @@ pub trait MacsApp: Send + Sync {
     /// The storages that are there now.
     fn storages(&self) -> Vec<StoragePlace>;
 
+    /// A file from a Mac is complete, or has another name. Android doesn't always notice that by
+    /// itself. Return at once.
+    fn arrived(&self, path: String);
+
     /// Whether a known Mac can be reached.
     fn nearby(&self, mac: String, is_nearby: bool);
 
@@ -234,6 +238,12 @@ impl PhoneApp for Phone {
     /// There are no pictures yet, see issue #134.
     fn thumbnail(&self, _: &Path, _: u16) -> Option<Vec<u8>> {
         None
+    }
+
+    fn named(&self, file: &Path) {
+        if let Some(path) = file.to_str() {
+            self.0.arrived(path.to_owned());
+        }
     }
 
     /// Nothing shows it yet, see issue #129.

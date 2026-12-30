@@ -1387,6 +1387,8 @@ fn a_copy_of_another_transfer_does_not_count_as_ones_own() {
             },
             is_repeated: false,
             mark: None,
+            arrived: 0,
+            is_doubted: false,
         };
         let folder = world.files.path().join("queue");
         let (mut journal, loaded) = Journal::open(&folder, world.app.file_name()).unwrap();
@@ -1441,6 +1443,8 @@ fn a_mark_that_proves_nothing_does_not_count() {
                         path: "/DCIM/Camera/a.jpg".into(),
                         modified: Some(DATE),
                     }),
+                    arrived: 0,
+                    is_doubted: false,
                 },
             });
         }
@@ -1508,6 +1512,8 @@ pub(super) fn add_equal_marks(world: &World, ids: [TransferId; 2]) {
             temporary: Temporary::Mac { place: id.0 },
             is_repeated: false,
             mark: Some(mark.clone()),
+            arrived: 0,
+            is_doubted: false,
         },
     });
     let folder = world.files.path().join("queue");

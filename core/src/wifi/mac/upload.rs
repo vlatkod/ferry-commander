@@ -133,6 +133,16 @@ impl Upload for WifiUpload {
             }
         })
     }
+
+    fn pause(mut self: Box<Self>) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            // After a problem, the sending is over already, and what has arrived stays.
+            if self.wait().await.is_ok() {
+                self.is_open = false;
+                let _ = self.line.ask(Request::Cancel { keep: true }).await;
+            }
+        })
+    }
 }
 
 impl Drop for WifiUpload {

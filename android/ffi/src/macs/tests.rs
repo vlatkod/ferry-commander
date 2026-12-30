@@ -64,6 +64,8 @@ impl MacsApp for App {
         Vec::new()
     }
 
+    fn arrived(&self, _: String) {}
+
     fn nearby(&self, _: String, is_nearby: bool) {
         lock(&self.near).push(is_nearby);
     }

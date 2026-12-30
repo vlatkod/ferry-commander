@@ -44,7 +44,20 @@ impl KeyStore for InMemory {
     }
 }
 
-pub(super) fn key() -> Arc<SoftwareKey> {
+type Check = Box<dyn FnMut() -> Result<(), Problem> + Send>;
+
+/// What a test does whenever the phone has read a part of a file to compare it.
+#[derive(Default)]
+pub(super) struct Digests(Mutex<Option<Check>>);
+
+impl Digests {
+    pub(super) fn pass(&self) -> Result<(), Problem> {
+        let mut check = self.0.lock().unwrap();
+        check.as_mut().map_or(Ok(()), |check| check())
+    }
+}
+
+pub(crate) fn key() -> Arc<SoftwareKey> {
     SoftwareKey::load_or_make(&InMemory::default()).unwrap()
 }
 
@@ -68,6 +81,7 @@ struct App {
     access: Mutex<Access>,
     storages: Mutex<Vec<LocalStorage>>,
     shown: Mutex<Vec<Option<Progress>>>,
+    named: Mutex<Vec<PathBuf>>,
     /// How long a picture takes.
     slow: Mutex<Duration>,
     /// How long it takes to find the storages.
@@ -98,6 +112,11 @@ impl PhoneApp for App {
         file.ends_with("a.jpg").then(|| vec![7; edge.into()])
     }
 
+    fn named(&self, file: &Path) {
+        assert!(file.is_file());
+        self.named.lock().unwrap().push(file.to_owned());
+    }
+
     fn show(&self, _: Fingerprint, progress: Option<&Progress>) {
         assert!(
             !self.is_broken.load(Ordering::Acquire),
@@ -107,10 +126,10 @@ impl PhoneApp for App {
     }
 }
 
-pub(super) struct Phone {
+pub(crate) struct Phone {
     folder: TempDir,
     app: Arc<App>,
-    pub(super) server: Arc<PhoneServer>,
+    pub(crate) server: Arc<PhoneServer>,
     pub(super) key: Arc<SoftwareKey>,
 }
 
@@ -130,7 +149,7 @@ const QUICK: Times = Times {
 };
 
 impl Phone {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_times(QUICK)
     }
 
@@ -141,6 +160,7 @@ impl Phone {
             access: Mutex::new(Access::AllFiles),
             storages: Mutex::new(vec![storage(1, &folder.path().join("files"))]),
             shown: Mutex::default(),
+            named: Mutex::default(),
             slow: Mutex::default(),
             slow_storages: Mutex::default(),
             pictures: AtomicUsize::new(0),
@@ -156,17 +176,36 @@ impl Phone {
         }
     }
 
+    pub(crate) fn fingerprint(&self) -> Fingerprint {
+        self.key.public_key().fingerprint()
+    }
+
     /// The app was ended and is started again.
-    fn restart(&mut self) {
+    pub(crate) fn restart(&mut self) {
         self.server = server(&self.app, &self.folder, QUICK);
         self.server.start();
     }
 
-    pub(super) fn path(&self, path: &str) -> PathBuf {
+    /// From now on, it says that so many bytes are free.
+    pub(crate) fn set_free(&self, bytes: u64) {
+        *self.server.free.lock().unwrap() = Some(bytes);
+    }
+
+    /// Runs after each comparison, before the Mac hears about it.
+    pub(crate) fn on_digest(&self, check: impl FnMut() -> Result<(), Problem> + Send + 'static) {
+        *self.server.digests.0.lock().unwrap() = Some(Box::new(check));
+    }
+
+    /// Where the phone notes which files were begun.
+    pub(crate) fn begun(&self) -> PathBuf {
+        self.folder.path().join("begun.json")
+    }
+
+    pub(crate) fn path(&self, path: &str) -> PathBuf {
         self.folder.path().join("files").join(path)
     }
 
-    pub(super) fn write(&self, path: &str, bytes: impl AsRef<[u8]>) {
+    pub(crate) fn write(&self, path: &str, bytes: impl AsRef<[u8]>) {
         fs::create_dir_all(self.path(path).parent().unwrap()).unwrap();
         fs::write(self.path(path), bytes).unwrap();
     }
@@ -180,7 +219,7 @@ impl Phone {
     }
 
     /// The Mac's end, while the phone answers on a thread.
-    pub(super) fn links_to(&self, mac: Arc<SoftwareKey>) -> (Link, JoinHandle<ServeEnd>) {
+    pub(crate) fn links_to(&self, mac: Arc<SoftwareKey>) -> (Link, JoinHandle<ServeEnd>) {
         let (link, of_phone) = links(mac, self.key.clone());
         let server = Arc::clone(&self.server);
         (link, thread::spawn(move || server.serve(of_phone)))
@@ -344,6 +383,10 @@ fn read(file: Object, from: u64, length: usize) -> Request {
         from,
         length: part(length),
     }
+}
+
+fn digest(file: Object, from: u64, to: u64) -> Request {
+    Request::Digest { file, from, to }
 }
 
 fn thumbnail(file: Object, edge: u16) -> Request {
@@ -748,6 +791,8 @@ fn with_less_access_nothing_else_is_shown_or_changed() {
         assert_eq!(mac.ask(&read(unknown, 0, 5)), hidden);
 
         assert_eq!(mac.ask(&read(secret, 0, 5)), hidden);
+        assert_eq!(mac.ask(&digest(secret, 0, 5)), hidden);
+        assert_eq!(mac.ask(&digest(unknown, 0, 5)), hidden);
         assert_eq!(mac.ask(&thumbnail(secret, 9)), hidden);
         let child = |object: Object| Request::Child {
             folder: dcim,
@@ -757,6 +802,7 @@ fn with_less_access_nothing_else_is_shown_or_changed() {
         assert_eq!(mac.ask(&child(unknown)), hidden);
         if is_nothing {
             assert_eq!(mac.ask(&read(photo, 0, 5)), hidden);
+            assert_eq!(mac.ask(&digest(photo, 0, 5)), hidden);
             assert_eq!(mac.ask(&thumbnail(photo, 9)), hidden);
             assert_eq!(mac.ask(&child(photo)), hidden);
             assert_eq!(mac.ask(&Request::List { folder: TOP }), hidden);
@@ -865,11 +911,51 @@ fn must_be_refused(request: &Request) -> bool {
         | Request::CloseList { .. }
         | Request::Child { .. }
         | Request::Read { .. }
+        | Request::Digest { .. }
         | Request::Thumbnail { .. }
         | Request::Ping
         | Request::Progress { .. }
         | Request::Goodbye { .. } => false,
     }
+}
+
+#[test]
+fn a_checksum_is_about_exactly_these_bytes() {
+    let phone = Phone::new();
+    phone.write("x", vec![7; 3_000_000]);
+    let mut mac = phone.connects();
+    let (file, revision) = mac.find(TOP, "x");
+    let sum = |length: usize| {
+        let sum = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &vec![7; length]);
+        sum.as_ref().try_into().unwrap()
+    };
+    for (from, to, end) in [
+        (0, 1, 1),
+        (5, 2_000_000, 2_000_000),
+        (0, u64::MAX, 3_000_000),
+    ] {
+        let expected = Answer::Digest {
+            revision,
+            to: end,
+            sha256: sum(usize::try_from(end - from).unwrap()),
+        };
+        assert_eq!(mac.ask(&digest(file, from, to)), expected);
+    }
+    let changed = failed(Problem::Changed);
+    assert_eq!(mac.ask(&digest(file, 3_000_000, 3_000_001)), changed);
+    // A slow phone stops early, but never without a byte.
+    let slow = Times {
+        page: Duration::from_millis(5),
+        ..QUICK
+    };
+    let phone = Phone::with_times(slow);
+    let size = 1 << 32;
+    let file = fs::File::create(phone.path("x")).unwrap();
+    file.set_len(size).unwrap();
+    let mut mac = phone.connects();
+    let (file, _) = mac.find(TOP, "x");
+    let answer = mac.ask(&digest(file, 0, size));
+    assert!(matches!(answer, Answer::Digest { to, .. } if 0 < to && to < size));
 }
 
 /// The two Macs could otherwise mix their files, or cut off one of the person.
