@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -89,10 +90,12 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -126,14 +129,12 @@ private const val SEARCH = "?"
 
 /** The first tab. */
 @Composable
-fun FilesScreen(files: FilesOnScreen, access: FileAccess, onChangeAccess: () -> Unit) {
+fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
     val browser = files.browser
     val changes = files.changes
     val worker = changes.worker
     val canChange = access == FileAccess.AllFiles
-    val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
     LifecycleResumeEffect(browser, access) {
         browser.refresh()
         onPauseOrDispose {}
@@ -153,13 +154,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, onChangeAccess: () -> 
         snackbar.showSnackbar(text)
         browser.event = null
     }
-    LaunchedEffect(worker.outcome) {
-        val outcome = worker.outcome ?: return@LaunchedEffect
-        val text = shortText(outcome) ?: return@LaunchedEffect
-        // Said once, also if the phone is turned meanwhile.
-        worker.outcome = null
-        scope.launch { snackbar.showSnackbar(resources.getString(text)) }
-    }
+    FinishedJob(changes, snackbar)
     var seen by rememberSaveable { mutableIntStateOf(worker.changes) }
     LaunchedEffect(worker.changes) {
         if (seen != worker.changes) browser.changed()
@@ -195,7 +190,7 @@ private fun StartPage(
     val title = stringResource(R.string.files)
     Scaffold(
         Modifier.semantics { paneTitle = title },
-        topBar = { TopAppBar(title = { Text(title) }) },
+        topBar = { TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }) },
         bottomBar = { ChangeBars(changes) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
@@ -336,7 +331,7 @@ private fun FolderPage(
                     if (query == null) Crumbs(place, storageName, isEnabled = false) {}
                 } else if (query == null) {
                     TopAppBar(
-                        title = { Text(shown(title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        title = { Text(shown(title), Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         navigationIcon = { BackButton(browser) },
                         actions = {
                             IconButton(browser::startSearch) {
@@ -421,7 +416,8 @@ private fun SearchField(query: String, hint: String, onChange: (String) -> Unit)
             text = it
             onChange(it)
         },
-        Modifier.fillMaxWidth().focusRequester(focus),
+        // The hint disappears with the first letter.
+        Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint },
         textStyle = typedStyle(),
         placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         trailingIcon = {
@@ -519,6 +515,18 @@ private fun Listing(
     }
     LazyColumn(Modifier.fillMaxSize().imePadding(), list, contentPadding = insets) {
         if (note != null) item("note", "note") { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { note() } }
+        if (isSearch) {
+            item("found", "found") {
+                // Spoken once everything is found. The place is there before, so that nothing jumps.
+                val count = listed.rows.size
+                Text(
+                    if (listed.isLoading) "" else pluralStringResource(R.plurals.items, count, count),
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         items(listed.rows, key = { it.place.path }, contentType = { "row" }) { row ->
             val folderName = if (isSearch) (listOf(storageName) + row.folder.names).map { shown(it) }.joinToString(" › ") else null
             val use = when {
@@ -596,8 +604,8 @@ private fun FileRow(
     ) {
         if (use == RowUse.Selected) Check() else Picture(kind, picture)
         Column(Modifier.weight(1f)) {
-            Text(shown(item.name), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            // Always as many lines, also before the count is there, so that all rows have the same height.
+            Text(shown(item.name), maxLines = if (isLargeText()) 2 else 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            // Always as many lines, also before the count is there, so that the row keeps its height.
             val lines = if (isLargeText()) 2 else 1
             Text(
                 folderName ?: facts(row, days, count),
@@ -647,6 +655,8 @@ private fun Picture(kind: Kind, picture: Bitmap?) {
         if (picture != null) {
             Image(remember(picture) { picture.asImageBitmap() }, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
+        // Pictures can be as bright as the sign.
+        if (picture != null && kind == Kind.Video) Box(Modifier.size(32.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape))
         if (picture == null || kind == Kind.Video) {
             Icon(
                 painterResource(
@@ -659,7 +669,8 @@ private fun Picture(kind: Kind, picture: Bitmap?) {
                         Kind.Document -> R.drawable.ic_document
                     },
                 ),
-                contentDescription = null,
+                // Only this tells a folder from a file.
+                contentDescription = if (kind == Kind.Folder) stringResource(R.string.folder) else null,
                 tint = when {
                     picture != null -> Color.White
                     kind == Kind.Folder -> colors.onPrimaryContainer
@@ -679,7 +690,8 @@ private fun Message(@DrawableRes icon: Int, title: String, body: String? = null,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(painterResource(icon), contentDescription = null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Explanation(title, centered = true)
+        // Spoken, such as when a search has found nothing.
+        Explanation(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, centered = true)
         if (body != null) Explanation(body, centered = true)
         if (action != null) TextButton(onAction) { Text(stringResource(action)) }
     }

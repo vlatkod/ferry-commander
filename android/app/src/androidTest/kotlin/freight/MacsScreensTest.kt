@@ -8,9 +8,14 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -30,6 +35,8 @@ import freight.core.KnownMac
 import freight.core.MacCopy
 import freight.core.PairingProblem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -181,6 +188,98 @@ class MacsScreensTest {
         text(R.string.connection_to, "Studio Mac").assertDoesNotExist()
         tap(R.string.macs)
         wait(R.string.mac_away)
+    }
+
+    /** The state is spoken when it changes, on every page. Percentages would never end. */
+    @Test
+    fun theStateIsSpokenButNoPercentages() {
+        show(studio)
+        wait(hasText("Studio Mac"))
+        tap(R.string.files)
+        compose.runOnUiThread { macs.list.connect("1") }
+        macs.show("1", ConnectionState.Connected)
+        macs.list.open(null)
+        val spoken = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+        for (done in 1..4) {
+            macs.copying("1", copy(done))
+            // Who asks, hears how far it is.
+            wait(hasProgressBarRangeInfo(ProgressBarRangeInfo(done / 5f, 0f..1f)))
+            wait(spoken and hasText(string(R.string.copy_to_mac, "Studio Mac")))
+            for (node in compose.onAllNodes(spoken).fetchSemanticsNodes()) {
+                val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+                assertTrue("$texts", texts.none { text -> text.any(Char::isDigit) })
+                assertNull(node.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo))
+            }
+        }
+        macs.show("1", ConnectionState.Looking(again = true, trouble = null))
+        wait(spoken and hasText(string(R.string.copy_paused)))
+        // Then the bar disappears, so something else has to say it.
+        macs.show("1", ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        val said = hasText(string(R.string.mac_action, "Studio Mac", string(R.string.mac_ended)))
+        wait(said)
+        val message = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and hasAnyDescendant(said)
+        compose.onNode(message, useUnmergedTree = true).assertExists()
+    }
+
+    /** Also with several Macs, whichever of them comes first in the list, and whatever page is open. */
+    @Test
+    fun everyEndIsSaid() {
+        show(studio, KnownMac("2", "Air"))
+        wait(hasText("Studio Mac"))
+        for (mac in listOf("1", "2")) {
+            compose.runOnUiThread { macs.list.connect(mac) }
+            macs.show(mac, ConnectionState.Connected)
+        }
+        macs.list.open(null)
+        // The list says how each Mac is, so the bar must not say it again.
+        wait(hasText(string(R.string.mac_connected)))
+        val spoken = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+        val bar = hasText(string(R.string.connection_to, "Studio Mac")) or hasText(string(R.string.connection_to, "Air"))
+        wait(bar)
+        compose.onNode(spoken and bar, useUnmergedTree = true).assertDoesNotExist()
+        // The name of a Mac and how it is belong together.
+        macs.show("2", ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        wait(hasText("Air") and hasText(string(R.string.mac_ended)))
+        compose.runOnUiThread { macs.list.connect("2") }
+        macs.show("2", ConnectionState.Connected)
+        macs.list.open(null)
+        tap(R.string.files)
+        // The list is really gone.
+        compose.waitForIdle()
+        fun said(name: String) = hasText(string(R.string.mac_action, name, string(R.string.mac_ended)))
+        for (mac in listOf("1", "2")) macs.show(mac, ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        wait(said("Studio Mac"))
+        compose.mainClock.advanceTimeBy(11_000)
+        wait(said("Air"))
+        compose.mainClock.advanceTimeBy(11_000)
+        assertNull(macs.list.news)
+        // On another page, it waits.
+        compose.runOnUiThread { macs.list.connect("1") }
+        macs.show("1", ConnectionState.Connected)
+        compose.runOnUiThread {
+            macs.list.open(null)
+            macs.list.add()
+        }
+        macs.show("1", ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        compose.waitUntil(5_000) { macs.list.news != null }
+        compose.mainClock.advanceTimeBy(11_000)
+        compose.runOnUiThread { macs.list.close() }
+        wait(said("Studio Mac"))
+    }
+
+    @Test
+    fun whoeverEndsAConnectionIsNotTold() {
+        show(studio)
+        wait(hasText("Studio Mac"))
+        tap(R.string.files)
+        compose.runOnUiThread { macs.list.connect("1") }
+        macs.show("1", ConnectionState.Connected)
+        macs.list.open(null)
+        wait(hasText(string(R.string.connection_to, "Studio Mac")))
+        macs.show("1", ConnectionState.Ended(ConnectionEnd.HERE))
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(string(R.string.connection_to, "Studio Mac"))).fetchSemanticsNodes().isEmpty() }
+        compose.mainClock.advanceTimeBy(500)
+        for (text in listOf(R.string.mac_nearby, R.string.mac_away)) compose.onNodeWithText(string(text)).assertDoesNotExist()
     }
 
     @Test

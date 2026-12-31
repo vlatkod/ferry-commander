@@ -37,6 +37,7 @@
     <string name="shortcut_music">Música</string>
     <string name="storage_none">Android no muestra ningún almacenamiento ahora mismo. Inténtalo de nuevo en un momento.</string>
     <string name="folder_path">Ruta de la carpeta</string>
+    <string name="folder">Carpeta</string>
     <string name="folder_loading">Cargando la carpeta</string>
     <string name="folder_empty">Esta carpeta está vacía</string>
     <string name="folder_denied">Android no permite que las apps abran esta carpeta</string>
@@ -218,6 +219,7 @@
     <string name="mac_connecting">Conectando…</string>
     <string name="mac_reconnecting">Reconectando…</string>
     <string name="mac_ended">Desconectado desde el Mac</string>
+    <string name="mac_left">Desconectado porque saliste de la app</string>
     <string name="mac_forgotten">Este Mac ya no reconoce tu teléfono. Escanea su código otra vez.</string>
     <string name="mac_update_phone">Actualiza esta app para conectarte</string>
     <string name="mac_update_mac">Actualiza Freight Commander en el Mac para conectarte</string>
@@ -268,6 +270,7 @@
     <string name="compare_body">Si los números son distintos, no sigas. Podría ser otro dispositivo.</string>
     <string name="compare_yes">Coinciden</string>
     <string name="compare_no">Son distintos</string>
+    <string name="waiting">Esperando</string>
     <string name="allow_title">Elige «Permitir» en el Mac</string>
     <string name="allow_body">Tu Mac también muestra este número y pregunta si este teléfono puede conectarse.</string>
     <string name="expired_title">Este código ha caducado</string>

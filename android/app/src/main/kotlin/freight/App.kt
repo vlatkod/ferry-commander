@@ -17,11 +17,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -111,11 +113,19 @@ fun App(
             BackHandler(tab == Tab.Macs) { tab = Tab.Files }
             // The buttons for selected files take the place of the tabs.
             val hasActions = tab == Tab.Files && (files.changes.selected.isNotEmpty() || files.changes.clip != null)
+            // One for all, so that no message covers another one. Each page has a place for it above its own bars.
+            val snackbar = remember { SnackbarHostState() }
+            News(macs, snackbar)
+            // The files say it themselves.
+            if (tab == Tab.Macs) {
+                FinishedJob(files.changes, snackbar)
+                FailedJob(files.changes)
+            }
             Tabs(tab, isShown = !hasActions, onChoose = { tab = it }, macs.macs?.toShow(), { macs.open(it) }) {
                 when {
-                    tab == Tab.Macs -> MacsScreen(macs, access.current, onChangeAccess = ::change)
-                    access.current == FileAccess.Nothing -> NoAccessScreen(onChangeAccess = ::change)
-                    else -> FilesScreen(files, access.current, onChangeAccess = ::change)
+                    tab == Tab.Macs -> MacsScreen(macs, access.current, snackbar, onChangeAccess = ::change)
+                    access.current == FileAccess.Nothing -> NoAccessScreen(snackbar, onChangeAccess = ::change)
+                    else -> FilesScreen(files, access.current, snackbar, onChangeAccess = ::change)
                 }
             }
         }
@@ -134,7 +144,7 @@ private fun Tabs(
     Scaffold(
         bottomBar = {
             Column {
-                if (mac != null) ConnectionBar(mac, isLast = !isShown) { onOpen(mac.id) }
+                if (mac != null) ConnectionBar(mac, isLast = !isShown, isInList = tab == Tab.Macs) { onOpen(mac.id) }
                 if (isShown) TabBar(tab, onChoose)
             }
         },

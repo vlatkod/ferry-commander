@@ -577,6 +577,47 @@ class MacListTest {
     }
 
     @Test
+    fun whyAConnectionHasEndedIsSaid() = test(studio, air) { list, core ->
+        fun ended() = (list.news as? MacNews.Ended)?.let { it.mac.name to it.hasLeft }
+        suspend fun connect(vararg macs: String) = macs.forEach { mac ->
+            list.connect(mac)
+            core.events.show(mac, ConnectionState.Connected)
+            until { list.macs?.find { it.id == mac }?.state == ConnectionState.Connected }
+        }
+        list.inFront(true)
+        connect("1", "2")
+        list.open(null)
+        core.events.show("1", ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        core.events.show("2", ConnectionState.Ended(ConnectionEnd.REMOVED))
+        until { ended() == "Studio" to false }
+        // It is out of date once the person connects again.
+        connect("1")
+        until { ended() == "Air" to false }
+        list.wasSaid(list.news!!)
+        assertNull(list.news)
+        // The page of the connection says it itself, and the person knows what they have done.
+        core.events.show("1", ConnectionState.Ended(ConnectionEnd.ON_THE_MAC))
+        until { list.macs?.none { it.isWanted } == true }
+        connect("1")
+        core.events.show("1", ConnectionState.Ended(ConnectionEnd.HERE))
+        until { list.macs?.none { it.isWanted } == true }
+        assertNull(list.news)
+    }
+
+    @Test
+    fun whoeverLeavesTheAppIsToldThatTheConnectionHasEnded() = test(studio) { list, core ->
+        list.inFront(true)
+        list.connect("1")
+        core.events.show("1", ConnectionState.Connected)
+        until { list.macs?.single()?.state == ConnectionState.Connected }
+        list.signed(false)
+        list.inFront(false)
+        until { "disconnect all" in core.calls }
+        core.events.show("1", ConnectionState.Ended(ConnectionEnd.HERE))
+        until { (list.news as? MacNews.Ended)?.hasLeft == true }
+    }
+
+    @Test
     fun aMacIsRemoved() = test(studio, air) { list, core ->
         list.remove(list.macs!!.first { it.id == "1" })
         until { list.macs?.size == 1 }

@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,7 +67,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -185,7 +189,7 @@ fun ConnectionScreen(
         name,
         topBar = {
             TopAppBar(
-                title = { Text(shown(name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(shown(name), Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton({ macs.open(null) }) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
                 },
@@ -355,14 +359,17 @@ private fun Link(copy: MacCopy?, isConnected: Boolean) {
     }
 }
 
-/** While a Mac is connected, this is above the tabs on every page. */
+/**
+ * While a Mac is connected, this is above the tabs on every page.
+ *
+ * @param isInList whether the list of the Macs is on the screen, which also says how the Mac is
+ */
 @Composable
-fun ConnectionBar(mac: MacRow, isLast: Boolean, onOpen: () -> Unit) {
+fun ConnectionBar(mac: MacRow, isLast: Boolean, isInList: Boolean, onOpen: () -> Unit) {
     val copy = mac.copy.takeIf { mac.isCopying }
     val text = stringResource(mac.headline(), mac.shownName())
     Column(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)
-            .clickable(onClickLabel = stringResource(R.string.connection_show), onClick = onOpen)
             .then(if (isLast) Modifier.navigationBarsPadding() else Modifier),
     ) {
         if (copy != null) {
@@ -372,7 +379,8 @@ fun ConnectionBar(mac: MacRow, isLast: Boolean, onOpen: () -> Unit) {
             )
         }
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.connection_show), onClick = onOpen)
+                .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -380,7 +388,8 @@ fun ConnectionBar(mac: MacRow, isLast: Boolean, onOpen: () -> Unit) {
             Icon(painterResource(R.drawable.ic_mac), contentDescription = null, tint = color)
             Text(
                 text,
-                Modifier.weight(1f),
+                // Spoken whenever it changes, on every page. TalkBack only notices that on the text itself, not on the row.
+                Modifier.weight(1f).semantics { if (!isInList || mac.copy != null) liveRegion = LiveRegionMode.Polite },
                 color = color,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -388,7 +397,13 @@ fun ConnectionBar(mac: MacRow, isLast: Boolean, onOpen: () -> Unit) {
             )
             if (copy != null) {
                 val percent = remember { NumberFormat.getPercentInstance() }
-                Text(percent.format(copy.fraction), color = color, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    percent.format(copy.fraction),
+                    // The bar above says the same to who asks. Here, each percent would be spoken.
+                    Modifier.clearAndSetSemantics {},
+                    color = color,
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
     }
@@ -400,7 +415,7 @@ fun LeaveQuestion(mac: MacRow, macs: MacList) {
     AlertDialog(
         onDismissRequest = { macs.leaving = null },
         title = { Text(stringResource(R.string.leave_title)) },
-        text = { Text(stringResource(R.string.leave_body)) },
+        text = { Text(stringResource(R.string.leave_body), Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
             TextButton({ macs.leaveAnyway() }) {
                 Text(stringResource(R.string.mac_disconnect), color = MaterialTheme.colorScheme.error)

@@ -18,6 +18,9 @@ use crate::{Direction, MacProgress, PairedPhone, Shares, WifiPhones};
 
 /// So large that a copy can be cut off before it is done.
 const LARGE: usize = 96 * 1024 * 1024;
+/// Bytes in a second. Without a limit, a busy computer can finish the copy before the test gets
+/// its turn again.
+const SPEED: u32 = 60_000_000;
 
 struct Air {
     phone: Phone,
@@ -75,7 +78,7 @@ impl Air {
     }
 
     fn connect(&self) {
-        let (link, _) = self.phone.links_to(self.owner.clone());
+        let link = self.phone.slow_link_to(self.owner.clone(), SPEED);
         assert!(self.phones.connected(link));
         self.report();
     }
@@ -454,11 +457,7 @@ fn pausing_keeps_the_part_and_canceling_removes_it() {
         .metadata()
         .is_ok_and(|now| now.len() < LARGE as u64 / 2)
     {
-        assert!(
-            start.elapsed() < Duration::from_secs(20),
-            "{:?}",
-            queue.wait_for(|_| true)
-        );
+        assert!(start.elapsed() < LIMIT, "{:?}", queue.wait_for(|_| true));
         thread::yield_now();
     }
     queue.cancel(&queue.ids());
@@ -1311,7 +1310,8 @@ fn a_move_waits_as_soon_as_originals_cannot_be_deleted() {
     let air = Air::new();
     for number in 0..60 {
         let name = format!("DCIM/Trip/{number:02}.jpg");
-        air.phone.write(&name, noise(number, 20_000));
+        // So large that some are left when the access changes, also on a busy computer.
+        air.phone.write(&name, noise(number, 1_000_000));
     }
     thread::sleep(Duration::from_millis(3200));
     let queue = air.open();

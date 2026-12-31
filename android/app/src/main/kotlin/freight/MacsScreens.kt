@@ -62,30 +62,38 @@ import freight.core.ConnectionEnd
 import freight.core.ConnectionState
 import freight.core.ConnectionTrouble
 
-/** The Macs that the person has added. One tap connects. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Says the news about the Macs, on whatever page the person is. */
 @Composable
-fun MacsScreen(macs: MacList, access: FileAccess, onChangeAccess: () -> Unit) {
-    val title = stringResource(R.string.macs_title)
-    val snackbar = remember { SnackbarHostState() }
+fun News(macs: MacList, snackbar: SnackbarHostState) {
     val resources = LocalResources.current
-    val unnamed = stringResource(R.string.mac_unnamed)
-    DisposableEffect(macs) {
-        macs.shown(true)
-        onDispose { macs.shown(false) }
-    }
     LaunchedEffect(macs.news) {
         val news = macs.news ?: return@LaunchedEffect
-        fun say(@StringRes text: Int, name: String) = resources.getString(text, name.ifEmpty { unnamed })
+        fun say(@StringRes text: Int, name: String, vararg more: String) =
+            resources.getString(text, name.ifEmpty { resources.getString(R.string.mac_unnamed) }, *more)
         val text = when (news) {
             is MacNews.Added -> say(R.string.mac_added, news.name)
             is MacNews.Removed -> say(R.string.mac_removed, news.name)
             is MacNews.NotRemoved -> say(R.string.mac_not_removed, news.name)
             MacNews.NoKey -> resources.getString(R.string.mac_no_key)
+            is MacNews.Ended -> {
+                val why = resources.getString(if (news.hasLeft) R.string.mac_left else status(news.mac))
+                say(R.string.mac_action, news.mac.name, why)
+            }
         }
-        val isLong = news is MacNews.NotRemoved || news == MacNews.NoKey
-        snackbar.showSnackbar(text, duration = if (isLong) SnackbarDuration.Long else SnackbarDuration.Short)
-        if (macs.news == news) macs.news = null
+        val isShort = news is MacNews.Added || news is MacNews.Removed
+        snackbar.showSnackbar(text, duration = if (isShort) SnackbarDuration.Short else SnackbarDuration.Long)
+        macs.wasSaid(news)
+    }
+}
+
+/** The Macs that the person has added. One tap connects. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
+    val title = stringResource(R.string.macs_title)
+    DisposableEffect(macs) {
+        macs.shown(true)
+        onDispose { macs.shown(false) }
     }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val rows = macs.macs
@@ -95,7 +103,7 @@ fun MacsScreen(macs: MacList, access: FileAccess, onChangeAccess: () -> Unit) {
     if (rows?.isEmpty() == true) {
         Step(
             title,
-            topBar = { TopAppBar(title = { Text(title) }) },
+            topBar = { TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }) },
             actions = { Button({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) } },
             centered = true,
             snackbar = snackbar,
@@ -109,7 +117,7 @@ fun MacsScreen(macs: MacList, access: FileAccess, onChangeAccess: () -> Unit) {
     }
     Scaffold(
         Modifier.semantics { paneTitle = title },
-        topBar = { TopAppBar(title = { Text(title) }) },
+        topBar = { TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
@@ -130,7 +138,7 @@ fun MacsScreen(macs: MacList, access: FileAccess, onChangeAccess: () -> Unit) {
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(stringResource(R.string.mac_remove_title, mac.shownName())) },
-            text = { Text(stringResource(R.string.mac_remove_body)) },
+            text = { Text(stringResource(R.string.mac_remove_body), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton({
                     removing = null
@@ -162,7 +170,9 @@ private fun MacCard(mac: MacRow, macs: MacList, onRemove: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(painterResource(R.drawable.ic_mac), contentDescription = null)
-            Column(Modifier.weight(1f)) {
+            // Read together, or nobody would know which Mac is connected. A card that can be tapped
+            // does that by itself, and takes its name from here.
+            Column(Modifier.weight(1f).semantics(mergeDescendants = !mac.isWanted) {}) {
                 Text(shown(name), style = MaterialTheme.typography.titleMedium)
                 Text(
                     stringResource(status(mac)),
@@ -244,10 +254,17 @@ internal fun Help(trouble: ConnectionTrouble, name: String) {
         ConnectionTrouble.NOT_OPEN, ConnectionTrouble.NOT_FOUND -> stringResource(R.string.missing_title, name) to MISSING
     }
     Column(
-        Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+        Text(
+            title,
+            Modifier.semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+            },
+            style = MaterialTheme.typography.titleSmall,
+        )
         Points(points)
     }
 }
@@ -255,7 +272,7 @@ internal fun Help(trouble: ConnectionTrouble, name: String) {
 @Composable
 internal fun Points(points: List<Int>) {
     points.forEachIndexed { index, point ->
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (points.size > 1) Text("${number((index + 1).toULong())}.", style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(point), style = MaterialTheme.typography.bodyMedium)
         }

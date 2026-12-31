@@ -121,12 +121,15 @@ sealed interface Adding {
     data class Failed(val problem: PairingProblem, val isCode: Boolean) : Adding
 }
 
-/** Said once, below the list. */
+/** Said once, on whatever page the person is. */
 sealed interface MacNews {
     data class Added(val name: String) : MacNews
     data class Removed(val name: String) : MacNews
     data class NotRemoved(val name: String) : MacNews
     data object NoKey : MacNews
+
+    /** The connection to this Mac has ended, and not because the person wanted that. */
+    data class Ended(val mac: MacRow, val hasLeft: Boolean = false) : MacNews
 }
 
 /**
@@ -148,7 +151,12 @@ class MacList(
         private set
     var adding by mutableStateOf<Adding?>(null)
         private set
-    var news by mutableStateOf<MacNews?>(null)
+
+    // Several can come at once, such as when two connections end.
+    private var allNews by mutableStateOf(emptyList<MacNews>())
+
+    /** What has to be said next. */
+    val news: MacNews? get() = allNews.firstOrNull()
 
     /** The Mac whose connection is on the screen. */
     var opened by mutableStateOf<String?>(null)
@@ -175,6 +183,9 @@ class MacList(
 
     // The attempt that ended because the person has left the app, and not because they wanted that.
     private var left: Int? = null
+
+    // The connections that end because the person has left the app, without a sign for them.
+    private var leftWith = emptySet<String>()
 
     // What the core was asked for the last time. Used only where the connections are.
     private var uses = false
@@ -226,7 +237,7 @@ class MacList(
                 // Nothing was sent yet.
                 Adding.Scan, Adding.Type, is Adding.Agree, is Adding.Failed, null -> {}
             }
-            if (!isSigned || !sign.isVisible) disconnectAll()
+            if (!isSigned || !sign.isVisible) leaveApp()
         }
         update()
     }
@@ -234,13 +245,18 @@ class MacList(
     /** Whether the sign is there. Android can also take it away. */
     fun signed(isSigned: Boolean) {
         this.isSigned = isSigned
-        if (!isSigned && !isInFront) disconnectAll()
+        if (!isSigned && !isInFront) leaveApp()
         update()
     }
 
     /** The person has turned off notifications while the app isn't on the screen, for example. */
     fun signChanged() {
-        if (!isInFront && !sign.isVisible) disconnectAll()
+        if (!isInFront && !sign.isVisible) leaveApp()
+    }
+
+    private fun leaveApp() {
+        leftWith = macs.orEmpty().filter { it.isWanted }.mapTo(HashSet()) { it.id }
+        disconnectAll()
     }
 
     /** The person has allowed notifications, for example. */
@@ -286,7 +302,25 @@ class MacList(
     }
 
     private fun say(news: MacNews) {
-        scope.launch { this@MacList.news = news }
+        scope.launch { tell(news) }
+    }
+
+    private fun tell(news: MacNews) {
+        if (news !in allNews) allNews += news
+    }
+
+    fun wasSaid(news: MacNews) {
+        allNews -= news
+    }
+
+    /** Says why a connection has ended, unless the person sees it anyway. */
+    private fun tellEnd(row: MacRow, why: ConnectionEnd) {
+        val hasLeft = row.id in leftWith
+        leftWith -= row.id
+        if (!row.isWanted || (why == ConnectionEnd.HERE && !hasLeft)) return
+        // The list and the page of the connection say it themselves, but not that the person has left.
+        if (!hasLeft && isInFront && (isShown || opened == row.id)) return
+        tell(MacNews.Ended(row.copy(state = ConnectionState.Ended(why)), hasLeft && why == ConnectionEnd.HERE))
     }
 
     // Connections
@@ -303,6 +337,9 @@ class MacList(
         if (!isSigned && !isInFront) return false
         memory.lastMac = mac
         change(mac) { it.copy(state = ConnectionState.Looking(again = false, trouble = null), copy = null) }
+        // It is out of date now.
+        allNews = allNews.filterNot { it is MacNews.Ended && it.mac.id == mac }
+        leftWith -= mac
         opened = mac
         scope.launch(connections) {
             try {
@@ -362,7 +399,7 @@ class MacList(
         scope.launch {
             val isGone = withContext(connections) { core.remove(mac.id) }
             if (isGone && memory.lastMac == mac.id) memory.lastMac = null
-            news = if (isGone) MacNews.Removed(mac.name) else MacNews.NotRemoved(mac.name)
+            tell(if (isGone) MacNews.Removed(mac.name) else MacNews.NotRemoved(mac.name))
             reload()
         }
     }
@@ -375,9 +412,11 @@ class MacList(
         // What the Mac has said before belongs to the connection before.
         synchronized(copies) { copies.remove(mac) }
         scope.launch {
+            val before = macs.orEmpty().find { it.id == mac }
             // What was interrupted goes on once the Mac is there again, and the Mac says so.
             change(mac) { row -> row.copy(state = state, copy = row.copy.takeIf { row.isCopying && state is ConnectionState.Looking }) }
             if (state is ConnectionState.Ended) {
+                if (before != null) tellEnd(before, state.why)
                 if (leaving == mac) leaving = null
                 if (opened == mac && state.why == ConnectionEnd.HERE) opened = null
             }
@@ -508,7 +547,7 @@ class MacList(
         // If they do something else by now, it stays as it is.
         val isLast = mine == attempt || mine + 1 == attempt && adding is Adding.Failed
         if (isLast) close()
-        news = MacNews.Added(mac.name)
+        tell(MacNews.Added(mac.name))
         reload()
         // Nothing would show the connection otherwise.
         if (isLast && isInFront) connect(mac.id)

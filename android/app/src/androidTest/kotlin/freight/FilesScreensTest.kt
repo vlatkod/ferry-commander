@@ -6,10 +6,10 @@ package freight
 
 import android.text.format.Formatter
 import androidx.activity.compose.setContent
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.SemanticsMatcher
@@ -38,6 +38,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import freight.commander.R
 import freight.core.ChangeProblem
@@ -54,6 +55,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class FilesScreensTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val snackbar = SnackbarHostState()
 
     private lateinit var files: FakeFiles
     private val top = Place(1uL)
@@ -72,7 +74,7 @@ class FilesScreensTest {
     }
 
     private fun show(access: FileAccess) = compose.runOnUiThread {
-        compose.activity.setContent { FreightTheme { FilesScreen(files, access, onChangeAccess = {}) } }
+        compose.activity.setContent { FreightTheme { FilesScreen(files, access, snackbar, onChangeAccess = {}) } }
     }
 
     private fun string(id: Int, vararg values: Any) = compose.activity.getString(id, *values)
@@ -122,7 +124,7 @@ class FilesScreensTest {
         compose.runOnUiThread {
             compose.activity.setContent {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("ar"))) {
-                    FreightTheme { FilesScreen(files, FileAccess.AllFiles, onChangeAccess = {}) }
+                    FreightTheme { FilesScreen(files, FileAccess.AllFiles, snackbar, onChangeAccess = {}) }
                 }
             }
         }
