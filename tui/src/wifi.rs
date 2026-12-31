@@ -251,8 +251,24 @@ impl List {
 /// What the core needs of this app.
 struct App {
     list: List,
+    /// While this is there, no other `freight` listens. A phone that is just being added can come
+    /// later than the end, and must not change the list any more then.
+    lock: Mutex<Option<Lock>>,
     announce: Announce,
     news: Mutex<Option<Sender<(u64, PairingNews)>>>,
+}
+
+impl App {
+    fn change(&self, change: impl FnOnce(&mut Vec<PhoneRecord>)) -> bool {
+        let lock = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        lock.is_some() && self.list.change(change)
+    }
+
+    /// Lets another `freight` listen, once nothing is being written any more.
+    fn release(&self) {
+        let mut lock = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        *lock = None;
+    }
 }
 
 impl DeskApp for App {
@@ -261,15 +277,14 @@ impl DeskApp for App {
     }
 
     fn save(&self, phone: &PhoneRecord) -> bool {
-        self.list.change(|phones| {
+        self.change(|phones| {
             phones.retain(|one| one.number != phone.number);
             phones.push(phone.clone());
         })
     }
 
     fn forget(&self, number: &[u8; 16]) -> bool {
-        self.list
-            .change(|phones| phones.retain(|one| one.number != *number))
+        self.change(|phones| phones.retain(|one| one.number != *number))
     }
 
     fn show(&self, attempt: u64, news: PairingNews) {
@@ -280,11 +295,9 @@ impl DeskApp for App {
     }
 }
 
-/// While this exists, no other `freight` listens.
 struct Running {
     desk: PhoneDesk,
     app: Arc<App>,
-    _lock: Lock,
 }
 
 /// The phones over Wi-Fi. There is one for the whole program.
@@ -402,17 +415,14 @@ impl Wifi {
         let key: Arc<dyn PrivateKey> = key.map_err(|error| WifiError::Key(error, path))?;
         let app = Arc::new(App {
             list,
+            lock: Mutex::new(Some(lock)),
             announce: Arc::clone(&self.announce),
             news: Mutex::default(),
         });
         let desk = PhoneDesk::new(self.phones.clone(), known, app.clone());
         let started = desk.start(&key, &mac_name());
         started.map_err(|_: WifiProblem| WifiError::System)?;
-        self.running = Some(Running {
-            desk,
-            app,
-            _lock: lock,
-        });
+        self.running = Some(Running { desk, app });
         Ok(())
     }
 
@@ -462,6 +472,7 @@ impl Drop for Wifi {
     fn drop(&mut self) {
         if let Some(running) = &self.running {
             running.desk.shut_down();
+            running.app.release();
         }
     }
 }
@@ -609,7 +620,10 @@ mod tests {
         other.start().unwrap();
         assert!(other.remove(&[1; 16]));
         assert_eq!(other.known(), &phones[1..]);
+        // As if a phone were still being added when it ends.
+        let late = Arc::clone(&other.running.as_ref().unwrap().app);
         drop(other);
+        assert!(!late.save(&phones[0]) && !late.forget(&[3; 16]));
         old.start().unwrap();
         assert_eq!(old.known(), &phones[1..]);
     }
