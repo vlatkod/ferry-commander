@@ -1491,6 +1491,8 @@ fn without_commands(shown: &str) -> String {
 
 /// What the full-screen interface shows now. It draws only the characters that change. If one of a
 /// new text was there already, the text never comes as a whole.
+///
+/// It knows only the commands that the program sends: `2J`, and `H` with a row and a column.
 #[derive(Default)]
 struct Picture {
     /// The beginning of a character or command.
@@ -1498,6 +1500,8 @@ struct Picture {
     /// By row and column. Each with whether it was drawn since the last key.
     cells: std::collections::BTreeMap<(usize, usize), (char, bool)>,
     cursor: (usize, usize),
+    /// Nothing is half drawn. Each time ends with the command that shows or hides the cursor.
+    is_whole: bool,
 }
 
 impl Picture {
@@ -1512,6 +1516,7 @@ impl Picture {
                     '\r' => self.cursor.1 = 1,
                     '\n' => self.cursor.0 += 1,
                     _ => {
+                        self.is_whole = false;
                         self.cells.insert(self.cursor, (c, true));
                         self.cursor.1 += 1;
                     }
@@ -1536,6 +1541,7 @@ impl Picture {
                     self.cursor = (row.parse().unwrap(), column.parse().unwrap());
                 }
                 "J" => self.cells.clear(),
+                "h" | "l" if numbers == "?25" => self.is_whole = true,
                 _ => {}
             }
             text = &command[end + 1..];
@@ -1555,10 +1561,12 @@ impl Picture {
             // For each byte, as in what is found below.
             news.resize(text.len(), is_new);
         }
-        rows.iter().any(|(_, text, news)| {
-            let mut found = text.match_indices(wanted);
-            found.any(|(at, _)| news[at..at + wanted.len()].contains(&true))
-        })
+        let mut rows = rows.iter();
+        self.is_whole
+            && rows.any(|(_, text, news)| {
+                let mut found = text.match_indices(wanted);
+                found.any(|(at, _)| news[at..at + wanted.len()].contains(&true))
+            })
     }
 }
 
@@ -1630,6 +1638,8 @@ impl Screen {
 fn a_new_text_is_found_if_some_of_it_was_there_already() {
     let mut picture = Picture::default();
     picture.draw(b"\x1b[2;3Hxxxx a\x1b[3;1Hready.");
+    assert!(!picture.has_new("ready."), "half drawn");
+    picture.draw(b"\x1b[?25l");
     assert!(picture.has_new("ready."));
     picture.cells.values_mut().for_each(|cell| cell.1 = false);
     assert!(!picture.has_new("ready."));
@@ -1638,10 +1648,13 @@ fn a_new_text_is_found_if_some_of_it_was_there_already() {
         assert!(!picture.has_new("[a]aphone"));
         picture.draw(piece.as_bytes());
     }
+    assert!(!picture.has_new("[a]aphone"), "half drawn");
+    picture.draw(b"\x1b[?25h");
     assert!(picture.has_new("[a]aphone"), "{:?}", picture.cells);
     let (one, two) = "é".as_bytes().split_at(1);
     picture.draw(one);
     picture.draw(two);
+    picture.draw(b"\x1b[?25h");
     assert!(picture.has_new("phoneé"));
 }
 
