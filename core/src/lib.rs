@@ -71,7 +71,7 @@ pub use entry::{DateTime, Entry, EntryKind};
 pub use error::Error;
 pub use import::{
     HistoryError, ImportError, ImportHistory, ImportItem, ImportKind, ImportPlan, ImportReport,
-    ImportResult, ImportTarget, ImportedFile,
+    ImportResult, ImportTarget, ImportedFile, KnownPhone, SamePhone,
 };
 pub use local::LocalStorage;
 pub use mac_folder::MacFolder;

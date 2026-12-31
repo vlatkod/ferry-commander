@@ -1602,7 +1602,7 @@ impl Run<'_> {
             };
             let result = match result {
                 Ok(Some(copy)) => {
-                    self.job.guard.add_on_device(DeviceCopy {
+                    self.job.guard.add_on_device(&DeviceCopy {
                         path: copy.path.to_string(),
                         size: copy.size(),
                         modified: copy.modified,

@@ -4676,6 +4676,53 @@
         }
       }
     },
+    "Android doesn’t let Freight Commander check over Wi‑Fi. If it’s the same phone, the photos you already have won’t be offered again." : {
+      "comment" : "In the question whether a phone is the same as one with a cable. “Freight Commander” is the app’s name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يسمح Android لـ Freight Commander بالتحقق من ذلك عبر Wi‑Fi. إذا كان الهاتف نفسه، فلن تُعرض مجددًا الصور الموجودة لديك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per WLAN kann Freight Commander das unter Android nicht selbst prüfen. Ist es dasselbe Handy, werden vorhandene Fotos nicht noch einmal angeboten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Android no deja que Freight Commander lo compruebe por Wi‑Fi. Si es el mismo teléfono, no se volverán a ofrecer las fotos que ya tienes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Android ne permet pas à Freight Commander de le vérifier en Wi‑Fi. S’il s’agit du même téléphone, les photos que vous avez déjà ne seront plus proposées."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Android の制限により、Freight Commander は Wi‑Fi 経由では確認できません。同じスマートフォンであれば、読み込み済みの写真は再び表示されません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Android não permite que o Freight Commander verifique isso por Wi‑Fi. Se for o mesmo telefone, as fotos que você já tem não serão oferecidas de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Android 不允许 Freight Commander 通过 Wi‑Fi 进行确认。如果是同一部手机，您已有的照片将不会再次列出。"
+          }
+        }
+      }
+    },
     "Android hides its files while the device is locked. If it’s already unlocked, tap the USB notification and choose File transfer." : {
       "comment" : "Below “Unlock … to continue”. “File transfer” is an option on the phone: use Android’s own wording.",
       "localizations" : {
@@ -5726,6 +5773,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此网络中无法连接"
+          }
+        }
+      }
+    },
+    "Change the import history of %@" : {
+      "comment" : "Spoken by VoiceOver for the button “Change…”. The variable is the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تغيير سجل الاستيراد لـ %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importverlauf von %@ ändern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar el historial de importación de %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier l’historique d’importation de %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の読み込み履歴を変更"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alterar o histórico de importação de %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改 %@ 的导入历史"
+          }
+        }
+      }
+    },
+    "Change…" : {
+      "comment" : "Button in Settings that asks again whether a phone is the same as one with a cable.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تغيير…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ändern …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alterar…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改…"
           }
         }
       }
@@ -8256,6 +8397,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设备"
+          }
+        }
+      }
+    },
+    "Different Phone" : {
+      "comment" : "Answer to “Is this the same phone?”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هاتف آخر"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anderes Handy"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es otro"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のもの"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro telefone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一部手机"
           }
         }
       }
@@ -12046,6 +12234,53 @@
         }
       }
     },
+    "Import history separate from the cable" : {
+      "comment" : "In Settings, below a phone that isn’t one of those with a cable.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سجل الاستيراد منفصل عن الكابل"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importverlauf getrennt vom Kabel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Historial de importación separado del cable"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Historique d’importation distinct de celui du câble"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込み履歴はケーブル接続と別"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Histórico de importação separado do cabo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入历史与数据线连接分开"
+          }
+        }
+      }
+    },
     "In Freight Commander for Android, tap Scan a Mac, then Can’t scan?" : {
       "comment" : "How to get to the page of the phone where the address is typed. “Scan a Mac” and “Can’t scan?” are buttons there.",
       "localizations" : {
@@ -12377,6 +12612,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已中断 — 重新连接以继续。中途断开的文件会从头开始。"
+          }
+        }
+      }
+    },
+    "Is this the same phone?" : {
+      "comment" : "Title of a question at the first import over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل هذا هو الهاتف نفسه؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ist das dasselbe Handy?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Es el mismo teléfono?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Est-ce le même téléphone ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じスマートフォンですか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "É o mesmo telefone?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是同一部手机吗？"
           }
         }
       }
@@ -12988,6 +13270,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "语言"
+          }
+        }
+      }
+    },
+    "Last import on %@" : {
+      "comment" : "Below the name of a phone. The variable is a date.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "آخر استيراد في %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuletzt importiert am %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última importación: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dernière importation : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の読み込み：%@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última importação: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次导入：%@"
           }
         }
       }
@@ -14844,6 +15173,53 @@
         }
       }
     },
+    "Newest photo from %@" : {
+      "comment" : "Below the name of a phone, if nobody knows when photos were imported. The variable is the date of a photo.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أحدث صورة بتاريخ %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuestes Foto vom %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto más reciente: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo la plus récente : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新の写真：%@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto mais recente: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新照片：%@"
+          }
+        }
+      }
+    },
     "Next time, open Freight Commander on the phone and tap this Mac’s name." : {
       "comment" : "After a phone was added over Wi-Fi. “Freight Commander” is the app’s name.",
       "localizations" : {
@@ -15498,6 +15874,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无"
+          }
+        }
+      }
+    },
+    "Not Sure" : {
+      "comment" : "Answer to “Is this the same phone?”. The app asks again another time.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لست متأكدًا"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht sicher"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No lo sé"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je ne sais pas"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "わからない"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não sei"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不确定"
           }
         }
       }
@@ -17018,6 +17441,53 @@
         }
       }
     },
+    "Phone" : {
+      "comment" : "Label of a list of phones, spoken by VoiceOver.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الهاتف"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Handy"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teléfono"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléphone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スマートフォン"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机"
+          }
+        }
+      }
+    },
     "Phones can’t connect over Wi‑Fi right now" : {
       "comment" : "Title of a message.",
       "localizations" : {
@@ -17108,6 +17578,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅照片和视频"
+          }
+        }
+      }
+    },
+    "Photos you imported by cable can be in this list too." : {
+      "comment" : "In the import dialog, after “Not Sure” whether the phone is the same as one with a cable.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قد تتضمن هذه القائمة صورًا استوردتها عبر الكابل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos, die du per Kabel importiert hast, können auch dabei sein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquí también puede haber fotos que importaste por cable."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Des photos importées par câble peuvent aussi figurer dans cette liste."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ケーブルで読み込んだ写真も含まれている場合があります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos que você importou por cabo também podem estar nesta lista."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此列表中也可能包含您已通过数据线导入的照片。"
           }
         }
       }
@@ -18428,6 +18945,53 @@
         }
       }
     },
+    "Same Phone" : {
+      "comment" : "Answer to “Is this the same phone?”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الهاتف نفسه"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dasselbe Handy"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mismo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le même"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じ"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O mesmo telefone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一部手机"
+          }
+        }
+      }
+    },
     "Save Report…" : {
       "comment" : "Button that saves a report as a file.",
       "localizations" : {
@@ -18941,6 +19505,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此处有多个项目名称相同，因此 Freight Commander 无法确定你指的是哪一个。请先在手机上重新命名其中一个。"
+          }
+        }
+      }
+    },
+    "Shares its import history with the cable" : {
+      "comment" : "In Settings, below a phone that is the same as one with a cable.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يشترك في سجل الاستيراد مع الكابل"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gleicher Importverlauf wie per Kabel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mismo historial de importación que por cable"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Même historique d’importation que par câble"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込み履歴をケーブル接続と共有"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesmo histórico de importação que por cabo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与数据线连接共用导入历史"
           }
         }
       }
@@ -20592,6 +21203,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wi‑Fi 连接已断开。请稍后再试。"
+          }
+        }
+      }
+    },
+    "The answer wasn’t changed" : {
+      "comment" : "Title of a message in Settings, after the button “Change…” for a phone. The answer is to “Is this the same phone?”.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم تتغيّر الإجابة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Antwort wurde nicht geändert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha cambiado la respuesta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La réponse n’a pas été modifiée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答は変更されませんでした"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A resposta não foi alterada"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答未更改"
           }
         }
       }
@@ -26624,6 +27282,53 @@
         }
       }
     },
+    "You can change your answer in Settings." : {
+      "comment" : "In the question whether a phone is the same as one with a cable.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمكنك تغيير إجابتك في الإعدادات."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst die Antwort in den Einstellungen ändern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes cambiar la respuesta en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pouvez modifier votre réponse dans les réglages."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答は設定で変更できます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você pode alterar a resposta nos Ajustes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您可以在设置中更改回答。"
+          }
+        }
+      }
+    },
     "You can copy files from this folder, but not save files in it." : {
       "comment" : "Shown for a folder that can only be read.",
       "localizations" : {
@@ -26949,6 +27654,206 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手机和此 Mac 需要连接到同一 Wi‑Fi。如果 macOS 询问本地网络上的设备，请选择“允许”。"
+          }
+        }
+      }
+    },
+    "You’ve imported photos by cable from %@, last on %@." : {
+      "comment" : "Below “Is this the same phone?”. The first variable is the name of a phone, the second one a date.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سبق أن استوردت صورًا عبر الكابل من %1$@، وآخر مرة كانت في %2$@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast schon per Kabel Fotos von %1$@ importiert, zuletzt am %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You’ve imported photos by cable from %1$@, last on %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya importaste fotos por cable desde %1$@; la última vez, el %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez déjà importé des photos par câble depuis %1$@, la dernière fois le %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前に %1$@ からケーブルで写真を読み込んでいます（前回：%2$@）。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você já importou fotos por cabo de %1$@, a última vez em %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您曾通过数据线从 %1$@ 导入照片，上次是在 %2$@。"
+          }
+        }
+      }
+    },
+    "You’ve imported photos by cable from %@." : {
+      "comment" : "Below “Is this the same phone?”. The variable is the name of a phone.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سبق أن استوردت صورًا عبر الكابل من %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast schon per Kabel Fotos von %@ importiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya importaste fotos por cable desde %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez déjà importé des photos par câble depuis %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前に %@ からケーブルで写真を読み込んでいます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você já importou fotos por cabo de %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您曾通过数据线从 %@ 导入照片。"
+          }
+        }
+      }
+    },
+    "You’ve imported photos by cable from %@. The newest one was taken on %@." : {
+      "comment" : "Below “Is this the same phone?”. The first variable is the name of a phone, the second one a date.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سبق أن استوردت صورًا عبر الكابل من %1$@. التُقطت أحدثها في %2$@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast schon per Kabel Fotos von %1$@ importiert. Das neueste wurde am %2$@ aufgenommen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You’ve imported photos by cable from %1$@. The newest one was taken on %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya importaste fotos por cable desde %1$@. La más reciente es del %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez déjà importé des photos par câble depuis %1$@. La plus récente a été prise le %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前に %1$@ からケーブルで写真を読み込んでいます。最新の写真の撮影日は %2$@ です。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você já importou fotos por cabo de %1$@. A mais recente foi tirada em %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您曾通过数据线从 %1$@ 导入照片。其中最新的一张拍摄于 %2$@。"
+          }
+        }
+      }
+    },
+    "You’ve imported photos by cable from these phones. Is %@ one of them?" : {
+      "comment" : "Below “Is this the same phone?”, above a list of phones. The variable is the name of the phone that is connected over Wi-Fi.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سبق أن استوردت صورًا عبر الكابل من هذه الهواتف. هل %@ أحدها؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast schon per Kabel Fotos von diesen Handys importiert. Ist %@ eines davon?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya importaste fotos por cable desde estos teléfonos. ¿Es %@ uno de ellos?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez déjà importé des photos par câble depuis ces téléphones. %@ est-il l’un d’eux ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前にこれらのスマートフォンからケーブルで写真を読み込んでいます。%@ はこの中にありますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você já importou fotos por cabo destes telefones. %@ é um deles?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "您曾通过数据线从这些手机导入照片。%@ 是其中之一吗？"
           }
         }
       }

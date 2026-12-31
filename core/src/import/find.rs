@@ -12,10 +12,14 @@ use jiff::Timestamp;
 use jiff::civil;
 use jiff::tz::Offset;
 
-use super::{ImportError, ImportHistory, ImportItem, ImportKind, ImportPlan, Photo, Place};
+use super::{
+    HistoryError, ImportError, ImportHistory, ImportItem, ImportKind, ImportPlan, KnownPhone,
+    Photo, Place,
+};
 use crate::pull::MAX_DEPTH;
 use crate::{
-    DateTime, DevicePath, Entry, EntryKind, IncompleteFolder, PullError, Session, Stop, StorageId,
+    DateTime, DeviceId, DevicePath, Entry, EntryKind, IncompleteFolder, PullError, Session, Stop,
+    StorageId,
 };
 
 /// All cameras put their photos here, usually into a folder such as `Camera` or `100ANDRO`.
@@ -46,7 +50,8 @@ impl ImportHistory {
     /// and what the user has deleted. A file that belongs to a photo by its name comes along.
     ///
     /// Only a photo with the same path, size and date as an imported one, on the same phone
-    /// and storage, counts as imported.
+    /// and storage, counts as imported. If its owner has said that a paired phone is one with a
+    /// cable, the photos of both count, see [`SamePhone`](crate::SamePhone).
     ///
     /// `model` is [`Device::name`](crate::Device::name). Nothing is changed, on the phone or
     /// on the Mac. Reading the history blocks the thread for a moment.
@@ -66,7 +71,9 @@ impl ImportHistory {
         self.contains(&[])?;
         let mut plan = ImportPlan {
             device: session.device().clone(),
+            own: session.own_id().clone(),
             model: model.map(Into::into),
+            could_be: Vec::new(),
             storages: session.storages().await?,
             items: Vec::new(),
             incomplete_folders: Vec::new(),
@@ -86,7 +93,7 @@ impl ImportHistory {
             };
             let mut items = search.run().await?;
             items.sort_by(|a, b| a.0.cmp(&b.0));
-            let place = Place::new(&plan.device, plan.model.as_ref(), storage);
+            let place = Place::new(&plan.own, plan.model.as_ref(), storage);
             found.push((place, items));
         }
 
@@ -104,7 +111,23 @@ impl ImportHistory {
             }
         }
         plan.is_history_damaged = is_damaged;
+        plan.could_be = self.could_be(&plan.own, model)?;
         Ok(plan)
+    }
+}
+
+impl ImportHistory {
+    /// The phones that a paired one could be. Empty if its owner has said something about it.
+    fn could_be(
+        &self,
+        own: &DeviceId,
+        model: Option<&str>,
+    ) -> Result<Vec<KnownPhone>, HistoryError> {
+        let is_answered = |(id, _): &(DeviceId, _)| id == own;
+        if !own.is_paired() || self.same_phones()?.iter().any(is_answered) {
+            return Ok(Vec::new());
+        }
+        self.known_phones(model)
     }
 }
 

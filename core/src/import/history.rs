@@ -18,6 +18,11 @@
 //! - The second one is a checksum of the rest, including the first number. How it is
 //!   calculated must never change.
 //!
+//! There is a second kind of line, `{"paired":…,"answer":…}`. It says whether a phone that was
+//! paired over Wi-Fi is one that was connected with a cable. The last one about a phone counts.
+//! It only links the two: each photo stays remembered for the connection it came from, so the
+//! answer can be changed without losing anything. Version 1.0 ignores these lines.
+//!
 //! Whoever reads or writes holds a lock on the file. It is only held for a moment.
 //!
 //! - A line that was cut off by a crash is ignored, and removed before the next one is
@@ -27,7 +32,7 @@
 //!
 //! The file holds names and serial numbers, so only the user can read it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs::{DirBuilder, File, TryLockError};
 use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -35,7 +40,7 @@ use std::os::unix::fs::{DirBuilderExt, FileExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags};
 use rustix::io::Errno;
@@ -176,6 +181,128 @@ impl Photo {
     }
 }
 
+/// The opposite of what [`Photo::new`] writes.
+fn read_date(text: &str) -> Option<DateTime> {
+    let (shown, offset) = text.split_at_checked(19)?;
+    let part = |from: usize| shown.get(from..from + 2)?.parse().ok();
+    let offset = match offset {
+        "" => None,
+        offset => Some(offset.parse().ok()?),
+    };
+    Some(DateTime::new(
+        (shown.get(..4)?.parse().ok()?, part(5)?, part(8)?),
+        (part(11)?, part(14)?, part(17)?),
+        offset,
+    ))
+}
+
+/// Whether a phone that was paired over Wi-Fi is one that was connected with a cable before. Only
+/// its owner can say that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SamePhone {
+    /// It is this one.
+    Yes {
+        /// The ID of the phone over the cable.
+        cable: DeviceId,
+        /// Its model name there.
+        model: Option<String>,
+    },
+    /// It is none of them. Nobody asks again.
+    No,
+    /// Nobody has answered yet, or the answer was taken back.
+    Unknown,
+}
+
+/// A phone that photos were imported from over the cable, to ask whether it is the same one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct KnownPhone {
+    /// Its ID over the cable.
+    pub id: DeviceId,
+    /// Its model name. This is untrusted text.
+    pub model: Option<String>,
+    /// How many photos and videos of it are remembered.
+    pub photos: usize,
+    /// When the last one was imported. `None` if that was with version 1.0, which didn't note it.
+    pub last_import: Option<SystemTime>,
+    /// The date of the newest photo among them, for phones without `last_import`.
+    pub newest_photo: Option<DateTime>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Word {
+    Same,
+    Different,
+    Open,
+}
+
+/// The line with an answer. It must never look like a [`Line`].
+#[derive(Serialize, Deserialize)]
+struct AnswerLine {
+    paired: String,
+    answer: Word,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cable: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cable_model: Option<String>,
+}
+
+impl AnswerLine {
+    fn new(paired: &str, answer: &SamePhone) -> Self {
+        let (word, cable, cable_model) = match answer {
+            SamePhone::Yes { cable, model } => {
+                (Word::Same, Some(cable.key().into()), model.clone())
+            }
+            SamePhone::No => (Word::Different, None, None),
+            SamePhone::Unknown => (Word::Open, None, None),
+        };
+        Self {
+            paired: paired.into(),
+            answer: word,
+            cable,
+            cable_model,
+        }
+    }
+
+    /// `None` if it makes no sense.
+    fn split(self) -> Option<(String, SamePhone)> {
+        let answer = match self.answer {
+            Word::Same => SamePhone::Yes {
+                cable: Some(DeviceId::new(self.cable?)).filter(is_cable)?,
+                model: self.cable_model,
+            },
+            Word::Different => SamePhone::No,
+            Word::Open => SamePhone::Unknown,
+        };
+        let is_paired = DeviceId::new(self.paired.clone()).is_paired();
+        is_paired.then_some((self.paired, answer))
+    }
+
+    fn text(&self) -> Result<String, HistoryError> {
+        let json = serde_json::to_string(self).map_err(std::io::Error::from)?;
+        Ok(line(FORMAT, &json))
+    }
+}
+
+/// Whether a phone that has this name over the cable can be this model.
+///
+/// Many makers use the model for both. All phones of Samsung are called `SAMSUNG_Android` over the
+/// cable, so a name with "Android" in it says nothing about the model.
+fn can_be_model(cable: &str, model: &str) -> bool {
+    let plain = |name: &str| -> String {
+        let letters = name.chars().filter(|c| c.is_alphanumeric());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let (cable, model) = (plain(cable), plain(model));
+    cable.is_empty() || cable == model || cable.contains("android")
+}
+
+/// Whether this ID belongs to a phone over the cable, and not only to a USB port.
+fn is_cable(id: &DeviceId) -> bool {
+    id.is_lasting() && !id.is_paired()
+}
+
 /// What a line says. Unknown fields are ignored.
 #[derive(Serialize, Deserialize)]
 struct Line {
@@ -187,10 +314,13 @@ struct Line {
     path: String,
     size: u64,
     modified: String,
+    /// When it was imported, in seconds since 1970. Since version 1.1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    imported: Option<u64>,
 }
 
 impl Line {
-    fn new(place: &Place, photo: &Photo) -> Self {
+    fn new(place: &Place, photo: &Photo, imported: Option<u64>) -> Self {
         let (storage, removable, capacity) = place.storage.clone();
         let Photo {
             path,
@@ -206,6 +336,7 @@ impl Line {
             path,
             size,
             modified,
+            imported,
         }
     }
 
@@ -236,6 +367,7 @@ fn line(format: u32, json: &str) -> String {
 
 enum Found {
     Photo(Line),
+    Answer(String, SamePhone),
     /// Something that a newer version has added, and that this one may ignore.
     Other,
     Newer,
@@ -254,7 +386,62 @@ fn read_line(line: &[u8]) -> Found {
     match parts() {
         None => Found::Bad,
         Some((format, _)) if format > FORMAT => Found::Newer,
-        Some((_, json)) => serde_json::from_str(json).map_or(Found::Other, Found::Photo),
+        Some((_, json)) => serde_json::from_str(json).map_or_else(
+            |_| {
+                let answer = serde_json::from_str::<AnswerLine>(json).ok();
+                let answer = answer.and_then(AnswerLine::split);
+                answer.map_or(Found::Other, |(paired, answer)| {
+                    Found::Answer(paired, answer)
+                })
+            },
+            Found::Photo,
+        ),
+    }
+}
+
+/// The photos of one storage.
+#[derive(Default)]
+struct Photos {
+    /// By path, with the size and the date.
+    paths: HashMap<String, Vec<(u64, String)>>,
+    last_import: Option<u64>,
+}
+
+impl Photos {
+    fn versions(&self, photo: &Photo) -> impl Iterator<Item = &str> {
+        let versions = self.paths.get(&photo.path).into_iter().flatten();
+        let versions = versions.filter(|(size, _)| *size == photo.size);
+        versions.map(|(_, modified)| &**modified)
+    }
+
+    fn contains(&self, photo: &Photo) -> bool {
+        self.versions(photo).any(|date| date == photo.modified)
+    }
+
+    /// Like [`contains`](Self::contains), for a photo that another connection has reported.
+    fn can_contain(&self, photo: &Photo, is_on_card: bool) -> bool {
+        let Some(wanted) = read_date(&photo.modified) else {
+            return false;
+        };
+        let mut dates = self.versions(photo).filter_map(read_date);
+        dates.any(|date| date.can_be(wanted, is_on_card))
+    }
+
+    fn insert(&mut self, photo: Photo) {
+        if !self.contains(&photo) {
+            let versions = self.paths.entry(photo.path).or_default();
+            versions.push((photo.size, photo.modified));
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = Photo> + '_ {
+        self.paths.iter().flat_map(|(path, versions)| {
+            versions.iter().map(|(size, modified)| Photo {
+                path: path.clone(),
+                size: *size,
+                modified: modified.clone(),
+            })
+        })
     }
 }
 
@@ -265,14 +452,83 @@ struct Known {
     file: Option<(u64, u64)>,
     /// The end of the last line that makes sense.
     len: u64,
-    photos: HashMap<Place, HashSet<Photo>>,
+    photos: HashMap<Place, Photos>,
+    /// By the ID of the paired phone, also if the answer was taken back.
+    answers: BTreeMap<String, SamePhone>,
     is_damaged: bool,
 }
 
 impl Known {
+    /// Whether there is a line for exactly this photo.
     fn contains(&self, place: &Place, photo: &Photo) -> bool {
         let mut same = self.photos.iter().filter(|(known, _)| known.is(place));
         same.any(|(_, photos)| photos.contains(photo))
+    }
+
+    /// Whether this photo was imported, over whichever connection of the phone.
+    fn is_imported(&self, place: &Place, photo: &Photo) -> bool {
+        let is_card = place.storage.1;
+        let mut linked = self.photos.iter().filter(|(known, _)| {
+            // The name and the size of a storage can be reported differently.
+            known.storage.1 == is_card && self.are_linked(known, place)
+        });
+        self.contains(place, photo) || linked.any(|(_, photos)| photos.can_contain(photo, is_card))
+    }
+
+    /// Whether these are one phone, and at least one of them was reached over Wi-Fi. Over the
+    /// cable, everything has to be equal.
+    fn are_linked(&self, a: &Place, b: &Place) -> bool {
+        let is_wifi = |place: &Place| DeviceId::new(place.device.clone()).is_paired();
+        if !is_wifi(a) && !is_wifi(b) {
+            return false;
+        }
+        let ((a, model_a), (b, model_b)) = (self.phone_of(a), self.phone_of(b));
+        a == b && model_a.zip(model_b).is_none_or(|(a, b)| a == b)
+    }
+
+    /// The phone that this is, as its owner says, and its model if that matters.
+    fn phone_of<'a>(&'a self, place: &'a Place) -> (&'a str, Option<&'a String>) {
+        match self.answers.get(&place.device) {
+            Some(SamePhone::Yes { cable, model }) => (cable.key(), model.as_ref()),
+            // Its random ID says enough.
+            _ if DeviceId::new(place.device.clone()).is_paired() => (&place.device, None),
+            _ => (&place.device, place.model.as_ref()),
+        }
+    }
+
+    /// The phones that can be this model and that photos were imported from over the cable, the
+    /// latest first.
+    fn phones(&self, model: &str) -> Vec<KnownPhone> {
+        // Two models with the same serial number are two phones.
+        let mut phones: BTreeMap<(&str, Option<&str>), KnownPhone> = BTreeMap::new();
+        for (place, photos) in &self.photos {
+            let id = DeviceId::new(place.device.clone());
+            let is_model = place
+                .model
+                .as_deref()
+                .is_none_or(|name| can_be_model(name, model));
+            if !is_model || !is_cable(&id) {
+                continue;
+            }
+            let key = (&*place.device, place.model.as_deref());
+            let phone = phones.entry(key).or_insert(KnownPhone {
+                id,
+                model: place.model.clone(),
+                photos: 0,
+                last_import: None,
+                newest_photo: None,
+            });
+            let last = photos.last_import.map(Duration::from_secs);
+            let last = last.and_then(|last| UNIX_EPOCH.checked_add(last));
+            phone.last_import = phone.last_import.max(last);
+            for (_, modified) in photos.paths.values().flatten() {
+                phone.photos += 1;
+                phone.newest_photo = phone.newest_photo.max(read_date(modified));
+            }
+        }
+        let mut phones: Vec<_> = phones.into_values().collect();
+        phones.sort_by_key(|phone| std::cmp::Reverse((phone.last_import, phone.newest_photo)));
+        phones
     }
 
     /// Reads what was added since the last time. Changes nothing in the file.
@@ -287,28 +543,54 @@ impl Known {
             };
         }
         let mut bad = (0, 0);
+        // One that a crash has cut off has no end.
+        let mut is_whole = false;
         let mut position = self.len;
         read_lines(file, self.len, |line| {
             position += line.len() as u64;
-            match read_line(line) {
+            let found = read_line(line);
+            // Only the end can be missing after a crash, but not the middle. This comes first,
+            // because an answer that follows counts.
+            if !matches!(found, Found::Bad) && std::mem::take(&mut bad) != (0, 0) {
+                self.note_damage();
+            }
+            match found {
                 Found::Newer => return Err(HistoryError::Newer),
                 Found::Bad => {
                     bad = (bad.0 + 1, bad.1 + line.len() as u64);
+                    is_whole |= line.ends_with(b"\n");
                     return Ok(());
                 }
                 Found::Photo(line) => {
+                    let imported = line.imported;
                     let (place, photo) = line.split();
-                    self.photos.entry(place).or_default().insert(photo);
+                    let photos = self.photos.entry(place).or_default();
+                    photos.last_import = photos.last_import.max(imported);
+                    photos.insert(photo);
+                }
+                Found::Answer(paired, answer) => {
+                    self.answers.insert(paired, answer);
                 }
                 Found::Other => {}
             }
-            // Only the end can be missing after a crash, but not the middle.
-            self.is_damaged |= std::mem::take(&mut bad) != (0, 0);
             self.len = position;
             Ok(())
         })?;
-        self.is_damaged |= bad.0 > 1 || bad.1 > MAX_CUT_OFF;
+        if bad.0 > 1 || bad.1 > MAX_CUT_OFF || is_whole && bad.0 > 0 {
+            self.note_damage();
+        }
         Ok(())
+    }
+
+    /// Something can't be read. It could have been a line that took an answer back, so a phone
+    /// counts as another one until its owner is asked again. Otherwise photos could be hidden.
+    fn note_damage(&mut self) {
+        self.is_damaged = true;
+        for answer in self.answers.values_mut() {
+            if matches!(answer, SamePhone::Yes { .. }) {
+                *answer = SamePhone::Unknown;
+            }
+        }
     }
 }
 
@@ -367,17 +649,13 @@ impl ImportHistory {
         &self,
         photos: &[(&Place, Option<Photo>)],
     ) -> Result<(Vec<bool>, bool), HistoryError> {
-        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some((file, _)) = self.open(false)? else {
-            *known = Known::default();
-            return Ok((vec![false; photos.len()], false));
-        };
-        known.update(&file)?;
-        let photos = photos.iter().map(|(place, photo)| {
-            let photo = photo.as_ref();
-            photo.is_some_and(|photo| known.contains(place, photo))
-        });
-        Ok((photos.collect(), known.is_damaged))
+        self.read(|known| {
+            let photos = photos.iter().map(|(place, photo)| {
+                let photo = photo.as_ref();
+                photo.is_some_and(|photo| known.is_imported(place, photo))
+            });
+            (photos.collect(), known.is_damaged)
+        })
     }
 
     /// Finds out whether photos can be remembered, before one is copied.
@@ -398,24 +676,103 @@ impl ImportHistory {
     /// Like [`add`](Self::add), but waits only once for the disk. After an error, none of
     /// them counts as remembered.
     pub(crate) fn add_all(&self, photos: &[(&Place, &Photo)]) -> Result<(), HistoryError> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.ok().map(|now| now.as_secs());
+        self.append(|known| {
+            // Only what this very connection has brought counts here. So nothing is missing if
+            // the answer about the same phone is taken back.
+            let is_new = |(place, photo): &&(&Place, &Photo)| !known.contains(place, photo);
+            let new: HashSet<_> = photos.iter().filter(is_new).copied().collect();
+            let lines = new.into_iter();
+            lines
+                .map(|(place, photo)| Line::new(place, photo, now).text())
+                .collect()
+        })
+    }
+
+    /// What is known about whether paired phones are ones that were connected with a cable.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the history can't be read.
+    pub fn same_phones(&self) -> Result<Vec<(DeviceId, SamePhone)>, HistoryError> {
+        self.read(|known| {
+            let answers = known.answers.iter();
+            let answers = answers.filter(|(_, answer)| **answer != SamePhone::Unknown);
+            let answers = answers.map(|(id, answer)| (DeviceId::new(id.clone()), answer.clone()));
+            answers.collect()
+        })
+    }
+
+    /// The phones that can be this model and that photos were imported from over the cable, the
+    /// one with the last import first. Empty if the model isn't known.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the history can't be read.
+    pub fn known_phones(&self, model: Option<&str>) -> Result<Vec<KnownPhone>, HistoryError> {
+        self.read(|known| model.map_or(Vec::new(), |model| known.phones(model)))
+    }
+
+    /// Remembers what the owner of a paired phone has said. It is on the disk when this returns.
+    /// An app with a [`Queue`](crate::Queue) uses
+    /// [`Queue::set_same_phone`](crate::Queue::set_same_phone) instead.
+    ///
+    /// Nothing happens if the first ID isn't one from pairing, or if the phone with the cable has
+    /// no lasting ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if it couldn't be saved. The earlier answer counts then.
+    pub fn set_same_phone(
+        &self,
+        paired: &DeviceId,
+        answer: &SamePhone,
+    ) -> Result<(), HistoryError> {
+        let is_possible = match answer {
+            SamePhone::Yes { cable, .. } => is_cable(cable),
+            SamePhone::No | SamePhone::Unknown => true,
+        };
+        if !paired.is_paired() || !is_possible {
+            return Ok(());
+        }
+        self.append(|known| {
+            let before = known.answers.get(paired.key());
+            if before.unwrap_or(&SamePhone::Unknown) == answer {
+                return Ok(String::new());
+            }
+            AnswerLine::new(paired.key(), answer).text()
+        })
+    }
+
+    /// Reads what is new in the file, and then something of it.
+    fn read<T>(&self, what: impl FnOnce(&Known) -> T) -> Result<T, HistoryError> {
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        match self.open(false)? {
+            Some((file, _)) => known.update(&file)?,
+            None => *known = Known::default(),
+        }
+        Ok(what(&known))
+    }
+
+    /// Adds lines. After an error, none of them counts.
+    fn append(
+        &self,
+        lines: impl FnOnce(&Known) -> Result<String, HistoryError>,
+    ) -> Result<(), HistoryError> {
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         let Some((mut file, folder)) = self.open(true)? else {
             return Err(Errno::NOENT.into());
         };
         known.update(&file)?;
-        let is_new = |(place, photo): &&(&Place, &Photo)| !known.contains(place, photo);
-        let new: HashSet<_> = photos.iter().filter(is_new).copied().collect();
-        if new.is_empty() {
+        let lines = lines(&known)?;
+        if lines.is_empty() {
             return Ok(());
         }
         crate::steps::queue_disk()?;
         if known.is_damaged {
             file = repair(&file, &folder, &known)?;
             known.update(&file)?;
-        }
-        let mut lines = String::new();
-        for (place, photo) in &new {
-            lines += &Line::new(place, photo).text()?;
         }
         // What follows was cut off by a crash.
         file.set_len(known.len)?;
@@ -432,11 +789,8 @@ impl ImportHistory {
             flush(&folder)?;
         }
         step("a photo is remembered");
-        known.len += lines.len() as u64;
-        for (place, photo) in new {
-            let photos = known.photos.entry(place.clone()).or_default();
-            photos.insert(photo.clone());
-        }
+        // It is saved. If it can't be read now, it is read the next time.
+        let _ = known.update(&file);
         Ok(())
     }
 
@@ -529,10 +883,16 @@ fn repair(damaged: &File, folder: &File, known: &Known) -> Result<File, HistoryE
     let mut readable = Known::default();
     readable.update(&file)?;
     for (place, photos) in &known.photos {
-        for photo in photos {
-            if !readable.contains(place, photo) {
-                writer.write_all(Line::new(place, photo).text()?.as_bytes())?;
+        for photo in photos.iter() {
+            if !readable.contains(place, &photo) {
+                let line = Line::new(place, &photo, photos.last_import);
+                writer.write_all(line.text()?.as_bytes())?;
             }
+        }
+    }
+    for (paired, answer) in &known.answers {
+        if readable.answers.get(paired) != Some(answer) {
+            writer.write_all(AnswerLine::new(paired, answer).text()?.as_bytes())?;
         }
     }
     writer.flush()?;

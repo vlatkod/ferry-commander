@@ -24,7 +24,7 @@ use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
 use crate::follow::Stamp;
-use crate::import::{ImportError, ImportHistory, ImportPlan};
+use crate::import::{HistoryError, ImportError, ImportHistory, ImportPlan, SamePhone};
 use crate::{
     DateTime, DeviceId, DeviceManager, DevicePath, DeviceWatch, EntryKind, KeptReason,
     LeftoverKind, OnConflict, Session, Stop, Storage,
@@ -481,7 +481,8 @@ impl Queue {
     ///
     /// Returns an error if nothing was added.
     pub fn add(&self, operation: NewOperation) -> Result<OperationId, AddError> {
-        self.0.change(|board| board.add(operation))
+        let own = self.0.manager.own_id(&operation.device);
+        self.0.change(|board| board.add(operation, own.as_ref()))
     }
 
     /// Finds the photos and videos in the camera folder of a phone that weren't imported yet,
@@ -500,11 +501,37 @@ impl Queue {
         model: Option<&str>,
         stop: &Stop,
     ) -> Result<ImportPlan, ImportError> {
+        // Another app may have asked.
+        self.0.follow_answers();
         // First, because what is finished meanwhile is in the history afterwards.
         let waiting = self.0.board().waiting_imports(session.device());
         let mut plan = self.0.history.find_new(session, model, stop).await?;
         plan.leave_out(|storage, item| waiting.contains(storage, item));
         Ok(plan)
+    }
+
+    /// Remembers whether a paired phone is one that was connected with a cable, in the import
+    /// history, and follows that: both then are one device with the ID of the cable, and
+    /// transfers that wait for one of them can use both. See
+    /// [`DeviceManager::treat_as_one`](crate::DeviceManager::treat_as_one).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if it can't be saved. Nothing changes then.
+    pub fn set_same_phone(
+        &self,
+        paired: &DeviceId,
+        answer: &SamePhone,
+    ) -> Result<(), HistoryError> {
+        self.0.answer(paired, answer)?;
+        self.0.source.check_now();
+        Ok(())
+    }
+
+    /// The import history that this queue adds to.
+    #[must_use]
+    pub fn history(&self) -> &ImportHistory {
+        &self.0.history
     }
 
     /// Imports photos. Each file becomes a transfer, and those of each storage an operation.

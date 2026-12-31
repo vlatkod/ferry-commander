@@ -158,7 +158,7 @@ impl Session {
         let mut meter = Meter::new(plan, progress);
         let places = plan.storages.iter();
         let places = places.map(|storage| {
-            let place = Place::new(&plan.device, plan.model.as_ref(), storage);
+            let place = Place::new(&plan.own, plan.model.as_ref(), storage);
             (storage.id, place)
         });
         let places: HashMap<_, _> = places.collect();

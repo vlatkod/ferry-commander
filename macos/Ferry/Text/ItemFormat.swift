@@ -32,6 +32,13 @@ struct ItemFormat: Sendable {
         return moment.formatted(style)
     }
 
+    /// Only the day of such a date.
+    func day(_ date: DeviceDate) -> String? {
+        var style = Date.FormatStyle(date: .long, time: .omitted, locale: locale, calendar: calendar)
+        style.timeZone = .gmt
+        return Self.moment(date)?.formatted(style)
+    }
+
     /// Any time zone does, as long as reading and writing use the same one. GMT has no
     /// hour that is skipped in spring.
     private static let gregorian: Calendar = {

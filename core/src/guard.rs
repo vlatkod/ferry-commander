@@ -172,31 +172,34 @@ impl Numbers {
     }
 }
 
-/// What a storage is called here. Its number changes, so it is recognised like
-/// `find_storage` in the queue does it. Two that look the same count as one.
+/// What a storage is called here. Its number changes, and over Wi-Fi it can have another name and
+/// size than over the cable. So only what kind it is counts. If a phone has two of a kind, a copy
+/// on one of them also protects the file with its path on the other.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub(crate) struct StorageKey {
     device: String,
-    storage: String,
+    is_card: bool,
 }
 
 impl StorageKey {
     pub(crate) fn new(device: &DeviceId, storage: &Storage) -> Self {
-        let Storage {
-            name,
-            removable,
-            capacity,
-            ..
-        } = storage;
         Self {
             device: device.key().into(),
-            storage: format!("{name:?} {removable} {capacity}"),
+            is_card: storage.removable,
+        }
+    }
+
+    /// The same storage, if the device has this ID too.
+    fn on(&self, device: &str) -> Self {
+        Self {
+            device: device.into(),
+            is_card: self.is_card,
         }
     }
 }
 
 /// A copy on a device, as it was when it was made.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DeviceCopy {
     pub(crate) path: String,
     pub(crate) size: u64,
@@ -279,6 +282,8 @@ struct Copies {
     on_device: HashSet<(StorageKey, String)>,
     /// By device and size, without empty ones.
     device_sizes: HashMap<(String, u64), Vec<(StorageKey, DeviceCopy)>>,
+    /// Devices that are one, or were at some time since the start. See [`Ledger::join`].
+    joined: Vec<HashSet<String>>,
 }
 
 impl Ledger {
@@ -297,14 +302,60 @@ impl Ledger {
         self.copies().add(copy);
     }
 
-    pub(crate) fn add_on_device(&self, storage: &StorageKey, copy: DeviceCopy) {
+    pub(crate) fn add_on_device(&self, storage: &StorageKey, copy: &DeviceCopy) {
+        self.copies().add_on_device(storage, copy);
+    }
+
+    /// The owner of these two says that they are one device, so a copy on one is a copy on the
+    /// other, also if it is made later.
+    ///
+    /// This is never taken back. If the owner says something else later, a transfer can still
+    /// run over the connection of the other one, and nobody can tell what is where. At worst, a
+    /// name is taken that could have been replaced.
+    pub(crate) fn join(&self, one: &DeviceId, other: &DeviceId) {
         let mut copies = self.copies();
-        copies.on_device.insert((storage.clone(), fold(&copy.path)));
-        if copy.size > 0 {
-            let same = (storage.device.clone(), copy.size);
-            let same = copies.device_sizes.entry(same).or_default();
-            same.push((storage.clone(), copy));
+        let mut all = HashSet::from([one.key().to_owned(), other.key().to_owned()]);
+        copies.joined.retain(|group| {
+            let is_apart = group.is_disjoint(&all);
+            if !is_apart {
+                all.extend(group.iter().cloned());
+            }
+            is_apart
+        });
+        let places = copies.on_device.iter();
+        let places: Vec<_> = places
+            .filter(|(storage, _)| all.contains(&storage.device))
+            .cloned()
+            .collect();
+        for (storage, path) in places {
+            let everywhere = all.iter().map(|device| (storage.on(device), path.clone()));
+            copies.on_device.extend(everywhere);
         }
+        let mut sizes: HashMap<u64, Vec<(StorageKey, DeviceCopy)>> = HashMap::new();
+        copies.device_sizes.retain(|(device, size), same| {
+            let is_apart = !all.contains(device);
+            if !is_apart {
+                sizes.entry(*size).or_default().append(same);
+            }
+            is_apart
+        });
+        for (size, same) in sizes {
+            for device in &all {
+                let mut here: Vec<(StorageKey, DeviceCopy)> = Vec::new();
+                for (storage, copy) in &same {
+                    let storage = storage.on(device);
+                    // Those that were known under more than one ID are here more than once.
+                    if !here
+                        .iter()
+                        .any(|known| *known == (storage.clone(), copy.clone()))
+                    {
+                        here.push((storage, copy.clone()));
+                    }
+                }
+                copies.device_sizes.insert((device.clone(), size), here);
+            }
+        }
+        copies.joined.push(all);
     }
 
     /// Whether the file with this path on a device is a copy.
@@ -316,14 +367,35 @@ impl Ledger {
     pub(crate) fn forget(&self) {
         let mut copies = self.copies();
         let passage = copies.passage.take();
+        let joined = std::mem::take(&mut copies.joined);
         *copies = Copies {
             passage,
+            joined,
             ..Copies::default()
         };
     }
 }
 
 impl Copies {
+    fn add_on_device(&mut self, storage: &StorageKey, copy: &DeviceCopy) {
+        let group = self
+            .joined
+            .iter()
+            .find(|group| group.contains(&storage.device));
+        let storages: Vec<_> = match group {
+            Some(group) => group.iter().map(|device| storage.on(device)).collect(),
+            None => vec![storage.clone()],
+        };
+        for storage in storages {
+            self.on_device.insert((storage.clone(), fold(&copy.path)));
+            if copy.size > 0 {
+                let same = (storage.device.clone(), copy.size);
+                let same = self.device_sizes.entry(same).or_default();
+                same.push((storage, copy.clone()));
+            }
+        }
+    }
+
     fn add(&mut self, copy: MacCopy) {
         let copy = Arc::new(copy);
         let Numbers { file, size, .. } = copy.numbers;
@@ -372,9 +444,9 @@ impl Copies {
     fn twins_on_device(&self, storage: &StorageKey, file: &Seen) -> Vec<Twin> {
         let same = (storage.device.clone(), file.size);
         let same = self.device_sizes.get(&same).into_iter().flatten();
-        let same = same.filter(|(_, copy)| {
+        let same = same.filter(|(storage, copy)| {
             let dates = copy.modified.zip(file.modified);
-            dates.is_none_or(|(copy, file)| copy == file)
+            dates.is_none_or(|(copy, file)| copy.can_be(file, storage.is_card))
         });
         same.map(|(storage, copy)| Twin::Device(storage.clone(), copy.clone()))
             .collect()
@@ -560,7 +632,7 @@ impl<'a> Guard<'a> {
         Verdict::Ask
     }
 
-    pub(crate) fn add_on_device(&self, copy: DeviceCopy) {
+    pub(crate) fn add_on_device(&self, copy: &DeviceCopy) {
         self.ledger.add_on_device(&self.storage, copy);
     }
 

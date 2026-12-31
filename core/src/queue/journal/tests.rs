@@ -19,6 +19,9 @@ fn transfer(id: u64, original: &str) -> Record {
         id,
         operation: 1,
         device: DeviceId::new("serial-number".into()),
+        own: None,
+        is_own_unknown: false,
+        known_as: Vec::new(),
         device_name: None,
         storage: Storage {
             id: StorageId(1),

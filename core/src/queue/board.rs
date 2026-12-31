@@ -52,6 +52,10 @@ pub(super) struct Board {
     /// The devices that have a thread now.
     workers: HashSet<DeviceId>,
     running: BTreeSet<u64>,
+    /// Those with transfers that belong to another one as soon as their thread is done.
+    leaving: HashSet<DeviceId>,
+    /// The paired phones that count as one with a cable.
+    same: HashMap<DeviceId, DeviceId>,
     /// Operations that have copied something since the start. A new question doesn't
     /// hold up the rest of these.
     begun: HashSet<u64>,
@@ -126,6 +130,8 @@ struct Link {
     /// What was shared when it could be used the last time, if that is still so.
     was_ready: Option<Shares>,
     shares: Shares,
+    /// A paired phone counts as this one.
+    has_two_ways: bool,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +162,7 @@ pub(super) enum Task {
 
 /// What a worker has to know about a transfer.
 #[expect(clippy::struct_excessive_bools, reason = "independent facts")]
+#[derive(Clone)]
 pub(super) struct Job {
     pub(super) id: u64,
     pub(super) device_name: Option<String>,
@@ -163,6 +170,8 @@ pub(super) struct Job {
     pub(super) route: Arc<Route>,
     /// The chosen folder, if this imports a photo.
     pub(super) import: Option<PathBuf>,
+    /// The ID of the connection that this was added for.
+    pub(super) own: DeviceId,
     pub(super) moves: bool,
     pub(super) decision: Option<OnConflict>,
     /// The files that the decision is about.
@@ -280,6 +289,15 @@ impl Entry {
                 })
     }
 
+    /// What is noted already does no harm.
+    fn remember_files(&self, ledger: &Ledger) {
+        if !self.saved.is_forgotten {
+            for file in self.files.values() {
+                remember(ledger, &self.saved, file);
+            }
+        }
+    }
+
     fn job(&self) -> Job {
         let files = self.files.iter();
         Job {
@@ -287,6 +305,7 @@ impl Entry {
             device_name: self.saved.device_name.clone(),
             storage: self.saved.storage.clone(),
             import: self.saved.import.as_ref().map(|i| i.chosen.clone()),
+            own: self.saved.own().clone(),
             route: Arc::clone(&self.saved.route),
             moves: self.saved.moves,
             decision: self.saved.decision,
@@ -300,6 +319,16 @@ impl Entry {
                 .collect(),
             stop: Stop::new(),
             cell: Cell::default(),
+        }
+    }
+
+    /// The next answer has to be about the files that are in the way then. "Replace" is asked
+    /// about even if it was said in advance.
+    fn forget_answer(&mut self) {
+        self.question = None;
+        self.saved.asks |= self.saved.decision == Some(OnConflict::Replace);
+        if self.saved.asks {
+            self.saved.decision = None;
         }
     }
 
@@ -335,19 +364,29 @@ impl Entry {
         }
         let Saved {
             id,
-            device,
             device_name,
             storage,
+            route,
             ..
         } = &self.saved;
+        let planned = planned_photo(route);
         // What was copied counts, not what was there when it was added.
         let photos = self.files.values().filter_map(|file| {
             let file = &file.original;
-            Photo::new(file.path.clone(), file.size, file.stamp.device())
+            let mut date = file.stamp.device();
+            // It can have come over the other connection, which says the date in another way. It
+            // is remembered as the connection says it that the storage and the ID are from.
+            if let Some((date, (path, size, planned))) = date.as_mut().zip(planned)
+                && (&*file.path, file.size) == (&*path.to_string(), size)
+                && date.can_be(planned, storage.removable)
+            {
+                *date = planned;
+            }
+            Photo::new(file.path.clone(), file.size, date)
         });
         Some(Unremembered {
             id: *id,
-            place: Place::new(device, device_name.as_ref(), storage),
+            place: Place::new(self.saved.own(), device_name.as_ref(), storage),
             photos: photos.collect(),
         })
     }
@@ -465,6 +504,8 @@ impl Link {
             .as_ref()
             .zip(device_name)
             .is_some_and(|(a, b)| a != b);
+        // Over the cable, a phone can have another name than over Wi-Fi.
+        let is_other = is_other && !self.has_two_ways;
         match (self.status, self.block) {
             (LinkStatus::Away, _) => Event::Unplug,
             _ if is_other => Event::Unplug,
@@ -497,6 +538,8 @@ impl Board {
             links: HashMap::new(),
             workers: HashSet::new(),
             running: BTreeSet::new(),
+            leaving: HashSet::new(),
+            same: HashMap::new(),
             begun: HashSet::new(),
             revision: 0,
             is_changed: true,
@@ -801,6 +844,123 @@ impl Board {
         self.follow_links();
     }
 
+    /// A paired phone is the one with this ID from now on, see [`belongs_to`](Self::belongs_to).
+    pub(super) fn treat_as_one(&mut self, paired: &DeviceId, cable: &DeviceId) {
+        self.same.insert(paired.clone(), cable.clone());
+        // Also for the copies of transfers that are running.
+        self.ledger.join(paired, cable);
+        self.links.entry(cable.clone()).or_default();
+        let mut changed = Vec::new();
+        for (id, entry) in &mut self.entries {
+            let is_one = entry.saved.device == *cable || entry.saved.own() == paired;
+            if is_one && entry.saved.know_as([paired, cable]) {
+                entry.remember_files(&self.ledger);
+                changed.push(*id);
+            }
+        }
+        self.save_entries(&changed);
+        self.answers_changed();
+    }
+
+    pub(super) fn same_as(&self, paired: &DeviceId) -> Option<&DeviceId> {
+        self.same.get(paired)
+    }
+
+    pub(super) fn paired_as_one(&self) -> Vec<DeviceId> {
+        self.same.keys().cloned().collect()
+    }
+
+    /// Takes [`treat_as_one`](Self::treat_as_one) back.
+    pub(super) fn treat_as_two(&mut self, paired: &DeviceId) {
+        self.same.remove(paired);
+        self.answers_changed();
+    }
+
+    /// Whether a paired phone counts as this one.
+    fn has_two_ways(&self, device: &DeviceId) -> bool {
+        self.same.values().any(|cable| cable == device)
+    }
+
+    /// Call this after every change of what the owners of phones have said, and once at the start.
+    pub(super) fn answers_changed(&mut self) {
+        for (device, link) in &mut self.links {
+            link.has_two_ways = self.same.values().any(|cable| cable == device);
+        }
+        self.move_transfers();
+        let all: Vec<_> = self.entries.keys().copied().collect();
+        let doubtful: Vec<_> = all
+            .into_iter()
+            .filter(|id| self.pause_doubtful(*id))
+            .collect();
+        self.save_entries(&doubtful);
+    }
+
+    fn is_doubtful(&self, id: u64) -> bool {
+        self.entries.get(&id).is_some_and(|entry| {
+            entry.saved.is_own_unknown && !self.has_two_ways(&entry.saved.device)
+        })
+    }
+
+    /// Pauses a transfer if nobody knows for which of two phones it was meant, so that the user
+    /// decides. Returns whether something has changed.
+    ///
+    /// One that asks something or has failed can't be paused. So call this whenever it could go on.
+    fn pause_doubtful(&mut self, id: u64) -> bool {
+        // If it is running, `finish` comes here again.
+        if !self.is_doubtful(id) || self.wish(id, Wish::Pause) {
+            return false;
+        }
+        self.apply(id, Event::Pause);
+        let Some(entry) = self.entry(id).filter(|e| e.state == TransferState::Paused) else {
+            return false;
+        };
+        entry.saved.is_own_unknown = false;
+        // The user has seen the files of the other phone.
+        entry.forget_answer();
+        true
+    }
+
+    /// The device that a transfer for this one belongs to now.
+    fn belongs_to<'a>(&'a self, own: &'a DeviceId) -> &'a DeviceId {
+        self.same.get(own).unwrap_or(own)
+    }
+
+    /// Gives each transfer to the device that it belongs to, as soon as nothing works on that
+    /// any more. A transfer that is running keeps its connection until it ends.
+    fn move_transfers(&mut self) {
+        self.leaving.clear();
+        let mut moved = Vec::new();
+        for (id, entry) in &self.entries {
+            let to = self.belongs_to(entry.saved.own());
+            let from = &entry.saved.device;
+            if to == from {
+                continue;
+            }
+            if self.workers.contains(from) {
+                self.leaving.insert(from.clone());
+            } else {
+                moved.push((*id, to.clone()));
+            }
+        }
+        for (id, to) in &moved {
+            if let Some(entry) = self.entries.get_mut(id) {
+                let from = std::mem::replace(&mut entry.saved.device, to.clone());
+                entry.saved.own.get_or_insert(from.clone());
+                entry.saved.know_as([&from, to]);
+                entry.remember_files(&self.ledger);
+            }
+            self.devices.insert(to.clone());
+        }
+        // Without this, they would only wait for the earlier ID after a restart, and get the new
+        // one again.
+        let moved: Vec<_> = moved.into_iter().map(|(id, _)| id).collect();
+        self.save_entries(&moved);
+        for id in moved {
+            self.entry(id);
+            self.follow_link(id);
+        }
+    }
+
     /// Ends the rests that are over, and returns how long the next one still takes.
     pub(super) fn wake(&mut self, now: Instant) -> Option<Duration> {
         let mut has_ended = false;
@@ -817,9 +977,14 @@ impl Board {
         rests.map(|(until, _)| until - now).min()
     }
 
-    pub(super) fn add(&mut self, operation: NewOperation) -> Result<OperationId, AddError> {
+    /// `own` is the ID of the connection that the device is used with now, if there is one.
+    pub(super) fn add(
+        &mut self,
+        operation: NewOperation,
+        own: Option<&DeviceId>,
+    ) -> Result<OperationId, AddError> {
         let first = OperationId(self.next_id);
-        self.add_all(vec![operation], None).map(|()| first)
+        self.add_all(vec![operation], None, own).map(|()| first)
     }
 
     /// The photos of a device that this queue will import, or has imported although the
@@ -832,8 +997,12 @@ impl Board {
             Some((photo, entry.saved.storage.clone()))
         });
         let mut waiting = WaitingImports::default();
-        for (photo, storage) in photos {
-            waiting.0.entry(photo).or_default().push(storage);
+        for ((path, size, date), storage) in photos {
+            waiting
+                .0
+                .entry((path, size))
+                .or_default()
+                .push((date, storage));
         }
         waiting
     }
@@ -881,7 +1050,9 @@ impl Board {
         if operations.is_empty() {
             return Ok(ids);
         }
-        self.add_all(operations, Some(&import.into)).map(|()| ids)
+        let own = Some(plan.own());
+        self.add_all(operations, Some(&import.into), own)
+            .map(|()| ids)
     }
 
     /// What has to be added to the import history for a transfer.
@@ -919,6 +1090,7 @@ impl Board {
         &mut self,
         operations: Vec<NewOperation>,
         import: Option<&PathBuf>,
+        own: Option<&DeviceId>,
     ) -> Result<(), AddError> {
         if self.is_quitting {
             return Err(AddError::Stopped);
@@ -941,7 +1113,7 @@ impl Board {
         }
         let first = self.next_id;
         for operation in operations {
-            self.insert(operation, import);
+            self.insert(operation, import, own);
         }
         let ids = first..self.next_id;
         let entries = self.entries.range(ids.clone());
@@ -962,8 +1134,21 @@ impl Board {
         Ok(())
     }
 
-    fn insert(&mut self, operation: NewOperation, import: Option<&PathBuf>) {
+    fn insert(
+        &mut self,
+        operation: NewOperation,
+        import: Option<&PathBuf>,
+        own: Option<&DeviceId>,
+    ) {
         let first = self.next_id;
+        let is_paired = self.same.contains_key(&operation.device);
+        // Whoever adds it may not know yet that the device has another ID now.
+        let own = own.filter(|_| !is_paired);
+        let is_own_unknown = own.is_none() && self.has_two_ways(&operation.device);
+        let own = own.unwrap_or(&operation.device).clone();
+        let device = self.belongs_to(&own).clone();
+        let others = self.same.iter().filter(|(_, cable)| **cable == device);
+        let others: Vec<_> = others.map(|(paired, _)| paired.clone()).collect();
         for route in operation.items {
             let (total_files, total_bytes) = match route {
                 Route::ToMac {
@@ -974,10 +1159,10 @@ impl Board {
             };
             let id = self.next_id;
             self.next_id += 1;
-            let saved = Saved {
+            let mut saved = Saved {
                 id,
                 operation: first,
-                device: operation.device.clone(),
+                device: device.clone(),
                 device_name: operation.device_name.clone(),
                 storage: operation.storage.clone(),
                 route: Arc::new(route),
@@ -997,11 +1182,15 @@ impl Board {
                     chosen: chosen.clone(),
                     is_remembered: false,
                 }),
+                own: (own != device).then(|| own.clone()),
+                is_own_unknown,
+                known_as: Vec::new(),
             };
+            saved.know_as(&others);
             self.entries
                 .insert(id, Entry::new(saved, TransferState::Queued));
         }
-        self.devices.insert(operation.device);
+        self.devices.insert(device);
     }
 
     /// Changes each of the transfers that the user sees, then saves those for which
@@ -1044,6 +1233,7 @@ impl Board {
 
     pub(super) fn resume(&mut self, ids: &[TransferId]) {
         self.change_each(ids, |board, id| {
+            let is_doubtful = board.is_doubtful(id);
             if let Some(entry) = board.entries.get_mut(&id) {
                 entry.attempts = 0;
                 // It ends all the same, but then it waits for its turn.
@@ -1051,6 +1241,8 @@ impl Board {
                     && run.wish == Some(Wish::Pause)
                 {
                     run.wish = None;
+                    // The user has seen that it was going to pause because of this.
+                    entry.saved.is_own_unknown &= !is_doubtful;
                     board.entry(id);
                     return true;
                 }
@@ -1076,6 +1268,7 @@ impl Board {
                     entry.saved.decision = None;
                 }
             }
+            board.pause_doubtful(id);
             board.follow_link(id);
             true
         });
@@ -1104,6 +1297,7 @@ impl Board {
                 entry.saved.decision = Some(answer);
                 entry.start_outcome_again();
             }
+            board.pause_doubtful(id);
             board.follow_link(id);
             true
         });
@@ -1169,8 +1363,7 @@ impl Board {
             }
             entry.question = None;
             if entry.saved.decision == Some(OnConflict::Replace) {
-                entry.saved.decision = None;
-                entry.saved.asks = true;
+                entry.forget_answer();
             }
         }
     }
@@ -1215,6 +1408,10 @@ impl Board {
 
     /// Finds the next thing to do for a device.
     fn find_task(&self, device: &DeviceId) -> Option<Next> {
+        // Some of its transfers belong to another ID now. They move as soon as its thread ends.
+        if self.leaving.contains(device) {
+            return None;
+        }
         if self.is_quitting {
             return None;
         }
@@ -1267,6 +1464,7 @@ impl Board {
     /// The thread of a device is done, or couldn't be started.
     pub(super) fn release(&mut self, device: &DeviceId) {
         self.workers.remove(device);
+        self.move_transfers();
     }
 
     /// The next thing to do. Without one, the thread of the device has to end.
@@ -1767,6 +1965,7 @@ impl Board {
             Event::Miss => self.miss(id, None),
             event => self.apply(id, event),
         };
+        self.pause_doubtful(id);
         self.follow_link(id);
         self.save_entries(&[id]);
         // Afterwards, nobody knows any more about what failed and was cleared from the list.
@@ -1938,13 +2137,21 @@ fn remember(ledger: &Ledger, saved: &Saved, file: &SavedFile) {
             }
         }
         Route::ToDevice { .. } => {
-            let storage = StorageKey::new(&saved.device, &saved.storage);
             let copy = DeviceCopy {
                 path: file.copy.clone(),
                 size: file.original.size,
                 modified: file.modified,
             };
-            ledger.add_on_device(&storage, copy);
+            // The guard mustn't miss it if somebody says that this is another phone after all.
+            let others = saved
+                .known_as
+                .iter()
+                .filter(|id| **id != saved.device.key());
+            for id in others.map(|id| DeviceId::new(id.clone())) {
+                let storage = StorageKey::new(&id, &saved.storage);
+                ledger.add_on_device(&storage, &copy);
+            }
+            ledger.add_on_device(&StorageKey::new(&saved.device, &saved.storage), &copy);
         }
     }
 }
@@ -1963,6 +2170,19 @@ fn is_complete(route: &Route, has_copied: impl Fn(&str) -> bool) -> bool {
     }
 }
 
+/// The path, the size and the date of the photo that a transfer was added for.
+fn planned_photo(route: &Route) -> Option<(&DevicePath, u64, DateTime)> {
+    match route {
+        Route::ToMac {
+            original,
+            kind: EntryKind::File { size },
+            modified,
+            ..
+        } => Some((original, *size, (*modified)?)),
+        _ => None,
+    }
+}
+
 /// A transfer that has imported something that isn't in the history yet.
 pub(super) struct Unremembered {
     pub(super) id: u64,
@@ -1971,16 +2191,30 @@ pub(super) struct Unremembered {
     pub(super) photos: Vec<Photo>,
 }
 
-/// Photos by path, size and date, and the storages that they are on.
+/// Photos by path and size, with their dates and the storages that they are on.
 #[derive(Default)]
-pub(super) struct WaitingImports(HashMap<(String, u64, Option<DateTime>), Vec<Storage>>);
+pub(super) struct WaitingImports(HashMap<(String, u64), Vec<WaitingImport>>);
+
+/// When it was taken, and where it is.
+type WaitingImport = (Option<DateTime>, Storage);
 
 impl WaitingImports {
     pub(super) fn contains(&self, storage: &Storage, item: &ImportItem) -> bool {
-        let photo = (item.path.to_string(), item.size, item.modified);
-        let storages = self.0.get(&photo).into_iter().flatten();
+        let photo = (item.path.to_string(), item.size);
+        let mut waiting = self.0.get(&photo).into_iter().flatten();
         let key = |storage: &Storage| (storage.name.clone(), storage.removable, storage.capacity);
-        storages.map(key).any(|other| other == key(storage))
+        waiting.any(|(date, other)| {
+            if *date == item.modified && key(other) == key(storage) {
+                return true;
+            }
+            // Added for the other connection of the phone.
+            let has_zone = |date: DateTime| date.utc_offset_minutes.is_some();
+            date.zip(item.modified).is_some_and(|(a, b)| {
+                has_zone(a) != has_zone(b)
+                    && other.removable == storage.removable
+                    && a.can_be(b, storage.removable)
+            })
+        })
     }
 }
 

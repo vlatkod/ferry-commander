@@ -13,7 +13,7 @@ use futures_executor::block_on;
 use rustix::io::Errno;
 
 use super::*;
-use crate::fake::{FakePhone, folder};
+use crate::fake::{FakePhone, Wireless, folder};
 use crate::mac_folder::faults;
 use crate::transport::Item;
 use crate::{DeviceManager, Error, MacFolder, Progress, Session, Stop};
@@ -452,4 +452,228 @@ fn another_phone_at_the_same_port_is_told_apart_by_its_photos() {
     let (session, stop) = (world.session(), Stop::new());
     let plan = history.find_new(&session, Some("Other"), &stop);
     assert_eq!(names(&block_on(plan).unwrap()), ["IMG_1.jpg"]);
+}
+
+/// A phone with both connections. They describe the same photos in their own way.
+struct Both {
+    world: World,
+    wifi: FakePhone,
+}
+
+/// Hours east of UTC, as the phone has it in summer.
+const SUMMER: i16 = 2;
+
+fn over_wifi(date: DateTime, hours: i16) -> DateTime {
+    let hour = i16::from(date.hour) + hours - SUMMER;
+    DateTime {
+        hour: hour.try_into().unwrap(),
+        utc_offset_minutes: Some(hours * 60),
+        ..date
+    }
+}
+
+impl Both {
+    fn new() -> Self {
+        let mut world = World::new();
+        let wifi = FakePhone::default();
+        {
+            let mut state = wifi.state();
+            state.folders = world.phone.state().folders.clone();
+            state.looks_like = Some(("Phone", false, 128));
+        }
+        let transports: Vec<Box<dyn crate::transport::Transport>> = vec![
+            Box::new(vec![world.phone.clone()]),
+            Box::new(Wireless(vec![wifi.clone()])),
+        ];
+        world.manager = DeviceManager::with_transports(transports);
+        Self { world, wifi }
+    }
+
+    /// Takes a photo at 12:30 in summer.
+    fn take(&self, number: u8, contents: &[u8]) {
+        let (id, name) = (u64::from(number) + 9, format!("{number}.jpg"));
+        self.world.put(id, &name, number, contents);
+        let date = over_wifi(date(number, 0), SUMMER);
+        let mut wifi = self.wifi.state();
+        wifi.put(CAMERA, id, &name, Some(date), contents);
+    }
+
+    fn session(&self) -> Arc<Session> {
+        block_on(self.world.manager.open(&Wireless::id())).unwrap()
+    }
+
+    fn find(&self) -> ImportPlan {
+        let history = self.world.history();
+        block_on(history.find_new(&self.session(), Some("Fake"), &Stop::new())).unwrap()
+    }
+
+    fn import(&self) -> ImportReport {
+        let into = MacFolder::open(&self.world.mac()).unwrap();
+        let target = ImportTarget {
+            into: &into,
+            by_day: false,
+        };
+        let (session, history) = (self.session(), self.world.history());
+        let (plan, stop) = (self.find(), Stop::new());
+        let mut progress = |_: Progress| {};
+        block_on(session.import(&plan, target, &history, &stop, &mut progress)).unwrap()
+    }
+
+    fn say(&self, answer: &SamePhone) {
+        let history = self.world.history();
+        history.set_same_phone(&Wireless::id(), answer).unwrap();
+    }
+
+    fn same() -> SamePhone {
+        SamePhone::Yes {
+            cable: FakePhone::id(),
+            model: Some("Fake".into()),
+        }
+    }
+}
+
+/// SAME-1 to SAME-6, and IMP-3.
+#[test]
+fn only_the_photo_that_failed_over_the_cable_is_offered_without_it() {
+    let both = Both::new();
+    for number in 1..=10 {
+        both.take(number, &[number; 2500]);
+    }
+    both.world.phone.state().on_read = Some(Box::new(|state, _| {
+        if state.reads.len() == 5 {
+            state.put(CAMERA, 14, "5.jpg", Some(date(5, 1)), &[55; 2500]);
+        }
+    }));
+    assert_eq!(copied(&both.world.import(false)).len(), 9);
+    assert_eq!(
+        both.world.find().could_be(),
+        [],
+        "nobody asks about a cable"
+    );
+
+    // Without an answer, everything is offered.
+    let plan = both.find();
+    assert_eq!((plan.photos(), plan.imported()), (10, 0));
+    let [phone] = plan.could_be() else {
+        panic!("{:?}", plan.could_be());
+    };
+    assert_eq!((&phone.id, phone.photos), (&FakePhone::id(), 9));
+    assert!(phone.last_import.is_some());
+    assert_eq!(phone.newest_photo, Some(date(10, 0)));
+
+    both.say(&Both::same());
+    let plan = both.find();
+    assert_eq!((names(&plan), plan.imported()), (vec!["5.jpg"], 9));
+    assert_eq!(plan.could_be(), []);
+
+    // It can be taken back, and answered again.
+    both.say(&SamePhone::No);
+    let plan = both.find();
+    assert_eq!((plan.photos(), plan.could_be()), (10, &[][..]));
+    both.say(&SamePhone::Unknown);
+    assert_eq!(both.find().could_be().len(), 1);
+    both.say(&Both::same());
+    assert_eq!(copied(&both.import()), ["5.jpg"]);
+
+    // What came over Wi-Fi counts for the cable too, until that is taken back.
+    let find = || both.world.find();
+    let changed = Some(date(5, 0));
+    let mut state = both.world.phone.state();
+    state.put(CAMERA, 14, "5.jpg", changed, &[5; 2500]);
+    drop(state);
+    assert_eq!(names(&find()), [""; 0]);
+    both.say(&SamePhone::No);
+    assert_eq!(names(&find()), ["5.jpg"]);
+    assert_eq!(
+        both.find().photos(),
+        9,
+        "only the one from Wi-Fi is known there"
+    );
+}
+
+#[test]
+fn other_time_zones_and_summer_time_hide_no_photo_and_offer_none_twice() {
+    let both = Both::new();
+    both.say(&Both::same());
+    both.take(1, &[1; 2500]);
+    assert_eq!(copied(&both.world.import(false)), ["1.jpg"]);
+    let put = |date: DateTime, contents: &[u8]| {
+        let mut state = both.wifi.state();
+        state.put(CAMERA, 10, "1.jpg", Some(date), contents);
+    };
+    let shown = date(1, 0);
+    let is_offered = || !both.find().items().is_empty();
+    // The same moment after a journey or in winter, whatever the phone's zone is now.
+    for hours in [-6, 0, 1, 2, 9] {
+        put(over_wifi(shown, hours), &[1; 2500]);
+        assert!(!is_offered(), "{hours}");
+    }
+    // A zone such as that of Nepal.
+    put(
+        DateTime {
+            minute: 45,
+            utc_offset_minutes: Some(0),
+            ..shown
+        },
+        &[1; 2500],
+    );
+    assert!(!is_offered());
+    // Another photo with the same name.
+    for (minute, second) in [(30, 1), (29, 58), (31, 0), (40, 0)] {
+        let other = DateTime {
+            minute,
+            second,
+            utc_offset_minutes: Some(120),
+            ..shown
+        };
+        put(other, &[1; 2500]);
+        assert!(is_offered(), "{minute}:{second}");
+    }
+    put(over_wifi(shown, 2), &[1; 2501]);
+    assert!(is_offered(), "another size");
+    let next_day = DateTime { day: 2, ..shown };
+    put(over_wifi(next_day, 2), &[1; 2500]);
+    assert!(is_offered(), "a day later");
+}
+
+#[test]
+fn a_card_and_the_phone_itself_are_told_apart() {
+    let both = Both::new();
+    both.say(&Both::same());
+    both.take(1, &[1; 2500]);
+    both.world.phone.state().looks_like = Some(("SD card", true, 64));
+    assert_eq!(copied(&both.world.import(false)), ["1.jpg"]);
+    assert_eq!(both.find().photos(), 1, "it is on the phone itself there");
+    both.wifi.state().looks_like = Some(("SanDisk", true, 63));
+    assert_eq!(both.find().photos(), 0);
+    // A card only stores every second second.
+    let mut date = over_wifi(date(1, 0), 2);
+    for (second, photos) in [(1, 0), (2, 0), (3, 1)] {
+        date.second = second;
+        let mut state = both.wifi.state();
+        state.put(CAMERA, 10, "1.jpg", Some(date), &[1; 2500]);
+        drop(state);
+        assert_eq!(both.find().photos(), photos, "{second}");
+    }
+}
+
+/// The app on the phone was installed again, so it has a new ID (SAME-9).
+#[test]
+fn two_pairings_of_one_phone_know_the_photos_of_each_other() {
+    let both = Both::new();
+    both.say(&Both::same());
+    both.take(1, &[1; 2500]);
+    assert_eq!(copied(&both.import()), ["1.jpg"]);
+    let history = both.world.history();
+    let again = DeviceId::paired([9; 16]);
+    let photo = over_wifi(date(1, 0), 2);
+    let storage = &block_on(both.session().storages()).unwrap()[0];
+    let is_known = || {
+        let place = Place::new(&again, None, storage);
+        let photo = Photo::new("/DCIM/Camera/1.jpg".into(), 2500, Some(photo));
+        history.contains(&[(&place, photo)]).unwrap().0[0]
+    };
+    assert!(!is_known());
+    history.set_same_phone(&again, &Both::same()).unwrap();
+    assert!(is_known());
 }

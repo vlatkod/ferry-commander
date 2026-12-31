@@ -16,6 +16,8 @@ final class SmartImport: Identifiable {
     enum Stage {
         case finding
         case found(any FoundPhotos, ImportSummary)
+        /// Before the first import over Wi-Fi: is it one of these phones (SAME-1)?
+        case asking([KnownPhone])
         /// The phone can't be used. `nil` if it isn't connected.
         case unusable(DeviceStatus?)
         /// With nothing to say if the search was just stopped.
@@ -31,7 +33,8 @@ final class SmartImport: Identifiable {
         let shares: Shares?
     }
 
-    let device: DeviceId
+    /// Changes if the user says that it is the same phone as one with a cable.
+    private(set) var device: DeviceId
     private(set) var stage = Stage.finding
     var byDay = false
     /// The phone deletes nothing while it shares only photos (SHR-4).
@@ -60,23 +63,32 @@ final class SmartImport: Identifiable {
 
     @ObservationIgnored private let devices: DeviceList
     @ObservationIgnored private let transfers: TransferList
+    @ObservationIgnored private let samePhones: SamePhones
     @ObservationIgnored private let access: FolderAccess
     @ObservationIgnored private let preferences: BrowsePreferences
     @ObservationIgnored private let announce: @MainActor (String) -> Void
     /// Told when everything is in the queue, to close the sheet.
     @ObservationIgnored private let done: @MainActor (SmartImport) -> Void
     @ObservationIgnored private var search: Task<Void, Never>?
+    /// What the last search has found.
+    @ObservationIgnored private var counted: (any FoundPhotos)?
+    /// The user isn't sure whether it is the same phone. The next import asks again.
+    private(set) var isUnsure = false
+    /// The phone that this one is by the answer. It isn't in the list yet.
+    @ObservationIgnored private var next: DeviceId?
+    private(set) var isAnswering = false
     /// The phone as it was when the search began.
     @ObservationIgnored private var searched: Phone?
 
     init(
-        device: DeviceId, devices: DeviceList, transfers: TransferList, access: FolderAccess,
+        device: DeviceId, devices: DeviceList, transfers: TransferList, samePhones: SamePhones, access: FolderAccess,
         preferences: BrowsePreferences, announce: @escaping @MainActor (String) -> Void,
         done: @escaping @MainActor (SmartImport) -> Void
     ) {
         self.device = device
         self.devices = devices
         self.transfers = transfers
+        self.samePhones = samePhones
         self.access = access
         self.preferences = preferences
         self.announce = announce
@@ -114,12 +126,18 @@ final class SmartImport: Identifiable {
         search = Task { [weak self, transfers, device] in
             do {
                 let photos = try await transfers.findNewPhotos(on: device)
-                self?.finished(.found(photos, photos.summary()))
+                self?.found(photos)
             } catch {
                 guard !Task.isCancelled, let name = self?.name else { return }
                 self?.finished(.failed(ImportWording.problem(error, name: name)))
             }
         }
+    }
+
+    private func found(_ photos: any FoundPhotos) {
+        let phones = photos.couldBe()
+        counted = photos
+        finished(phones.isEmpty || isUnsure ? .found(photos, photos.summary()) : .asking(phones))
     }
 
     private func finished(_ result: Stage) {
@@ -129,8 +147,57 @@ final class SmartImport: Identifiable {
         switch result {
         case .found(_, let summary): announce(ImportWording.spoken(summary, name: name))
         case .failed(let text): if let text { announce(text) }
+        case .asking(let phones): announce("\(SamePhoneWording.title) \(SamePhoneWording.body(name: name, phones: phones))")
         case .finding, .unusable, .over: break
         }
+    }
+
+    // MARK: The same phone
+
+    /// The user has answered whether this is one of the phones with a cable.
+    func answer(_ answer: SamePhone) async {
+        guard case .asking = stage, !isAnswering, let counted else { return }
+        problem = nil
+        if case .open = answer {
+            isUnsure = true
+            finished(.found(counted, counted.summary()))
+            return
+        }
+        isAnswering = true
+        defer { isAnswering = false }
+        do {
+            try await samePhones.say(answer, about: device)
+        } catch {
+            if case .asking = stage { problem = ImportWording.problem(error, name: name) }
+            return
+        }
+        // It appears with that ID in a moment, or once the file that is being copied is done.
+        if let phone = answer.phone, phone != device { next = phone }
+        // The sheet can be closed, or the phone away. The answer still counts.
+        guard case .asking = stage else { return devicesChanged() }
+        guard next != nil else { return finished(.found(counted, counted.summary())) }
+        stage = .finding
+        devicesChanged()
+    }
+
+    /// Whether it still waits for the phone to appear with its other ID.
+    private func isMoving() -> Bool {
+        guard let next else { return false }
+        if devices[next] == nil, devices[device] != nil { return true }
+        device = next
+        self.next = nil
+        // What was counted is about the other ID.
+        searched = nil
+        return false
+    }
+
+    /// The phone has another ID from now on, because the answer was changed in Settings.
+    func follow(_ old: DeviceId, to new: DeviceId) {
+        guard device == old else { return }
+        device = new
+        next = nil
+        searched = nil
+        devicesChanged()
     }
 
     /// For “Look Again”, after a search has failed.
@@ -141,6 +208,7 @@ final class SmartImport: Identifiable {
 
     func devicesChanged() {
         if case .over = stage { return }
+        if isMoving() { return }
         if let phone {
             // Connected again, another memory card, or back from being locked.
             if phone != searched { find() }
