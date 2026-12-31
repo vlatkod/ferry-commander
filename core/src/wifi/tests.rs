@@ -1663,7 +1663,7 @@ fn a_picture_that_takes_too_long_is_ready_later() {
 fn slow_pictures_do_not_pile_up() {
     let phone = Phone::new();
     phone.write("a.jpg", "photo");
-    *phone.app.slow.lock().unwrap() = Duration::from_secs(1);
+    *phone.app.slow.lock().unwrap() = Duration::from_secs(10);
     for edge in 1..6 {
         let mut mac = phone.connects();
         let (a, _) = mac.find(TOP, "a.jpg");
