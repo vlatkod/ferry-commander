@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -357,21 +358,24 @@ private fun PhoneNameDialog(old: String, onClose: () -> Unit, onSave: (String) -
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.phone_name)) },
         text = {
-            OutlinedTextField(
-                value,
-                onValueChange = {
-                    if (it.text != value.text) isEmpty = false
-                    value = fitting(it, value)
-                },
-                Modifier.fillMaxWidth().focusRequester(focus).semantics { if (problem != null) error(problem) },
-                textStyle = typedStyle(),
-                label = { Text(stringResource(R.string.name)) },
-                supportingText = { Text(problem ?: stringResource(R.string.phone_name_about)) },
-                isError = isEmpty,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save() }),
-            )
+            // With large text on a small screen, the keyboard leaves too little room.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value,
+                    onValueChange = {
+                        if (it.text != value.text) isEmpty = false
+                        value = fitting(it, value)
+                    },
+                    Modifier.fillMaxWidth().focusRequester(focus).semantics { if (problem != null) error(problem) },
+                    textStyle = typedStyle(),
+                    label = { Text(stringResource(R.string.name)) },
+                    supportingText = { Text(problem ?: stringResource(R.string.phone_name_about)) },
+                    isError = isEmpty,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
+                )
+            }
         },
         dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
         confirmButton = { TextButton(::save) { Text(stringResource(R.string.save)) } },

@@ -272,23 +272,26 @@ private fun NameDialog(naming: Naming, changes: Changes) {
         onDismissRequest = changes::endNaming,
         title = { Text(stringResource(if (old == null) R.string.new_folder else R.string.rename)) },
         text = {
-            OutlinedTextField(
-                value,
-                onValueChange = {
-                    if (it.text != value.text) changes.clearIssue()
-                    value = it
-                },
-                // Otherwise only "Invalid input" is spoken.
-                Modifier.fillMaxWidth().focusRequester(focus).semantics { if (issue != null) error(issue) },
-                enabled = !naming.isBusy,
-                textStyle = typedStyle(),
-                label = { Text(stringResource(R.string.name)) },
-                supportingText = issue?.let { { Text(it) } },
-                isError = issue != null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { changes.name(value.text) }),
-            )
+            // With large text on a small screen, the keyboard leaves too little room.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value,
+                    onValueChange = {
+                        if (it.text != value.text) changes.clearIssue()
+                        value = it
+                    },
+                    // Otherwise only "Invalid input" is spoken.
+                    Modifier.fillMaxWidth().focusRequester(focus).semantics { if (issue != null) error(issue) },
+                    enabled = !naming.isBusy,
+                    textStyle = typedStyle(),
+                    label = { Text(stringResource(R.string.name)) },
+                    supportingText = issue?.let { { Text(it) } },
+                    isError = issue != null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { changes.name(value.text) }),
+                )
+            }
         },
         dismissButton = { TextButton(changes::endNaming, enabled = !naming.isBusy) { Text(stringResource(R.string.cancel)) } },
         confirmButton = {
