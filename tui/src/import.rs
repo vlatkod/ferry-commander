@@ -6,11 +6,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Arc;
 
 use ferry_core::{
-    DeviceManager, Error, HistoryError, ImportError, ImportHistory, ImportItem, ImportPlan,
-    ImportReport, ImportResult, ImportTarget, MacFolder, PullError, mac_name_key,
+    Error, HistoryError, ImportError, ImportHistory, ImportItem, ImportPlan, ImportReport,
+    ImportResult, ImportTarget, MacFolder, PullError, mac_name_key,
 };
 
 use crate::failure::{self, FAILED, Failure};
@@ -18,13 +17,14 @@ use crate::phone::{Connected, Connector};
 use crate::progress::Meter;
 use crate::reason::{Reason, no_space};
 use crate::report::{ImportTotals, Kind, Outcome, Record, Report};
+use crate::same_phone::{self, Said};
 use crate::text::{self, printable};
-use crate::wait::Meant;
+use crate::wait::{Meant, Phones};
 use crate::{ImportOptions, Terminal, copy, pull, wait};
 
 /// `support` is the folder "Application Support" of the user, where the history is.
 pub async fn run(
-    manager: &Arc<DeviceManager>,
+    phones: &Phones,
     support: Option<&Path>,
     options: &ImportOptions,
     terminal: &mut Terminal<'_>,
@@ -38,12 +38,12 @@ pub async fn run(
         )
     })?;
     let history = ImportHistory::new(support);
-    let mut connector = Connector::new(manager);
+    let mut connector = Connector::new(phones);
     let result = async {
         let wait = options.common.wait;
         let phone = options.phone.as_deref();
-        let meant = phone.map_or(Meant::Any, Meant::Phone);
-        let phone = wait::repeat(manager, meant, wait, terminal, async || {
+        let meant = phone.map_or(Meant::Only, Meant::Phone);
+        let phone = wait::repeat(phones, meant, wait, terminal, async || {
             connector.connect_only(phone).await
         });
         let phone = phone.await?;
@@ -63,10 +63,17 @@ async fn import(
 ) -> Result<(), Failure> {
     let interrupt = terminal.interrupt.clone();
     let model = phone.model.as_deref();
-    let plan = history.find_new(&phone.session, model, interrupt.stop());
-    let plan = plan.await;
-    interrupt.check()?;
-    let plan = plan.map_err(|error| explain(&error, &phone.name, history))?;
+    let find = async || {
+        let plan = history.find_new(&phone.session, model, interrupt.stop());
+        let plan = plan.await;
+        interrupt.check()?;
+        plan.map_err(|error| explain(&error, &phone.name, history))
+    };
+    let mut plan = find().await?;
+    // Asked before anything is copied, and before the count, because the answer changes it.
+    if is_answered(phone, &plan, history, options, terminal)? {
+        plan = find().await?;
+    }
 
     if plan.is_history_damaged() {
         terminal.note(
@@ -155,6 +162,47 @@ async fn import(
         (result, _) => result,
     }
 }
+
+/// Finds out whether this is a phone that was used with a cable, if that matters and isn't known.
+/// Returns whether something has changed.
+fn is_answered(
+    phone: &Connected,
+    plan: &ImportPlan,
+    history: &ImportHistory,
+    options: &ImportOptions,
+    terminal: &mut Terminal<'_>,
+) -> Result<bool, Failure> {
+    let on_history = |error| explain_history(&error, history);
+    let known = plan.could_be();
+    let said = if let Some(choice) = &options.same_phone {
+        let model = phone.model.as_deref();
+        same_phone::chosen(choice, &phone.session, model, history).map_err(on_history)??
+    } else if known.is_empty() {
+        Said::Nothing
+    } else if options.dry_run {
+        // It writes nothing, so it can't remember an answer.
+        terminal.note(NOT_COMPARED);
+        Said::Nothing
+    } else if let Some(mut person) = terminal.person.take().filter(|_| !options.common.json) {
+        let said = same_phone::ask(&mut *person, &phone.name, known, terminal)?;
+        if matches!(said, Said::Nothing) {
+            terminal.note(NOT_COMPARED);
+        }
+        said
+    } else {
+        return Err(same_phone::unanswered(known));
+    };
+    let (Said::Answer(answer), Some(paired)) = (said, phone.session.paired_id()) else {
+        return Ok(false);
+    };
+    history
+        .set_same_phone(paired, &answer)
+        .map_err(on_history)?;
+    Ok(true)
+}
+
+/// SAME-4
+const NOT_COMPARED: &str = "note: it isn't known whether you have used this phone with a cable. Photos that were imported with a cable can be offered again.";
 
 const AGAIN: &str = "Run the same command again to copy the rest. It skips imported files, and continues a file that was cut off.";
 
@@ -284,7 +332,12 @@ pub fn explain(error: &ImportError, phone: &str, history: &ImportHistory) -> Fai
 
 /// Not the code for a phone in use: it is a file on the Mac.
 fn explain_history(error: &HistoryError, history: &ImportHistory) -> Failure {
-    let message = match error {
+    Failure::new(FAILED, history_problem(error, history))
+}
+
+/// One or two sentences.
+pub fn history_problem(error: &HistoryError, history: &ImportHistory) -> String {
+    match error {
         HistoryError::InUse => {
             "the import history is in use by another app or another freight command. Try again in a moment."
                 .into()
@@ -298,8 +351,7 @@ fn explain_history(error: &HistoryError, history: &ImportHistory) -> Failure {
             printable(detail),
             printable(&history.path().to_string_lossy())
         ),
-    };
-    Failure::new(FAILED, message)
+    }
 }
 
 #[cfg(test)]

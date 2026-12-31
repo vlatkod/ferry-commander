@@ -9,7 +9,7 @@
 //! [`Link`] only if both sides know each other. Whoever isn't known is a [`Stranger`], which can
 //! exchange nothing but the short messages for pairing.
 
-mod clock;
+pub mod clock;
 mod devices;
 mod door;
 mod key;
@@ -32,7 +32,7 @@ pub use devices::Devices;
 pub use door::{Door, Limits, Met, TooMany, Visitor};
 pub use key::{Fingerprint, KeyError, KeyStore, PrivateKey, PublicKey, SoftwareKey, check_key};
 #[cfg(not(target_os = "android"))]
-pub use key_file::KeyFile;
+pub use key_file::{KeyFile, leave_out_of_backups};
 pub use link::{Link, Receiver, Sender, Stranger, connect, connect_to_pair, look};
 #[cfg(not(target_os = "android"))]
 pub use names::{random_name, random_number};

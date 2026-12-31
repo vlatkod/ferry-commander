@@ -14,7 +14,7 @@ tables below say which parts exist. The behaviour each part must have is in
 |---|---|---|
 | `Cargo.toml` | Rust workspace root | Exists |
 | `core/` | Rust: devices, MTP, transfer queue, import history | Started. Finds devices, lists folders, creates, renames, moves and deletes items, and copies them in both directions, or says beforehand what a copy would do. Has the transfer queue. Loads previews and keeps them in a cache. Finds new photos, imports them and remembers them |
-| `tui/` | Rust: command line and full-screen terminal app, builds the `freight` command | Started. The commands `devices`, `ls`, `pull`, `push` and `import`, and a full-screen interface to browse and copy |
+| `tui/` | Rust: command line and full-screen terminal app, builds the `freight` command | Started. The commands `devices`, `ls`, `pull`, `push`, `import` and `pair`, and a full-screen interface to browse and copy |
 | `design/` | Prototypes of both apps, interface text and icon. `android.html`, `mac-wifi.html` and `tui-wifi.html` show [version 1.1](requirements.md#version-11-planned) | Exists |
 | `site/` | Website, published by `.github/workflows/pages.yml` | Exists |
 | `docs/` | Architecture, requirements, building, releasing | Started. No building guide yet |
@@ -458,7 +458,8 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   again whenever the app comes to the front. The firewall can't be asked: an app only sees that nothing arrives. So
   if no phone comes within 20 seconds, the window for adding a phone says what usually helps: a
   cable, another network, the firewall or a VPN.
-- **Who does what.** `CoreWifi` (`ffi/src/wifi.rs`) listens, pairs and hands the connections over.
+- **Who does what.** `PhoneDesk` (`wifi/desk.rs`) listens, pairs and hands the connections over, for
+  the terminal app too. The Mac app calls it through `CoreWifi` (`ffi/src/wifi.rs`).
   It listens only while a phone is being added, or if at least one is known. The app does what only
   macOS can do, behind the protocol `WifiCore`: `Bonjour` announces, `SavedPhones` keeps the list,
   and `WifiConnection` calls the core on a queue of its own, because the Keychain can ask a
@@ -1181,8 +1182,8 @@ Taking an answer back never costs a file:
   knows which phone was meant. It is paused. If it is asking something or has failed, that
   happens as soon as it could go on, and an answer about files of the other phone doesn't count.
 
-The terminal app shares the history of the Homebrew version, so it follows the answers. It can't ask
-or change them yet.
+The terminal app shares the history of the Homebrew version, so it follows the answers and can change
+them: with `w`, and with `freight import --same-phone`.
 
 Between linked connections, a photo is the same if its path and size are equal, and it is on a
 card in both or in none, and the dates fit:
@@ -1281,9 +1282,11 @@ contain neither.
 | `app.rs` | Decides. It gets events, such as a key or a phone, and returns effects, such as "read this folder". It never waits, so tests go through it step by step |
 | `pane.rs` | One pane: its folder, items, marks, filter and cursor |
 | `dialogs.rs` | What the app does with the dialogs: names, deleting, transfers, names that are taken, importing |
+| `wireless.rs` | The same for phones over Wi-Fi: the list, adding and removing, and the question about the same phone |
 | `line.rs` | A line of text that the user types |
 | `draw.rs` | Draws the app with `ratatui`. Tests compare the picture at 80 x 24 and check larger ones |
 | `mod.rs` | Does the work. Each thread waits for one thing: keys, signals, the phones, the queue, or one folder |
+| `desk.rs` | The thread that phones over Wi-Fi connect through. It owns `Wifi` (`tui/src/wifi.rs`), which the commands use too |
 | `mac.rs` | Reads folders on the Mac |
 | `change.rs` | Makes folders, renames and deletes, on the Mac and on phones |
 | `release.rs` | Finds out who uses a phone, and takes it back from macOS |
@@ -1311,6 +1314,15 @@ Rules:
 - An import can begin only when the photos were counted, and only on the same connection. Deleting
   the originals is off each time.
 - Marked items that a filter hides are never copied.
+- **Wi-Fi.** Nothing listens until the user adds the first phone. Only one
+  `freight` listens at a time, because two would take the phones from each other: a lock beside the
+  list of phones decides, and a window without it tries again every two seconds. The terminal app has
+  a key and a list of its own, in files that only this user can read. A list that others could
+  change, or that is damaged, lets nobody in.
+- The question whether a phone may connect comes by itself too, and only `y` says yes. An import over
+  Wi-Fi asks about the same phone before it can begin, and looks for photos again after the answer.
+- The code is black on white also with `NO_COLOR`, because a phone couldn't read it otherwise. It
+  has no frame, so it fits into 80 x 24 characters.
 - Only the watch connects to phones. Reading a folder uses the session that is there, because some
   phones need a pause after a broken connection.
 - A folder that gets copies is read again at the end of the operation, and every ten seconds

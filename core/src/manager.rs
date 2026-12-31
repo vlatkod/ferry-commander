@@ -187,6 +187,13 @@ impl DeviceManager {
         self.same().remove(paired);
     }
 
+    /// The ID under which a paired phone is listed: that of the cable if it is
+    /// [the same phone](Self::treat_as_one), and otherwise its own.
+    #[must_use]
+    pub fn known_as(&self, paired: &DeviceId) -> DeviceId {
+        self.same().get(paired).unwrap_or(paired).clone()
+    }
+
     /// The ID of the connection that is open to a device, which differs from that of the device if
     /// it is a paired phone that is known by its cable.
     pub(crate) fn own_id(&self, id: &DeviceId) -> Option<DeviceId> {
@@ -378,6 +385,7 @@ impl DeviceManager {
         let devices = found.into_iter().map(async |found| {
             let status = self.status(&found).await?;
             Some(Device {
+                connected_by: found.absent.is_none().then(|| found.address.way()),
                 id: found.device.id,
                 name: found.device.name,
                 status,

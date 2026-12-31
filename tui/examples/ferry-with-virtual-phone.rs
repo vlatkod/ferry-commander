@@ -22,10 +22,12 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use ferry_cli::Hooks;
 use ferry_core::{
-    DeviceManager, Error, Progress, register_virtual_device, unregister_virtual_device,
+    Announcement, DeviceManager, Error, Progress, register_virtual_device,
+    unregister_virtual_device,
 };
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, force_operation_wedge};
 use serde::Deserialize;
@@ -84,6 +86,19 @@ fn trash(path: &Path) -> std::io::Result<()> {
     std::fs::rename(path, folder.join(name))
 }
 
+/// Never in the network. The port is in the file `port` in `FERRY_TEST_SUPPORT`, if phones can
+/// connect.
+fn announce(entries: &[Announcement]) {
+    let Some(support) = std::env::var_os("FERRY_TEST_SUPPORT") else {
+        return;
+    };
+    let port = PathBuf::from(support).join("port");
+    let _ = match entries.first() {
+        Some(entry) => std::fs::write(port, entry.address.port().to_string()),
+        None => std::fs::remove_file(port),
+    };
+}
+
 fn main() -> ExitCode {
     let phones = std::env::var("FERRY_TEST_PHONES").unwrap_or_default();
     let phones: Vec<Phone> = match serde_json::from_str(&phones) {
@@ -136,6 +151,7 @@ fn main() -> ExitCode {
         on_progress: &mut on_progress,
         on_key: &mut on_key,
         trash: Some(trash),
+        announce: Some(Arc::new(announce)),
     };
     ferry_cli::main_with(manager, support.as_deref(), &mut hooks)
 }

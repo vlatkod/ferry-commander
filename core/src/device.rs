@@ -135,6 +135,8 @@ pub struct Device {
     pub name: Option<String>,
     /// Whether its files can be used right now.
     pub status: DeviceStatus,
+    /// The connection in use. `None` for a paired phone that isn't connected.
+    pub connected_by: Option<ConnectedBy>,
 }
 
 /// Whether a device's files can be used right now.

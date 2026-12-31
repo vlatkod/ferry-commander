@@ -764,6 +764,7 @@ impl Watcher {
                 id: watched.found.device.id.clone(),
                 name: watched.found.device.name.clone(),
                 status: watched.status.clone(),
+                connected_by: (watched.found.absent.is_none()).then(|| watched.found.address.way()),
             },
             connections: watched.connections,
             checks: watched.checks,

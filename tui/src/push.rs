@@ -5,21 +5,20 @@
 //! `freight push`
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use ferry_core::{
-    DeviceManager, DevicePath, Error, Leftover, LeftoverKind, MacFolder, Planned, PushBatch,
-    PushError, PushPreview, PushReport, PushRequest, PushResult, Stop, device_name_key,
+    DevicePath, Error, Leftover, LeftoverKind, MacFolder, Planned, PushBatch, PushError,
+    PushPreview, PushReport, PushRequest, PushResult, Shares, Stop, device_name_key,
 };
 
 use crate::copy::{self, Foretold, Together};
-use crate::failure::Failure;
+use crate::failure::{Failure, NOT_SHARED};
 use crate::phone::{Connected, Connector, Place};
 use crate::progress::{Amount, Meter};
 use crate::pull::plan;
 use crate::reason::{End, Reason};
 use crate::report::{Kind, Outcome, Record, Report};
-use crate::wait::Meant;
+use crate::wait::{Meant, Phones};
 use crate::{CopyOptions, OnTaken, Terminal, wait};
 
 /// One file or folder that the user has named.
@@ -98,17 +97,17 @@ fn is_named(original: &Path) -> bool {
 }
 
 pub async fn run(
-    manager: &Arc<DeviceManager>,
+    phones: &Phones,
     sources: &[PathBuf],
     target: &String,
     options: &CopyOptions,
     terminal: &mut Terminal<'_>,
 ) -> Result<(), Failure> {
     let target = std::slice::from_ref(target);
-    let mut connector = Connector::new(manager);
+    let mut connector = Connector::new(phones);
     let result = async {
         let wait = options.common.wait;
-        let phone = wait::repeat(manager, Meant::Paths(target), wait, terminal, async || {
+        let phone = wait::repeat(phones, Meant::Paths(target), wait, terminal, async || {
             connector.connect(target).await
         });
         let phone = phone.await?;
@@ -135,6 +134,15 @@ async fn copy(
         .filter_map(|source| source.name.as_ref().ok());
     let names: Vec<_> = found.map(|name| Some(name.as_str())).collect();
     copy::check_names(&names, options)?;
+    if place.storage.shares != Shares::AllFiles {
+        return Err(Failure::new(
+            NOT_SHARED,
+            format!(
+                "{} shares only photos and videos, so nothing can be copied to it. Share all files in Freight Commander on the phone, or use a cable.",
+                phone.name
+            ),
+        ));
+    }
 
     let interrupt = terminal.interrupt.clone();
     let mut batch = PushBatch::default();

@@ -798,7 +798,7 @@ fn every_exit_code_is_the_documented_one() {
     };
     let pull = ["pull", "Pixel:/a.txt", "."];
     let push = ["push", "a.txt", "Pixel:/"];
-    // 130 has tests of its own.
+    // 6, 7 and 130 have tests of their own.
     assert_eq!(code(&pull, ""), 0);
     assert_eq!(code(&push, ""), 0);
     assert_eq!(code(&["pull", "Pixel:/gone.txt", "."], ""), 1);
@@ -1757,3 +1757,9 @@ fn without_a_terminal_or_a_command_there_is_only_help() {
     assert!(ran.err.contains("Usage: freight"), "{ran:?}");
     assert!(ran.err.contains("needs a terminal"), "{ran:?}");
 }
+
+#[path = "../../core/tests/network/mod.rs"]
+mod network;
+
+#[path = "program/wifi.rs"]
+mod wifi;

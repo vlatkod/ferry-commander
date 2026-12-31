@@ -23,8 +23,8 @@ use ferry_core::{
     ServeEnd, Session, StorageId, WifiPhones,
 };
 use ferry_link::{
-    Devices, Door, Fingerprint, KeyError, KeyStore, Limits, Met, PrivateKey, Sender, SoftwareKey,
-    connect,
+    Devices, Door, Fingerprint, KeyError, KeyStore, Limits, Met, PhonePairing, PrivateKey, Sender,
+    SoftwareKey, Way, connect,
 };
 use futures_executor::block_on;
 use zeroize::Zeroizing;
@@ -142,6 +142,29 @@ impl WifiPhone {
 
     pub fn server(&self) -> &PhoneServer {
         &self.server
+    }
+
+    /// Adds this phone where a Mac listens on this computer, and its Mac to `macs`. The person
+    /// compares the digits here and on the Mac with `agree`.
+    pub fn pair(&self, port: u16, name: &str, macs: &Devices, agree: impl FnOnce(String)) -> bool {
+        let pairing = PhonePairing::new(macs.clone(), name);
+        pairing.open();
+        let socket = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let time = Duration::from_secs(10);
+        let question = pairing.connect(socket, self.phone_key.clone(), Way::Address, time);
+        let question = question.unwrap();
+        agree(question.digits().to_string());
+        question.answerer().equal();
+        question.wait(|_| true, |_| {}).is_ok()
+    }
+
+    /// Connects to one of its Macs that listens on this computer. Returns when that is over, or
+    /// `None` if it wasn't possible.
+    pub fn dial(&self, port: u16, macs: &Devices) -> Option<ServeEnd> {
+        let socket = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).ok()?;
+        let time = Duration::from_secs(10);
+        let link = connect(socket, self.phone_key.clone(), macs, time).ok()?;
+        Some(self.server.serve(link))
     }
 
     pub fn connect(&self, phones: &WifiPhones) -> Connected {

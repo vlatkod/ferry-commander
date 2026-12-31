@@ -10,6 +10,7 @@
 
 mod app;
 mod change;
+mod desk;
 mod draw;
 mod line;
 mod mac;
@@ -38,9 +39,10 @@ use crossterm::terminal::{
     Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use ferry_core::{
-    AddError, ChangeError, DeviceId, DeviceManager, DevicePath, DeviceStatus, DeviceWatch, Entry,
-    Error, ImportHistory, ImportPlan, ImportTarget, MacFolder, NewImport, OperationId, Queue,
-    QueueApp, QueueOptions, Route, Stop, Storage, Transfer, WatchedDevice,
+    AddError, ChangeError, ConnectedBy, DeviceId, DeviceManager, DevicePath, DeviceStatus,
+    DeviceWatch, Entry, Error, ImportHistory, ImportPlan, ImportTarget, MacFolder, NewImport,
+    OperationId, Queue, QueueApp, QueueOptions, Route, SamePhone, Stop, Storage, Transfer,
+    WatchedDevice,
 };
 use futures_executor::block_on;
 use ratatui::Terminal;
@@ -51,16 +53,15 @@ use crate::Hooks;
 use crate::failure::{FAILED, STOPPED};
 use crate::reason::Reason;
 use crate::text::printable;
+use crate::wifi::{FOLDER, Wifi};
 use app::{
-    App, Change, Changed, Effect, Ending, Event, Found, Importing, Job, Listed, Overlay, Phone,
-    Problem, Status, What,
+    App, Change, Changed, Effect, Ending, Event, Found, Importing, Job, Listed, Overlay, Paired,
+    Phone, Problem, Status, What,
 };
 use change::{MacError, Trash};
+use desk::Order;
 use draw::Look;
 use pane::{Item, Place};
-
-/// The folder for the transfers in "Application Support". Freight Commander for Mac has its own.
-const FOLDER: &str = "cc.alwayscompile.ferrycommander-terminal";
 
 /// How often to look who uses a phone.
 const TICK: Duration = Duration::from_secs(2);
@@ -88,7 +89,12 @@ enum End {
 }
 
 /// Shows the interface until the user quits. `hooks` are for tests.
-pub fn run(manager: DeviceManager, support: Option<&Path>, hooks: &mut Hooks) -> ExitCode {
+pub fn run(
+    manager: DeviceManager,
+    wifi: Wifi,
+    support: Option<&Path>,
+    hooks: &mut Hooks,
+) -> ExitCode {
     // A message in the middle of the screen would be unreadable, and gone with it.
     let panicked = Arc::new(Mutex::new(None));
     let first = Arc::clone(&panicked);
@@ -98,7 +104,7 @@ pub fn run(manager: DeviceManager, support: Option<&Path>, hooks: &mut Hooks) ->
         first.get_or_insert_with(|| info.to_string());
     }));
     // The screen is restored before anything else is said, also while a panic unwinds.
-    let end = panic::catch_unwind(AssertUnwindSafe(|| show(manager, support, hooks)));
+    let end = panic::catch_unwind(AssertUnwindSafe(|| show(manager, wifi, support, hooks)));
     panic::set_hook(usual);
 
     let mut err = io::stderr();
@@ -157,12 +163,12 @@ impl Drop for Screen {
     }
 }
 
-fn show(manager: DeviceManager, support: Option<&Path>, hooks: &mut Hooks) -> End {
+fn show(manager: DeviceManager, wifi: Wifi, support: Option<&Path>, hooks: &mut Hooks) -> End {
     let home = std::env::home_dir().filter(|home| home.is_absolute());
     let here = std::env::current_dir().ok().or_else(|| home.clone());
     let here = here.unwrap_or_else(|| PathBuf::from("/"));
     let (send, events) = mpsc::channel();
-    let Ok((work, no_queue)) = Work::start(manager, support, send, hooks.trash) else {
+    let Ok((work, no_queue)) = Work::start(manager, wifi, support, send, hooks.trash) else {
         return End::Impossible(words::NEEDS_WATCH.into());
     };
     let mut app = App::new(here, home.unwrap_or_else(|| "/".into()), no_queue);
@@ -263,12 +269,15 @@ struct Shared {
     search: Mutex<Stop>,
     /// Phones that were there, to close them at the end.
     phones: Mutex<Vec<DeviceId>>,
+    /// For the thread that phones over Wi-Fi connect through.
+    orders: Sender<Order>,
 }
 
 impl Work {
     /// Also returns why nothing can be copied, if that is so.
     fn start(
         manager: DeviceManager,
+        wifi: Wifi,
         support: Option<&Path>,
         events: Sender<Event>,
         trash: Option<fn(&Path) -> io::Result<()>>,
@@ -292,6 +301,11 @@ impl Work {
             Some(Err(error)) => (None, Some(words::no_queue(&error))),
             None => (None, Some(words::NO_HOME.to_owned())),
         };
+        if queue.is_none() {
+            // Otherwise the queue does it.
+            wifi.follow_answers(&manager, support);
+        }
+        let (orders, wanted) = mpsc::channel();
         let shared = Arc::new(Shared {
             events,
             manager,
@@ -310,7 +324,9 @@ impl Work {
             plan: Mutex::default(),
             search: Mutex::default(),
             phones: Mutex::default(),
+            orders,
         });
+        shared.spawn(move |shared| desk::run(shared, wifi, &wanted));
         let looks = shared.look_for_holders();
         let work = Self {
             shared,
@@ -413,6 +429,20 @@ impl Work {
                 let _ = self.looks.send((device, location));
             }
             (Effect::Release { device, location }, _) => shared.release(device, location),
+            (Effect::Pair { with_code }, _) => shared.order(Order::Pair { with_code }),
+            (Effect::EndPairing, _) => shared.order(Order::EndPairing),
+            (Effect::AnswerPairing(attempt, is_allowed), _) => {
+                shared.order(Order::Answer(attempt, is_allowed));
+            }
+            (Effect::Unpair(paired), _) => shared.order(Order::Remove(paired)),
+            (Effect::AskSame(paired), _) => shared.look_up(paired),
+            (Effect::SaySame { paired, answer }, Some(queue)) => {
+                shared.remember(Arc::clone(queue), paired, answer);
+            }
+            (Effect::SaySame { paired, .. }, None) => {
+                let result = Err(words::NOT_ADDED.into());
+                shared.send(Event::SaidSame { paired, result });
+            }
             (Effect::Quit, queue) => {
                 shared.is_ending.store(true, Ordering::Release);
                 shared.end_search();
@@ -504,6 +534,10 @@ impl Shared {
         for phone in &phones {
             block_on(self.manager.close(phone));
         }
+        // The phones hear that this Mac is gone, and look for it again by themselves.
+        let (done, has_ended) = mpsc::channel();
+        self.order(Order::End(done));
+        let _ = has_ended.recv_timeout(Duration::from_secs(5));
         self.send(Event::Finished);
     }
 
@@ -692,7 +726,7 @@ impl Shared {
                 }
                 (Err(error), Some(history)) => Err(words::import_problem(
                     &error,
-                    &name(model.as_deref()),
+                    &words::phone_name(model.as_deref()),
                     history,
                 )),
                 (Err(_), None) => Err(words::NO_HOME.into()),
@@ -711,6 +745,44 @@ impl Shared {
             };
             let result = add_import(&queue, &plan, importing);
             shared.send(Event::Imported(result));
+        });
+    }
+
+    // Phones over Wi-Fi
+
+    fn order(&self, order: Order) {
+        let _ = self.orders.send(order);
+    }
+
+    /// Finds out which phones with a cable this one could be.
+    fn look_up(self: &Arc<Self>, paired: Paired) {
+        self.spawn(move |shared| {
+            let Some(history) = &shared.history else {
+                return;
+            };
+            let known = history
+                .known_phones(paired.model.as_deref())
+                .and_then(|known| Ok((known, history.same_phones()?)));
+            let result = known.map(|(known, answers)| {
+                let mut answers = answers.into_iter();
+                let answer = answers.find(|(id, _)| *id == paired.id);
+                (known, answer.map(|(_, answer)| answer))
+            });
+            let result = result.map_err(|error| words::history_problem(&error, history));
+            shared.send(Event::Known { paired, result });
+        });
+    }
+
+    fn remember(self: &Arc<Self>, queue: Arc<Queue>, paired: DeviceId, answer: SamePhone) {
+        self.spawn(move |shared| {
+            let Some(history) = &shared.history else {
+                return;
+            };
+            let result = queue.set_same_phone(&paired, &answer);
+            let result = result.map(|()| shared.manager.known_as(&paired));
+            let result = result.map_err(|error| words::history_problem(&error, history));
+            shared.send(Event::SaidSame { paired, result });
+            shared.order(Order::Reload);
         });
     }
 
@@ -790,28 +862,23 @@ fn phone(phone: &WatchedDevice) -> Option<Phone> {
         DeviceStatus::InUse => Status::InUse,
         DeviceStatus::Connecting => Status::Connecting,
         DeviceStatus::Unavailable { detail } => Status::Broken(printable(detail)),
-        // They get words of their own together with Wi-Fi.
-        DeviceStatus::Away => Status::Broken("not connected".into()),
-        DeviceStatus::Reconnecting => Status::Broken("reconnecting".into()),
-        DeviceStatus::NotPaired => Status::Broken("not paired".into()),
-        DeviceStatus::NetworkBlocked => Status::Broken("blocked by the network".into()),
-        DeviceStatus::NotAllowed => Status::Broken("it shares no files".into()),
+        DeviceStatus::Away => Status::Away,
+        DeviceStatus::Reconnecting => Status::Reconnecting,
+        DeviceStatus::NotPaired => Status::NotPaired,
+        DeviceStatus::NetworkBlocked => Status::Blocked,
+        DeviceStatus::NotAllowed => Status::NotAllowed,
         // Only this program closes phones, when it ends.
         DeviceStatus::Closed => return None,
     };
     Some(Phone {
         id: device.id.clone(),
-        name: name(device.name.as_deref()),
+        name: words::phone_name(device.name.as_deref()),
         model: device.name.clone(),
         status,
         connections: phone.connections,
         location: phone.location,
+        is_wifi: device.connected_by == Some(ConnectedBy::Wifi),
     })
-}
-
-fn name(model: Option<&str>) -> String {
-    let name = model.map(str::trim).filter(|name| !name.is_empty());
-    name.map_or_else(|| words::UNNAMED.into(), printable)
 }
 
 fn job(transfer: &Transfer) -> Job {
@@ -901,6 +968,7 @@ fn found(plan: &ImportPlan) -> Found {
         other_files: plan.other_files(),
         unreadable: plan.incomplete_folders().len(),
         is_history_damaged: plan.is_history_damaged(),
+        could_be: plan.could_be().to_vec(),
     }
 }
 

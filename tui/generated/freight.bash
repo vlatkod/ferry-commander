@@ -3,7 +3,7 @@ _freight() {
   local cur="${COMP_WORDS[COMP_CWORD]}" before="" words="" kind=words place line
   COMPREPLY=()
   if ((COMP_CWORD == 1)); then
-    COMPREPLY=($(compgen -W "devices ls pull push import help --help --version" -- "$cur"))
+    COMPREPLY=($(compgen -W "devices ls pull push import pair help --help --version" -- "$cur"))
     return
   fi
   ((COMP_CWORD == 0)) || before="${COMP_WORDS[COMP_CWORD - 1]}"
@@ -24,7 +24,8 @@ _freight() {
     "push --on-conflict") words="skip replace keep-both" ;;
     "import --to") kind=folders ;;
     "import --phone") return ;;
-    "help "*) words="devices ls pull push import help" ;;
+    "import --same-phone") return ;;
+    "help "*) words="devices ls pull push import pair help" ;;
     *)
       [[ $cur == -* ]] || return
       case "${COMP_WORDS[1]}" in
@@ -32,7 +33,8 @@ _freight() {
     ls) words="--json --wait --help" ;;
     pull) words="--on-conflict --dry-run --json --wait --help" ;;
     push) words="--on-conflict --dry-run --json --wait --help" ;;
-    import) words="--to --phone --by-day --dry-run --json --wait --help" ;;
+    import) words="--to --phone --by-day --same-phone --dry-run --json --wait --help" ;;
+    pair) words="--address --help" ;;
       esac
       ;;
   esac

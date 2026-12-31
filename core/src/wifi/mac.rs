@@ -230,6 +230,14 @@ impl WifiPhones {
         });
     }
 
+    /// Whether this phone is connected now.
+    #[must_use]
+    pub fn is_connected(&self, id: &DeviceId) -> bool {
+        self.state()
+            .phone(id)
+            .is_some_and(|phone| phone.line.is_some())
+    }
+
     /// Takes over the connection of a phone that has just proved who it is. If it had another
     /// one, that ends. Returns `false` if it isn't one of the phones, or if the phone already has a
     /// newer connection. This one is cut then.

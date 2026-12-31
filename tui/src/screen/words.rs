@@ -9,14 +9,18 @@
 use std::path::{Path, PathBuf};
 
 use ferry_core::{
-    ChangeError, DevicePath, EntryKind, Error, ImportError, KeptReason, NameError, QueueError,
-    QueueLeftover, Storage, TransferError, TransferState,
+    ChangeError, DevicePath, EntryKind, Error, HistoryError, ImportError, ImportHistory,
+    KeptReason, KnownPhone, NameError, PairingFailure, QueueError, QueueLeftover, SamePhone,
+    Storage, TransferError, TransferState,
 };
 
-use super::app::{Changed, Found, Import, Job, Search, Status, Tone, Typed, What};
+use super::app::{
+    Changed, Found, Import, Job, Pairing, Phone, Same, Search, Status, Tone, Typed, What,
+};
 use super::change::MacError;
 use super::pane::Item;
 use super::release::{Holder, Use};
+use crate::same_phone::describe;
 use crate::text::{self, printable};
 
 pub const WELCOME: &str = "Mark files with Space, then press c to copy them to the other pane.";
@@ -72,7 +76,7 @@ pub const IDLE: &str = "Nothing is being copied.";
 pub const NEEDS_WATCH: &str = "freight can't look for phones, because macOS doesn't start a thread for it. Close some apps and try again.";
 
 pub const HELP_TITLE: &str = "Keys";
-pub const HELP: [(&str, &str); 18] = [
+pub const HELP: [(&str, &str); 19] = [
     ("↑ ↓ PgUp PgDn", "move"),
     ("Enter", "open a folder, or show info about a file"),
     ("Backspace", "go to the folder around this one"),
@@ -89,6 +93,7 @@ pub const HELP: [(&str, &str); 18] = [
     ("t", "show the transfers: retry, cancel, clear"),
     ("p", "pause or continue the transfers"),
     ("i", "import photos and videos"),
+    ("w", "phones over Wi-Fi: add, remove"),
     ("? or F1", "this help"),
     ("q or F10", "quit"),
 ];
@@ -98,7 +103,7 @@ pub const HELP_END: [&str; 2] = [
 ];
 
 /// The keys and their names, the most important ones first. As many as fit are shown.
-pub const KEYS: [(&str, &str); 13] = [
+pub const KEYS: [(&str, &str); 14] = [
     ("?", "Help"),
     ("Tab", "Pane"),
     ("Space", "Mark"),
@@ -111,6 +116,7 @@ pub const KEYS: [(&str, &str); 13] = [
     ("r", "Rename"),
     ("D", "Delete"),
     ("i", "Import"),
+    ("w", "Wi-Fi"),
     ("v", "Info"),
 ];
 pub const QUIT_KEY: (&str, &str) = ("q", "Quit");
@@ -186,6 +192,11 @@ pub fn status(status: &Status) -> &'static str {
         Status::InUse => "in use",
         Status::Connecting => "connecting",
         Status::Broken(_) => "can't be opened",
+        Status::Away => "not connected",
+        Status::Reconnecting => "reconnecting",
+        Status::NotPaired => "not paired any more",
+        Status::Blocked => "blocked by the network",
+        Status::NotAllowed => "shares no files",
     }
 }
 
@@ -219,6 +230,7 @@ pub fn problem(name: &str, status: Option<&Status>, usage: Option<&Use>) -> Vec<
             "1. Connect the phone with a USB cable.".into(),
             "2. Unlock it.".into(),
             "3. Choose “File transfer” in its USB notification.".into(),
+            "Or press w to use Wi-Fi.".into(),
             "This pane opens by itself when the phone is ready.".into(),
         ],
         Some(Status::Locked) => vec![
@@ -232,6 +244,30 @@ pub fn problem(name: &str, status: Option<&Status>, usage: Option<&Use>) -> Vec<
             "Unplug it, and plug it in again.".into(),
             format!("({detail})"),
             "[Enter] try again".into(),
+        ],
+        Some(Status::Away) => vec![
+            format!("{name} is not connected"),
+            "Open Freight Commander on it and choose this Mac. Or connect it with a USB cable."
+                .into(),
+            "This pane opens by itself when the phone is ready.".into(),
+        ],
+        Some(Status::Reconnecting) => vec![
+            format!("The connection to {name} was lost"),
+            "freight waits for it. Keep Freight Commander open on the phone.".into(),
+        ],
+        Some(Status::NotPaired) => vec![
+            format!("{name} doesn't know this Mac any more"),
+            "Press w to remove it, and to add it again. Or use a USB cable.".into(),
+        ],
+        Some(Status::Blocked) => vec![
+            format!("This network keeps {name} and the Mac apart"),
+            "Use another network, or a USB cable.".into(),
+            "[Enter] try again".into(),
+        ],
+        Some(Status::NotAllowed) => vec![
+            format!("{name} shares no files"),
+            "Allow photos or all files in Freight Commander on the phone.".into(),
+            "This pane opens by itself then.".into(),
         ],
         Some(Status::Connecting | Status::Ready(_)) => vec![format!("Connecting to {name}…")],
     };
@@ -295,6 +331,188 @@ fn in_use(name: &str, usage: Option<&Use>) -> Vec<String> {
             again,
         ],
     }
+}
+
+// Phones over Wi-Fi
+
+pub const WIFI_TITLE: &str = "Phones over Wi-Fi";
+pub const WIFI_KEYS: [&str; 2] = [
+    "[Enter] show its files   [a] add a phone   [x] remove",
+    "[s] is it a phone you used with a cable?   [Esc] close",
+];
+pub const PAIR_TITLE: &str = "Add a phone over Wi-Fi";
+pub const SCAN: &str = "Scan this code with Freight Commander on your phone.";
+pub const NOT_PAIRED: &str = "The phone wasn't added.";
+pub const UNPAIR_TITLE: &str = "Remove this phone?";
+pub const SAME_TITLE: &str = "Is this the same phone?";
+pub const STILL_SAVING: &str = "Your last answer is still being saved. Try again in a moment.";
+pub const REMEMBERED: &str = "Your answer is remembered.";
+
+pub fn phone_name(model: Option<&str>) -> String {
+    let name = model.map(str::trim).filter(|name| !name.is_empty());
+    name.map_or_else(|| UNNAMED.into(), printable)
+}
+
+pub fn reconnecting(phone: &str) -> String {
+    format!("The connection to {phone} was lost. freight waits for it.")
+}
+
+pub fn only_photos(phone: &str) -> String {
+    format!(
+        "{phone} shares only photos and videos, so nothing on it can be changed. Share all files in Freight Commander there, or use a cable."
+    )
+}
+
+/// In the list of phones over Wi-Fi.
+pub fn wifi_status(phone: Option<&Phone>) -> &'static str {
+    match phone {
+        None => "not connected",
+        Some(phone) if matches!(phone.status, Status::Ready(_)) => {
+            if phone.is_wifi {
+                "connected"
+            } else {
+                "connected with a cable"
+            }
+        }
+        Some(phone) => status(&phone.status),
+    }
+}
+
+pub fn code_keys(left: &str) -> String {
+    format!("Works for {left}   [c] can't scan   [n] new code   [Esc] close")
+}
+
+pub fn code_too_large() -> Vec<String> {
+    vec![
+        "This window is too small for the code. Make it larger.".into(),
+        String::new(),
+        "[c] type an address instead   [Esc] close".into(),
+    ]
+}
+
+pub fn pairing(pairing: &Pairing) -> Vec<String> {
+    match pairing {
+        Pairing::Starting { .. } => vec!["One moment…".into(), String::new(), "[Esc] close".into()],
+        Pairing::Offered(offer) => vec![
+            "1. Open Freight Commander on your phone.".into(),
+            "2. Choose “Scan a Mac”, then “Can’t scan?”.".into(),
+            "3. Type this address:".into(),
+            String::new(),
+            format!("       {}", offer.address),
+            String::new(),
+            "The phone has to be in the same network as this Mac.".into(),
+            String::new(),
+            format!(
+                "Works for {}   [b] show the code   [Esc] close",
+                super::app::time_left(offer.until)
+            ),
+        ],
+        Pairing::Asked { digits, .. } => vec![
+            "A phone wants to connect. Does it show the same number?".into(),
+            String::new(),
+            format!("       {digits}"),
+            String::new(),
+            "Say no if you aren't adding a phone now. Whoever is added can see that this Mac is on, and gives it access to a phone.".into(),
+            String::new(),
+            "[y] yes, the same   [n] no".into(),
+        ],
+        Pairing::Saving { .. } => vec![
+            "Now agree on the phone too. Then both devices save each other.".into(),
+            String::new(),
+            "[Esc] cancel".into(),
+        ],
+        Pairing::Added { name, mac } => vec![
+            format!("{} was added.", short(name)),
+            String::new(),
+            format!("Next time, open Freight Commander on it and choose “{}”.", printable(mac)),
+            String::new(),
+            "[Enter] close".into(),
+        ],
+        Pairing::Failed(reason) => vec![
+            format!("! {reason}"),
+            String::new(),
+            "[n] try again   [Esc] close".into(),
+        ],
+    }
+}
+
+pub fn not_added(reason: PairingFailure) -> String {
+    sentence(crate::pair::why(reason))
+}
+
+pub fn unpair(name: &str, waiting: usize) -> Vec<String> {
+    let mut lines = vec![format!(
+        "{} can't connect to this Mac over Wi-Fi any more. Nothing on it is deleted.",
+        short(name)
+    )];
+    if waiting > 0 {
+        let transfers = plural(waiting, "transfer", "transfers");
+        lines.push(format!("! {transfers} with it will be canceled."));
+    }
+    lines.push(String::new());
+    lines.push("[y] remove   [n] keep".into());
+    lines
+}
+
+pub fn unpaired(name: &str, is_gone: bool) -> String {
+    if is_gone {
+        format!("{name} was removed. Remove this Mac on the phone too.")
+    } else {
+        format!(
+            "{name} couldn't be removed, because the list can't be saved. Is another freight open?"
+        )
+    }
+}
+
+pub fn nothing_to_compare(name: &str) -> String {
+    format!("No photos were imported with a cable from a phone like {name}.")
+}
+
+pub fn history_problem(error: &HistoryError, history: &ImportHistory) -> String {
+    sentence(&crate::import::history_problem(error, history))
+}
+
+pub fn same(same: &Same) -> Vec<String> {
+    let mut lines = Vec::new();
+    let is_said = |phone: &KnownPhone| match &same.answer {
+        Some(SamePhone::Yes { cable, .. }) if *cable == phone.id => "  (your answer)",
+        _ => "",
+    };
+    let name = short(&same.name);
+    if let [one] = same.known.as_slice() {
+        lines.push("You have imported photos with a cable from:".into());
+        lines.push(format!("  {}{}", describe(one), is_said(one)));
+        lines.push(String::new());
+        lines.push(format!(
+            "Is “{name}” the same phone? Then the photos that you already have aren't copied again."
+        ));
+    } else {
+        lines.push("You have imported photos with a cable from these phones:".into());
+        for (index, one) in same.known.iter().take(9).enumerate() {
+            let number = index + 1;
+            lines.push(format!("  [{number}] {}{}", describe(one), is_said(one)));
+        }
+        lines.push(String::new());
+        lines.push(format!(
+            "Is “{name}” one of them? Then the photos that you already have aren't copied again."
+        ));
+    }
+    if same.answer == Some(SamePhone::No) {
+        lines.push("Your answer was: another phone.".into());
+    }
+    lines.push(String::new());
+    let yes = if same.known.len() == 1 {
+        "[y] the same   "
+    } else {
+        ""
+    };
+    let later = if same.answer.is_some() {
+        "leave it"
+    } else {
+        "not sure"
+    };
+    lines.push(format!("{yes}[n] another phone   [Esc] {later}"));
+    lines
 }
 
 // Transfers
@@ -825,22 +1043,36 @@ fn kept_reason(reason: KeptReason) -> &'static str {
 
 pub const IMPORT_TITLE: &str = "Import photos and videos";
 pub const NO_READY_PHONE: &str = "No phone is ready. Connect one and unlock it first.";
-pub const IMPORT_PHONE_GONE: &str = "The phone isn't ready any more. Press s to look again.";
+pub const IMPORT_PHONE_GONE: &str =
+    "The phone isn't ready any more, or shares something else. Press s to look again.";
 
 pub const IMPORTING: &str =
     "The photos and videos are in the list of transfers. Press t to see them.";
 pub const NOT_NEW: &str = "They were all in the list of transfers already. Nothing was added.";
 
-pub fn import(import: &Import, phone: &str, into: &str) -> Vec<String> {
+pub fn import(
+    import: &Import,
+    phone: &str,
+    into: &str,
+    can_delete: bool,
+    waits: bool,
+) -> Vec<String> {
     let mut lines = vec![format!("From   {}", short(phone))];
     let mut can_begin = false;
     match &import.search {
+        Search::Running if waits => lines.push("New    waiting for the phone…".into()),
         Search::Running => lines.push("New    looking for photos…".into()),
         Search::Failed(reason) => lines.push(format!("! {reason}")),
         Search::Found(found) => {
             can_begin = found.items > 0;
             lines.extend(found_lines(found));
         }
+    }
+    if import.is_unsure {
+        lines.push(
+            "! It isn't known whether this phone was used with a cable. Photos from then can be in the list."
+                .into(),
+        );
     }
     lines.push(format!("To     {}", short(into)));
     lines.push(String::new());
@@ -849,11 +1081,15 @@ pub fn import(import: &Import, phone: &str, into: &str) -> Vec<String> {
         "[f] ({}) one folder for each day",
         check(import.by_day)
     ));
-    let deletes = check(import.deletes);
-    lines.push(format!(
-        "[x] ({deletes}) delete from the phone after the import"
-    ));
-    if import.deletes {
+    if can_delete {
+        let deletes = check(import.deletes);
+        lines.push(format!(
+            "[x] ({deletes}) delete from the phone after the import"
+        ));
+    } else {
+        lines.push("The phone shares only photos, so nothing can be deleted there.".into());
+    }
+    if import.deletes && can_delete {
         lines.push(
             "! Each original is deleted once its copy is checked. It can't be recovered from the phone."
                 .into(),

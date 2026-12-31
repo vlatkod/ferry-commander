@@ -13,7 +13,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
-use super::app::{App, Job, Overlay, Status, Tone, Typing};
+use super::app::{App, Job, Overlay, Pairing, Phone, Status, Tone, Typing, time_left};
 use super::pane::{Item, Pane, Place, Reading};
 use super::words;
 use crate::text::{self, printable};
@@ -105,7 +105,9 @@ fn draw_top(frame: &mut Frame, app: &App, look: Look, area: Rect) {
         format!("freight {}", env!("CARGO_PKG_VERSION")),
         BOLD,
     ));
-    for phone in &app.phones {
+    // Those that are away are in the list for `w`.
+    let there = |phone: &&Phone| phone.status != Status::Away;
+    for phone in app.phones.iter().filter(there) {
         let (sign, style) = match phone.status {
             Status::Ready(_) => ("●", look.color(Color::Green)),
             _ => ("○", look.color(Color::Yellow)),
@@ -113,7 +115,8 @@ fn draw_top(frame: &mut Frame, app: &App, look: Look, area: Rect) {
         line.push_span("   ");
         line.push_span(Span::styled(sign, style));
         let status = words::status(&phone.status);
-        line.push_span(format!(" {} {status}", fit(&phone.name, 24)));
+        let way = if phone.is_wifi { " (Wi-Fi)" } else { "" };
+        line.push_span(format!(" {} {status}{way}", fit(&phone.name, 24)));
     }
     let help = "? Help";
     let [left, right] =
@@ -435,25 +438,7 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
             lines.push(Line::from(words::CLOSE));
             draw_box(frame, look, words::NOTICE_TITLE, lines);
         }
-        Some(Overlay::Info { item, place }) => {
-            let width = usize::from(area.width) - 20;
-            let mut lines = Vec::new();
-            let info = words::info(item, &app.place_name(place));
-            for (name, value) in info {
-                for (index, part) in wrap(&value, width).into_iter().enumerate() {
-                    let name = if index == 0 { name } else { "" };
-                    lines.push(Line::from(vec![
-                        Span::styled(pad(name, 10), DIM),
-                        Span::raw(part),
-                    ]));
-                }
-            }
-            // A long name could fill the window.
-            lines.truncate(usize::from(area.height) - 6);
-            lines.push(Line::default());
-            lines.push(Line::from(words::CLOSE));
-            draw_box(frame, look, words::INFO_TITLE, lines);
-        }
+        Some(Overlay::Info { item, place }) => draw_info(frame, app, look, item, place),
         Some(Overlay::Places { places, selected }) => {
             let height = usize::from(area.height) - 8;
             let width = usize::from(area.width) - 12;
@@ -498,7 +483,13 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
         }
         Some(Overlay::Import(import)) => {
             let into = app.place_name(&Place::Mac(app.import_folder.clone()));
-            let lines = words::import(import, &app.name(&import.device), &into);
+            let lines = words::import(
+                import,
+                &app.name(&import.device),
+                &into,
+                app.can_delete_after_import(&import.device),
+                app.is_waiting_for_import(import),
+            );
             draw_dialog(frame, look, words::IMPORT_TITLE, lines);
         }
         Some(Overlay::Transfers(selected)) => draw_transfers(frame, app, look, *selected),
@@ -509,6 +500,43 @@ fn draw_overlay(frame: &mut Frame, app: &App, look: Look) {
             lines.push(Line::styled(keys, BOLD));
             draw_box(frame, look, &title, lines);
         }
+        Some(overlay) => draw_wireless(frame, app, look, overlay),
+    }
+}
+
+fn draw_info(frame: &mut Frame, app: &App, look: Look, item: &Item, place: &Place) {
+    let area = frame.area();
+    let width = usize::from(area.width) - 20;
+    let mut lines = Vec::new();
+    let info = words::info(item, &app.place_name(place));
+    for (name, value) in info {
+        for (index, part) in wrap(&value, width).into_iter().enumerate() {
+            let name = if index == 0 { name } else { "" };
+            lines.push(Line::from(vec![
+                Span::styled(pad(name, 10), DIM),
+                Span::raw(part),
+            ]));
+        }
+    }
+    // A long name could fill the window.
+    lines.truncate(usize::from(area.height) - 6);
+    lines.push(Line::default());
+    lines.push(Line::from(words::CLOSE));
+    draw_box(frame, look, words::INFO_TITLE, lines);
+}
+
+fn draw_wireless(frame: &mut Frame, app: &App, look: Look, overlay: &Overlay) {
+    match overlay {
+        Overlay::Wifi(selected) => draw_phones(frame, app, look, *selected),
+        Overlay::Pairing(pairing) => draw_pairing(frame, look, pairing),
+        Overlay::Unpair(paired) => {
+            let lines = words::unpair(&paired.name, app.waiting_for(paired).len());
+            draw_dialog(frame, look, words::UNPAIR_TITLE, lines);
+        }
+        Overlay::Same(same) => {
+            draw_dialog(frame, look, words::SAME_TITLE, words::same(same));
+        }
+        _ => {}
     }
 }
 
@@ -604,6 +632,75 @@ fn draw_transfers(frame: &mut Frame, app: &App, look: Look, selected: Option<Tra
     lines.push(Line::default());
     lines.extend(words::TRANSFERS_KEYS.map(Line::from));
     draw_box(frame, look, words::TRANSFERS_TITLE, lines);
+}
+
+fn draw_phones(frame: &mut Frame, app: &App, look: Look, selected: Option<[u8; 16]>) {
+    let phones = &app.wireless.phones;
+    let height = usize::from(frame.area().height) - 10;
+    let row = phones.iter().position(|p| Some(p.number) == selected);
+    let row = row.unwrap_or(0);
+    let start = (row + 1).saturating_sub(height);
+    let shown = phones.iter().enumerate().skip(start).take(height);
+    let mut lines: Vec<Line> = shown
+        .map(|(index, paired)| {
+            let status = words::wifi_status(app.phone_of(paired));
+            let line = format!(" {}  {} ", pad(&fit(&paired.name, 34), 34), pad(status, 22));
+            let is_selected = index == row;
+            let modifier = if is_selected {
+                Modifier::REVERSED
+            } else {
+                Modifier::empty()
+            };
+            Line::styled(line, Style::new().add_modifier(modifier))
+        })
+        .collect();
+    if let Some(problem) = &app.wireless.problem {
+        lines.push(Line::default());
+        let style = look.color(Color::Red).patch(BOLD);
+        let problem = wrap(&format!("! {problem}"), DIALOG_WIDTH);
+        lines.extend(problem.into_iter().map(|line| Line::styled(line, style)));
+    }
+    lines.push(Line::default());
+    lines.extend(words::WIFI_KEYS.map(Line::from));
+    draw_box(frame, look, words::WIFI_TITLE, lines);
+}
+
+fn draw_pairing(frame: &mut Frame, look: Look, pairing: &Pairing) {
+    let area = frame.area();
+    let Pairing::Offered(offer) = pairing else {
+        return draw_dialog(frame, look, words::PAIR_TITLE, words::pairing(pairing));
+    };
+    let Some(code) = &offer.code else {
+        return draw_dialog(frame, look, words::PAIR_TITLE, words::pairing(pairing));
+    };
+    let width = code.first().map_or(0, |line| line.chars().count());
+    // A line above it, and one below.
+    if usize::from(area.width) < width || usize::from(area.height) < code.len() + 2 {
+        return draw_dialog(frame, look, words::PAIR_TITLE, words::code_too_large());
+    }
+    // Without a box, because it needs nearly all of a small window.
+    frame.render_widget(Clear, area);
+    let [above, middle, below] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(u16::try_from(code.len()).unwrap_or(u16::MAX)),
+        Constraint::Length(1),
+    ])
+    .flex(ratatui::layout::Flex::Center)
+    .areas(area);
+    frame.render_widget(Line::styled(words::SCAN, BOLD).centered(), above);
+    // Black on white, whatever the colours of the terminal are, or no phone could read it. So
+    // this isn't a question of taste, and `NO_COLOR` doesn't change it.
+    let ink = Style::new().fg(Color::Indexed(16)).bg(Color::Indexed(231));
+    let lines = code
+        .iter()
+        .map(|line| Line::styled(line.as_str(), ink).centered());
+    let lines: Vec<_> = lines.collect();
+    let [middle] = Layout::horizontal([Constraint::Length(u16::try_from(width).unwrap_or(0))])
+        .flex(ratatui::layout::Flex::Center)
+        .areas(middle);
+    frame.render_widget(Paragraph::new(lines), middle);
+    let keys = words::code_keys(&time_left(offer.until));
+    frame.render_widget(Line::from(keys).centered(), below);
 }
 
 /// Returns where the lines are.

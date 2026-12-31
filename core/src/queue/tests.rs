@@ -85,6 +85,7 @@ impl FakeSource {
                     id: id.clone(),
                     name: Some(name.into()),
                     status,
+                    connected_by: Some(crate::ConnectedBy::Cable),
                 },
                 connections,
                 checks: watched.checks,

@@ -4,6 +4,7 @@
 
 //! The `freight` command. `main.rs` only calls [`main`].
 
+mod ask;
 mod copy;
 mod failure;
 #[cfg(test)]
@@ -12,6 +13,7 @@ mod import;
 mod interrupt;
 mod json;
 mod ls;
+mod pair;
 mod phone;
 mod phone_path;
 mod progress;
@@ -19,10 +21,13 @@ mod pull;
 mod push;
 mod reason;
 mod report;
+mod same_phone;
 mod screen;
 mod text;
 mod wait;
+mod wifi;
 
+use std::cell::RefCell;
 use std::ffi::OsStr;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -30,13 +35,16 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, ValueHint};
-use ferry_core::{Device, DeviceManager, DeviceStatus, Progress, Shares};
+use ferry_core::{ConnectedBy, Device, DeviceManager, DeviceStatus, Progress, Shares};
 
 use failure::Failure;
 use interrupt::Interrupt;
-use wait::Meant;
+use wait::{Meant, Phones};
+use wifi::Wifi;
 
-/// Move files between Android and Mac over USB.
+pub use wifi::Announce;
+
+/// Move files between Android and Mac, over USB or Wi-Fi.
 ///
 /// Without a command, freight opens a full-screen interface. The commands do the same for
 /// scripts and for screen readers.
@@ -111,6 +119,10 @@ before. With more than one phone connected, name one with --phone. Nothing is ev
 deleted or changed on the phone, and no file on the Mac is replaced: if a name is taken,
 the copy gets a number.
 
+A phone over Wi-Fi looks like another one than the same phone with a cable. If photos were
+imported from such a phone with a cable, freight asks whether it is the same, and remembers
+the answer. A script has to add --same-phone.
+
 The terminal app and the Homebrew version of Freight Commander for Mac share one import
 history, so a photo isn't offered twice. The App Store version keeps its own.
 
@@ -121,6 +133,23 @@ Exit codes:
     3  No phone found, or it was disconnected
     4  Phone locked or not ready
     5  Phone in use by another app
+  130  Stopped with Control-C";
+
+const PAIR_HELP: &str = "\
+Shows a code. Scan it with Freight Commander on the phone, then compare the six digits on
+both screens. This is needed once for each phone. After that, open Freight Commander on
+the phone and choose this Mac, and use the other commands as with a cable.
+
+Both devices have to be in the same network. The connection is encrypted, and nobody else
+can use the code. To remove a phone, run freight without a command and press w. Freight
+Commander for Mac has a list of its own.
+
+Exit codes:
+    0  The phone was added
+    1  This Mac can't listen
+    2  Wrong option, or no terminal
+    5  Another freight is using Wi-Fi
+    6  The phone wasn't added
   130  Stopped with Control-C";
 
 #[derive(Subcommand)]
@@ -169,6 +198,13 @@ enum Command {
         #[command(flatten)]
         options: ImportOptions,
     },
+    /// Add a phone over Wi-Fi
+    #[command(after_help = PAIR_HELP)]
+    Pair {
+        /// Show an address to type instead of a code to scan
+        #[arg(long)]
+        address: bool,
+    },
 }
 
 #[derive(Args)]
@@ -204,6 +240,10 @@ struct ImportOptions {
     /// Make one folder per day
     #[arg(long)]
     by_day: bool,
+    /// Whether this phone over Wi-Fi is the one that you used with a cable: yes, no, or its ID.
+    /// The answer is remembered
+    #[arg(long, value_name = "ANSWER", conflicts_with = "dry_run", value_hint = ValueHint::Other)]
+    same_phone: Option<same_phone::Choice>,
     /// Only say what would be copied, and change nothing
     #[arg(long)]
     dry_run: bool,
@@ -228,6 +268,8 @@ struct Terminal<'a> {
     interrupt: Interrupt,
     /// The error output is a real terminal.
     shows_progress: bool,
+    /// Whoever can answer a question. Nobody, if a script has started this.
+    person: Option<Box<dyn ask::Person>>,
     /// For tests. Hears about the progress even if it isn't shown.
     on_progress: &'a mut (dyn FnMut(Progress) + Send),
 }
@@ -247,6 +289,12 @@ impl Terminal<'_> {
             )),
             _ => Ok(()),
         }
+    }
+
+    /// Writes a question, which the answer follows in the same line.
+    fn ask(&mut self, text: &str) {
+        let _ = write!(self.err, "{text}");
+        let _ = self.err.flush();
     }
 
     /// Writes a message to the error output. There is nowhere left to report a
@@ -274,6 +322,7 @@ pub fn main() -> ExitCode {
         on_progress: &mut |_| {},
         on_key: &mut |_| {},
         trash: None,
+        announce: None,
     };
     main_with(DeviceManager::new(), support.as_deref(), &mut hooks)
 }
@@ -293,6 +342,8 @@ pub struct Hooks<'a> {
     pub on_key: &'a mut dyn FnMut(char),
     /// Takes the place of the Trash, because tests must never use the real one.
     pub trash: Option<fn(&Path) -> io::Result<()>>,
+    /// Hears what would be announced in the network, because tests must never do that.
+    pub announce: Option<Announce>,
 }
 
 /// For tests: the whole program, with other phones, and another place for the import history
@@ -308,9 +359,15 @@ pub fn main_with(
         Ok(cli) => cli,
         Err(error) => return wrong_use(&error),
     };
+    let announce = hooks.announce.take();
+    let wifi = Wifi::new(
+        application_support,
+        announce.unwrap_or_else(wifi::announce_for_real),
+    );
+    let manager = wifi.join(manager);
     let Some(command) = cli.command else {
         if screen::is_possible() {
-            return screen::run(manager, application_support, hooks);
+            return screen::run(manager, wifi, application_support, hooks);
         }
         let help = Cli::command().render_help();
         let _ = write!(err, "{help}\n{NO_SCREEN}\n");
@@ -320,8 +377,13 @@ pub fn main_with(
     // Without it, Control-C still ends the program, only less gently.
     let _ = interrupt.listen();
     let is_dumb = std::env::var_os("TERM").is_none_or(|term| term == "dumb");
+    let person = ask::Keyboard::new().filter(|_| !is_dumb);
+    let phones = Phones {
+        manager: Arc::new(manager),
+        wifi: RefCell::new(wifi),
+    };
     ExitCode::from(run(
-        manager,
+        &phones,
         application_support,
         command,
         &mut Terminal {
@@ -329,6 +391,7 @@ pub fn main_with(
             shows_progress: err.is_terminal() && !is_dumb,
             err: &mut err,
             interrupt,
+            person: person.map(|person| Box::new(person) as Box<dyn ask::Person>),
             on_progress: hooks.on_progress,
         },
     ))
@@ -348,28 +411,30 @@ fn wrong_use(error: &clap::Error) -> ExitCode {
 }
 
 /// Runs a command and returns its exit code.
-fn run(
-    manager: DeviceManager,
-    support: Option<&Path>,
-    command: Command,
-    terminal: &mut Terminal,
-) -> u8 {
-    let manager = Arc::new(manager);
+fn run(phones: &Phones, support: Option<&Path>, command: Command, terminal: &mut Terminal) -> u8 {
+    phones
+        .wifi
+        .borrow()
+        .follow_answers(&phones.manager, support);
     let result = futures_executor::block_on(async {
         match command {
-            Command::Devices { options } => list_devices(&manager, &options, terminal).await,
-            Command::Ls { path, options } => ls::run(&manager, &path, &options, terminal).await,
+            Command::Devices { options } => list_devices(phones, &options, terminal).await,
+            Command::Ls { path, options } => ls::run(phones, &path, &options, terminal).await,
             Command::Pull {
                 sources,
                 target,
                 options,
-            } => pull::run(&manager, &sources, &target, &options, terminal).await,
+            } => pull::run(phones, &sources, &target, &options, terminal).await,
             Command::Push {
                 sources,
                 target,
                 options,
-            } => push::run(&manager, &sources, &target, &options, terminal).await,
-            Command::Import { options } => import::run(&manager, support, &options, terminal).await,
+            } => push::run(phones, &sources, &target, &options, terminal).await,
+            Command::Import { options } => import::run(phones, support, &options, terminal).await,
+            Command::Pair { address } => {
+                let size = crossterm::terminal::size().ok();
+                pair::run(&mut phones.wifi.borrow_mut(), address, size, terminal)
+            }
         }
     });
     match result {
@@ -387,12 +452,12 @@ fn run(
 }
 
 async fn list_devices(
-    manager: &Arc<DeviceManager>,
+    phones: &Phones,
     options: &Options,
     terminal: &mut Terminal<'_>,
 ) -> Result<(), Failure> {
-    let devices = wait::repeat(manager, Meant::Any, options.wait, terminal, async || {
-        let devices = manager.devices().await;
+    let devices = wait::repeat(phones, Meant::All, options.wait, terminal, async || {
+        let devices = phones.manager.devices().await;
         let devices = devices.map_err(|error| Failure::from_core(&error, "the phone", None))?;
         let statuses = devices.iter().map(|device| &device.status);
         if devices.is_empty() || (options.wait && wait::none_usable_yet(statuses)) {
@@ -400,9 +465,15 @@ async fn list_devices(
         }
         Ok(devices)
     });
-    let devices = devices.await?;
+    let mut devices = devices.await?;
+    if phones.wifi.borrow().is_busy() {
+        let away = devices
+            .iter_mut()
+            .filter(|device| device.connected_by.is_none());
+        away.for_each(|device| device.status = DeviceStatus::InUse);
+    }
     for device in &devices {
-        manager.close(&device.id).await;
+        phones.manager.close(&device.id).await;
     }
 
     if options.json {
@@ -415,11 +486,15 @@ async fn list_devices(
             terminal.note(&hint);
         }
     }
+    if devices.iter().all(|device| device.connected_by.is_none()) {
+        return Err(Failure::new(failure::NO_PHONE, "no phone is connected."));
+    }
     Ok(())
 }
 
-fn device_rows(devices: &[Device]) -> Vec<[String; 5]> {
-    let mut rows = vec![["ID", "DEVICE", "STATUS", "STORAGE", "FREE"].map(String::from)];
+fn device_rows(devices: &[Device]) -> Vec<[String; 6]> {
+    let mut rows =
+        vec![["ID", "DEVICE", "STATUS", "STORAGE", "FREE", "CONNECTION"].map(String::from)];
     for device in devices {
         let row = |status: &str, storage: &str, free: String| {
             [
@@ -428,6 +503,11 @@ fn device_rows(devices: &[Device]) -> Vec<[String; 5]> {
                 status.to_owned(),
                 text::printable(storage),
                 free,
+                match device.connected_by {
+                    Some(ConnectedBy::Cable) => "usb".into(),
+                    Some(ConnectedBy::Wifi) => "wifi".into(),
+                    None => "-".into(),
+                },
             ]
         };
         match &device.status {
@@ -470,6 +550,9 @@ fn hint(device: &Device) -> Option<String> {
             ))
         }
         DeviceStatus::NotReady => Some(format!("{name}: unlock it and choose File transfer.")),
+        DeviceStatus::InUse if device.connected_by.is_none() => Some(format!(
+            "{name}: another freight is using Wi-Fi. Wait until it is done, or quit it."
+        )),
         DeviceStatus::InUse => Some(format!(
             "{name}: another app is using it. Quit Freight Commander for Mac, Photos or Image Capture, then try again."
         )),
@@ -479,7 +562,9 @@ fn hint(device: &Device) -> Option<String> {
         DeviceStatus::Reconnecting => {
             Some(format!("{name}: the connection was lost. Wait a moment."))
         }
-        DeviceStatus::NotPaired => Some(format!("{name}: it has to be paired again.")),
+        DeviceStatus::NotPaired => Some(format!(
+            "{name}: it doesn't know this Mac any more. Run `freight pair` to add it again."
+        )),
         DeviceStatus::NetworkBlocked => Some(format!(
             "{name}: this network keeps devices apart. Use a cable or another network."
         )),
@@ -577,6 +662,25 @@ mod tests {
         args: &[&str],
         on_waiting: &mut (dyn FnMut(&Interrupt) + Send),
     ) -> (u8, String, String) {
+        // Never the history of whoever runs the tests.
+        let support = tempfile::tempdir().unwrap();
+        let phones = phones(manager, support.path());
+        ferry_for(&phones, support.path(), args, on_waiting)
+    }
+
+    fn phones(manager: DeviceManager, support: &Path) -> Phones {
+        Phones {
+            manager: Arc::new(manager),
+            wifi: RefCell::new(Wifi::new(Some(support), Arc::new(|_| {}))),
+        }
+    }
+
+    fn ferry_for(
+        phones: &Phones,
+        support: &Path,
+        args: &[&str],
+        on_waiting: &mut (dyn FnMut(&Interrupt) + Send),
+    ) -> (u8, String, String) {
         let cli = Cli::try_parse_from([&["freight"], args].concat()).unwrap();
         let interrupt = Interrupt::default();
         let mut out = Vec::new();
@@ -585,17 +689,16 @@ mod tests {
             on_waiting: Some(on_waiting),
             interrupt: interrupt.clone(),
         };
-        // Never the history of whoever runs the tests.
-        let support = tempfile::tempdir().unwrap();
         let code = run(
-            manager,
-            Some(support.path()),
+            phones,
+            Some(support),
             cli.command.unwrap(),
             &mut Terminal {
                 out: &mut out,
                 err: &mut err,
                 interrupt,
                 shows_progress: false,
+                person: None,
                 on_progress: &mut |_| {},
             },
         );
@@ -709,7 +812,7 @@ mod tests {
         assert!(id.starts_with(r#"{"id":""#));
         assert_eq!(
             rest,
-            r#","name":"Json Phone","status":"ready","storages":[{"name":"Internal","capacity":1000000,"free":1000000,"shares":"all_files"}]}"#
+            r#","name":"Json Phone","status":"ready","connection":"usb","access":"all","storages":[{"name":"Internal","capacity":1000000,"free":1000000,"shares":"all_files"}]}"#
         );
     }
 

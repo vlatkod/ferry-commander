@@ -9,7 +9,9 @@
 
 use std::fmt::Write;
 
-use ferry_core::{DateTime, Device, DeviceStatus, Entry, EntryKind, Shares, SpaceNeeded, Storage};
+use ferry_core::{
+    ConnectedBy, DateTime, Device, DeviceStatus, Entry, EntryKind, Shares, SpaceNeeded, Storage,
+};
 use serde::Serialize;
 
 use crate::report::{Counts, ImportTotals, Kind, Record};
@@ -20,6 +22,8 @@ struct DeviceLine<'a> {
     id: String,
     name: Option<&'a str>,
     status: &'static str,
+    connection: Option<&'static str>,
+    access: Option<&'static str>,
     storages: Vec<StorageField<'a>>,
 }
 
@@ -136,6 +140,15 @@ pub fn device(device: &Device) -> String {
             DeviceStatus::NotAllowed => "not_allowed",
             _ => "unavailable",
         },
+        connection: device.connected_by.map(|way| match way {
+            ConnectedBy::Cable => "usb",
+            ConnectedBy::Wifi => "wifi",
+        }),
+        // A phone shares the same of all its storages.
+        access: (storages.iter().map(|storage| storage.shares).max()).map(|shares| match shares {
+            Shares::AllFiles => "all",
+            Shares::Photos | Shares::ChosenPhotos => "photos",
+        }),
         storages: storages
             .iter()
             .map(|storage| StorageField {

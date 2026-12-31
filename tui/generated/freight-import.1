@@ -26,6 +26,9 @@ The phone to import from, by its name or ID. Needed if several are connected
 \fB\-\-by\-day\fR
 Make one folder per day
 .TP
+\fB\-\-same\-phone\fR \fI<ANSWER>\fR
+Whether this phone over Wi\-Fi is the one that you used with a cable: yes, no, or its ID. The answer is remembered
+.TP
 \fB\-\-dry\-run\fR
 Only say what would be copied, and change nothing
 .TP
@@ -52,6 +55,10 @@ Copies what is in the camera folder (DCIM) of the connected phone and wasn\*(Aqt
 before. With more than one phone connected, name one with \-\-phone. Nothing is ever
 deleted or changed on the phone, and no file on the Mac is replaced: if a name is taken,
 the copy gets a number.
+
+A phone over Wi\-Fi looks like another one than the same phone with a cable. If photos were
+imported from such a phone with a cable, freight asks whether it is the same, and remembers
+the answer. A script has to add \-\-same\-phone.
 
 The terminal app and the Homebrew version of Freight Commander for Mac share one import
 history, so a photo isn\*(Aqt offered twice. The App Store version keeps its own.

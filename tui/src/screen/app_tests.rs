@@ -23,6 +23,7 @@ pub fn phone(key: &str, status: Status) -> Phone {
         status,
         connections: 1,
         location: Some(7),
+        is_wifi: false,
     }
 }
 

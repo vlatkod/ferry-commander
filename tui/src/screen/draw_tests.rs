@@ -12,7 +12,8 @@ use super::*;
 use crate::screen::app::tests::{
     answer, app, file, folder, job, jobs, outcome, phone, phones, press,
 };
-use crate::screen::app::{Event, Listed};
+use crate::screen::app::wireless::tests::{known, offer, paired, wireless};
+use crate::screen::app::{Event, Listed, Pairing, Same};
 use crate::screen::release::{Holder, Service, Use};
 
 const LOOK: Look = Look {
@@ -199,6 +200,7 @@ fn every_dialog_fits_into_the_smallest_window() {
             other_files: 4,
             unreadable: 1,
             is_history_damaged: true,
+            could_be: vec![],
         }),
     });
     let text = dialog(&mut app, 24);
@@ -442,4 +444,131 @@ fn long_messages_take_more_lines() {
     app.not_added(&"word ".repeat(200));
     let rows = self::rows(&mut app, 80, 24);
     assert!(rows[22].ends_with('…') && rows[23].starts_with("? Help"));
+}
+
+/// Everything of a dialog is there in the smallest window.
+fn whole(app: &mut App, overlay: Overlay, parts: &[&str]) -> String {
+    app.overlay = Some(overlay);
+    let text = dialog(app, 24);
+    for part in parts {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    text
+}
+
+#[test]
+fn the_dialogs_for_wi_fi_fit() {
+    let mut app = app();
+    let long = "A phone with an extremely long name that nobody would choose for it".to_owned();
+    let mut other = paired(2, "b");
+    other.name.clone_from(&long);
+    wireless(&mut app, vec![paired(1, "a"), other.clone()]);
+    let list = Overlay::Wifi(Some([1; 16]));
+    let parts = [
+        "Pixel 1",
+        "connected with a cable",
+        "not connected",
+        "[Esc] close",
+    ];
+    whole(&mut app, list.clone(), &parts);
+    app.wireless.problem = Some("Another freight is using Wi-Fi.".into());
+    whole(&mut app, list, &["! Another freight", "[Esc] close"]);
+
+    let many = (1..60).map(|number| paired(number, "x")).collect();
+    wireless(&mut app, many);
+    app.wireless.problem = Some("The list is damaged. ".repeat(6));
+    let text = whole(&mut app, Overlay::Wifi(Some([59; 16])), &["[Esc] close"]);
+    assert!(text.contains("Pixel 59"), "{text}");
+
+    whole(&mut app, Overlay::Unpair(other), &["[y] remove   [n] keep"]);
+    let mut same = Same {
+        device: paired(1, "a").device,
+        paired: paired(1, "a").id,
+        name: long.clone(),
+        known: vec![known("one")],
+        answer: None,
+        since: std::time::Instant::now(),
+        import: None,
+    };
+    let parts = [
+        "Pixel 9",
+        "[y] the same   [n] another phone   [Esc] not sure",
+    ];
+    whole(&mut app, Overlay::Same(same.clone()), &parts);
+    same.known = (0..12).map(|number| known(&number.to_string())).collect();
+    same.answer = Some(ferry_core::SamePhone::No);
+    let text = whole(&mut app, Overlay::Same(same), &["[9]", "[n] another phone"]);
+    assert!(!text.contains("[y]"));
+
+    let asked = Pairing::Asked {
+        attempt: 1,
+        digits: "042517".into(),
+        since: std::time::Instant::now(),
+    };
+    for (pairing, end) in [
+        (Pairing::Starting { with_code: true }, "[Esc] close"),
+        (Pairing::Offered(offer(1, false)), "[b] show the code"),
+        (asked, "[y] yes, the same   [n] no"),
+        (Pairing::Saving { attempt: 1 }, "[Esc] cancel"),
+        (
+            Pairing::Added {
+                name: long.clone(),
+                mac: long,
+            },
+            "[Enter] close",
+        ),
+        (Pairing::Failed("A reason. ".repeat(20)), "[n] try again"),
+    ] {
+        whole(&mut app, Overlay::Pairing(pairing), &[end]);
+    }
+}
+
+#[test]
+fn the_code_is_whole_and_black_on_white_without_colours_too() {
+    let mut app = app();
+    app.overlay = Some(Overlay::Pairing(Pairing::Offered(offer(1, true))));
+    let look = Look {
+        has_colors: false,
+        ..LOOK
+    };
+    let buffer = buffer(&mut app, 80, 24, look);
+    let is_ink = |cell: &&ratatui::buffer::Cell| {
+        (cell.fg, cell.bg) == (Color::Indexed(16), Color::Indexed(231))
+    };
+    assert_eq!(buffer.content().iter().filter(is_ink).count(), 41 * 21);
+    let shown = rows(&mut app, 80, 24);
+    assert!(shown.iter().any(|row| row.contains(words::SCAN)));
+    assert!(shown.iter().any(|row| row.contains("[c] can't scan")));
+
+    let mut tall = offer(1, true);
+    tall.code = Some(vec!["█".repeat(60); 30]);
+    let text = whole(&mut app, Overlay::Pairing(Pairing::Offered(tall)), &["[c]"]);
+    assert!(text.contains("too small"));
+}
+
+#[test]
+fn a_phone_over_wi_fi_says_how_it_can_be_used() {
+    for (status, words) in [
+        (Status::Away, "Open Freight Commander"),
+        (Status::Reconnecting, "was lost"),
+        (Status::NotPaired, "Press w"),
+        (Status::Blocked, "another network"),
+        (Status::NotAllowed, "Allow photos"),
+    ] {
+        let mut app = app();
+        let mut one = phone("a", status);
+        one.is_wifi = true;
+        phones(&mut app, vec![one]);
+        let shown = rows(&mut app, 80, 24);
+        let pane: Vec<&str> = (shown[1..].iter())
+            .filter_map(|row| row.split('│').nth(1))
+            .collect();
+        let pane = pane
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(pane.contains(words), "{words}: {pane}");
+        assert!(pane.contains("[d] choose another place"), "{pane}");
+    }
 }
