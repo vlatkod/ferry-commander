@@ -325,6 +325,9 @@ pub struct App {
     pub message: Message,
     pub uses: HashMap<DeviceId, Use>,
     pub wireless: Wireless,
+    /// The phone that is being removed. That it disconnects then is no news, and would hide what
+    /// came of it.
+    pub(super) removing: Option<DeviceId>,
     mac_name: String,
     /// Phones that are about to have another ID.
     renamed: Vec<Renamed>,
@@ -387,6 +390,7 @@ impl App {
             },
             uses: HashMap::new(),
             wireless: Wireless::default(),
+            removing: None,
             mac_name: String::new(),
             renamed: Vec::new(),
             ending: Ending::No,
@@ -1074,7 +1078,9 @@ impl App {
             }
         }
         for gone in &old {
-            let is_known = gone.status == Status::Away || renamed.contains(&gone.id);
+            let is_known = gone.status == Status::Away
+                || renamed.contains(&gone.id)
+                || self.removing.as_ref() == Some(&gone.id);
             if self.phone(&gone.id).is_none() && !is_known {
                 self.say(Tone::Bad, words::gone(&gone.name));
             }
@@ -1111,6 +1117,14 @@ impl App {
     /// Says what is new about a phone, and asks who uses it.
     fn tell(&mut self, phone: &Phone, before: Option<&Phone>) {
         let was_ready = before.is_some_and(|old| matches!(old.status, Status::Ready(_)));
+        if self.removing.as_ref() == Some(&phone.id) {
+            match phone.status {
+                Status::Away | Status::Reconnecting => return,
+                // It was added again.
+                Status::Ready(_) if !was_ready => self.removing = None,
+                _ => {}
+            }
+        }
         match &phone.status {
             // Only the free space is new.
             Status::Ready(_) if was_ready => {}

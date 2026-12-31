@@ -175,6 +175,7 @@ impl App {
         let paired = paired.clone();
         match code {
             KeyCode::Char('y' | 'Y') => {
+                self.removing = Some(paired.device.clone());
                 self.effects.push(Effect::Unpair(paired));
                 self.overlay = None;
             }
@@ -188,6 +189,7 @@ impl App {
     /// The phone was removed, or that hasn't worked.
     pub(super) fn unpaired(&mut self, paired: &Paired, is_gone: bool) {
         if !is_gone {
+            self.removing = None;
             self.say(Tone::Bad, words::unpaired(&paired.name, false));
             return;
         }

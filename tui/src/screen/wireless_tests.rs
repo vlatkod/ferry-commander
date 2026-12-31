@@ -227,6 +227,36 @@ fn removing_a_phone_asks_and_ends_only_what_waits_for_it() {
     assert!(app.effects().is_empty());
 }
 
+/// It disconnects because of that, which can be seen before or after.
+#[test]
+fn removing_a_phone_does_not_say_that_it_was_disconnected() {
+    for is_gone_first in [true, false] {
+        let mut app = quick();
+        wireless(&mut app, vec![paired(1, "a")]);
+        phones(&mut app, vec![phone("a", ready())]);
+        press(&mut app, KeyCode::Char('w'));
+        press(&mut app, KeyCode::Char('x'));
+        press(&mut app, KeyCode::Char('y'));
+        let removed = || Event::Unpaired {
+            paired: paired(1, "a"),
+            is_gone: true,
+        };
+        if is_gone_first {
+            app.handle(removed());
+        }
+        phones(&mut app, vec![phone("a", Status::Away)]);
+        phones(&mut app, vec![]);
+        if !is_gone_first {
+            app.handle(removed());
+        }
+        assert_eq!(app.message.text, words::unpaired("Pixel 1", true));
+        // Another time, it is news again.
+        phones(&mut app, vec![phone("a", ready())]);
+        phones(&mut app, vec![]);
+        assert_eq!(app.message.text, words::gone("Pixel a"));
+    }
+}
+
 #[test]
 fn enter_shows_the_files_of_a_phone() {
     let mut app = quick();
