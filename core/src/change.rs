@@ -30,6 +30,17 @@ use crate::{
 /// nobody knows whether the change was made.
 pub(crate) type Answer = Result<(), Error>;
 
+/// How deleting has ended without an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Deleted {
+    All,
+    /// The person has stopped it.
+    Stopped {
+        /// Whether something in the folder is deleted.
+        is_any_gone: bool,
+    },
+}
+
 /// The part of a [`Connection`](crate::transport::Connection) that changes
 /// things. `None` as a folder is the top of the storage.
 pub(crate) trait Modify {
@@ -62,15 +73,16 @@ pub(crate) trait Modify {
     fn delete(&self, storage: StorageId, object: ObjectId) -> BoxFuture<'_, Result<Answer, Error>>;
 
     /// The same, but a device that deletes one item after the other can be stopped in between.
-    /// Then it returns an error. Over USB, a phone deletes a whole folder in one step.
+    /// Over USB, a phone deletes a whole folder in one step.
     fn delete_until(
         &self,
         storage: StorageId,
         object: ObjectId,
         stop: &Stop,
-    ) -> BoxFuture<'_, Result<Answer, Error>> {
+    ) -> BoxFuture<'_, Result<Result<Deleted, Error>, Error>> {
         let _ = stop;
-        self.delete(storage, object)
+        let deleting = self.delete(storage, object);
+        Box::pin(async move { Ok(deleting.await?.map(|()| Deleted::All)) })
     }
 
     /// Deletes a file that was copied. A device that can check and delete in one step refuses
@@ -393,13 +405,12 @@ impl Session {
             // Android answers like this when it could delete only some of a
             // folder, and doesn't say which.
             Err(ChangeError::Refused(error @ Error::Device { .. })) if is_folder => {
-                Err(if stop.is_stopped() {
-                    ChangeError::StoppedInside
-                } else {
-                    ChangeError::PartlyDeleted(error)
-                })
+                Err(ChangeError::PartlyDeleted(error))
             }
-            result => result,
+            Err(error) => Err(error),
+            Ok(Deleted::All) => Ok(()),
+            Ok(Deleted::Stopped { is_any_gone: true }) => Err(ChangeError::StoppedInside),
+            Ok(Deleted::Stopped { is_any_gone: false }) => Err(ChangeError::Stopped),
         }
     }
 

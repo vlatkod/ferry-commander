@@ -120,8 +120,9 @@ messages! {
             /// [`Problem::Changed`](crate::Problem::Changed). Always given when the original of
             /// a move is deleted.
             revision: Option<u64>,
-            /// Only the rest of the folder of which the last `Delete` has deleted a part. If it
-            /// isn't that one any more, nothing else is deleted, and this fails with
+            /// Only the rest of the folder with which the last `Delete` has begun, and never with a
+            /// revision. If it isn't that one any more, nothing else is deleted, and this fails
+            /// with [`Problem::Changed`](crate::Problem::Changed), or if something is gone, with
             /// [`Problem::PartlyDeleted`](crate::Problem::PartlyDeleted).
             goes_on: bool,
         },

@@ -563,7 +563,7 @@ impl Visit<'_> {
                     let time = self.server.times.deleting;
                     let begun = self.deleting.take();
                     if goes_on {
-                        let begun = begun.ok_or(Problem::PartlyDeleted)?;
+                        let begun = begun.ok_or(Problem::Changed)?;
                         self.local.go_on_deleting(item, begun, time)
                     } else {
                         self.local.delete_shared(item, revision, time)
@@ -571,9 +571,11 @@ impl Visit<'_> {
                 })
                 .map(|unfinished| {
                     self.deleting = unfinished;
-                    match self.deleting {
+                    match &self.deleting {
                         None => Answer::Done,
-                        Some(_) => Answer::Deleting,
+                        Some(unfinished) => Answer::Deleting {
+                            is_any_gone: unfinished.is_any_gone,
+                        },
                     }
                 }),
             Request::DeleteEmpty { item } => self

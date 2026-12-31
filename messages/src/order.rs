@@ -55,6 +55,12 @@ impl Requests {
                 self.announced = length.get();
             }
             Request::Digest { from, to, .. } if from >= to => return Err(FormatError::Invalid),
+            // Only a folder takes long, and with a revision, only a file is deleted.
+            Request::Delete {
+                revision: Some(_),
+                goes_on: true,
+                ..
+            } => return Err(FormatError::Invalid),
             Request::Finish if self.missing == Some(0) => self.missing = None,
             Request::Cancel { .. } if self.missing.is_some() => self.missing = None,
             Request::Send { .. }
@@ -101,7 +107,7 @@ enum Expected {
     Digest(u64, u64),
     Renamed,
     Done,
-    /// `Done`, or that a part of a folder is gone.
+    /// `Done`, or that it takes longer.
     Deleted,
     /// `Done`, or that the sending has ended.
     Sent,
@@ -166,7 +172,7 @@ impl Answers {
                 Expected::Data(0) | Expected::Done | Expected::Deleted | Expected::Sent,
                 Answer::Done,
             )
-            | (Expected::Deleted, Answer::Deleting)
+            | (Expected::Deleted, Answer::Deleting { .. })
             | (Expected::Sent | Expected::Created | Expected::Canceled, Answer::NotSent { .. })
             | (Expected::Created, Answer::Created { .. })
             | (Expected::Canceled, Answer::Canceled { .. })

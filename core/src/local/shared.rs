@@ -13,8 +13,8 @@ use ferry_messages::{Date, Folder, Item as Entry, ItemKind, Name, Object, Proble
 use super::{
     Arc, AtFlags, CString, Deleting, Errno, Error, File, FileExt, FileType, Item, Local,
     LocalItems, LocalUpload, Look, Mode, OFlags, ObjectId, OsStr, OwnedFd, PathBuf, Seek, SeekFrom,
-    Stat, Stop, StorageId, SystemTime, TimeZone, Timestamp, check_tree, drive, flush, from_errno,
-    from_io, is_settled, lasting_hash, offset, rename, revision, size, stat_at, zone,
+    Stat, Stop, StorageId, SystemTime, TimeZone, Timestamp, TreeCheck, flush, from_errno, from_io,
+    identity, is_settled, lasting_hash, offset, rename, revision, size, stat_at, zone,
 };
 
 /// Something in a folder.
@@ -146,6 +146,14 @@ fn refusal(error: Errno) -> Problem {
         Errno::XDEV => Problem::Unsupported,
         Errno::NODEV | Errno::NXIO => Problem::StorageGone,
         error => problem(&from_errno(error)),
+    }
+}
+
+/// Why a folder can't be deleted completely, so that all of it stays.
+fn check_problem(error: Errno) -> Problem {
+    match refusal(error) {
+        Problem::Changed => Problem::Changed,
+        _ => Problem::Denied,
     }
 }
 
@@ -288,9 +296,27 @@ fn item(object: Object) -> (StorageId, ObjectId) {
     (StorageId(object.storage), ObjectId(object.object))
 }
 
-/// A folder of which a part is deleted, and which one it is on the disk.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Unfinished(Object, u64, u64);
+/// A folder that is being deleted, a bit at a time.
+#[derive(Debug)]
+pub(crate) struct Unfinished {
+    object: Object,
+    /// Which one it is on the disk.
+    identity: (u64, u64),
+    /// As long as this is here, nothing is deleted.
+    check: Option<TreeCheck>,
+    pub(crate) is_any_gone: bool,
+}
+
+impl Unfinished {
+    /// Why it doesn't go on.
+    fn problem(&self, problem: Problem) -> Problem {
+        if self.is_any_gone {
+            Problem::PartlyDeleted
+        } else {
+            problem
+        }
+    }
+}
 
 /// Requests of a paired Mac.
 impl Local {
@@ -462,7 +488,7 @@ impl Local {
     }
 
     /// Deletes a file, or without a revision also a folder with everything in it. If that takes
-    /// longer than `time`, only a part is gone, and this returns what
+    /// longer than `time`, it isn't done, and this returns what
     /// [`go_on_deleting`](Self::go_on_deleting) needs.
     pub(crate) fn delete_shared(
         &self,
@@ -479,19 +505,19 @@ impl Local {
             self.0.known().forget(item(object).1);
             return Ok(None);
         }
-        let above = rustix::fs::fstat(&parent).map_err(refusal)?;
-        check_tree(&parent, name, 0, drive(&above), &Stop::new()).map_err(
-            |error| match refusal(error) {
-                Problem::Changed => Problem::Changed,
-                _ => Problem::Denied,
-            },
-        )?;
-        let this = Unfinished(object, drive(&stat), stat.st_ino);
-        self.delete_part(this, &parent, name, until, false)
+        let is_folder = FileType::from_raw_mode(stat.st_mode) == FileType::Directory;
+        let check = is_folder.then(|| TreeCheck::new(&parent, name));
+        let this = Unfinished {
+            object,
+            identity: identity(&stat),
+            check: check.transpose().map_err(check_problem)?,
+            is_any_gone: false,
+        };
+        self.delete_part(this, &parent, name, until)
     }
 
-    /// Deletes the rest of a folder, or the next part of it. Another folder can have its name by
-    /// now. Then nothing is deleted: nobody has asked for that.
+    /// Checks or deletes the next part of a folder. Another folder can have its name by now. Then
+    /// nothing is deleted: nobody has asked for that.
     pub(crate) fn go_on_deleting(
         &self,
         object: Object,
@@ -500,35 +526,47 @@ impl Local {
     ) -> Result<Option<Unfinished>, Problem> {
         let until = Instant::now() + time;
         let checked = self.checked(object, None);
-        let (parent, name, stat) = checked.map_err(|_| Problem::PartlyDeleted)?;
-        if begun != Unfinished(object, drive(&stat), stat.st_ino) {
-            return Err(Problem::PartlyDeleted);
+        let (parent, name, stat) = checked.map_err(|problem| begun.problem(problem))?;
+        if (begun.object, begun.identity) != (object, identity(&stat)) {
+            return Err(begun.problem(Problem::Changed));
         }
-        self.delete_part(begun, &parent, OsStr::new(&name), until, true)
+        self.delete_part(begun, &parent, OsStr::new(&name), until)
     }
 
     fn delete_part(
         &self,
-        this: Unfinished,
+        mut this: Unfinished,
         parent: &OwnedFd,
         name: &OsStr,
         until: Instant,
-        is_part_gone: bool,
     ) -> Result<Option<Unfinished>, Problem> {
+        // The Mac stops it by not asking again.
+        let stop = Stop::new();
+        if let Some(check) = &mut this.check {
+            let is_checked = check.go_on(parent, name, Some(until), &stop);
+            if is_checked.map_err(check_problem)? {
+                this.check = None;
+            }
+            // Before the first item goes, the person may have stopped it, on either side.
+            if Instant::now() >= until || this.check.is_some() {
+                return Ok(Some(this));
+            }
+        }
         let mut deleting = Deleting {
-            // The Mac stops it by not asking again.
-            stop: &Stop::new(),
+            expected: this.identity,
+            stop: &stop,
             until: Some(until),
             has_begun: false,
         };
-        match deleting.delete(parent, name, 0) {
+        let result = deleting.delete(parent, name, 0);
+        this.is_any_gone |= deleting.has_begun;
+        match result {
             Ok(()) => {
-                self.0.known().forget(item(this.0).1);
+                self.0.known().forget(item(this.object).1);
                 Ok(None)
             }
-            Err(Errno::CANCELED) if deleting.is_late() => Ok(Some(this)),
-            Err(_) if deleting.has_begun || is_part_gone => Err(Problem::PartlyDeleted),
-            Err(error) => Err(refusal(error)),
+            Err(Errno::CANCELED) => Ok(Some(this)),
+            Err(error) => Err(this.problem(refusal(error))),
         }
     }
 

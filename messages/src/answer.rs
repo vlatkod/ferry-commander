@@ -94,10 +94,13 @@ messages! {
             /// The revision of a file, because it can be another one now. `None` for a folder.
             revision: Option<u64>,
         },
-        /// A part of the folder is gone, for [`Request::Delete`](crate::Request::Delete) without a
-        /// revision. The phone goes on when the Mac sends the same request again, and never by
+        /// The folder isn't deleted yet, for [`Request::Delete`](crate::Request::Delete) without a
+        /// revision. The phone goes on when the Mac sends that again with `goes_on`, and never by
         /// itself.
-        0xa3 Deleting,
+        0xa3 Deleting {
+            /// Whether something in it is deleted. Before that, the phone looks at all of it.
+            is_any_gone: bool,
+        },
         /// The file is complete and safe, for [`Request::Finish`](crate::Request::Finish).
         0xb0 Created {
             /// Its number.

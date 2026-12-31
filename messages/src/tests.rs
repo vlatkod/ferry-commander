@@ -230,7 +230,8 @@ fn answers() -> Vec<Answer> {
         },
         Answer::Renamed { revision: Some(6) },
         Answer::Renamed { revision: None },
-        Answer::Deleting,
+        Answer::Deleting { is_any_gone: true },
+        Answer::Deleting { is_any_gone: false },
         Answer::Done,
         Answer::Created { object: 3 },
         Answer::Canceled { left: None },
@@ -737,12 +738,18 @@ fn after_a_failed_part_another_file_can_be_sent() {
 
 #[test]
 fn only_a_folder_can_be_deleted_in_parts() {
-    let accepts = |request: &Request| Answers::to(request).accept(&Answer::Deleting).is_ok();
-    let delete = |revision| Request::Delete {
+    let deleting = Answer::Deleting { is_any_gone: true };
+    let accepts = |request: &Request| Answers::to(request).accept(&deleting).is_ok();
+    let go_on = |revision, goes_on| Request::Delete {
         item: FILE,
         revision,
-        goes_on: false,
+        goes_on,
     };
+    let delete = |revision| go_on(revision, false);
+    let request = |revision, goes_on| Requests::default().accept(&go_on(revision, goes_on));
+    assert_eq!(request(None, true), Ok(()));
+    assert_eq!(request(Some(1), false), Ok(()));
+    assert_eq!(request(Some(1), true), Err(FormatError::Invalid));
     assert!(accepts(&delete(None)));
     assert!(!accepts(&delete(Some(1))) && !accepts(&Request::Ping));
     for revision in [None, Some(1)] {
@@ -751,7 +758,7 @@ fn only_a_folder_can_be_deleted_in_parts() {
         assert!(order.is_complete());
     }
     let mut order = Answers::to(&delete(None));
-    order.accept(&Answer::Deleting).unwrap();
+    order.accept(&deleting).unwrap();
     assert!(order.is_complete());
 }
 

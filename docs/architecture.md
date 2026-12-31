@@ -785,7 +785,7 @@ The terminal app comes with the same file.
   Return doesn't confirm it. One item that can't be deleted doesn't stop the others, but a lost
   connection does. All of it uses one connection, so a phone that was ejected is never opened
   again for the rest. Ejecting stops it, and waits for the item that is being deleted, over Wi-Fi
-  only for a part of it. If the phone didn't answer, the message says that nobody knows.
+  only for a part of it, also while the phone still looks whether all of it can be deleted. If the phone didn't answer, the message says that nobody knows.
 - **On the Mac**, items only ever go to the Trash. Where a drive has none, Freight Commander refuses.
   Renaming uses `RENAME_EXCL`, which never replaces anything. Drives that don't have it get an
   empty placeholder first, and only that is replaced.

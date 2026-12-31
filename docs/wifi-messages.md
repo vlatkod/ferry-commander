@@ -214,15 +214,16 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
   that appeared a moment ago. If only a part of a folder could be deleted, the phone answers with
   `PartlyDeleted`.
 - If deleting a folder takes longer than half a second, the phone stops there and answers with
-  `Deleting`. At least one item is gone each time. To go on, the Mac sends `Delete` for the same
-  folder and says that it goes on. If the person has stopped it, it doesn't. Other requests can come
-  in between. The phone never goes on by itself.
-- The phone goes on only with the folder of which the last `Delete` on this connection has deleted
-  a part. If another folder has its name by now, nothing in that one is deleted, and the answer is
-  `PartlyDeleted`. A `Delete` that doesn't go on always begins anew.
+  `Deleting`. It gets a bit further each time. To go on, the Mac sends `Delete` for the same
+  folder, without a revision, and says that it goes on. If the person has stopped it, it doesn't.
+  Other requests can come in between. The phone never goes on by itself.
+- The phone goes on only with the folder with which the last `Delete` on this connection has begun.
+  If another folder has its name by now, nothing in that one is deleted, and the answer is
+  `PartlyDeleted`, or `Changed` if nothing is gone yet. A `Delete` that doesn't go on always begins
+  anew.
 - Before the first item of a folder goes, the phone looks at the whole folder: if something in it
-  can't be deleted, all of it stays. That has no limit in time, so in a very large folder the first
-  answer takes longer. `Working` comes meanwhile.
+  can't be deleted, all of it stays. In a very large folder, that can take several requests. Until
+  it is done, `Deleting` says that nothing is gone.
 - Only one file is being sent at a time. `Write` can't go beyond its size, and `Finish` comes only
   when nothing is missing.
 - `Digest` tells what is in a part of a file without sending it. The part has at least one byte.
@@ -252,7 +253,7 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
 | `a0` | `Done` | |
 | `a1` | `Failed` | [problem](#numbers-with-a-meaning) (1) |
 | `a2` | `Renamed` | optional revision (8), only for a file |
-| `a3` | `Deleting` | |
+| `a3` | `Deleting` | whether something is gone (1) |
 | `b0` | `Created` | number of the file (8) |
 | `b1` | `Canceled` | optional number of the incomplete file (8), if it is still there |
 | `b2` | `NotSent` | [problem](#numbers-with-a-meaning) (1), optional number of the incomplete file (8), if it is still there |

@@ -20,7 +20,7 @@
 pub(crate) mod shared;
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::ffi::{CString, OsStr};
+use std::ffi::{CString, OsStr, OsString};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::OwnedFd;
@@ -36,7 +36,7 @@ use jiff::tz::TimeZone;
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, RenameFlags, Stat, StatVfsMountFlags};
 use rustix::io::Errno;
 
-use crate::change::{Abilities, Answer, Modify};
+use crate::change::{Abilities, Answer, Deleted, Modify};
 use crate::mac_folder::{MacFolder, flush, is_unsupported, numbered, system_time};
 use crate::pull::MAX_DEPTH;
 use crate::transport::{
@@ -1097,7 +1097,9 @@ impl Modify for Local {
     }
 
     fn delete(&self, storage: StorageId, object: ObjectId) -> BoxFuture<'_, Result<Answer, Error>> {
-        self.delete_until(storage, object, &Stop::new())
+        let deleting = self.delete_until(storage, object, &Stop::new());
+        // Nobody stops it.
+        Box::pin(async move { Ok(deleting.await?.map(|_| ())) })
     }
 
     fn delete_until(
@@ -1105,37 +1107,48 @@ impl Modify for Local {
         storage: StorageId,
         object: ObjectId,
         stop: &Stop,
-    ) -> BoxFuture<'_, Result<Answer, Error>> {
+    ) -> BoxFuture<'_, Result<Result<Deleted, Error>, Error>> {
         let stop = stop.clone();
         Box::pin(async move {
             change(|| {
                 self.0.check_movable(storage, object)?;
                 let (parent, name) = self.0.open_parent(storage, object)?;
-                let above = rustix::fs::fstat(&parent).map_err(from_errno)?;
-                let checked = check_tree(&parent, OsStr::new(&name), 0, drive(&above), &stop);
-                checked.map_err(|error| match from_errno(error) {
-                    Error::Changed => Error::Changed,
-                    // Any other error would mean that something is gone already.
-                    _ => Error::AccessDenied,
-                })?;
+                let name = OsStr::new(&name);
+                let stat = stat_at(&parent, name).map_err(from_errno)?;
                 let mut deleting = Deleting {
+                    expected: identity(&stat.ok_or(Error::Changed)?),
                     stop: &stop,
                     until: None,
                     has_begun: false,
                 };
-                let deleted = deleting.delete(&parent, OsStr::new(&name), 0);
-                deleted.map_err(|error| {
-                    if deleting.has_begun {
-                        // This kind of error means that something is gone.
-                        Error::Device {
-                            detail: error.to_string(),
-                        }
-                    } else {
-                        from_errno(error)
+                let checked = TreeCheck::new(&parent, name)
+                    .and_then(|mut check| check.go_on(&parent, name, None, &stop));
+                match checked {
+                    Ok(_) => {}
+                    Err(Errno::CANCELED) => return Ok(Deleted::Stopped { is_any_gone: false }),
+                    Err(error) => {
+                        return Err(match from_errno(error) {
+                            Error::Changed => Error::Changed,
+                            // Any other error would mean that something is gone already.
+                            _ => Error::AccessDenied,
+                        });
                     }
-                })?;
+                }
+                match deleting.delete(&parent, name, 0) {
+                    Ok(()) => {}
+                    Err(Errno::CANCELED) => {
+                        let is_any_gone = deleting.has_begun;
+                        return Ok(Deleted::Stopped { is_any_gone });
+                    }
+                    // This kind of error means that something is gone.
+                    Err(error) if deleting.has_begun => {
+                        let detail = error.to_string();
+                        return Err(Error::Device { detail });
+                    }
+                    Err(error) => return Err(from_errno(error)),
+                }
                 self.0.known().forget(object);
-                Ok(())
+                Ok(Deleted::All)
             })
         })
     }
@@ -1251,47 +1264,124 @@ fn is_same_item(a: &Stat, b: &Stat) -> bool {
 
 /// Looks through everything that would be deleted, so that nothing is gone yet if it can't all
 /// be deleted: folders that are too deep, that can't be read, or that belong to another storage.
-fn check_tree(
-    parent: &OwnedFd,
-    name: &OsStr,
-    depth: usize,
-    drive_above: u64,
-    stop: &Stop,
-) -> Result<(), Errno> {
-    if stop.is_stopped() {
-        return Err(Errno::CANCELED);
+///
+/// It can stop anywhere and go on later. No folder stays open meanwhile, because Android ends an
+/// app that keeps something open on a card that is taken out.
+#[derive(Debug, PartialEq, Eq)]
+struct TreeCheck {
+    drive: u64,
+    /// The folders on the way to where it is, beginning with the one that would be deleted.
+    way: Vec<Level>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Level {
+    name: OsString,
+    /// The folders in it that weren't looked at.
+    left: Vec<OsString>,
+}
+
+impl TreeCheck {
+    /// Begins with an item in a folder. If that isn't a folder, there is nothing to check.
+    fn new(parent: &OwnedFd, name: &OsStr) -> Result<Self, Errno> {
+        let drive = drive(&rustix::fs::fstat(parent)?);
+        // Others can go at any time, but the first one has to be there.
+        stat_at(parent, name)?.ok_or(Errno::NOENT)?;
+        let first = Level::open(parent, name, 0, drive)?;
+        Ok(Self {
+            drive,
+            way: first.map(|(level, _)| level).into_iter().collect(),
+        })
     }
-    let Some(stat) = stat_at(parent, name)? else {
-        // The first one has to be there. Others can go at any time.
-        return if depth == 0 {
-            Err(Errno::NOENT)
-        } else {
-            Ok(())
-        };
-    };
-    if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
-        return Ok(());
-    }
-    if depth == MAX_DEPTH {
-        return Err(Errno::MLINK);
-    }
-    if drive(&stat) != drive_above {
-        return Err(Errno::XDEV);
-    }
-    let folder = rustix::fs::openat(parent, name, FOLDER, Mode::empty())?;
-    for found in Dir::read_from(&folder)? {
-        let found = found?;
-        let is_folder = !matches!(found.file_name().to_bytes(), b"." | b"..")
-            && matches!(found.file_type(), FileType::Directory | FileType::Unknown);
-        if is_folder {
-            let name = OsStr::from_bytes(found.file_name().to_bytes());
-            check_tree(&folder, name, depth + 1, drive_above, stop)?;
+
+    /// Looks further, and returns whether that was all. Each time, it gets a bit further.
+    fn go_on(
+        &mut self,
+        parent: &OwnedFd,
+        name: &OsStr,
+        until: Option<Instant>,
+        stop: &Stop,
+    ) -> Result<bool, Errno> {
+        let mut open: Vec<OwnedFd> = Vec::with_capacity(self.way.len());
+        for level in &self.way {
+            let (above, name) = match open.last() {
+                None => (parent, name),
+                Some(above) => (above, &*level.name),
+            };
+            match rustix::fs::openat(above, name, FOLDER, Mode::empty()) {
+                Ok(folder) => open.push(folder),
+                // Somebody else has deleted or moved it.
+                Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => break,
+                Err(error) => return Err(error),
+            }
         }
+        self.way.truncate(open.len());
+        while let (Some(level), Some(folder)) = (self.way.last_mut(), open.last()) {
+            if stop.is_stopped() {
+                return Err(Errno::CANCELED);
+            }
+            if let Some(name) = level.left.pop() {
+                if let Some((level, folder)) =
+                    Level::open(folder, &name, self.way.len(), self.drive)?
+                {
+                    self.way.push(level);
+                    open.push(folder);
+                }
+            } else {
+                self.way.pop();
+                open.pop();
+            }
+            if until.is_some_and(|until| Instant::now() >= until) {
+                break;
+            }
+        }
+        Ok(self.way.is_empty())
     }
-    Ok(())
+}
+
+impl Level {
+    /// `None` if it isn't a folder, or gone.
+    fn open(
+        parent: &OwnedFd,
+        name: &OsStr,
+        depth: usize,
+        drive_above: u64,
+    ) -> Result<Option<(Self, OwnedFd)>, Errno> {
+        let Some(stat) = stat_at(parent, name)? else {
+            return Ok(None);
+        };
+        if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+            return Ok(None);
+        }
+        if depth == MAX_DEPTH {
+            return Err(Errno::MLINK);
+        }
+        if drive(&stat) != drive_above {
+            return Err(Errno::XDEV);
+        }
+        let folder = rustix::fs::openat(parent, name, FOLDER, Mode::empty())?;
+        let mut left = Vec::new();
+        for found in Dir::read_from(&folder)? {
+            let found = found?;
+            let is_folder = !matches!(found.file_name().to_bytes(), b"." | b"..")
+                && matches!(found.file_type(), FileType::Directory | FileType::Unknown);
+            if is_folder {
+                left.push(OsStr::from_bytes(found.file_name().to_bytes()).to_owned());
+            }
+        }
+        let name = name.to_owned();
+        Ok(Some((Self { name, left }, folder)))
+    }
+}
+
+/// Which item it is on the disk, whatever its name is.
+fn identity(stat: &Stat) -> (u64, u64) {
+    (drive(stat), stat.st_ino)
 }
 
 struct Deleting<'a> {
+    /// What was checked. Another item can have its name by now.
+    expected: (u64, u64),
     stop: &'a Stop,
     /// When to stop, but not before something is gone.
     until: Option<Instant>,
@@ -1314,6 +1404,10 @@ impl Deleting<'_> {
             return Err(Errno::CANCELED);
         }
         let stat = stat_at(parent, name)?.ok_or(Errno::NOENT)?;
+        let is_expected = |stat: &Stat| depth > 0 || identity(stat) == self.expected;
+        if !is_expected(&stat) {
+            return Err(Errno::NOENT);
+        }
         if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
             rustix::fs::unlinkat(parent, name, AtFlags::empty())?;
             self.has_begun = true;
@@ -1323,6 +1417,10 @@ impl Deleting<'_> {
             return Err(Errno::MLINK);
         }
         let folder = rustix::fs::openat(parent, name, FOLDER, Mode::empty())?;
+        // From here on, a new name changes nothing.
+        if !is_expected(&rustix::fs::fstat(&folder)?) {
+            return Err(Errno::NOENT);
+        }
         loop {
             // Names first, because deleting while reading can leave some out. Not all of them, so
             // that going on in a very large folder doesn't take long each time.

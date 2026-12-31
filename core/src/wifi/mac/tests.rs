@@ -17,6 +17,7 @@ use futures_executor::block_on;
 use futures_util::{FutureExt, StreamExt};
 
 use super::{PairedPhone, Patience, WifiPhones};
+use crate::change::Deleted;
 use crate::transport::{
     Address, Change, Connection, Item, ObjectId, Proof, SendFailure, Small, Transport,
 };
@@ -373,13 +374,13 @@ fn deleting_a_folder_can_be_stopped_in_the_middle() {
     let stop = Stop::new();
     stop.stop();
     let deleted = block_on(connection.delete_until(STORAGE, trip, &stop)).unwrap();
-    assert!(matches!(deleted, Err(Error::Device { .. })), "{deleted:?}");
-    // What had begun when it was stopped, and nothing after it.
+    // The phone was still looking.
+    assert_eq!(deleted, Ok(Deleted::Stopped { is_any_gone: false }));
     block_on(connection.storages()).unwrap();
-    assert_eq!(left(), 19);
+    assert_eq!(left(), 20);
 
     let deleted = block_on(connection.delete_until(STORAGE, trip, &Stop::new()));
-    assert_eq!(deleted, Ok(Ok(())));
+    assert_eq!(deleted, Ok(Ok(Deleted::All)));
     assert!(!phone.path("Trip").exists());
     drop(connection);
     phones.disconnect_all(Farewell::Ended);
@@ -422,7 +423,7 @@ fn a_folder_that_is_partly_gone_is_never_called_untouched() {
         let script = move |mut phone: Script| {
             let is_delete = |request: Option<Request>, on: bool| matches!(request, Some(Request::Delete { goes_on, .. }) if goes_on == on);
             assert!(is_delete(phone.next(), false));
-            phone.say(&Answer::Deleting);
+            phone.say(&Answer::Deleting { is_any_gone: true });
             assert!(is_delete(phone.next(), true));
             if let Some(problem) = problem {
                 phone.say(&Answer::Failed { problem });
@@ -440,6 +441,40 @@ fn a_folder_that_is_partly_gone_is_never_called_untouched() {
                 // Nobody knows more.
                 assert!(result.is_err(), "{result:?}");
             }
+        });
+    }
+}
+
+/// Whoever stops isn't blamed for what the phone couldn't do, and nothing is called gone that isn't.
+#[test]
+fn the_phone_says_whether_anything_is_gone() {
+    let changed = Answer::Failed {
+        problem: Problem::Changed,
+    };
+    let deleting = |is_any_gone| Answer::Deleting { is_any_gone };
+    let stopped = |is_any_gone| Ok(Deleted::Stopped { is_any_gone });
+    let cases = [
+        (true, vec![deleting(false)], stopped(false)),
+        (true, vec![deleting(true)], stopped(true)),
+        (true, vec![changed.clone()], Err(Error::Changed)),
+        (true, vec![Answer::Done], Ok(Deleted::All)),
+        (false, vec![deleting(false), changed], Err(Error::Changed)),
+    ];
+    for (is_stopped, answers, expected) in cases {
+        let script = move |mut phone: Script| {
+            for answer in answers {
+                assert!(matches!(phone.next(), Some(Request::Delete { .. })));
+                phone.say(&answer);
+            }
+            assert!(matches!(phone.next(), None | Some(Request::Goodbye { .. })));
+        };
+        play(QUICK, script, |_, connection| {
+            let stop = Stop::new();
+            if is_stopped {
+                stop.stop();
+            }
+            let result = block_on(connection.delete_until(STORAGE, ObjectId(1), &stop));
+            assert_eq!(result, Ok(expected));
         });
     }
 }

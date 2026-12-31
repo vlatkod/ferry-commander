@@ -18,7 +18,7 @@ use jiff::tz::TimeZone;
 
 use super::line::{Line, Reply, unexpected};
 use super::upload::{WifiUpload, check};
-use crate::change::{Abilities, Answer as Changed, Modify};
+use crate::change::{Abilities, Answer as Changed, Deleted, Modify};
 use crate::mac_folder::system_time;
 use crate::transport::{
     BoxFuture, Connection, Contents, Continues, Digest, Item, Items, ObjectId, Part, Proof,
@@ -532,37 +532,46 @@ impl Modify for WifiConnection {
     }
 
     fn delete(&self, storage: StorageId, item: ObjectId) -> BoxFuture<'_, Result<Changed, Error>> {
-        self.delete_until(storage, item, &Stop::new())
+        let deleting = self.delete_until(storage, item, &Stop::new());
+        // Nobody stops it.
+        Box::pin(async move { Ok(deleting.await?.map(|_| ())) })
     }
 
-    /// The phone deletes for a moment each time, so that others get their turn in between. A stop
-    /// counts from the first part on. Whoever calls this looks at it before.
+    /// The phone checks or deletes for a moment each time, so that others get their turn in
+    /// between. A stop counts after the first time. Whoever calls this looks at it before.
     fn delete_until(
         &self,
         storage: StorageId,
         item: ObjectId,
         stop: &Stop,
-    ) -> BoxFuture<'_, Result<Changed, Error>> {
+    ) -> BoxFuture<'_, Result<Result<Deleted, Error>, Error>> {
         let stop = stop.clone();
         Box::pin(async move {
             let item = object(storage, item);
-            // From a part on, whatever goes wrong means that something is gone.
-            let partly = || Ok(Err(from_problem(Problem::PartlyDeleted)));
-            let mut has_begun = false;
+            // As soon as something is gone, whatever goes wrong means that.
+            let mut is_any_gone = false;
+            let mut goes_on = false;
             loop {
                 let request = Request::Delete {
                     item,
                     revision: None,
-                    goes_on: has_begun,
+                    goes_on,
                 };
                 match self.line()?.ask(request).await?.last()? {
-                    Answer::Done => return Ok(Ok(())),
-                    Answer::Deleting if stop.is_stopped() => return partly(),
-                    Answer::Deleting => has_begun = true,
-                    Answer::Failed { .. } if has_begun => return partly(),
+                    Answer::Done => return Ok(Ok(Deleted::All)),
+                    Answer::Deleting {
+                        is_any_gone: is_now,
+                    } => is_any_gone |= is_now,
+                    Answer::Failed { .. } if is_any_gone => {
+                        return Ok(Err(from_problem(Problem::PartlyDeleted)));
+                    }
                     Answer::Failed { problem } => return Ok(Err(from_problem(problem))),
                     _ => return Err(unexpected()),
                 }
+                if stop.is_stopped() {
+                    return Ok(Ok(Deleted::Stopped { is_any_gone }));
+                }
+                goes_on = true;
             }
         })
     }
