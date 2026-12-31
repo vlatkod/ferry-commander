@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Freight Commander: Android files on your Mac</title>
-<meta name="description" content="A free, open-source Mac app for moving files to and from Android phones over a USB cable. In English, Arabic, Chinese, French, German, Japanese, Portuguese and Spanish.">
+<meta name="description" content="A free, open-source Mac app for moving files to and from Android phones, over a USB cable or your Wi-Fi. In English, Arabic, Chinese, French, German, Japanese, Portuguese and Spanish.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0a0f1c" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="style.css">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Freight Commander: Android files on your Mac">
-<meta property="og:description" content="A free, open-source Mac app for moving files to and from Android over USB.">
+<meta property="og:description" content="A free, open-source Mac app for moving files to and from Android, over a cable or your Wi-Fi.">
 <meta property="og:url" content="https://vlatkod.github.io/freight-commander/">
 <meta property="og:image" content="https://vlatkod.github.io/freight-commander/img/share.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -38,13 +38,13 @@
     <img src="img/icon.svg" width="128" height="128" alt="">
     <h1 id="name">Freight Commander</h1>
     <p class="tagline">Your phone’s files, on your Mac.</p>
-    <p class="lede">A free, open-source file manager for Android phones and Mac. Move photos, videos and folders over a USB cable, with no account and no cloud.</p>
+    <p class="lede">A free, open-source file manager for Android phones and Mac. Move photos, videos and folders over a USB cable or your own Wi-Fi, with no account and no cloud.</p>
     <div class="buttons">
       <a class="button" href="#install" data-main hidden>Get Freight Commander</a>
       <a class="button second" href="https://github.com/vlatkod/freight-commander" data-repo="">View on GitHub</a>
     </div>
     <p class="status" data-status>Version 1.0 is on its way. There’s nothing to download yet.</p>
-    <p class="status">macOS 14 or later, on Apple silicon and Intel. In eight languages.</p>
+    <p class="status">macOS 14 or later, on Apple silicon and Intel. Wi-Fi needs the free app for Android 11 or later.</p>
     <img class="shot" src="img/panes.webp" width="2336" height="1460" fetchpriority="high" alt="The Freight Commander window. A folder on the Mac is on the left, the camera folder of a phone is on the right, and three files on the phone are selected.">
     <p class="caption">Shown with a demo phone and made-up files.</p>
   </section>
@@ -54,9 +54,24 @@
     <div class="feature">
       <div>
         <h3>Copy and move, both ways</h3>
-        <p>Copy with drag and drop or the keyboard, and keep working while it runs. Every copy is checked before an original is removed. If the cable comes loose, the transfer waits and continues when you plug it back in.</p>
+        <p>Copy with drag and drop or the keyboard, and keep working while it runs. Every copy is checked before an original is removed. If the connection drops, the transfer waits and continues when the phone is back.</p>
       </div>
       <img src="img/transfers.webp" width="1280" height="960" loading="lazy" alt="The list of transfers: one video is being copied, with its speed and the time left. Two more wait, and two photos are done.">
+    </div>
+    <div class="feature">
+      <div>
+        <h3>No cable needed</h3>
+        <p>Install the Android app, scan the code on your Mac once, and connect whenever both are on the same Wi-Fi. The connection is encrypted and goes straight from the phone to your Mac. You choose whether your Mac sees all files or only photos and videos.</p>
+        <p>The Android app is a file manager too, and works without a Mac.</p>
+      </div>
+      <img src="img/phone.webp" width="1280" height="960" loading="lazy" alt="The Android app on two phones. One shows the files in the Download folder, the other copies 25 files to a Mac called Studio Mac.">
+    </div>
+    <div class="feature">
+      <div>
+        <h3>See what fills your phone</h3>
+        <p>Find out how much space photos, videos and other files take. List the largest, the oldest or all downloads, then copy them to your Mac or delete them.</p>
+      </div>
+      <img src="img/storage.webp" width="1280" height="960" loading="lazy" alt="The storage view: a bar shows how much space each kind of file takes, and a list below it shows the largest files first. Two of them are selected.">
     </div>
     <div class="feature">
       <div>
@@ -89,7 +104,7 @@
 
   <section class="wrap band" id="languages" aria-labelledby="languages-h">
     <h2 id="languages-h">In your language</h2>
-    <p>The Mac app speaks eight languages. The terminal app is in English.</p>
+    <p>The Mac app speaks eight languages. The Android app speaks English, Arabic, German, Japanese and Spanish, and the terminal app English.</p>
     <ul class="languages">
       <li>English</li>
       <li lang="ar" dir="rtl">العربية</li>
@@ -106,7 +121,7 @@
     <div class="terminal">
       <div>
         <h2 id="term-h">There’s a terminal app, too.</h2>
-        <p>Browse and copy in two panes without leaving the keyboard, or use short commands in your own scripts.</p>
+        <p>Browse and copy in two panes without leaving the keyboard, or use short commands in your own scripts. It works over Wi-Fi, too.</p>
       </div>
       <pre tabindex="0" role="region" aria-label="Example terminal commands"><code><b>$ freight pull "Fjord 5:/Download" .</b>
 copied  /Download/Recipe.pdf -&gt; ./Download/Recipe.pdf
@@ -141,6 +156,16 @@ copied  /Download/Hiking map.pdf -&gt; ./Download/Hiking map.pdf
           <div class="head"><h3>Direct download</h3><span class="soon">Coming soon</span></div>
           <p class="small">The Mac app and the terminal app, as two separate downloads from GitHub.</p>
           <div class="live"><a class="button second" href="https://github.com/vlatkod/freight-commander/releases/latest" data-repo="/releases/latest">Open the downloads</a></div>
+        </li>
+        <li id="android">
+          <div class="head"><h3>Android app</h3><span class="soon">Coming soon</span></div>
+          <p class="small">For Android 11 or later. You only need it for Wi-Fi, not for a cable. On your phone, download the file that ends in <code>.apk</code> and open it. Android asks whether your browser may install apps.</p>
+          <div class="live"><a class="button second" href="https://github.com/vlatkod/freight-commander/releases/latest" data-repo="/releases/latest">Open the downloads</a></div>
+        </li>
+        <li id="play" hidden>
+          <div class="head"><h3>Google Play</h3></div>
+          <p class="small">The Android app, with automatic updates.</p>
+          <div class="live"><a class="button second" href="#install">Open Google Play</a></div>
         </li>
       </ul>
     </div>

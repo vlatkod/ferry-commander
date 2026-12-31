@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Support: Freight Commander</title>
-<meta name="description" content="Help with connecting an Android phone to your Mac with Freight Commander.">
+<meta name="description" content="Help with connecting an Android phone to your Mac with Freight Commander, over a cable or Wi-Fi.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0a0f1c" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
@@ -31,7 +31,7 @@
   <h1>Support</h1>
   <p class="lede">Most problems are about the connection. Start here.</p>
 
-  <h2>My phone doesn’t appear</h2>
+  <h2>My phone doesn’t appear with a cable</h2>
   <ol>
     <li>Unlock the phone and keep it unlocked.</li>
     <li>Open the USB notification on the phone and choose <strong>File transfer</strong>.</li>
@@ -39,12 +39,38 @@
     <li>Plug the phone straight into the Mac, without a hub.</li>
   </ol>
 
+  <h2 id="wifi">Connect over Wi-Fi for the first time</h2>
+  <ol>
+    <li>Install <a href="./index.html#android">Freight Commander on your phone</a>. It needs Android 11 or later.</li>
+    <li>On your Mac, choose <strong>Add over Wi-Fi…</strong> In the terminal app, enter <code>freight pair</code>.</li>
+    <li>On the phone, tap <strong>Scan a Mac</strong> and point the camera at the code. If you can’t scan, choose <strong>Can’t scan?</strong> on both and type the address that the Mac shows. In the terminal app, <code>freight pair --address</code> shows it.</li>
+    <li>The phone asks whether this Mac may see your files. Tap <strong>Give access</strong>.</li>
+    <li>Both screens show a number. If it’s the same, choose <strong>Allow</strong> on the Mac. If you typed an address, confirm on both that the numbers match. In the terminal app, enter <code>y</code>.</li>
+  </ol>
+  <p>A code works for two minutes and for one phone. If it ran out, choose <strong>New Code</strong>, or enter <code>freight pair</code> again.</p>
+
+  <h2>My phone and my Mac don’t find each other</h2>
+  <ol>
+    <li>Wake the Mac and open Freight Commander on it. Then connect in the app on the phone.</li>
+    <li>Connect both to the same Wi-Fi.</li>
+    <li>From macOS 15, open System Settings on the Mac, then Privacy &amp; Security, Local Network, and turn on Freight Commander. If you use the terminal app and your terminal is in this list, turn that on, too.</li>
+    <li>If you use a VPN, turn it off for a try. Also check that the Mac’s firewall allows Freight Commander.</li>
+  </ol>
+
+  <h2>The network keeps devices apart</h2>
+  <p>Guest, hotel and some office networks don’t let devices reach each other. Freight Commander can’t change that. Use a cable, which works everywhere, or connect both devices to another Wi-Fi.</p>
+
+  <h2>I have to add my phone again</h2>
+  <p>If you installed the Android app again, deleted its data or changed to a new phone, your Mac doesn’t recognize it any more. The same happens if you removed the Mac on the phone, or the phone on the Mac. Choose <strong>Add over Wi-Fi…</strong> on the Mac and scan the new code. Your files stay as they are.</p>
+  <p>The next import may offer photos you already have. If you once imported from this phone with a cable, your Mac may ask whether it’s the same phone. Choose <strong>Same Phone</strong>, and the photos you imported with the cable aren’t offered again. For a new phone, choose <strong>Different Phone</strong>.</p>
+
   <h2>Another app is using my phone</h2>
-  <p>Only one app at a time can use the phone. This includes Freight Commander’s own Mac and terminal apps: quit one before using the other. Also quit Photos, Image Capture and any other phone transfer app, then unplug the cable and plug it back in.</p>
+  <p>With a cable, only one app at a time can use the phone. This includes Freight Commander’s own Mac and terminal apps: quit one before using the other. Also quit Photos, Image Capture and any other phone transfer app, then unplug the cable and plug it back in.</p>
   <p>If Google’s old Android File Transfer is still installed, remove it. It can take over the phone each time you connect it.</p>
 
-  <h2>A transfer stopped</h2>
-  <p>Reconnect and unlock the phone. Freight Commander continues the transfers that were waiting. A file that was being copied to the phone may start again from the beginning.</p>
+  <h2>A transfer stopped or is waiting</h2>
+  <p>With a cable, reconnect and unlock the phone. Over Wi-Fi, connect again in the app on the phone. Freight Commander continues the transfers that were waiting. For long copies over Wi-Fi, also plug the phone into a charger, because Android can pause them on battery. If you haven’t allowed notifications for the Android app, keep it open: the connection ends when you leave it.</p>
+  <p>A file that was being copied to the phone may start again from the beginning.</p>
 
   <h2>Freight Commander can’t open a folder on my Mac</h2>
   <p>macOS only lets Freight Commander use folders you’ve chosen. Select <strong>Choose Folder</strong> in the Mac pane and pick the one you need.</p>
