@@ -365,6 +365,7 @@ struct ChangeTests {
         #expect(core.changes == ["delete / a.txt"] && changes.dialog == nil && changes.problem == nil)
 
         // The phone wasn't even asked for the first one.
+        core.whileChanging = { _ in }
         core.changeErrors = ["b.txt": ChangeError.Stopped]
         changes.askToDelete([try item("b.txt", in: phonePane)], in: phonePane)
         await changes.confirm(try #require(deletion))
