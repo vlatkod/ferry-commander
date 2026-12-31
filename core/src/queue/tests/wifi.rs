@@ -457,11 +457,7 @@ fn pausing_keeps_the_part_and_canceling_removes_it() {
         .metadata()
         .is_ok_and(|now| now.len() < LARGE as u64 / 2)
     {
-        assert!(
-            start.elapsed() < Duration::from_secs(20),
-            "{:?}",
-            queue.wait_for(|_| true)
-        );
+        assert!(start.elapsed() < LIMIT, "{:?}", queue.wait_for(|_| true));
         thread::yield_now();
     }
     queue.cancel(&queue.ids());
