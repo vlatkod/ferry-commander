@@ -8,6 +8,16 @@ struct PhoneFolder: Hashable, Sendable {
     let storage: StorageId
     let path: DevicePath
 
+    /// `nil` never happens, because every storage has a top.
+    init?(top storage: StorageId, of device: DeviceId) {
+        guard let path = try? DevicePath(text: "/") else { return nil }
+        self.init(device: device, storage: storage, path: path)
+    }
+
+    init(device: DeviceId, storage: StorageId, path: DevicePath) {
+        (self.device, self.storage, self.path) = (device, storage, path)
+    }
+
     var isTop: Bool { path.components().isEmpty }
 
     /// The folder that this one is in, or `nil` for the top of the storage.

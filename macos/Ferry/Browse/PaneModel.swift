@@ -18,6 +18,9 @@ final class PaneModel {
     /// Nobody sees the pane while there is only the other one. Then it reads nothing, and
     /// keeps no folder open.
     @ObservationIgnored private var isShown = true
+    /// The view of a storage is in front of the panes. They stay as they are, but no command may be
+    /// about files that nobody sees.
+    var isCovered = false
     /// Why the folder that the user just chose can't be used.
     private var choiceProblem: FolderProblem?
     /// `nil` until the phone was ready once, or a folder on the Mac was chosen.
@@ -168,7 +171,7 @@ final class PaneModel {
     }
 
     /// Storages have no lasting ID, so this goes by the name, if only one has it.
-    private static func same(_ storage: DeviceStorage, in storages: [DeviceStorage]) -> DeviceStorage? {
+    static func same(_ storage: DeviceStorage, in storages: [DeviceStorage]) -> DeviceStorage? {
         let matching = storages.filter {
             ExactText($0.name) == ExactText(storage.name) && $0.isRemovable == storage.isRemovable
         }
@@ -189,12 +192,12 @@ final class PaneModel {
     }
 
     /// The first one that can't be taken out, as the core decides it for the terminal app.
-    private static func internalStorage(_ storages: [DeviceStorage]) -> DeviceStorage? {
+    static func internalStorage(_ storages: [DeviceStorage]) -> DeviceStorage? {
         storages.first { !$0.isRemovable } ?? storages.first
     }
 
     private func top(of storage: DeviceStorage, on device: DeviceId) -> PhoneFolder? {
-        (try? DevicePath(text: "/")).map { PhoneFolder(device: device, storage: storage.id, path: $0) }
+        PhoneFolder(top: storage.id, of: device)
     }
 
     private func canRead(_ place: FolderPlace) -> Bool {
@@ -335,7 +338,7 @@ final class PaneModel {
         return contents.place.folder(contents.selectedItems[0])
     }
 
-    var canGoUp: Bool { contents.map { canRead($0.place) && !$0.place.isTop } ?? false }
+    var canGoUp: Bool { !isCovered && (contents.map { canRead($0.place) && !$0.place.isTop } ?? false) }
 
     /// Opens the folder that this one is in, with this one selected in it.
     func goUp() {
@@ -349,8 +352,8 @@ final class PaneModel {
 
     /// Whether there is a folder to go back to. Those on other phones that aren't ready are
     /// left out.
-    var canGoBack: Bool { back.contains { canRead($0.place) } }
-    var canGoForward: Bool { forward.contains { canRead($0.place) } }
+    var canGoBack: Bool { !isCovered && back.contains { canRead($0.place) } }
+    var canGoForward: Bool { !isCovered && forward.contains { canRead($0.place) } }
 
     func goBack() {
         guard let index = back.lastIndex(where: { canRead($0.place) }) else { return }
@@ -507,7 +510,7 @@ final class PaneModel {
         return .emptyFolder(hasHidden: contents.hiddenCount > 0)
     }
 
-    private var isShowingFiles: Bool { screen == .files }
+    private var isShowingFiles: Bool { !isCovered && screen == .files }
 
     /// Why the folder can't be shown, or not all of it, for people who use VoiceOver (A11Y-2).
     /// Problems with the phone itself are told by `DeviceWording.news`.
@@ -546,7 +549,8 @@ final class PaneModel {
     /// The folder that is shown, if files can be copied to it. Not after a failed reading,
     /// when nobody can see where they would go.
     var placeForCopies: FolderPlace? {
-        switch screen {
+        if isCovered { return nil }
+        return switch screen {
         case .files, .emptyFolder, .noResults: contents?.place
         case .waiting, .disconnected, .device, .failed, .storageMissing, .macFolder: nil
         }

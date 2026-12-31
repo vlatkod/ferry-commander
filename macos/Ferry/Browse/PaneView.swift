@@ -41,6 +41,8 @@ struct PaneView: View {
     var showAllFiles: () -> Void = {}
     /// `nil` if the user has closed the strip.
     var hideStrip: (() -> Void)?
+    /// `nil` if there is enough space, or the user has closed the hint.
+    var lowSpace: LowSpace?
 
     var body: some View {
         let screen = pane.screen
@@ -59,6 +61,10 @@ struct PaneView: View {
             }
             if let notice = pane.notice {
                 NoticeBar(notice: notice, tryAgain: pane.tryAgain)
+                Divider()
+            }
+            if let lowSpace {
+                LowSpaceStrip(low: lowSpace)
                 Divider()
             }
             if pane.shares != .allFiles, let hideStrip, let name = pane.deviceName {

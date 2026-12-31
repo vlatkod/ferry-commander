@@ -405,16 +405,40 @@ struct CoreTests {
             await #expect(throws: ChangeError.Name(reason: .Taken)) { try await core.createFolder(named: "trip", in: top) }
             let entries = try await phone.entries(of: "/")
             let (trip, file) = (try #require(entries.first { $0.name == "Trip" }), try #require(entries.first { $0.name == "a.jpg" }))
-            let delete = try await core.deleter(in: top)
-            try await delete(trip)
+            let delete = try await core.deleter(on: top.device)
+            try await delete(trip, top)
             #expect(phone.has("a.jpg") && !phone.has("Trip"))
             // The list is older than the file.
             let old = FolderEntry(name: file.name, kind: .file(size: 5), modified: file.modified)
-            await #expect(throws: ChangeError.Failed(reason: .Changed)) { try await delete(old) }
+            await #expect(throws: ChangeError.Failed(reason: .Changed)) { try await delete(old, top) }
             // Ejecting ends it for good.
             try await phone.devices.close(phone.device.id)
-            await #expect(throws: (any Error).self) { try await delete(file) }
+            await #expect(throws: (any Error).self) { try await delete(file, top) }
             #expect(phone.has("a.jpg"))
+        }
+    }
+
+    @Test("What fills a storage is read, and can be deleted")
+    func storage() async throws {
+        try await withPhone(files: ["a.jpg", "b.mp4"]) { @MainActor phone in
+            let files = try TemporaryFolder()
+            defer { withExtendedLifetime(files) {} }
+            let browser = BrowserModel(core: phone.devices, defaults: files.defaults) { _ in }
+            browser.isInFront = { _ in true }
+            browser.start()
+            try await waitUntil { browser.pane.contents?.isSettled == true && !browser.pane.contents!.shown.isEmpty }
+            browser.isShowingStorage = true
+            let model = try #require(browser.storage)
+            try await waitUntil { model.progress == .complete && model.files.count >= 2 }
+            #expect(model.types.first { $0.fileType == .photo }?.count == 1 && model.types.first { $0.fileType == .video }?.count == 1)
+            model.query = "B.MP"
+            try await waitUntil { model.files.map(\.entry.name) == ["b.mp4"] }
+            model.selection = Set(model.files.map(\.id))
+            browser.askToDelete(in: model)
+            guard case .delete(let dialog) = browser.changes.dialog else { return #expect(Bool(false)) }
+            await browser.changes.confirm(dialog)
+            #expect(browser.changes.problem == nil && !phone.has("b.mp4") && phone.has("a.jpg"))
+            try await waitUntil { model.files.isEmpty && model.types.first { $0.fileType == .video }?.count == 0 }
         }
     }
 

@@ -158,7 +158,11 @@ struct DeleteView: View {
                         .font(.headline)
                         .lineLimit(4)
                         .accessibilityAddTraits(.isHeader)
-                    if dialog.items.count > 1 { names }
+                    if dialog.items.count > 1 {
+                        names
+                    } else if let item = dialog.items.first {
+                        folder(of: item)
+                    }
                     if dialog.items.contains(where: \.isFolder) {
                         Text("This includes everything inside the folders.", bundle: #bundle, comment: "Warning before folders are deleted.")
                     }
@@ -195,15 +199,31 @@ struct DeleteView: View {
     private var names: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(dialog.items.prefix(Self.maxNames)) { item in
-                Text(verbatim: item.shownName)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: item.shownName)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    folder(of: item).font(.caption)
+                }
+                .accessibilityElement(children: .combine)
             }
             if dialog.items.count > Self.maxNames {
                 Text("and \(dialog.items.count - Self.maxNames) more", bundle: #bundle, comment: "Below a list of files that isn’t complete.")
             }
         }
         .foregroundStyle(.secondary)
+    }
+
+    /// Two files with the same name can be in different folders.
+    @ViewBuilder
+    private func folder(of item: FileItem) -> some View {
+        if let folder = dialog.seen.folder(of: item) {
+            Text(verbatim: folder)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(.secondary)
+                .help(Text(verbatim: folder))
+        }
     }
 
     @ViewBuilder

@@ -134,12 +134,25 @@ final class StandInCore: PhoneCore {
     /// How often a connection for deleting was asked for.
     private(set) var deleters = 0
 
-    nonisolated func deleter(in folder: PhoneFolder) async throws -> Deleter {
+    nonisolated func deleter(on _: DeviceId) async throws -> Deleter {
         await noteDeleter()
-        return { [weak self] entry in try await self?.change("delete \(folder.path.text()) \(entry.name)", entry.name) }
+        return { [weak self] entry, folder in try await self?.change("delete \(folder.path.text()) \(entry.name)", entry.name) }
     }
 
     private func noteDeleter() { deleters += 1 }
+
+    /// Every one that was asked for, in order.
+    private(set) var storageReaders: [StandInReader] = []
+    /// What the next one finds.
+    var filesOnStorage: [UsageFile] = []
+
+    nonisolated func reader(of storage: StorageId, on device: DeviceId) -> any StorageReader {
+        MainActor.assumeIsolated {
+            let reader = StandInReader(storage: storage, device: device, files: filesOnStorage)
+            storageReaders.append(reader)
+            return reader
+        }
+    }
 
     /// Every preview that was asked for, such as “a.jpg best”, and those that were given up.
     private(set) var previews: [String] = []
@@ -210,11 +223,12 @@ func directory(_ name: String) -> FolderEntry {
 }
 
 func storage(
-    _ number: UInt64 = 1, name: String = "Internal storage", isRemovable: Bool = false, shares: Shares = .allFiles
+    _ number: UInt64 = 1, name: String = "Internal storage", isRemovable: Bool = false, shares: Shares = .allFiles,
+    capacity: UInt64 = 256_000_000_000, free: UInt64 = 143_000_000_000
 ) -> DeviceStorage {
     DeviceStorage(
         id: standInStorage(number: number), name: name, isRemovable: isRemovable,
-        capacity: 256_000_000_000, free: 143_000_000_000, shares: shares
+        capacity: capacity, free: free, shares: shares
     )
 }
 

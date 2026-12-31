@@ -77,15 +77,15 @@ struct BrowserView: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 232, max: 360)
         } detail: {
             detail
-                .navigationTitle(Text(verbatim: browser.pane.pathNames.last ?? "Freight Commander"))
+                .navigationTitle(Text(verbatim: title))
                 .navigationSubtitle(Text(verbatim: subtitle))
                 .toolbar { BrowserToolbar(browser: browser) }
-                .inspector(isPresented: Bindable(browser.preferences).showsInspector) {
+                .inspector(isPresented: showsInspector) {
                     InspectorView(browser: browser, preview: browser.preview)
                         .inspectorColumnWidth(min: InspectorView.narrowest, ideal: 280, max: 420)
                 }
                 .searchable(
-                    text: Binding(get: { browser.pane.query }, set: { browser.pane.query = $0 }),
+                    text: Binding(get: { browser.query }, set: { browser.query = $0 }),
                     isPresented: $browser.isSearching,
                     placement: .toolbar,
                     prompt: Text(
@@ -131,7 +131,9 @@ struct BrowserView: View {
 
     @ViewBuilder
     private var detail: some View {
-        if browser.showsTwoPanes {
+        if let storage = browser.storage {
+            StorageView(model: storage, browser: browser)
+        } else if browser.showsTwoPanes {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     half(.leading)
@@ -163,16 +165,26 @@ struct BrowserView: View {
                 pane: browser.pane(side), devices: browser.devices, preferences: browser.preferences,
                 copies: browser.copies, changes: browser.changes, fix: browser.fix, neighbor: neighbor(of: side), focus: browser.focus(of: side),
                 addPhone: browser.showAddPhone, showAllFiles: { browser.showSharingHelp(side) },
-                hideStrip: browser.hidesStrip(browser.pane(side)) ? nil : { browser.hideStrip(browser.pane(side)) }
+                hideStrip: browser.hidesStrip(browser.pane(side)) ? nil : { browser.hideStrip(browser.pane(side)) },
+                lowSpace: lowSpace(in: side)
             )
         #else
             PaneView(
                 pane: browser.pane(side), devices: browser.devices, preferences: browser.preferences,
                 copies: browser.copies, changes: browser.changes, neighbor: neighbor(of: side), focus: browser.focus(of: side),
                 addPhone: browser.showAddPhone, showAllFiles: { browser.showSharingHelp(side) },
-                hideStrip: browser.hidesStrip(browser.pane(side)) ? nil : { browser.hideStrip(browser.pane(side)) }
+                hideStrip: browser.hidesStrip(browser.pane(side)) ? nil : { browser.hideStrip(browser.pane(side)) },
+                lowSpace: lowSpace(in: side)
             )
         #endif
+    }
+
+    private func lowSpace(in side: PaneSide) -> LowSpace? {
+        let pane = browser.pane(side)
+        guard browser.isLow(pane), let device = pane.device, let storage = pane.storage else { return nil }
+        return LowSpace(
+            storage: storage, see: { browser.showStorage(storage, of: device, quick: .large) }, hide: { browser.hideLow(pane) }
+        )
     }
 
     private func neighbor(of side: PaneSide) -> PaneNeighbor? {
@@ -185,8 +197,24 @@ struct BrowserView: View {
         )
     }
 
+    /// It is about a selected file, and the view of a storage has other things to say.
+    private var showsInspector: Binding<Bool> {
+        Binding(
+            get: { browser.preferences.showsInspector && browser.storage == nil },
+            set: { if browser.storage == nil { browser.preferences.showsInspector = $0 } }
+        )
+    }
+
+    private var title: String {
+        browser.storage == nil ? browser.pane.pathNames.last ?? "Freight Commander" : StorageText.title
+    }
+
     /// The phone, unless the title is its name already.
     private var subtitle: String {
+        if let storage = browser.storage {
+            let hasOthers = browser.devices.storages(of: storage.device).count > 1
+            return hasOthers ? "\(storage.name) › \(DeviceWording.name(storage.storage))" : storage.name
+        }
         guard browser.pane.pathNames.count > 1 else { return "" }
         return browser.pane.deviceName ?? (browser.pane.isOnMac ? SidebarText.thisMac : "")
     }

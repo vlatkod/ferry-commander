@@ -40,6 +40,7 @@ mod session;
 mod tests;
 mod transfer;
 mod types;
+mod usage;
 #[cfg(any(test, feature = "virtual-phone"))]
 mod virtual_phone;
 mod wifi;
@@ -65,6 +66,10 @@ pub use transfer::{
 pub use types::{
     Abilities, Device, DeviceDate, DeviceId, DevicePath, DeviceSnapshot, DeviceStatus,
     DeviceStorage, EntryKind, FolderEntry, FolderPage, StorageId,
+};
+pub use usage::{
+    CoreUsage, FileType, UsageAmount, UsageFile, UsageFiles, UsageFilter, UsagePlace,
+    UsageSnapshot, UsageState,
 };
 #[cfg(any(test, feature = "virtual-phone"))]
 pub use virtual_phone::VirtualPhone;

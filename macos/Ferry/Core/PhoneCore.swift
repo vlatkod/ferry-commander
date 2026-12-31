@@ -22,10 +22,13 @@ protocol PhoneCore: Sendable {
     /// These change something on the phone, and throw what `DeviceSession` does.
     func createFolder(named name: String, in folder: PhoneFolder) async throws
     func rename(_ item: String, in folder: PhoneFolder, to name: String) async throws
-    /// Gets ready to delete items of a folder for good, each only if it is still as it was
+    /// Gets ready to delete items for good, each only if it is still as it was
     /// listed. All in one connection: after the phone was ejected or unplugged, the rest fails
     /// instead of opening the phone again.
-    func deleter(in folder: PhoneFolder) async throws -> Deleter
+    func deleter(on device: DeviceId) async throws -> Deleter
+
+    /// Finds out what fills a storage. Nothing is read before `StorageReader.read`.
+    func reader(of storage: StorageId, on device: DeviceId) -> any StorageReader
 
     /// Opens the transfer queue, whose files are in `folder`. Whatever was unfinished when
     /// the app quit goes on. Throws `QueueOpenError`.
@@ -45,7 +48,46 @@ protocol PhoneCore: Sendable {
     func shutDown() async throws
 }
 
-typealias Deleter = @Sendable (FolderEntry) async throws -> Void
+/// Deletes an item of this folder.
+typealias Deleter = @Sendable (FolderEntry, PhoneFolder) async throws -> Void
+
+/// Finds out what fills one storage. Letting go of it ends the reading.
+protocol StorageReader: AnyObject, Sendable {
+    /// Begins, or goes on with the present connection. Throws `DeviceError`.
+    func read() async throws
+    /// Stops for now. What was found is kept.
+    func pause()
+    /// Waits for the next change. The first one is there at once. `nil` after `cancel`.
+    func next() async -> UsageSnapshot?
+    func cancel()
+    /// The largest files that fit, but at most `most`.
+    func files(_ filter: UsageFilter, most: Int) async -> UsageFiles
+    /// These were deleted.
+    func forget(_ paths: [DevicePath]) async
+}
+
+private final class CoreStorageReader: StorageReader {
+    let devices: DeviceManager
+    let device: DeviceId
+    let usage: CoreUsage
+
+    init(devices: DeviceManager, device: DeviceId, usage: CoreUsage) {
+        self.devices = devices
+        self.device = device
+        self.usage = usage
+    }
+
+    func read() async throws { usage.read(session: try await devices.open(device).core) }
+    func pause() { usage.pause() }
+    func next() async -> UsageSnapshot? { await usage.next() }
+    func cancel() { usage.cancel() }
+
+    func files(_ filter: UsageFilter, most: Int) async -> UsageFiles {
+        await offMain { [usage] in usage.files(filter: filter, most: UInt32(clamping: most)) }
+    }
+
+    func forget(_ paths: [DevicePath]) async { await offMain { [usage] in usage.forget(paths: paths) } }
+}
 
 extension DeviceManager: PhoneCore {
     func follow(_ receive: @MainActor @Sendable (DeviceSnapshot) -> Void) async throws {
@@ -69,9 +111,13 @@ extension DeviceManager: PhoneCore {
         try await open(folder.device).rename(folder.path.child(name: item), to: name, on: folder.storage)
     }
 
-    func deleter(in folder: PhoneFolder) async throws -> Deleter {
-        let session = try await open(folder.device)
-        return { try await session.delete($0, in: folder.path, on: folder.storage) }
+    func deleter(on device: DeviceId) async throws -> Deleter {
+        let session = try await open(device)
+        return { try await session.delete($0, in: $1.path, on: $1.storage) }
+    }
+
+    func reader(of storage: StorageId, on device: DeviceId) -> any StorageReader {
+        CoreStorageReader(devices: self, device: device, usage: CoreUsage(storage: storage))
     }
 
     func preview(

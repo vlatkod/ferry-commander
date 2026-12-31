@@ -11,10 +11,10 @@ struct BrowserToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             ControlGroup {
-                Button(action: browser.pane.goBack) {
+                Button(action: browser.goBack) {
                     Label { BrowserText.back } icon: { Image(systemName: "chevron.backward") }
                 }
-                .disabled(!browser.pane.canGoBack)
+                .disabled(!browser.canGoBack)
                 .help(BrowserText.back)
                 Button(action: browser.pane.goForward) {
                     Label { BrowserText.forward } icon: { Image(systemName: "chevron.forward") }
@@ -25,14 +25,13 @@ struct BrowserToolbar: ToolbarContent {
             .controlGroupStyle(.navigation)
         }
         ToolbarItem(placement: .primaryAction) {
-            @Bindable var preferences = browser.preferences
-            Picker(selection: $preferences.viewMode) {
+            Picker(selection: browser.shownViewMode) {
                 Label { BrowserText.listView } icon: { Image(systemName: "list.bullet") }
                     .help(BrowserText.listView)
-                    .tag(BrowsePreferences.ViewMode.list)
+                    .tag(BrowsePreferences.ViewMode?.some(.list))
                 Label { BrowserText.iconView } icon: { Image(systemName: "square.grid.2x2") }
                     .help(BrowserText.iconView)
-                    .tag(BrowsePreferences.ViewMode.icons)
+                    .tag(BrowsePreferences.ViewMode?.some(.icons))
             } label: {
                 Text("View", bundle: #bundle, comment: "Label of the switch between list and icons in the toolbar.")
             }
@@ -112,14 +111,14 @@ struct BrowserCommands: Commands {
                 .dimmed(!browser.canMakeFolder, because: pane.whyReadOnly)
             Button(action: browser.renameSelection) { Text(verbatim: ChangeText.rename) }
                 .dimmed(!browser.canRenameSelection, because: pane.whyReadOnly)
-            Button(action: browser.deleteSelection) { Text(verbatim: ChangeText.delete(onMac: pane.isOnMac)) }
+            Button(action: browser.deleteSelection) { Text(verbatim: ChangeText.delete(onMac: pane.isOnMac && browser.storage == nil)) }
                 .keyboardShortcut(.f8, modifiers: [])
-                .dimmed(!browser.canDeleteSelection, because: pane.whyReadOnly)
+                .dimmed(!browser.canDeleteSelection, because: browser.whyReadOnly)
             Divider()
             Button(action: browser.showImportIfInFront) { BrowserText.importPhotos }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(browser.importSource == nil)
-            Button { browser.ifWindowInFront { Task { await browser.pane.chooseFolder() } } } label: { ChooseFolderLabel() }
+            Button { browser.ifWindowInFront { Task { await browser.chooseFolder() } } } label: { ChooseFolderLabel() }
             Divider()
             // A function key alone never acts while text is edited or a dialog is open, see
             // `MenuRefresh` and `copySelectionToOther`.
@@ -131,7 +130,7 @@ struct BrowserCommands: Commands {
                 .dimmed(!browser.canCopySelectionToOther, because: browser.whyNotToOther(from: browser.active, moves: true))
             Divider()
             Button { browser.ifWindowInFront { browser.copySelection(moves: false) } } label: { Text(verbatim: CopyText.copyToMac) }
-                .disabled(pane.isOnMac || pane.itemsToCopy.isEmpty)
+                .disabled(!browser.canCopySelectionToMac)
             Button { browser.ifWindowInFront { browser.copySelection(moves: true) } } label: { Text(verbatim: CopyText.moveToMac) }
                 .dimmed(pane.isOnMac || pane.itemsToCopy.isEmpty, because: pane.whyReadOnly)
             Button { browser.ifWindowInFront(browser.copyFromMac) } label: { Text(verbatim: CopyText.copyFromMac) }
@@ -141,7 +140,7 @@ struct BrowserCommands: Commands {
             Button {
                 if let device = browser.ejectable { browser.ifWindowInFront { browser.eject(device) } }
             } label: {
-                if browser.ejectable != nil, let name = pane.deviceName {
+                if let name = browser.ejectable.map({ browser.devices.lastName(of: $0) }) {
                     EjectText.text(name, isOverWifi: browser.ejectable.flatMap { browser.devices[$0] }?.isOverWifi ?? false)
                 } else {
                     Text("Eject", bundle: #bundle, comment: "Menu command while there is no phone to eject.")
@@ -155,7 +154,7 @@ struct BrowserCommands: Commands {
                 Text("Search", bundle: #bundle, comment: "Placeholder of the search field, and menu command that moves to it. It searches the current folder.")
             }
             .keyboardShortcut("f")
-            .disabled(pane.contents == nil)
+            .disabled(pane.contents == nil && browser.storage == nil)
         }
         CommandGroup(before: .toolbar) {
             Button(action: browser.showTransfers) { TransfersText.title }
@@ -163,9 +162,9 @@ struct BrowserCommands: Commands {
             ViewCommands(browser: browser, preferences: browser.preferences, pane: pane)
         }
         CommandMenu(Text("Go", bundle: #bundle, comment: "Title of a menu with the commands Back, Forward and Enclosing Folder.")) {
-            Button(action: pane.goBack) { BrowserText.back }
+            Button { browser.unlessAsked(browser.goBack) } label: { BrowserText.back }
                 .keyboardShortcut("[")
-                .disabled(!pane.canGoBack)
+                .disabled(!browser.canGoBack)
             Button(action: pane.goForward) { BrowserText.forward }
                 .keyboardShortcut("]")
                 .disabled(!pane.canGoForward)
@@ -184,17 +183,22 @@ private struct ViewCommands: View {
     let pane: PaneModel
 
     var body: some View {
-        Picker(selection: $preferences.viewMode) {
+        Picker(selection: browser.shownViewMode) {
             Text("as List", bundle: #bundle, comment: "Command in the View menu.")
-                .tag(BrowsePreferences.ViewMode.list)
+                .tag(BrowsePreferences.ViewMode?.some(.list))
                 .keyboardShortcut("1")
             Text("as Icons", bundle: #bundle, comment: "Command in the View menu.")
-                .tag(BrowsePreferences.ViewMode.icons)
+                .tag(BrowsePreferences.ViewMode?.some(.icons))
                 .keyboardShortcut("2")
         } label: {
             EmptyView()
         }
         .pickerStyle(.inline)
+        Toggle(isOn: Binding(
+            get: { browser.isShowingStorage }, set: { shows in browser.unlessAsked { browser.isShowingStorage = shows } }
+        )) { Text(verbatim: StorageText.title) }
+            .keyboardShortcut("3")
+            .disabled(!browser.isShowingStorage && browser.defaultStorage == nil)
         // The icon view has no column titles to click.
         Menu {
             Picker(selection: Binding(get: { pane.sort.key }, set: { pane.sort = ItemSort($0) })) {
@@ -229,12 +233,28 @@ private struct ViewCommands: View {
             Text("Show Hidden Files", bundle: #bundle, comment: "Command in the View menu, for files whose names start with a dot.")
         }
         .keyboardShortcut(".", modifiers: [.command, .shift])
-        Button(action: browser.refresh) {
+        Button { browser.unlessAsked(browser.refresh) } label: {
             Text("Refresh", bundle: #bundle, comment: "Command in the View menu that reads the folders in the window again.")
         }
         .keyboardShortcut("r")
-        .disabled(browser.sides.allSatisfy { browser.pane($0).contents == nil })
+        .disabled(browser.storage == nil && browser.sides.allSatisfy { browser.pane($0).contents == nil })
         Divider()
+    }
+}
+
+extension BrowserModel {
+    /// Neither of the two while the view of a storage is open, and both lead back from there.
+    fileprivate var shownViewMode: Binding<BrowsePreferences.ViewMode?> {
+        Binding(
+            get: { [self] in storage == nil ? preferences.viewMode : nil },
+            set: { [self] mode in
+                guard let mode else { return }
+                unlessAsked {
+                    leaveStorage()
+                    preferences.viewMode = mode
+                }
+            }
+        )
     }
 }
 

@@ -192,6 +192,8 @@ pub struct UsageFilter {
     pub unchanged_since: Option<DateTime>,
     /// Only files in this place, and in the folders in it.
     pub place: Option<UsagePlace>,
+    /// Only files with this text in their name, in upper or lower case. Empty for all.
+    pub name: String,
 }
 
 /// One file that takes up space.
@@ -627,6 +629,10 @@ impl State {
     fn files(&self, filter: &UsageFilter, most: usize) -> UsageFiles {
         let mut all = Amount::default();
         let mut found = Vec::new();
+        let filter = &UsageFilter {
+            name: filter.name.to_lowercase(),
+            ..filter.clone()
+        };
         for (number, files) in &self.files {
             let folder = &self.folders[*number];
             let is_there = match filter.place {
@@ -673,6 +679,7 @@ impl State {
 type Listed<'a> = (Reverse<u64>, &'a DevicePath, &'a Found);
 
 impl Found {
+    /// The name in the filter has to be in lower case.
     fn fits(&self, filter: &UsageFilter) -> bool {
         let is_old = |since: DateTime| {
             // Clocks that were never set begin in 1970 or 1980.
@@ -684,6 +691,7 @@ impl Found {
                 .file_type
                 .is_none_or(|wanted| wanted == self.file_type)
             && filter.unchanged_since.is_none_or(is_old)
+            && (filter.name.is_empty() || self.name.to_lowercase().contains(&filter.name))
     }
 }
 
