@@ -84,6 +84,14 @@ internal val Dark = darkColorScheme(
     outlineVariant = Color(0xFF454852),
 )
 
+/** Whether the app is dark now. */
+@Composable
+fun ThemeChoice.isDark(): Boolean = when (this) {
+    ThemeChoice.Phone -> isSystemInDarkTheme()
+    ThemeChoice.Light -> false
+    ThemeChoice.Dark -> true
+}
+
 /** Always the app's own colours, not those of the wallpaper: orange means a copy that is running. */
 @Composable
 fun FreightTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {

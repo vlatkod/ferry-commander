@@ -56,9 +56,14 @@ final class SavedPhones: Sendable {
         }
     }
 
-    /// Takes the place of one with the same number. Returns whether it is really saved.
+    /// Takes the place of one with the same number, which keeps its date: often only the name is new.
+    /// Returns whether it is really saved.
     func save(_ phone: SavedPhone) -> Bool {
-        change { $0.removeAll { $0.number == phone.number }; $0.append(phone) }
+        change { phones in
+            guard let place = phones.firstIndex(where: { $0.number == phone.number }) else { return phones.append(phone) }
+            let old = phones[place]
+            phones[place] = SavedPhone(number: phone.number, fingerprint: phone.fingerprint, name: phone.name, added: old.added)
+        }
     }
 
     func remove(_ number: Data) -> Bool {

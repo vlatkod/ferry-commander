@@ -4,15 +4,26 @@
 
 package freight
 
+import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Color.TRANSPARENT
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+
+/** As Android has them for three buttons at the bottom. */
+private val LightBar = Color.argb(0xe6, 0xff, 0xff, 0xff)
+private val DarkBar = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as FreightApp
@@ -24,11 +35,37 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // After turning the phone, it was done already.
         if (savedInstanceState == null) wish = Wish.read(intent)
+        // Android 11 only knows the theme of the phone. This is seen until the first page is drawn.
+        if (app.choices.theme != ThemeChoice.Phone) {
+            window.setBackgroundDrawable((if (app.choices.theme == ThemeChoice.Dark) Dark else Light).background.toArgb().toDrawable())
+        }
         setContent {
-            FreightTheme {
-                App(app.access, app.memory, rememberAccessRequests(app.access, app.memory), files, app.macs, rememberCameraAccess(), rememberNotificationAccess(app.memory, app.macs), wish) { wish = null }
+            val isDark = app.choices.theme.isDark()
+            // The icons of the system above and below have to go with the app, and not with the phone.
+            LaunchedEffect(isDark) {
+                enableEdgeToEdge(SystemBarStyle.auto(TRANSPARENT, TRANSPARENT) { isDark }, SystemBarStyle.auto(LightBar, DarkBar) { isDark })
+            }
+            FreightTheme(isDark) {
+                App(
+                    app.access,
+                    app.memory,
+                    app.choices,
+                    app.language,
+                    rememberAccessRequests(app.access, app.memory),
+                    files,
+                    app.macs,
+                    rememberCameraAccess(app.memory),
+                    rememberNotificationAccess(app.memory, app.macs),
+                    wish,
+                ) { wish = null }
             }
         }
+    }
+
+    /** Android 12 and older know no language of a single app. */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        AppLanguage(base).configuration()?.let(::applyOverrideConfiguration)
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -35,7 +35,8 @@ Apple silicon and Intel) and a terminal app.
   [Android app (AND)](#android-app-and), [files on the phone (FIL)](#files-on-the-phone-fil),
   [pairing (PAIR)](#pairing-pair), [security (SEC)](#security-of-the-connection-sec),
   [only photos (SHR)](#when-the-phone-shares-only-photos-shr),
-  [the same phone (SAME)](#the-same-phone-over-cable-and-wi-fi-same) and
+  [the same phone (SAME)](#the-same-phone-over-cable-and-wi-fi-same),
+  [settings of the Android app (SET)](#settings-of-the-android-app-set) and
   [storage view (STO)](#storage-view-sto)
 - [Hardware tests](#hardware-tests)
 
@@ -510,6 +511,21 @@ The Android app has to be a good file manager without a Mac too.
 | FIL-10 | Search covers the open folder and everything below it, and shows where each result is. |
 | FIL-11 | If the SD card is taken out, the app returns to the first page, stops the copies on that card and says what happened. |
 | FIL-12 | While a Mac is connected, a slim bar above the tabs shows the state and the progress. Tapping it opens the connection screen. |
+
+### Settings of the Android app (SET)
+
+| ID | Requirement |
+|---|---|
+| SET-1 | A gear on the Files and Macs tabs opens one page without further levels. Every row shows how it is now, and a change counts at once. |
+| SET-2 | In this order: this phone, files, remembered Macs, permissions, appearance, help and about. |
+| SET-3 | "Name on your Macs" starts as the phone's own name and has 1 to 30 characters. Macs show it while pairing and in their lists. A connected Mac shows a new name at once, the others when they connect again. A phone is never recognised by its name. |
+| SET-4 | "Show hidden files" is off at first. It is only for the files and the numbers of items in this app, and changes nothing for Macs. Without access to all files it can't be used, and says why. |
+| SET-5 | Each permission says that it is allowed, when Android will ask for it, or what doesn't work without it. A tap asks if Android still allows that, and otherwise opens Android's settings. The page looks again whenever the app comes to the front. |
+| SET-6 | The local network has a row only where Android asks for it. (Android does so only for apps that are made for Android 17 or later. This one is made for Android 16, so the row comes [with that change](https://github.com/vlatkod/freight-commander/issues/194).) |
+| SET-7 | If the person takes the local network away, the connection ends. Copies wait, and nothing that is only half there counts as copied. (Together with SET-6.) |
+| SET-8 | Help, reporting a problem, the privacy policy and the source code open in the browser. The app attaches and sends nothing. The licences are in the app and need no network. |
+| SET-9 | Language and theme are those of the phone until they are changed. From Android 13 on, the language is the same setting as in Android's own settings. |
+| SET-10 | Not offered: connecting by itself, turning off the encryption, and turning off the check after a copy. |
 
 ### Pairing (PAIR)
 

@@ -49,7 +49,10 @@ class MacListTest {
             calls += call
         }
 
-        override fun all() = known
+        /** How often the list was read. */
+        @Volatile var reads = 0
+
+        override fun all() = known.also { reads += 1 }
         override fun readCode(text: String) = if (text == "code") Target(isCode = true) else null
         override fun readAddress(text: String) = if (text == "address") Target(isCode = false) else null
         override fun openPairing() = note("open")
@@ -98,6 +101,7 @@ class MacListTest {
         }
 
         override fun accessChanged() = note("access")
+        override fun rename(name: String) = note("rename $name")
     }
 
     private class FakeSign : ConnectionSign {
@@ -506,8 +510,11 @@ class MacListTest {
         list.agree()
         until { list.adding is Adding.Waiting }
         list.close()
+        val reads = core.reads
         core.answers.put(Result.success(studio))
         until { "remove 1" in core.calls }
+        // Otherwise it could read the list below, where nothing is known.
+        until { core.reads > reads }
         until { list.macs?.map { it.id } == listOf("2") }
         assertNull(list.news)
 

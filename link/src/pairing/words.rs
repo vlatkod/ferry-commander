@@ -128,7 +128,8 @@ pub(crate) fn shorten(name: &str) -> String {
 }
 
 /// Leaves out what can't be seen or would change the direction of the text around it.
-pub(crate) fn clean(name: &str) -> String {
+#[must_use]
+pub fn clean(name: &str) -> String {
     let is_shown = |character: &char| {
         !character.is_control()
             && !matches!(character,

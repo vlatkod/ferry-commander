@@ -23,7 +23,7 @@ pub struct PhonePairing(Arc<Desk>);
 
 struct Desk {
     macs: Devices,
-    name: String,
+    name: Mutex<String>,
     clock: Clock,
     state: Mutex<State>,
 }
@@ -87,10 +87,15 @@ impl PhonePairing {
     pub(super) fn with_clock(macs: Devices, name: &str, clock: Clock) -> Self {
         Self(Arc::new(Desk {
             macs,
-            name: name.to_owned(),
+            name: Mutex::new(name.to_owned()),
             clock,
             state: Mutex::default(),
         }))
+    }
+
+    /// The person calls this phone differently now. For the next Mac.
+    pub fn rename(&self, name: &str) {
+        name.clone_into(&mut lock(&self.0.name));
     }
 
     /// The person has opened the screen for pairing. Never call this by itself after a failure.
@@ -182,7 +187,7 @@ impl PhonePairing {
             said: Arc::new(Said {
                 sender: stranger.sender(),
                 side: Side::Phone,
-                name: self.0.name.clone(),
+                name: lock(&self.0.name).clone(),
                 answers: Mutex::new(Answers::default()),
             }),
             stranger,

@@ -28,7 +28,11 @@ class FakeFiles(private val sorter: PhoneFiles) : FilesOnScreen, FileSource, Fil
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val memory = Nowhere()
     override val browser = Browser(this, memory, scope, Dispatchers.IO)
-    override val changes = Changes(browser, this, Worker(memory, scope, Dispatchers.IO), memory, scope, Dispatchers.IO)
+    override val changes = Changes(browser, this, Worker(memory, scope, Dispatchers.IO), memory, scope, Dispatchers.IO) { showsHidden }
+
+    /** As the settings say. */
+    var hidden: () -> Boolean = { false }
+    override val showsHidden: Boolean get() = hidden()
 
     /** With this, a job goes on until it is stopped or a permit comes. */
     @Volatile var gate: Semaphore? = null
@@ -44,8 +48,9 @@ class FakeFiles(private val sorter: PhoneFiles) : FilesOnScreen, FileSource, Fil
     override fun isFolder(place: Place) = folders.containsKey(place)
 
     override fun read(place: Place, page: (List<FileItem>) -> Unit): ULong {
-        page(folders[place] ?: throw FileProblem.Gone())
-        return 0uL
+        val (hidden, others) = (folders[place] ?: throw FileProblem.Gone()).partition { it.name.startsWith('.') && !showsHidden }
+        page(others)
+        return hidden.size.toULong()
     }
 
     override fun search(place: Place, text: String, found: (List<Entry>) -> Unit) = folders.forEach { (folder, items) ->

@@ -126,6 +126,50 @@ fn make_old(phone: &Phone, name: &str) {
     file.set_modified(date).unwrap();
 }
 
+fn name_of(phones: &WifiPhones) -> Option<String> {
+    block_on(phones.discover()).unwrap()[0].device.name.clone()
+}
+
+fn wait_for_name(phones: &WifiPhones, name: &str) {
+    let start = Instant::now();
+    while name_of(phones).as_deref() != Some(name) {
+        assert!(start.elapsed() < TIME, "{:?}", name_of(phones));
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_phone_says_how_it_is_called() {
+    let phone = Phone::new();
+    let (phones, _) = connected(&phone);
+    let (sender, named) = mpsc::channel();
+    phones.when_named(move |id, name| {
+        let _ = sender.send((id.clone(), name.to_owned()));
+    });
+    // It hasn't said anything yet, so the name from pairing stays.
+    assert_eq!(name_of(&phones).as_deref(), Some("Pixel"));
+    let mut changes = phones.changes().unwrap();
+    phone.server.rename("Vera's \u{202e}phone\n");
+    wait_for_name(&phones, "Vera's phone");
+    assert!(changes.next().now_or_never().is_some());
+    assert_eq!(
+        named.recv_timeout(TIME).unwrap(),
+        (id(), "Vera's phone".into())
+    );
+    // Nothing that can be seen changes nothing. The next one is too long.
+    phone.server.rename("\u{200b}");
+    ask(&phones);
+    phone.server.rename(&"長".repeat(80));
+    let long = "長".repeat(30);
+    wait_for_name(&phones, &long);
+    assert_eq!(named.recv_timeout(TIME).unwrap(), (id(), long.clone()));
+    // Whoever connects later learns it too.
+    let (link, _serving) = phone.links_to(key());
+    let others = WifiPhones::with_patience([paired(&phone)], QUICK);
+    assert!(others.connected(link));
+    wait_for_name(&others, &long);
+}
+
 #[test]
 fn a_phone_that_is_lost_is_expected_back_for_a_while() {
     let phone = Phone::new();

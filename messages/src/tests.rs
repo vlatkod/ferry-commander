@@ -242,6 +242,9 @@ fn answers() -> Vec<Answer> {
         Answer::Data { bytes: piece(1) },
         Answer::Working,
         Answer::Changed,
+        Answer::Called {
+            name: Text::new("Pixel"),
+        },
     ];
     let accesses = [
         Access::Nothing,

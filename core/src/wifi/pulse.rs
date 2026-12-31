@@ -9,7 +9,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use ferry_link::{LinkError, Sender};
-use ferry_messages::Answer;
+use ferry_messages::{Answer, Text};
 
 pub(super) struct Pulse {
     sender: Sender,
@@ -23,6 +23,8 @@ struct State {
     /// When something was sent, if the Mac is waiting for an answer.
     last: Option<Instant>,
     has_changed: bool,
+    /// The new name of the phone, if the Mac doesn't know it yet.
+    called: Option<Text>,
     is_over: bool,
 }
 
@@ -59,7 +61,9 @@ impl Pulse {
         let mut state = self.state();
         while !state.is_over {
             let quiet = state.last.map(|last| last.elapsed());
-            let notice = if state.has_changed {
+            let notice = if let Some(name) = state.called.take() {
+                Answer::Called { name }
+            } else if state.has_changed {
                 state.has_changed = false;
                 Answer::Changed
             } else if quiet.is_some_and(|quiet| quiet >= self.every) {
@@ -94,6 +98,12 @@ impl Pulse {
     /// Tells the Mac that it should ask for the storages again.
     pub(super) fn tell_change(&self) {
         self.state().has_changed = true;
+        self.wake.notify_all();
+    }
+
+    /// Tells the Mac how the person calls this phone.
+    pub(super) fn tell_name(&self, name: Text) {
+        self.state().called = Some(name);
         self.wake.notify_all();
     }
 

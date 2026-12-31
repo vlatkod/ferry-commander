@@ -50,6 +50,9 @@ pub const MAX_STORAGES: usize = 32;
 /// From the moment when the phone has read a request until its answer is complete, it sends
 /// something at least this often. If there is nothing else, that is [`Answer::Working`].
 pub const WORKING_EVERY: Duration = Duration::from_secs(5);
+
+/// So many characters of the name of a phone are shown at most.
+pub const MAX_CALLED: usize = 30;
 /// If the Mac has nothing to ask, it sends [`Request::Ping`] this often.
 pub const PING_EVERY: Duration = Duration::from_secs(10);
 /// The connection is lost if not a single byte has arrived for so long. On the phone, this

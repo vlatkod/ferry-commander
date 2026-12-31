@@ -13,8 +13,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferry_link::{Link, LinkError, Receiver, Sender};
-use ferry_messages::{Answer, Answers, Farewell, FormatError, Piece, Problem, Request};
+use ferry_link::{Link, LinkError, Receiver, Sender, clean_name};
+use ferry_messages::{Answer, Answers, Farewell, FormatError, MAX_CALLED, Piece, Problem, Request};
 use futures_channel::oneshot;
 
 use super::Patience;
@@ -31,6 +31,9 @@ pub(super) enum End {
     Lost,
     Goodbye(Farewell),
 }
+
+/// A new name is taken over only so often. Each one is saved, and the phone could go on for ever.
+const NAMES_EVERY: Duration = Duration::from_secs(1);
 
 pub(super) struct Line {
     /// Held while a file is being sent, because the phone takes one at a time.
@@ -100,10 +103,12 @@ pub(super) fn unexpected() -> Error {
 
 impl Line {
     /// Starts both threads. `ended` is called once, on one of them, after everybody who waits
-    /// has got an error. Returns `None` if the system has no more threads.
+    /// has got an error. `called` gets every new name of the phone, on the same thread, never an
+    /// empty one. Returns `None` if the system has no more threads.
     pub(super) fn start(
         link: Link,
         patience: Patience,
+        called: impl Fn(&str) + Send + 'static,
         ended: impl FnOnce(End) + Send + 'static,
     ) -> Option<Arc<Self>> {
         let Link {
@@ -124,7 +129,7 @@ impl Line {
             .spawn(move || asking.ask_all())
             .ok()?;
         let heard = name("ferry-wifi-hear").spawn(move || {
-            let end = hearing.hear_all(&mut receiver);
+            let end = hearing.hear_all(&mut receiver, &called);
             hearing.stop();
             drop(receiver);
             drop(hearing);
@@ -318,7 +323,8 @@ impl Line {
         !waited.unwrap_or_else(PoisonError::into_inner).1.timed_out()
     }
 
-    fn hear_all(&self, receiver: &mut Receiver) -> End {
+    fn hear_all(&self, receiver: &mut Receiver, called: &impl Fn(&str)) -> End {
+        let mut last: Option<(String, Instant)> = None;
         loop {
             let heard = receiver
                 .receive()
@@ -335,6 +341,19 @@ impl Line {
                 Ok(Answer::Goodbye { reason }) => return End::Goodbye(reason),
                 // The phone is asked for its storages every few seconds anyway.
                 Ok(Answer::Working | Answer::Changed) => {}
+                Ok(Answer::Called { name }) => {
+                    let name = clean_name(name.as_str());
+                    let name: String = name.chars().take(MAX_CALLED).collect();
+                    let is_old = last.as_ref().is_some_and(|(old, _)| *old == name);
+                    if name.is_empty() || is_old {
+                        continue;
+                    }
+                    if let Some((_, time)) = last {
+                        thread::sleep(NAMES_EVERY.saturating_sub(time.elapsed()));
+                    }
+                    called(&name);
+                    last = Some((name, Instant::now()));
+                }
                 Ok(answer) => {
                     if !self.hear(answer) {
                         self.sender.close();

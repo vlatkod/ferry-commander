@@ -33,7 +33,8 @@ class PhoneDetails(private val files: PhoneFiles) : Details {
     private val pictures = object : LruCache<Entry, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: Entry, value: Bitmap): Int = value.allocationByteCount
     }
-    private val counts = LruCache<Entry, ULong>(2_000)
+    /** With hidden items, there are more. */
+    private val counts = LruCache<Pair<Entry, Boolean>, ULong>(2_000)
 
     /** Those that have no picture, so that nobody tries again whenever they come into view. */
     private val without = LruCache<Entry, Unit>(2_000)
@@ -42,7 +43,7 @@ class PhoneDetails(private val files: PhoneFiles) : Details {
     private val few = Dispatchers.IO.limitedParallelism(3)
 
     override fun knownPicture(row: Entry): Bitmap? = pictures[row]
-    override fun knownCount(row: Entry): ULong? = counts[row]
+    override fun knownCount(row: Entry): ULong? = counts[row to files.showsHidden()]
 
     override suspend fun picture(row: Entry, kind: Kind, edge: Int): Bitmap? = pictures[row] ?: if (without[row] != null) null else withContext(few) {
         val file = files.file(row.place) ?: return@withContext null
@@ -77,9 +78,10 @@ class PhoneDetails(private val files: PhoneFiles) : Details {
         picture
     }
 
-    override suspend fun count(row: Entry): ULong? = counts[row] ?: withContext(few) {
+    override suspend fun count(row: Entry): ULong? = knownCount(row) ?: withContext(few) {
+        val which = row to files.showsHidden()
         val count = runCatching { files.count(row.place) { ensureActive() } }
         ensureActive()
-        count.getOrNull()?.also { counts.put(row, it) }
+        count.getOrNull()?.also { if (files.showsHidden() == which.second) counts.put(which, it) }
     }
 }

@@ -39,11 +39,13 @@ pub fn run(shared: &Arc<Shared>, mut wifi: Wifi, orders: &Receiver<Order>) {
     let (listener, news) = mpsc::channel::<(u64, PairingNews)>();
     shared.spawn(move |shared| {
         for (attempt, news) in news {
-            let is_new = matches!(news, PairingNews::Added(_));
             shared.send(Event::Pairing { attempt, news });
-            if is_new {
-                shared.order(Order::Reload);
-            }
+        }
+    });
+    let telling = Arc::downgrade(shared);
+    wifi.when_saved(move || {
+        if let Some(shared) = telling.upgrade() {
+            shared.order(Order::Reload);
         }
     });
     let mac = mac_name();

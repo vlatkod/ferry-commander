@@ -492,7 +492,8 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   permission for that one file. The address says nothing about the path. Which files were opened is
   only in the memory. So after the app was ended, another app can't open the address again. Apps
   (APK files) aren't opened, because that would need a permission to install them.
-- Names that start with a dot aren't shown, as on the Mac.
+- Names that start with a dot are shown only if the settings say so. The bridge gets that with every
+  call, and keeps nothing.
 
 ## The Macs in the Android app
 
@@ -523,6 +524,23 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   gives the pictures to ZXing in the memory. Both work without Google services. Dark codes on light
   and light codes on dark are read, because terminals show both. Without a camera, the page offers
   the address.
+
+### The settings
+
+- **`Choices`** keeps what the person has chosen in a file of its own: the name for the Macs, hidden
+  files and the theme. The screens follow at once. There is no copy of a permission in there: the page
+  asks Android each time.
+- **The name** goes to connected Macs with the notice `Called`, and to all others when they connect.
+  A Mac cleans and shortens it again, takes at most one a second, and saves it next to the key. The
+  key alone says which phone it is.
+- **The language** belongs to Android from Android 13 on, and `AppLanguage` keeps nothing. Before that,
+  it remembers the choice, and puts it into the resources of the screens and of the app itself, from
+  which the notification gets its texts.
+- **The theme** is also told to Android, from Android 12 on, so that the app opens in the right
+  colours.
+- The app is made for Android 16, for which Android asks nothing about the local network. When it
+  is made for Android 17, it needs that permission, its row in the settings, and an end of the
+  connection when the permission is taken away.
 
 ## Previews
 

@@ -60,7 +60,7 @@ class MacsScreensTest {
         }
 
         override fun failed() {
-            state = CameraState.Missing
+            state = CameraState.Broken
         }
     }
 
@@ -93,9 +93,11 @@ class MacsScreensTest {
         val context = compose.activity.applicationContext
         context.deleteSharedPreferences("test")
         val memory = Memory(context, "test").apply { isWelcomed = true }
+        val choices = testChoices(context)
+        val language = testLanguage(context)
         val files = FakeFiles(PhoneFiles(context))
         compose.runOnUiThread {
-            compose.activity.setContent { FreightTheme { App(access, memory, requests, files, macs.list, camera, notifications) } }
+            compose.activity.setContent { FreightTheme { App(access, memory, choices, language, requests, files, macs.list, camera, notifications) } }
         }
         tap(R.string.macs)
     }

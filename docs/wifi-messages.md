@@ -159,7 +159,7 @@ to `7f` and from `e0` to `ff` belong to them. How pairing works, and why, is in
 | 2 | `60` | | `Commit` | commitment to the Mac's random number (32) |
 | 3 | `61` | `e2` | `Number` | own random number (16). First the phone, then the Mac |
 | 4 | `62` | `e3` | `Equal` | The person has confirmed the digits |
-| 5 | `63` | `e4` | `Name` | up to 60 bytes in UTF-8. Only after both have said `Equal` |
+| 5 | `63` | `e4` | `Name` | up to 60 bytes in UTF-8, so a longer one is cut. Only after both have said `Equal`. The whole name of a phone comes with `Called` as soon as it is connected |
 | 6 | `64` | `e5` | `Saved` | This side has saved the other one. Only after its name |
 | any | `6f` | `ef` | `No` | why (1). Ends the connection |
 
@@ -261,10 +261,16 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
 | `c0` | `Working` | |
 | `c1` | `Changed` | |
 | `c2` | `Goodbye` | [why](#numbers-with-a-meaning) (1) |
+| `c3` | `Called` | text with the name of the phone |
 
-`Working`, `Changed` and `Goodbye` can come at any time, also between two parts of an answer.
+`Working`, `Changed`, `Called` and `Goodbye` can come at any time, also between two parts of an answer.
 `Working` says that the phone is still there while something takes longer. After `Changed`, the
 Mac asks for the storages again, because permissions, a card or the free space have changed.
+
+`Called` is how the person calls the phone. It comes when a Mac connects, and at once when the
+name has changed. The Mac shows at most 30 characters, without those that can't be seen or that
+change the direction of the text, and takes over one new name per second at most. An empty name
+changes nothing. Nobody is recognised by it: only the key counts.
 
 Problems have a number and no text, so that nothing about files gets into a log by accident.
 

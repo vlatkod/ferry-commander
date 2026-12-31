@@ -45,6 +45,11 @@ const P = {
   check: '<path d="M5 12.5 9.5 17 19 7"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5.5 5 11.500 0 17M12 3.5c-5 5.500-5 11.500 0 17"/>',
   theme: '<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500v17a8.500 8.500 0 0 0 0-17z" fill="currentColor"/>',
+  help: '<circle cx="12" cy="12" r="8.500"/><path d="M9.600 9.700a2.500 2.500 0 1 1 3.600 2.300c-.800.400-1.200.900-1.200 1.800M12 16.700v.100"/>',
+  flag: '<path d="M6 21V4.500h11.500L15 8.700l2.500 4.300H6"/>',
+  code: '<path d="m8.500 7.500-5 4.500 5 4.500M15.500 7.500l5 4.500-5 4.500"/>',
+  shield: '<path d="M12 3.500 5.500 6v5.500c0 4.200 2.700 7.400 6.500 9 3.800-1.600 6.500-4.800 6.500-9V6z"/>',
+  eye: '<path d="M2.800 12S6 6 12 6s9.200 6 9.200 6-3.200 6-9.200 6-9.200-6-9.200-6z"/><circle cx="12" cy="12" r="2.700"/>',
   info: '<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5.500M12 7.700v.100"/>',
   sim: '<path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>'
 };
@@ -72,7 +77,7 @@ function sampleTree() {
     int: dir("int", [
       dir("Android", [dir("media", [], ago(1))], ago(1)),
       dir("Backups", [file("old-phone-backup-2025.zip", 5.2e9, ago(430)), file("offline-map-austria.obf", 1.4e9, ago(240))], ago(240)),
-      dir("DCIM", [dir("Camera", roll(74, 3, 7), ago(0, 18))], ago(0)),
+      dir("DCIM", [dir(".thumbnails", Array.from({ length: 12 }, (_, i) => file(`${1000 + i * 7}.jpg`, 24e3 + i * 900, ago(3 + i))), ago(3)), dir("Camera", roll(74, 3, 7), ago(0, 18))], ago(0)),
       dir("Documents", [dir("Scans", Array.from({ length: 24 }, (_, i) => file(`Scan ${two(i + 1)}.pdf`, 1.4e6 + i * 9e4, ago(30 + i * 6))), ago(30)), file("Resume_2026.pdf", 312e3, ago(48)), file("Tax return 2025.pdf", 1.8e6, ago(220)), file("Reading list.docx", 48e3, ago(5))], ago(5)),
       dir("Download", [file("Invoice_2026-11.pdf", 228e3, ago(19, 10, 2)), file("photos-export.zip", 812e6, ago(4, 22, 11)), file("Train tickets Vienna–Munich.pdf", 156e3, ago(1, 8, 20)), file("Concert in Athens.mkv", 1.3e9, ago(26, 23, 5)), file("game-installer-2.4.apk", 940e6, ago(75))], ago(1)),
       dir("Movies", [], ago(200)),
@@ -94,7 +99,7 @@ const freshFiles = () => ({ tree: sampleTree(), used: { int: 122e9, sd: 16e9 }, 
 /* ---------- State ---------- */
 const MAC = "Studio Mac";
 const fresh = () => ({
-  screen: "welcome", stack: [], access: "none", refused: false, perms: {}, mac: null, near: true,
+  screen: "welcome", stack: [], access: "none", refused: false, perms: {}, name: "Pixel 9 Pro", hidden: false, setScroll: 0, mac: null, near: true,
   session: null, charging: false, shade: false, torch: false, bt: true, digits: "", accessFrom: "welcome",
   sim: { expired: false, blocked: false, deny: false }, f: freshFiles()
 });
@@ -107,7 +112,7 @@ function t(key, vars = {}) {
   const text = row[LANGS.findIndex(l => l.code === lang())] || row[0];
   return text.replace(/\{(\w+)\}/g, (m, k) => k in vars ? vars[k] : m);
 }
-const T = (key, vars) => esc(t(key, { mac: MAC, ...vars }));
+const T = (key, vars) => esc(t(key, { mac: MAC, phone: S.name, ...vars }));
 const num = n => new Intl.NumberFormat(lang()).format(n);
 const size = b => { const g = b >= 1e9; return new Intl.NumberFormat(lang(), { style: "unit", unit: g ? "gigabyte" : "megabyte", unitDisplay: "short", maximumFractionDigits: g ? 1 : 0 }).format(b / (g ? 1e9 : 1e6)); };
 
@@ -164,13 +169,28 @@ const SCREENS = {
     const tip = S.charging ? `<p class="note calm">${icon("bolt")}<span>${T("seCharging")}</span></p>` : live ? `<p class="note">${icon("bolt")}<span>${T("seTip")}</span></p>` : "";
     return screen(bar(esc(MAC)), `${linkArt()}<div class="state" aria-live="polite"><h2>${head[0]}</h2>${head[1] ? `<p class="sub">${head[1]}</p>` : ""}</div>${job}${tip}<span class="grow"></span><button type="button" class="row" data-act="access">${icon(S.access === "media" ? "photo" : S.access === "none" ? "lock" : "folder")}<span class="od-field grow"><span class="d">${T("seSees")}</span><span class="t">${esc(accessName())}</span></span></button>`, btn("stop", "seStop", "line"));
   },
+  sysperm: () => {
+    const sw = (perm, key) => `<button type="button" class="row" role="switch" aria-checked="${S.perms[perm] === true}" data-act="permswitch" data-i="${perm}"><span class="t grow">${T(key)}</span><span class="sw"></span></button>`;
+    return screen(bar(T("sysPerm")), `<p class="sys-tag">${T("sysSim")}</p><div class="row" style="background:none;padding-inline:8px"><img src="icon/freight-commander-icon.svg" width="44" height="44" alt=""><span class="od-field"><span class="t">Freight Commander</span><span class="d">1.1</span></span></div><div class="list">${sw("notif", "pmNotif")}${sw("cam", "pmCam")}${sw("local", "pmLocal")}</div>`, "", "");
+  },
+  /* One page, no submenus. Every row shows its value, and a problem says what doesn't work. */
   settings: () => {
-    const row = (act, ic, title, sub) => `<button type="button" class="row" data-act="${act}">${icon(ic)}<span class="od-field grow"><span class="t">${title}</span><span class="d">${sub}</span></span></button>`;
+    const row = (act, ic, title, sub, o = {}) => `<button type="button" class="row" data-act="${act}" ${o.i ? `data-i="${o.i}"` : ""}>${icon(ic)}<span class="od-field grow"><span class="t">${title}</span>${sub ? `<span class="d ${o.off ? "off" : ""}" ${o.auto ? 'dir="auto"' : ""}>${sub}</span>` : ""}</span></button>`;
+    const sec = (id, key, rows) => `<section aria-labelledby="set-${id}"><h2 class="sec" id="set-${id}">${T(key)}</h2><div class="list flat">${rows}</div></section>`;
+    const perm = (p, ic) => { const key = { notif: "pmNotif", cam: "pmCam", local: "pmLocal" }[p], v = S.perms[p]; return row("perm", ic, T(key), T(v ? "pmOk" : v === false ? key + "Off" : key + "Ask"), { i: p, off: v === false }); };
     const langName = pref.lang === "system" ? t("stSystem") : LANGS.find(l => l.code === pref.lang).name;
     const themeName = t({ system: "stSystem", light: "stLight", dark: "stDark" }[pref.theme]);
-    return screen(bar(T("settings")), `<div class="list flat">${row("access", "folder", T("stAccess"), esc(accessName()))}${row("lang", "globe", T("stLang"), esc(langName))}${row("theme", "theme", T("stTheme"), esc(themeName))}</div>
-      <h2 class="sec">${T("stMacs")}</h2><div class="list flat">${S.mac ? `<div class="row">${icon("mac")}<span class="od-field grow"><span class="t">${esc(MAC)}</span><span class="d">${T(S.session ? "seOn" : S.near ? "hNear" : "hAway")}</span></span><button type="button" class="b" data-act="forget" aria-label="${T("stRmQ")}">${T("stRemove")}</button></div>` : `<p class="sub" style="padding-inline:8px">${T("stNoMacs")}</p>`}</div>
-      <h2 class="sec">${T("stAbout")}</h2><div class="list flat"><div class="row"><img src="icon/freight-commander-icon.svg" width="40" height="40" alt=""><span class="od-field grow"><span class="t">${T("stVer")}</span><span class="d">${T("stOss")}</span></span></div><button type="button" class="row only-narrow" data-act="simopen">${icon("sim")}<span class="od-field grow"><span class="t">${T("smTitle")}</span><span class="d">${T("smNote")}</span></span></button></div>`, "", "");
+    const all = S.access === "all";
+    return screen(bar(T("settings")), `<div class="setpage">`
+      + sec("phone", "stPhone", row("phonename", "phone", T("stName"), esc(S.name), { auto: true }))
+      + sec("files", "stFiles", row("access", "folder", T("stAccess"), esc(accessName()), { off: S.access === "none" })
+        + `<button type="button" class="row" role="switch" aria-checked="${showHidden()}" data-act="hidden" ${all ? "" : "disabled"}>${icon("eye")}<span class="od-field grow"><span class="t">${T("stHidden")}</span><span class="d">${T(all ? "stHiddenD" : "stHiddenNo")}</span></span><span class="sw"></span></button>`)
+      + sec("macs", "stMacs", S.mac ? `<div class="row">${icon("mac")}<span class="od-field grow"><span class="t">${esc(MAC)}</span><span class="d">${T(S.session ? "seOn" : S.near ? "hNear" : "hAway")}</span></span><button type="button" class="b" data-act="forget" aria-label="${T("stRmQ")}">${T("stRemove")}</button></div>` : `<p class="sub setnone">${T("stNoMacs")}</p>`)
+      + sec("perms", "stPerms", perm("notif", "bell") + perm("cam", "camera") + perm("local", "wifi"))
+      + sec("look", "stLook", row("lang", "globe", T("stLang"), esc(langName)) + row("theme", "theme", T("stTheme"), esc(themeName)))
+      + sec("help", "stHelp", row("web", "help", T("hpHelp"), T("hpHelpD"), { i: "help" }) + row("web", "flag", T("hpReport"), T("hpReportD"), { i: "report" }) + row("web", "shield", T("hpPriv"), T("hpPrivD"), { i: "privacy" }) + row("web", "code", T("hpCode"), "GitHub · MPL-2.0", { i: "code" }) + row("licences", "doc", T("hpLic"), T("hpLicD"))
+        + `<div class="row"><img src="icon/freight-commander-icon.svg" width="40" height="40" alt=""><span class="od-field grow"><span class="t">Freight Commander</span><span class="d">${T("stVer")}</span><span class="d">${T("stOss")}</span></span></div><button type="button" class="row only-narrow" data-act="simopen">${icon("sim")}<span class="od-field grow"><span class="t">${T("smTitle")}</span><span class="d">${T("smNote")}</span></span></button>`)
+      + `</div>`, "", "");
   }
 };
 
@@ -179,7 +199,10 @@ const SCREENS = {
    screen only. A row's height never changes, so nothing moves while details arrive. */
 const ROW = 64, SPARE = 6;
 const kidsOf = n => { if (typeof n.kids === "function") n.kids = n.kids(); return n.kids; };
-const countOf = n => typeof n.kids === "function" ? n.count : n.kids.filter(k => !k.name.startsWith(".")).length;
+/* Hidden files need access to all files. They are only shown here; the Mac has its own setting. */
+const showHidden = () => S.hidden && S.access === "all";
+const shown = n => showHidden() || !n.name.startsWith(".");
+const countOf = n => typeof n.kids === "function" ? n.count : n.kids.filter(shown).length;
 const bytesOf = n => !n.dir ? n.bytes : typeof n.kids === "function" ? n.count * 4.8e6 : n.kids.reduce((a, k) => a + bytesOf(k), 0);
 const isMedia = n => /\.(jpe?g|png|heic|mp4|mkv|mov)$/i.test(n.name);
 const hasMedia = n => !n.dir ? isMedia(n) : typeof n.kids === "function" || n.kids.some(hasMedia);
@@ -210,9 +233,9 @@ const SHORTCUTS = [["cCam", "camera", ["DCIM", "Camera"], true], ["cDown", "down
 /* The rows of the open folder, sorted. Kept until something changes, so scrolling never sorts again. */
 function entries() {
   const f = S.f, node = cur(), q = (f.q || "").trim().toLocaleLowerCase(lang());
-  const sort = sortOf(), key = [node.id, q, sort, S.access, f.ver, lang()].join("|");
+  const sort = sortOf(), key = [node.id, q, sort, S.access, showHidden(), f.ver, lang()].join("|");
   if (!f.cache || f.cache.key !== key) {
-    const ok = n => !n.name.startsWith(".") && (S.access === "all" || hasMedia(n));
+    const ok = n => shown(n) && (S.access === "all" || hasMedia(n));
     let list = [];
     if (q) {
       const walk = (d, at) => kidsOf(d).forEach(n => { if (!ok(n)) return; if (n.name.toLocaleLowerCase(lang()).includes(q)) list.push({ n, parent: d, at }); if (n.dir) walk(n, [...at, n]); });
@@ -286,7 +309,7 @@ const subText = e => S.f.q && S.f.q.trim() ? e.at.map(nameOf).join(" › ")
 function rowHtml(e, i, total) {
   const f = S.f, n = e.n, k = kindOf(n), on = f.sel && f.sel.has(n), pic = k === "photo" || k === "video";
   const off = f.clip && (!n.dir || f.clip.items.some(x => x.n === n));
-  return `<li class="fr ${on ? "on" : ""} ${f.fresh.has(n.id) ? "fresh" : ""}" aria-setsize="${total}" aria-posinset="${i + 1}"><button type="button" class="fmain" data-act="fopen" data-i="${i}" ${f.sel ? `aria-pressed="${!!on}"` : ""} ${off ? "disabled" : ""}><span class="th ${k} ${pic && f.thumbs.has(n.id) ? "in" : ""}" style="--a:${n.id * 47 % 360};--b:${n.id * 31 % 60 + 20}%">${on ? icon("check") : icon(k === "video" ? "play" : k)}</span><span class="od-field grow"><span class="t od-truncate" dir="auto">${esc(n.name)}</span><span class="d od-truncate">${esc(subText(e))}</span></span></button>${f.sel || f.clip ? "" : `<button type="button" class="ib" data-act="fmenu" data-i="${i}" aria-label="${T("fMore", { name: n.name })}">${icon("more")}</button>`}</li>`;
+  return `<li class="fr ${on ? "on" : ""} ${n.name.startsWith(".") ? "hid" : ""} ${f.fresh.has(n.id) ? "fresh" : ""}" aria-setsize="${total}" aria-posinset="${i + 1}"><button type="button" class="fmain" data-act="fopen" data-i="${i}" ${f.sel ? `aria-pressed="${!!on}"` : ""} ${off ? "disabled" : ""}><span class="th ${k} ${pic && f.thumbs.has(n.id) ? "in" : ""}" style="--a:${n.id * 47 % 360};--b:${n.id * 31 % 60 + 20}%">${on ? icon("check") : icon(k === "video" ? "play" : k)}</span><span class="od-field grow"><span class="t od-truncate" dir="auto">${esc(n.name)}</span><span class="d od-truncate">${esc(subText(e))}</span></span></button>${f.sel || f.clip ? "" : `<button type="button" class="ib" data-act="fmenu" data-i="${i}" aria-label="${T("fMore", { name: n.name })}">${icon("more")}</button>`}</li>`;
 }
 let drawn = "", thumbTimer = null;
 /* Draws only the rows on screen, plus a few spare ones above and below. */
@@ -409,7 +432,7 @@ function askName(title, value, parent, self, okKey, done) {
   let name = "";
   dialog({ title: T(title), html: `<div class="fld"><label for="fname">${T("fName")}</label><input id="fname" autocomplete="off" spellcheck="false" dir="auto" value="${esc(value)}" aria-describedby="fnameErr"><span class="err" id="fnameErr" role="alert" hidden></span></div>`, acts: [{ key: "cancel" }, { key: okKey, cls: "tone", check: () => {
     name = $("#fname").value.trim();
-    const bad = !name ? "fErrEmpty" : /[\/\\:*?"<>|]/.test(name) || name.startsWith(".") ? "fErrBad" : kidsOf(parent).some(k => k !== self && k.name.toLowerCase() === name.toLowerCase()) ? "fErrDup" : "";
+    const bad = !name ? "fErrEmpty" : /[\/\\:*?"<>|]/.test(name) || /^\.+$/.test(name) ? (showHidden() ? "fErrBadH" : "fErrBad") : !showHidden() && name.startsWith(".") ? "fErrBad" : kidsOf(parent).some(k => k !== self && k.name.toLowerCase() === name.toLowerCase()) ? "fErrDup" : "";
     if (bad) { const e = $("#fnameErr"); e.textContent = t(bad); e.hidden = false; $("#fname").setAttribute("aria-invalid", "true"); $("#fname").focus(); }
     return !bad;
   }, run: () => done(name) }] });
@@ -527,9 +550,11 @@ function render(moved) {
   const keep = !moved && a && app.contains(a) ? keyOf(a) : null;
   const typing = !!a && a.id === "fq";
   const scroll = !moved && $(".od-scroll", app) ? $(".od-scroll", app).scrollTop : 0;
+  if (S.shown === "settings" && $(".od-scroll", app)) S.setScroll = $(".od-scroll", app).scrollTop;
+  S.shown = S.screen;
   app.innerHTML = SCREENS[S.screen]();
   const sc = $(".od-scroll", app);
-  if (sc) sc.scrollTop = scroll;
+  if (sc) sc.scrollTop = S.screen === "settings" ? S.setScroll : scroll;
   if (S.screen === "folder") mountFolder(moved, typing);
   const cam = S.screen === "scan" && !S.shade;
   $("#phone").style.setProperty("--phone-system-fg", cam ? "#fff" : "");
@@ -594,6 +619,17 @@ function ask(perm, title, ic, yes, next, no) {
     { key: yes, run: () => { S.perms[perm] = true; next(); } },
     { key: "qDeny", run: () => { S.perms[perm] = false; if (no) no(); } }
   ] });
+}
+/* The name that Macs show for this phone. A connected Mac shows a new name at once. */
+function askPhoneName() {
+  let name = "";
+  dialog({ title: T("stName"), html: `<div class="fld"><label for="fname">${T("fName")}</label><input id="fname" autocomplete="off" spellcheck="false" dir="auto" maxlength="30" value="${esc(S.name)}" aria-describedby="fnameHelp fnameErr"><span class="sub small" id="fnameHelp">${T("stNameD")}</span><span class="err" id="fnameErr" role="alert" hidden></span></div>`, acts: [{ key: "cancel" }, { key: "stSave", cls: "tone", check: () => {
+    name = $("#fname").value.trim();
+    if (!name) { const e = $("#fnameErr"); e.textContent = t("fErrEmpty"); e.hidden = false; $("#fname").setAttribute("aria-invalid", "true"); $("#fname").focus(); }
+    return !!name;
+  }, run: () => { S.name = name; render(); } }] });
+  $("#fname").focus();
+  $("#fname").select();
 }
 function choose(title, options, value, pick) {
   dialog({ title: T(title), html: `<div role="radiogroup" aria-labelledby="dlgT">${options.map(([v, l, code]) => `<button type="button" class="opt" role="radio" aria-checked="${v === value}" data-pick="${v}" ${code ? `lang="${code}"` : ""}><i></i><span>${esc(l)}</span></button>`).join("")}</div>`, acts: [{ key: "cancel" }] });
@@ -804,7 +840,14 @@ const ACT = {
   sysall: () => go("sysall"),
   allswitch: () => { S.access = S.access === "all" ? "none" : "all"; render(); },
   photos: () => ask("photos", "qPhotos", "photo", "qAllow", () => { S.access = "media"; gotAccess(); }, () => { if (S.access === "none") { S.refused = true; render(true); } }),
-  settings: () => go("settings"),
+  settings: () => { S.setScroll = 0; go("settings"); },
+  phonename: askPhoneName,
+  hidden: () => { S.hidden = !S.hidden; changed(); render(); },
+  /* Android asks only once. After that, the answer can only be changed in Android's own settings. */
+  perm: el => { const p = el.dataset.i, q = { notif: ["qNotif", "bell", "qAllow"], cam: ["qCamera", "camera", "qWhile"], local: ["qLocal", "wifi", "qAllow"] }[p]; if (S.perms[p] === undefined) ask(p, ...q, render, render); else go("sysperm"); },
+  permswitch: el => { const p = el.dataset.i; S.perms[p] = !S.perms[p]; if (p === "local" && !S.perms.local && S.session) stopSession(false); else render(); },
+  web: el => { const w = { help: ["hpHelp", "vlatkod.github.io/freight-commander/support.html"], report: ["hpReport", "github.com/vlatkod/freight-commander/issues"], privacy: ["hpPriv", "vlatkod.github.io/freight-commander/privacy.html"], code: ["hpCode", "github.com/vlatkod/freight-commander"] }[el.dataset.i]; dialog({ title: T(w[0]), body: T("hpWeb"), html: `<p class="small weburl" dir="ltr">${w[1]}</p>`, acts: [{ key: "close" }] }); },
+  licences: () => dialog({ title: T("hpLic"), body: T("hpLicB"), acts: [{ key: "close" }] }),
   scan: startScan,
   camagain: startScan,
   localagain: () => needLocal(S.afterLocal),

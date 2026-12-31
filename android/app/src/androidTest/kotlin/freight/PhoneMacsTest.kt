@@ -82,7 +82,7 @@ class PhoneMacsTest {
             override fun show(mac: String, state: ConnectionState) = Unit
             override fun copying(mac: String, copy: MacCopy?) = Unit
         }
-        val macs = PhoneMacs(context, nobody)
+        val macs = PhoneMacs(context, context.ownName(), nobody)
         assertNull(macs.readCode("https://example.org"))
         assertNull(macs.readAddress("192.168.1.20"))
         // Never outside the own network. The key is checked before that.

@@ -135,6 +135,14 @@ class Browser(
         refresh()
     }
 
+    /** Other items are shown now, so a search that is still going on has to begin again. */
+    fun showsOthers() {
+        searching?.cancel()
+        searching = null
+        foundFor = null
+        changed()
+    }
+
     /** Also leaves the open folder if its storage is gone, and says so. */
     private suspend fun lookForStorages(): List<Storage> {
         val now = withContext(background) { runCatching(source::storages).getOrDefault(emptyList()) }

@@ -66,6 +66,7 @@ class Changes(
     private val memory: ClipMemory,
     private val scope: CoroutineScope,
     private val background: CoroutineDispatcher,
+    private val showsHidden: () -> Boolean = { false },
 ) {
     /** What is selected, and in which list. It means nothing in another one. */
     private data class Selection(val folder: Place?, val query: String?, val places: Set<Place>)
@@ -192,7 +193,7 @@ class Changes(
         if (name == item?.item?.name) return endNaming()
         val others = browser.folder.rows.filter { it.folder == asked.folder && it.place != item?.place }.map { it.item.name }
         val issue = changer.nameProblem(name, others)?.let(NameIssue::Wrong)
-            ?: NameIssue.Hidden.takeIf { name.startsWith('.') }
+            ?: NameIssue.Hidden.takeIf { name.startsWith('.') && !showsHidden() }
         naming = asked.copy(issue = issue, isBusy = issue == null)
         if (issue != null) return
         scope.launch {

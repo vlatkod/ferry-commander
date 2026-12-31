@@ -31,7 +31,7 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 pub use code::Code;
 pub use mac::{MacPairing, Offer};
 pub use phone::{PhonePairing, Way};
-pub use words::Refusal;
+pub use words::{Refusal, clean as clean_name};
 use words::{Side, Word};
 
 use crate::{Devices, Fingerprint, LinkError, Sender, Stranger};

@@ -84,6 +84,8 @@ class AccessibilityTest {
         val context = compose.activity.applicationContext
         context.deleteSharedPreferences("test")
         val memory = Memory(context, "test").also { it.isWelcomed = isWelcomed }
+        val choices = testChoices(context)
+        val language = testLanguage(context)
         val access = AccessState { shared }
         files = FakeFiles(PhoneFiles(context))
         val top = Place(1uL)
@@ -92,7 +94,7 @@ class AccessibilityTest {
         compose.runOnUiThread {
             list.list.inFront(true)
             makeLarge()
-            compose.activity.setContent { FreightTheme { App(access, memory, requests, files, list.list, camera, notifications) } }
+            compose.activity.setContent { FreightTheme { App(access, memory, choices, language, requests, files, list.list, camera, notifications) } }
         }
     }
 
@@ -236,6 +238,29 @@ class AccessibilityTest {
         compose.onNode(hasSetTextAction()).performTextInput("xyz")
         wait(hasText(string(R.string.search_nothing)))
         look("nothing found")
+        nothingIsWrong()
+    }
+
+    @Test
+    fun theSettingsCanBeUsedWithLargeText() {
+        start()
+        tapIcon(R.string.settings)
+        wait(hasText("Studio Mac"))
+        look("settings")
+        tap(hasText(string(R.string.phone_name)))
+        look("name of the phone")
+        compose.onNode(hasSetTextAction()).performTextReplacement(" ")
+        tap(R.string.save)
+        look("no name")
+        tap(R.string.cancel)
+        tap(R.string.language)
+        look("language")
+        tap(R.string.close)
+        tap(R.string.theme)
+        look("theme")
+        tap(R.string.close)
+        tap(R.string.licences)
+        look("licences")
         nothingIsWrong()
     }
 

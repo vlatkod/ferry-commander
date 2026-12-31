@@ -25,7 +25,7 @@ pub use files::{
 pub use macs::{
     AnsweredQuestion, ConnectionEnd, ConnectionState, ConnectionTrouble, KeyProblem, KnownMac,
     MacAddress, MacCode, Macs, MacsApp, PairingProblem, PairingQuestion, PhoneInfo, PhoneKey,
-    SharedFiles, read_mac_address, read_mac_code,
+    SharedFiles, phone_name, read_mac_address, read_mac_code,
 };
 
 uniffi::setup_scaffolding!();

@@ -72,7 +72,7 @@ import kotlinx.coroutines.delay
 
 /** Everything between "Scan a Mac" and a Mac in the list. */
 @Composable
-fun AddMacScreen(macs: MacList, access: FileAccess, camera: CameraAccess) {
+fun AddMacScreen(macs: MacList, access: FileAccess, camera: CameraAccess, phoneName: String) {
     BackHandler { macs.back() }
     when (val adding = macs.adding) {
         Adding.Scan -> ScanPage(macs, camera)
@@ -81,7 +81,7 @@ fun AddMacScreen(macs: MacList, access: FileAccess, camera: CameraAccess) {
         Adding.Asking -> Waiting(macs, stringResource(R.string.asking), digits = null, body = null)
         is Adding.Compare -> ComparePage(macs, adding.digits)
         is Adding.Waiting ->
-            Waiting(macs, stringResource(R.string.allow_title), adding.digits, stringResource(R.string.allow_body))
+            Waiting(macs, stringResource(R.string.allow_title), adding.digits, stringResource(R.string.allow_body, phoneName))
         is Adding.Failed -> FailedPage(macs, adding)
         null -> {}
     }
@@ -124,8 +124,8 @@ private fun MainChoice(@StringRes text: Int, isEnabled: Boolean = true, onClick:
 private fun ScanPage(macs: MacList, camera: CameraAccess) {
     // The person has just said that they want to scan.
     LaunchedEffect(Unit) { if (camera.state == CameraState.NotAsked) camera.ask() }
-    if (camera.state == CameraState.Refused || camera.state == CameraState.Missing) {
-        val isMissing = camera.state == CameraState.Missing
+    if (camera.state != CameraState.NotAsked && camera.state != CameraState.Allowed) {
+        val isMissing = camera.state != CameraState.Refused
         Step(
             stringResource(R.string.scan_cant),
             topBar = { CloseBar(macs::close) },
