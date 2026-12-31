@@ -24,8 +24,12 @@ struct SavedPhonesTests {
     func remembered() throws {
         let saved = opened()
         #expect(saved.phones.isEmpty)
-        #expect(saved.save(savedPhone(1)) && saved.save(savedPhone(2)) && saved.save(savedPhone(1, name: "New")))
-        #expect(opened().phones == [savedPhone(2), savedPhone(1, name: "New")])
+        #expect(saved.save(savedPhone(1)) && saved.save(savedPhone(2)))
+        // A phone with a new name stays where it is, and was still added when it was.
+        let renamed = savedPhone(1, name: "New")
+        let now = SavedPhone(number: renamed.number, fingerprint: renamed.fingerprint, name: "New", added: .now)
+        #expect(saved.save(now))
+        #expect(opened().phones == [renamed, savedPhone(2)])
         let path = file.path(percentEncoded: false)
         let mode = try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int
         #expect(mode == 0o600)
