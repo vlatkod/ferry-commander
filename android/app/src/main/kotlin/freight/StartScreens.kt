@@ -34,6 +34,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import freight.commander.R
 import kotlin.math.roundToInt
@@ -59,11 +60,11 @@ fun WelcomeScreen(onStart: () -> Unit) {
 
 /** The icon of the app, as Android puts it together. */
 @Composable
-private fun Logo() {
+internal fun Logo(size: Dp = 96.dp) {
     val icon = LocalResources.current.getDrawable(R.mipmap.ic_launcher, LocalContext.current.theme) as AdaptiveIconDrawable
-    Canvas(Modifier.size(96.dp).clip(RoundedCornerShape(24.dp))) {
+    Canvas(Modifier.size(size).clip(RoundedCornerShape(percent = 25))) {
         // The parts of the icon are half as large again as what is seen of them.
-        val edge = size.width.roundToInt()
+        val edge = this.size.width.roundToInt()
         val beyond = edge / 4
         drawIntoCanvas { canvas ->
             for (part in listOfNotNull(icon.background, icon.foreground)) {
@@ -134,10 +135,10 @@ private fun Point(@DrawableRes icon: Int, text: String) {
 /** The files, as long as nothing is shared. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoAccessScreen(snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
+fun NoAccessScreen(snackbar: SnackbarHostState, onChangeAccess: () -> Unit, onSettings: () -> Unit) {
     Step(
         stringResource(R.string.files),
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.files), Modifier.semantics { heading() }) }) },
+        topBar = { TabTopBar(stringResource(R.string.files), onSettings) },
         actions = { Button(onChangeAccess, Modifier.fillMaxWidth()) { Text(stringResource(R.string.no_access_fix)) } },
         centered = true,
         snackbar = snackbar,

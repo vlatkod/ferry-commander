@@ -86,6 +86,9 @@ import java.text.NumberFormat
 interface NotificationAccess {
     val isAllowed: Boolean
 
+    /** Android's question was never shown, so nobody has said no. */
+    val isOpen: Boolean get() = false
+
     /** Only for the first connection. After that, the person has to want it. */
     fun askOnce()
 
@@ -98,6 +101,7 @@ fun rememberNotificationAccess(memory: Memory, macs: MacList): NotificationAcces
     val activity = checkNotNull(LocalActivity.current)
     val sign = remember(context) { ConnectionNotification(context.applicationContext) }
     var isAllowed by remember { mutableStateOf(sign.isVisible) }
+    var wasAsked by remember { mutableStateOf(memory.hasAskedForNotifications) }
     // The person has tapped on "Allow", and Android could explain why the app asks.
     var couldExplain by rememberSaveable { mutableStateOf<Boolean?>(null) }
     // Without a sign, opening Android's settings ends the connection. With one, it comes back.
@@ -113,6 +117,10 @@ fun rememberNotificationAccess(memory: Memory, macs: MacList): NotificationAcces
         context.startActivity(
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
         )
+    }
+    fun noteQuestion() {
+        memory.hasAskedForNotifications = true
+        wasAsked = true
     }
     fun canExplain() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         activity.shouldShowRequestPermissionRationale(permission.POST_NOTIFICATIONS)
@@ -133,15 +141,17 @@ fun rememberNotificationAccess(memory: Memory, macs: MacList): NotificationAcces
     return remember(context, question) {
         object : NotificationAccess {
             override val isAllowed get() = isAllowed
+            override val isOpen get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !isAllowed && !wasAsked
 
             override fun askOnce() {
                 if (isAllowed || memory.hasAskedForNotifications) return
-                memory.hasAskedForNotifications = true
+                noteQuestion()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) question.launch(permission.POST_NOTIFICATIONS)
             }
 
             override fun ask() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    noteQuestion()
                     couldExplain = canExplain()
                     question.launch(permission.POST_NOTIFICATIONS)
                 } else {

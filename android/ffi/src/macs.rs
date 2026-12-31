@@ -24,8 +24,9 @@ use ferry_core::{
 };
 use ferry_link::{
     Answerer, Code, Devices, Fingerprint, KeyError, LinkError, Paired, PairingError, PhonePairing,
-    PrivateKey, PublicKey, Question, Refusal, Way, check_key,
+    PrivateKey, PublicKey, Question, Refusal, Way, check_key, clean_name,
 };
+use ferry_messages::MAX_CALLED;
 
 use self::list::{List, mac_of, name_of};
 use crate::StoragePlace;
@@ -320,6 +321,19 @@ pub struct PhoneInfo {
     pub manufacturer: String,
     /// Which one it is.
     pub model: String,
+}
+
+/// The name of the phone as a Mac would show it: not too long, and without what can't be seen.
+/// Empty if nothing is left.
+#[uniffi::export]
+#[must_use]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "UniFFI hands over values of its own"
+)]
+pub fn phone_name(text: String) -> String {
+    let name: String = clean_name(&text).chars().take(MAX_CALLED).collect();
+    name.trim_end().to_owned()
 }
 
 /// A Mac that this phone knows.
@@ -808,6 +822,17 @@ impl Macs {
         is_gone
     }
 
+    /// The person calls this phone like this now. Use [`phone_name`] first. A connected Mac shows
+    /// it at once.
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "UniFFI hands over values of its own"
+    )]
+    pub fn rename(&self, name: String) {
+        self.0.pairing.rename(&name);
+        self.0.server.rename(&name);
+    }
+
     /// Call this when a card was put in or taken out, or the access has changed.
     pub fn changed(&self) {
         self.0.server.changed();
@@ -830,6 +855,7 @@ impl Macs {
             &phone.model,
             folder.join("begun.json"),
         );
+        server.rename(&phone.name);
         Self(Arc::new(Inside {
             pairing: PhonePairing::new(known.clone(), &phone.name),
             list,

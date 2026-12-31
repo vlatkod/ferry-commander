@@ -46,7 +46,10 @@ enum class CameraState {
     Allowed,
     Refused,
 
-    /** There is none, or it can't be opened now. */
+    /** It is allowed, but can't be opened now. */
+    Broken,
+
+    /** There is none. */
     Missing,
 }
 
@@ -61,24 +64,34 @@ interface CameraAccess {
 }
 
 @Composable
-fun rememberCameraAccess(): CameraAccess {
+fun rememberCameraAccess(memory: Memory): CameraAccess {
     val context = LocalContext.current
     val activity = checkNotNull(LocalActivity.current)
-    var hasRefused by rememberSaveable { mutableStateOf(false) }
-    // Android doesn't show its question any more. Only its settings help.
-    var isForGood by rememberSaveable { mutableStateOf(false) }
+    // The person wants to allow it after all, and Android could explain why the app asks.
+    var couldExplain by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    fun canExplain() = activity.shouldShowRequestPermissionRationale(permission.CAMERA)
 
     fun look(): CameraState = when {
         !context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) -> CameraState.Missing
-        context.checkSelfPermission(permission.CAMERA) == PackageManager.PERMISSION_GRANTED -> CameraState.Allowed
-        hasRefused -> CameraState.Refused
+        context.checkSelfPermission(permission.CAMERA) == PackageManager.PERMISSION_GRANTED -> {
+            // "Only this time" is over later, and then the person can be asked again.
+            memory.hasRefusedCamera = false
+            CameraState.Allowed
+        }
+        // Android wants an explanation once it was refused, also in its settings.
+        memory.hasRefusedCamera || canExplain() -> CameraState.Refused
         else -> CameraState.NotAsked
     }
     var state by remember { mutableStateOf(look()) }
     val question = rememberLauncherForActivityResult(RequestPermission()) { isAllowed ->
-        hasRefused = !isAllowed
-        isForGood = !isAllowed && !activity.shouldShowRequestPermissionRationale(permission.CAMERA)
+        memory.hasRefusedCamera = !isAllowed
         state = look()
+        // Then Android has shown no question, because it was answered for good. Only its settings help.
+        if (!isAllowed && couldExplain == false && !canExplain()) {
+            val page = Uri.fromParts("package", context.packageName, null)
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, page))
+        }
+        couldExplain = null
     }
     LifecycleResumeEffect(Unit) {
         // The person can come back from Android's settings.
@@ -90,16 +103,13 @@ fun rememberCameraAccess(): CameraAccess {
             override val state: CameraState get() = state
 
             override fun ask() {
-                if (isForGood) {
-                    val page = Uri.fromParts("package", context.packageName, null)
-                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, page))
-                } else {
-                    question.launch(permission.CAMERA)
-                }
+                // The first time, a refusal is only a refusal.
+                couldExplain = if (state == CameraState.Refused) canExplain() else null
+                question.launch(permission.CAMERA)
             }
 
             override fun failed() {
-                state = CameraState.Missing
+                state = CameraState.Broken
             }
         }
     }

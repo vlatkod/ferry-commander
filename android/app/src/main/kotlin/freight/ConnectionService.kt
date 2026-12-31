@@ -144,7 +144,9 @@ class ConnectionService : Service() {
     }
 
     private suspend fun follow() {
-        snapshotFlow { macs.macs.orEmpty().filter { it.isWanted } to isHidden }.conflate().collect { (wanted, _) ->
+        val language = (application as FreightApp).language
+        // The other two only change the texts.
+        snapshotFlow { Triple(macs.macs.orEmpty().filter { it.isWanted }, isHidden, language.changes) }.conflate().collect { (wanted, _, _) ->
             val mac = wanted.toShow()
             if (mac == null) {
                 // Not if the person has just connected again.

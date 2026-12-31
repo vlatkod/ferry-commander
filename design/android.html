@@ -311,6 +311,17 @@
     .list{ display:grid; gap:var(--s2); }
     .flat .row{ background:none; border-radius:12px; padding-inline:var(--s2); }
     .sec{ font-size:var(--t-s); font-weight:500; color:var(--pri); padding-inline:var(--s2); }
+    .setpage{ display:grid; gap:var(--s5); }
+    .setpage section{ display:grid; gap:var(--s1); }
+    .setpage .list{ gap:0; }
+    .setpage .row{ min-height:64px; padding-block:var(--s2); }
+    .setnone{ padding:var(--s2); }
+    .row .d.off{ color:var(--err); }
+    .row:disabled{ cursor:default; filter:none; opacity:1; }
+    .row:disabled .t,.row:disabled > .od-icon{ color:var(--ink-2); }
+    .row:disabled .sw{ opacity:.45; }
+    .weburl{ overflow-wrap:anywhere; text-align:start; font-weight:500; }
+    .fr.hid .th{ opacity:.6; }
     .note{ display:flex; gap:var(--s3); align-items:center; border-radius:16px; padding:var(--s3) var(--s4); background:var(--cord-box); color:var(--cord-ink); font-size:var(--t-s); }
     .note .od-icon{ --od-icon-size:22px; }
     .note.calm{ background:var(--box); color:var(--ink-2); }

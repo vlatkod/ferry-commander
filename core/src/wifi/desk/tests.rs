@@ -230,6 +230,37 @@ fn a_phone_is_added_and_removed() {
 }
 
 #[test]
+fn a_new_name_is_saved() {
+    let phone = PhoneRecord {
+        number: [7; 16],
+        fingerprint: make().public_key().fingerprint(),
+        name: Some("Pixel 9".into()),
+    };
+    let mac = Mac::new(vec![phone.clone()]);
+    let inside = &mac.wifi.0;
+    inside.rename(&phone.id(), "Pixel 9");
+    inside.rename(&DeviceId::paired([8; 16]), "Nobody");
+    inside.rename(&phone.id(), "Vera's phone");
+    let new = PhoneRecord {
+        name: Some("Vera's phone".into()),
+        ..phone.clone()
+    };
+    assert!(matches!(mac.next(), Told::Saved(saved) if saved == new));
+    assert_eq!(*lock(&inside.known), [new]);
+    // Then it is tried again the next time.
+    mac.app.can_save.store(false, Ordering::SeqCst);
+    inside.rename(&phone.id(), "Other");
+    assert_eq!(lock(&inside.known)[0].name.as_deref(), Some("Vera's phone"));
+    // Nobody can keep the disk busy with names.
+    mac.app.can_save.store(true, Ordering::SeqCst);
+    for number in 0..100 {
+        inside.rename(&phone.id(), &format!("Phone {number}"));
+    }
+    let last = lock(&inside.known)[0].name.clone();
+    assert_eq!(last.as_deref(), Some("Phone 2"));
+}
+
+#[test]
 fn a_phone_that_is_added_again_keeps_its_number() {
     let mac = Mac::new(Vec::new());
     let phone = Phone::new();

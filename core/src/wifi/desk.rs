@@ -6,6 +6,7 @@
 //! `docs/connection-security.md`. Both apps on the Mac use this, so there is only one place that
 //! decides who may connect.
 
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -126,6 +127,10 @@ pub struct PairingOffer {
 /// The person on the phone has two minutes to answer. If the connection ends then, that was why.
 const PATIENCE: Duration = Duration::from_secs(119);
 
+/// So many names of a phone are saved in this time.
+const NAMES_SAVED: u32 = 5;
+const NAMES_FOR: Duration = Duration::from_mins(1);
+
 /// The phones over Wi-Fi. Create one for the whole app.
 ///
 /// Every method can block for some seconds.
@@ -136,6 +141,8 @@ struct Inside {
     phones: WifiPhones,
     devices: Devices,
     known: Mutex<Vec<PhoneRecord>>,
+    /// Since when, and how many. By the number of the phone.
+    names_saved: Mutex<HashMap<[u8; 16], (Instant, u32)>>,
     desk: OnceLock<Desk>,
     screen: Mutex<Screen>,
     /// Never locked together with another one, except by [`Inside::listen`].
@@ -175,15 +182,23 @@ impl PhoneDesk {
         for phone in &known {
             phones.add(phone.for_list());
         }
-        Self(Arc::new(Inside {
+        let inside = Arc::new(Inside {
             app,
             devices: Devices::new(known.iter().map(|phone| phone.fingerprint)),
             phones,
             known: Mutex::new(known),
+            names_saved: Mutex::default(),
             desk: OnceLock::new(),
             screen: Mutex::default(),
             listener: Mutex::default(),
-        }))
+        });
+        let desk = Arc::downgrade(&inside);
+        inside.phones.when_named(move |id, name| {
+            if let Some(desk) = desk.upgrade() {
+                desk.rename(id, name);
+            }
+        });
+        Self(inside)
     }
 
     /// Lets the paired phones connect from now on. Only the first call counts. `name` is what a
@@ -454,6 +469,35 @@ impl Inside {
             None => known.push(phone.clone()),
         }
         Some(phone)
+    }
+
+    /// A phone that is connected has another name now. If it can't be saved, the old one is back
+    /// after the next start, until the phone connects.
+    fn rename(&self, id: &DeviceId, name: &str) {
+        let mut known = lock(&self.known);
+        let Some(phone) = known.iter_mut().find(|phone| phone.id() == *id) else {
+            return;
+        };
+        let new = PhoneRecord {
+            name: Some(name.to_owned()),
+            ..phone.clone()
+        };
+        if *phone == new {
+            return;
+        }
+        // The lists show each one. But a phone mustn't make this Mac write to its disk all the time,
+        // also not by connecting again. The next connection brings a name that wasn't saved.
+        let mut saves = lock(&self.names_saved);
+        let (since, count) = saves.entry(phone.number).or_insert((Instant::now(), 0));
+        if since.elapsed() > NAMES_FOR {
+            (*since, *count) = (Instant::now(), 0);
+        }
+        if *count < NAMES_SAVED {
+            *count += 1;
+            if self.app.save(&new) {
+                *phone = new;
+            }
+        }
     }
 
     /// Returns whether it is gone for good.

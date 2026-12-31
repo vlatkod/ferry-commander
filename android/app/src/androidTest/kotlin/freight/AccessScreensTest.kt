@@ -32,6 +32,8 @@ class AccessScreensTest {
     private var shared = FileAccess.Nothing
     private val access = AccessState { shared }
     private lateinit var memory: Memory
+    private lateinit var choices: Choices
+    private lateinit var language: AppLanguage
     private lateinit var files: FakeFiles
 
     /** Notes what the app asks for, and lets a test answer. */
@@ -58,13 +60,15 @@ class AccessScreensTest {
         val context = compose.activity.applicationContext
         context.deleteSharedPreferences("test")
         memory = Memory(context, "test")
+        choices = testChoices(context)
+        language = testLanguage(context)
         files = FakeFiles(PhoneFiles(context))
         show()
     }
 
     /** As if the app were opened again. */
     private fun show() = compose.runOnUiThread {
-        compose.activity.setContent { FreightTheme { App(access, memory, requests, files, FakeMacs().list, NoCamera, Notified) } }
+        compose.activity.setContent { FreightTheme { App(access, memory, choices, language, requests, files, FakeMacs().list, NoCamera, Notified) } }
     }
 
     private fun share(now: FileAccess) = compose.runOnUiThread {

@@ -4,7 +4,7 @@
 
 //! The Mac's side: phones that were paired, as devices like those with a cable.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
@@ -74,7 +74,11 @@ pub struct WifiPhones(Arc<Inside>);
 struct Inside {
     patience: Patience,
     state: Mutex<State>,
+    /// Saves a new name of a phone.
+    named: OnceLock<Named>,
 }
+
+type Named = Box<dyn Fn(&DeviceId, &str) + Send + Sync>;
 
 #[derive(Default)]
 struct State {
@@ -162,6 +166,7 @@ impl WifiPhones {
         let this = Self(Arc::new(Inside {
             patience,
             state: Mutex::default(),
+            named: OnceLock::new(),
         }));
         for phone in phones {
             this.add(phone);
@@ -185,6 +190,12 @@ impl WifiPhones {
         for line in lines {
             line.cut();
         }
+    }
+
+    /// `named` gets every new name that a connected phone tells, on a thread of that phone. Only
+    /// the first call counts.
+    pub(crate) fn when_named(&self, named: impl Fn(&DeviceId, &str) + Send + Sync + 'static) {
+        let _ = self.0.named.set(Box::new(named));
     }
 
     /// Forgets a phone, and tells it so if it is connected. Can take two seconds.
@@ -269,7 +280,9 @@ impl WifiPhones {
             let number = state.connections;
             let inside = Arc::downgrade(&self.0);
             // It can't end before it is noted here, because that needs the lock.
-            let started = Line::start(link, self.0.patience, move |end| {
+            let (telling, own) = (Weak::clone(&inside), id.clone());
+            let called = move |name: &str| Inside::called(&telling, &own, number, name);
+            let started = Line::start(link, self.0.patience, called, move |end| {
                 Inside::ended(&inside, &id, number, end);
             });
             let phone = &mut state.phones[place];
@@ -293,6 +306,27 @@ impl WifiPhones {
 impl Inside {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The phone tells its name. Runs on a thread of the connection.
+    fn called(this: &Weak<Self>, id: &DeviceId, number: u64, name: &str) {
+        let Some(this) = this.upgrade() else { return };
+        {
+            let mut state = this.state();
+            // An old connection doesn't count any more.
+            let is_this_one = |phone: &&mut Phone| phone.address == number;
+            let Some(phone) = state.phone(id).filter(is_this_one) else {
+                return;
+            };
+            if phone.paired.name.as_deref() == Some(name) {
+                return;
+            }
+            phone.paired.name = Some(name.to_owned());
+            state.tell(Change::Arrived);
+        }
+        if let Some(named) = this.named.get() {
+            named(id, name);
+        }
     }
 
     /// A connection is over. Runs on its own thread, which has nothing else to do any more.

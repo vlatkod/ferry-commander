@@ -38,7 +38,7 @@ pub use link::{Link, Receiver, Sender, Stranger, connect, connect_to_pair, look}
 pub use names::{random_name, random_number};
 pub use pairing::{
     Answerer, Code, Digits, MacPairing, Offer, Paired, PairingError, PhonePairing, Question,
-    Refusal, Way,
+    Refusal, Way, clean_name,
 };
 pub use tls::WhichMac;
 

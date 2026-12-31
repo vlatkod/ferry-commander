@@ -88,6 +88,9 @@ class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList(), sign: 
         }
 
         override fun accessChanged() = Unit
+        override fun rename(name: String) {
+            calls += "rename $name"
+        }
     }
 }
 

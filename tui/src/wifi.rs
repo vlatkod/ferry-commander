@@ -255,6 +255,7 @@ struct App {
     /// later than the end, and must not change the list any more then.
     lock: Mutex<Option<Lock>>,
     announce: Announce,
+    saved: Arc<dyn Fn() + Send + Sync>,
     news: Mutex<Option<Sender<(u64, PairingNews)>>>,
 }
 
@@ -277,10 +278,17 @@ impl DeskApp for App {
     }
 
     fn save(&self, phone: &PhoneRecord) -> bool {
-        self.change(|phones| {
-            phones.retain(|one| one.number != phone.number);
-            phones.push(phone.clone());
-        })
+        let is_saved = self.change(|phones| {
+            match phones.iter_mut().find(|one| one.number == phone.number) {
+                // It can be the same phone with a new name.
+                Some(old) => *old = phone.clone(),
+                None => phones.push(phone.clone()),
+            }
+        });
+        if is_saved {
+            (self.saved)();
+        }
+        is_saved
     }
 
     fn forget(&self, number: &[u8; 16]) -> bool {
@@ -305,6 +313,7 @@ pub struct Wifi {
     folder: Option<PathBuf>,
     phones: WifiPhones,
     announce: Announce,
+    saved: Arc<dyn Fn() + Send + Sync>,
     /// As they were last read.
     known: Vec<PhoneRecord>,
     /// Why the list can't be used.
@@ -320,6 +329,7 @@ impl Wifi {
             folder: support.map(|support| support.join(FOLDER)),
             phones: WifiPhones::default(),
             announce,
+            saved: Arc::new(|| {}),
             known: Vec::new(),
             problem: None,
             running: None,
@@ -417,6 +427,7 @@ impl Wifi {
             list,
             lock: Mutex::new(Some(lock)),
             announce: Arc::clone(&self.announce),
+            saved: Arc::clone(&self.saved),
             news: Mutex::default(),
         });
         let desk = PhoneDesk::new(self.phones.clone(), known, app.clone());
@@ -444,6 +455,12 @@ impl Wifi {
         let is_gone = self.desk().is_some_and(|desk| desk.remove(number));
         self.reload();
         is_gone
+    }
+
+    /// Calls this from the next start on, whenever a phone or its new name was saved. Then it is
+    /// time to [`reload`](Self::reload).
+    pub fn when_saved(&mut self, saved: impl Fn() + Send + Sync + 'static) {
+        self.saved = Arc::new(saved);
     }
 
     /// Reads the list again after it was changed.

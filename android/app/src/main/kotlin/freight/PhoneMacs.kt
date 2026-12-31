@@ -20,13 +20,15 @@ import freight.core.PairingQuestion
 import freight.core.PhoneInfo
 import freight.core.SharedFiles
 import freight.core.StoragePlace
+import freight.core.phoneName
 import freight.core.readMacAddress
 import freight.core.readMacCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 
 /** The Macs, with the shared Rust code and what Android has for it. */
-class PhoneMacs(private val context: Context, private val events: MacEvents) : MacCore {
+/** @param name how the Macs call this phone */
+class PhoneMacs(private val context: Context, name: String, private val events: MacEvents) : MacCore {
     private class Scanned(val code: MacCode) : MacTarget {
         override val isCode = true
     }
@@ -65,7 +67,7 @@ class PhoneMacs(private val context: Context, private val events: MacEvents) : M
     private val macs = Macs(
         // Which Macs are known belongs to this phone, so it isn't part of a backup.
         context.noBackupFilesDir.path,
-        PhoneInfo(context.phoneName(), Build.MANUFACTURER, Build.MODEL),
+        PhoneInfo(name, Build.MANUFACTURER, Build.MODEL),
         MacKey("macs", context.noBackupFilesDir),
         app,
     )
@@ -100,6 +102,7 @@ class PhoneMacs(private val context: Context, private val events: MacEvents) : M
     override fun remove(mac: String) = macs.remove(mac)
 
     override fun accessChanged() = macs.changed()
+    override fun rename(name: String) = macs.rename(name)
 
     init {
         // A card was put in or taken out. The app needs this for as long as it runs.
@@ -111,6 +114,6 @@ class PhoneMacs(private val context: Context, private val events: MacEvents) : M
     }
 }
 
-/** The name that the person has given the phone, which a Mac shows once it is added. */
-private fun Context.phoneName(): String =
-    Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf(String::isNotBlank) ?: Build.MODEL
+/** The name that the person has given the phone in Android's settings. */
+fun Context.ownName(): String =
+    phoneName(Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME).orEmpty()).ifEmpty { Build.MODEL }

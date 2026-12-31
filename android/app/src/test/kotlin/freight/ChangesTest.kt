@@ -81,6 +81,7 @@ class ChangesTest {
 
         override fun nameProblem(name: String, others: List<String>): NameProblem? = when {
             name.isEmpty() -> NameProblem.Empty
+            name == ".." -> NameProblem.Reserved
             others.any { it.equals(name, ignoreCase = true) } -> NameProblem.Taken
             else -> null
         }
@@ -151,10 +152,12 @@ class ChangesTest {
         }
     }
 
+    private var showsHidden = false
+
     private fun test(run: suspend Shown.() -> Unit) = runBlocking {
         withContext(main) {
             val browser = Browser(Items, memory, scope, Dispatchers.IO)
-            val shown = Shown(browser, Changes(browser, changer, Worker(memory, scope, Dispatchers.IO), memory, scope, Dispatchers.IO))
+            val shown = Shown(browser, Changes(browser, changer, Worker(memory, scope, Dispatchers.IO), memory, scope, Dispatchers.IO) { showsHidden })
             browser.refresh()
             until { browser.storages != null }
             shown.open(top)
@@ -321,6 +324,11 @@ class ChangesTest {
         assertNull(changes.naming?.issue)
         changes.name(".a")
         assertEquals(NameIssue.Hidden, changes.naming?.issue)
+        // Whoever can see such files can also have one.
+        showsHidden = true
+        changes.name("..")
+        assertEquals(NameIssue.Wrong(NameProblem.Reserved), changes.naming?.issue)
+        showsHidden = false
         // The phone knows more than the list.
         changer.problem = ChangeProblem.Name(NameProblem.Taken)
         changes.name("c.txt")

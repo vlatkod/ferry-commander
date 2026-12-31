@@ -315,7 +315,8 @@
     <!-- Spoken for the turning circle while the Mac has not answered. -->
     <string name="waiting">Waiting</string>
     <string name="allow_title">Choose Allow on your Mac</string>
-    <string name="allow_body">Your Mac shows this number too, and asks whether this phone may connect.</string>
+    <!-- %1$s is the name of the phone. -->
+    <string name="allow_body">Your Mac shows this number too, and asks whether “%1$s” may connect.</string>
 
     <!-- Why a Mac wasn’t added. "New Code" is a button in the Mac app. -->
     <string name="expired_title">This code has expired</string>
@@ -349,4 +350,53 @@
     <string name="lost_title">The connection was lost</string>
     <string name="lost_body">Stay near your Wi‑Fi, choose New Code on your Mac, then try again.</string>
     <string name="key_title">Your phone’s key can’t be used</string>
+
+    <!-- The settings. -->
+    <string name="settings">Settings</string>
+    <!-- Titles of the sections, from here on. -->
+    <string name="settings_phone">This phone</string>
+    <!-- What is shared with every Mac. Below it is one of the texts "sees_…". -->
+    <string name="settings_sees">What your Macs can see</string>
+    <string name="settings_macs">Remembered Macs</string>
+    <!-- Macs that the phone remembers. -->
+    <string name="settings_no_macs">None yet</string>
+    <string name="settings_permissions">Permissions</string>
+    <string name="settings_look">Appearance</string>
+    <string name="settings_help">Help and about</string>
+    <!-- How the Macs call this phone. -->
+    <string name="phone_name">Name on your Macs</string>
+    <string name="phone_name_about">Helps you tell two phones of the same model apart.</string>
+    <string name="save">Save</string>
+    <string name="show_hidden">Show hidden files</string>
+    <string name="show_hidden_about">Names that start with a dot, such as .nomedia</string>
+    <!-- Why hidden files can\'t be shown. -->
+    <string name="show_hidden_no_access">Needs access to all files</string>
+    <string name="permission_allowed">Allowed</string>
+    <string name="permission_notifications">Notifications</string>
+    <!-- When Android will ask for it. -->
+    <string name="permission_notifications_open">Asked when you first connect</string>
+    <string name="permission_notifications_off">Off. You won’t see copy progress outside the app.</string>
+    <string name="permission_camera">Camera</string>
+    <string name="permission_camera_open">Asked when you scan a Mac</string>
+    <string name="permission_camera_off">Off. To add a Mac, you’ll have to type its address.</string>
+    <string name="language">Language</string>
+    <string name="theme">Theme</string>
+    <!-- The language or theme. -->
+    <string name="as_phone">Same as phone</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="help">Help</string>
+    <string name="help_about">When a Mac doesn’t appear or a copy stops</string>
+    <string name="report">Report a problem</string>
+    <string name="report_about">Opens GitHub. Nothing is sent by itself.</string>
+    <string name="privacy">Privacy policy</string>
+    <string name="privacy_about">No data is collected</string>
+    <string name="source_code">Source code</string>
+    <string name="licences">Open source licences</string>
+    <string name="licences_about">The free software inside this app</string>
+    <!-- %1$s is a number, such as 1.1.0. -->
+    <string name="version">Version %1$s</string>
+    <string name="about_free">Free and open source. Your files never pass through a server.</string>
+    <!-- %1$s is the address of a page. There is no browser. -->
+    <string name="web_none">No app can open %1$s</string>
 </resources>

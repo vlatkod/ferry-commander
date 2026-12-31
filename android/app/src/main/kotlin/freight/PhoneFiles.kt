@@ -46,8 +46,12 @@ private fun Context.place(volume: StorageVolume): StoragePlace {
 /** The storages that are there now. */
 fun Context.storagePlaces(): List<StoragePlace> = volumes().map(::place)
 
-/** The files on this phone, read by the shared Rust code. */
-class PhoneFiles(private val context: Context) : FileSource, FileChanger {
+/**
+ * The files on this phone, read by the shared Rust code.
+ *
+ * @param showsHidden whether names that start with a dot are there too. Asked on any thread.
+ */
+class PhoneFiles(private val context: Context, val showsHidden: () -> Boolean = { false }) : FileSource, FileChanger {
     private class Opened(val places: List<StoragePlace>, val files: Files)
 
     @Volatile private var opened = Opened(emptyList(), Files(emptyList()))
@@ -65,13 +69,13 @@ class PhoneFiles(private val context: Context) : FileSource, FileChanger {
     override fun isFolder(place: Place): Boolean = file(place)?.isDirectory == true
 
     override fun read(place: Place, page: (List<FileItem>) -> Unit): ULong =
-        opened.files.open(place.storage, place.path).use { reader ->
+        opened.files.open(place.storage, place.path, showsHidden()).use { reader ->
             while (true) page(reader.next() ?: break)
             reader.unreadable()
         }
 
     override fun search(place: Place, text: String, found: (List<Entry>) -> Unit) =
-        opened.files.search(place.storage, place.path, text).use { search ->
+        opened.files.search(place.storage, place.path, text, showsHidden()).use { search ->
             while (true) {
                 val more = search.next() ?: break
                 found(more.map { Entry(Place(place.storage, it.folder), it.item) })
@@ -79,7 +83,7 @@ class PhoneFiles(private val context: Context) : FileSource, FileChanger {
         }
 
     /** How many items a folder has. Calls [goOn] in between, which can throw to end it. */
-    fun count(place: Place, goOn: () -> Unit): ULong = opened.files.count(place.storage, place.path).use { count ->
+    fun count(place: Place, goOn: () -> Unit): ULong = opened.files.count(place.storage, place.path, showsHidden()).use { count ->
         while (count.next()) goOn()
         count.items()
     }
@@ -169,10 +173,12 @@ class FilesModel(app: Application, private val saved: SavedStateHandle) : Androi
                 saved["clipPaths"] = small?.items?.map { it.path }?.toTypedArray()
             }
     }
-    private val files = PhoneFiles(app)
+    private val freight = app as FreightApp
+    override val showsHidden: Boolean get() = freight.choices.showsHidden && freight.access.current == FileAccess.AllFiles
+    private val files = PhoneFiles(app) { showsHidden }
     override val browser = Browser(files, memory, viewModelScope, Dispatchers.IO)
     override val details: Details = PhoneDetails(files)
-    override val changes = Changes(browser, files, (app as FreightApp).worker, clips, viewModelScope, Dispatchers.IO)
+    override val changes = Changes(browser, files, freight.worker, clips, viewModelScope, Dispatchers.IO) { showsHidden }
 
     override suspend fun open(context: Context, row: Entry): Event? {
         // A card that doesn't answer must not stop the screen.

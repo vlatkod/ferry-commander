@@ -22,7 +22,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,7 +33,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -87,9 +85,8 @@ fun News(macs: MacList, snackbar: SnackbarHostState) {
 }
 
 /** The Macs that the person has added. One tap connects. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
+fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit, onSettings: () -> Unit) {
     val title = stringResource(R.string.macs_title)
     DisposableEffect(macs) {
         macs.shown(true)
@@ -103,7 +100,7 @@ fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, o
     if (rows?.isEmpty() == true) {
         Step(
             title,
-            topBar = { TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }) },
+            topBar = { TabTopBar(title, onSettings) },
             actions = { Button({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) } },
             centered = true,
             snackbar = snackbar,
@@ -117,7 +114,7 @@ fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, o
     }
     Scaffold(
         Modifier.semantics { paneTitle = title },
-        topBar = { TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }) },
+        topBar = { TabTopBar(title, onSettings) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
@@ -134,20 +131,24 @@ fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, o
             }
         }
     }
-    rows?.find { it.id == removing }?.let { mac ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text(stringResource(R.string.mac_remove_title, mac.shownName())) },
-            text = { Text(stringResource(R.string.mac_remove_body), Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = {
-                TextButton({
-                    removing = null
-                    macs.remove(mac)
-                }) { Text(stringResource(R.string.mac_remove), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton({ removing = null }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
+    rows?.find { it.id == removing }?.let { mac -> RemoveQuestion(mac, macs) { removing = null } }
+}
+
+/** Asks before a Mac is forgotten. */
+@Composable
+internal fun RemoveQuestion(mac: MacRow, macs: MacList, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.mac_remove_title, mac.shownName())) },
+        text = { Text(stringResource(R.string.mac_remove_body), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            TextButton({
+                onClose()
+                macs.remove(mac)
+            }) { Text(stringResource(R.string.mac_remove), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable

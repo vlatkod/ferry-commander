@@ -244,6 +244,16 @@ fn only_an_address_with_a_port_can_be_typed() {
 }
 
 #[test]
+fn a_name_is_short_and_can_be_seen() {
+    let name = |text: &str| phone_name(text.into());
+    assert_eq!(name("  Vera's Pixel\n"), "Vera's Pixel");
+    assert_eq!(name("\u{202e}a\u{200b}"), "a");
+    assert_eq!(name(" \u{2066}\t"), "");
+    assert_eq!(name(&"長".repeat(40)), "長".repeat(30));
+    assert_eq!(name(&format!("{} b", "a".repeat(29))), "a".repeat(29));
+}
+
+#[test]
 fn nothing_that_a_mac_says_can_confuse_the_screen() {
     let name = "\u{202e}gpj.a\u{202c}b\n\u{1b}[2J\u{2066}c\u{65e5}\u{200d}.jpg";
     let copy = MacCopy::from(&MacProgress {

@@ -35,8 +35,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,7 +50,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -119,6 +116,9 @@ interface FilesOnScreen {
     val details: Details
     val changes: Changes
 
+    /** Whether names that start with a dot are there too. */
+    val showsHidden: Boolean
+
     /** Shows a file in another app. Returns what went wrong. */
     suspend fun open(context: Context, row: Entry): Event?
 }
@@ -129,7 +129,7 @@ private const val SEARCH = "?"
 
 /** The first tab. */
 @Composable
-fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
+fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit, onSettings: () -> Unit) {
     val browser = files.browser
     val changes = files.changes
     val worker = changes.worker
@@ -171,7 +171,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
     }?.let { text -> { Note(R.drawable.ic_photo, stringResource(text), R.string.change, onChangeAccess) } }
     val place = browser.place
     if (place == null) {
-        StartPage(browser, changes, access, note, snackbar)
+        StartPage(browser, changes, access, note, snackbar, onSettings)
     } else {
         FolderPage(files, place, canChange, note, snackbar)
     }
@@ -186,11 +186,12 @@ private fun StartPage(
     access: FileAccess,
     note: (@Composable () -> Unit)?,
     snackbar: SnackbarHostState,
+    onSettings: () -> Unit,
 ) {
     val title = stringResource(R.string.files)
     Scaffold(
         Modifier.semantics { paneTitle = title },
-        topBar = { TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }) },
+        topBar = { TabTopBar(title, onSettings) },
         bottomBar = { ChangeBars(changes) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { insets ->
@@ -602,7 +603,10 @@ private fun FileRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (use == RowUse.Selected) Check() else Picture(kind, picture)
+        // Hidden ones are paler, but not their names, which have to be easy to read.
+        Box(Modifier.alpha(if (item.name.startsWith('.')) 0.6f else 1f)) {
+            if (use == RowUse.Selected) Check() else Picture(kind, picture)
+        }
         Column(Modifier.weight(1f)) {
             Text(shown(item.name), maxLines = if (isLargeText()) 2 else 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             // Always as many lines, also before the count is there, so that the row keeps its height.
@@ -699,30 +703,16 @@ private fun Message(@DrawableRes icon: Int, title: String, body: String? = null,
 
 @Composable
 private fun SortDialog(order: SortOrder, onClose: () -> Unit, onChoose: (SortOrder) -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        confirmButton = { TextButton(onClose) { Text(stringResource(R.string.close)) } },
-        title = { Text(stringResource(R.string.sort)) },
-        text = {
-            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                for (one in SortOrder.entries) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(one == order, role = Role.RadioButton) { onChoose(one) },
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(one == order, onClick = null)
-                        val name = when (one) {
-                            SortOrder.Name -> R.string.sort_name
-                            SortOrder.Newest -> R.string.sort_newest
-                            SortOrder.Largest -> R.string.sort_largest
-                        }
-                        Text(stringResource(name), style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        },
-    )
+    val names = SortOrder.entries.map { one ->
+        one to stringResource(
+            when (one) {
+                SortOrder.Name -> R.string.sort_name
+                SortOrder.Newest -> R.string.sort_newest
+                SortOrder.Largest -> R.string.sort_largest
+            },
+        )
+    }
+    ChoiceDialog(stringResource(R.string.sort), names, order, onClose, onChoose)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

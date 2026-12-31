@@ -128,6 +128,12 @@ messages! {
         /// Storages, free space or permissions have changed, so ask again. Can come at any
         /// time.
         0xc1 Changed,
+        /// How the person calls the phone. Comes when a Mac connects, and whenever it has changed.
+        /// Never recognise a phone by it.
+        0xc3 Called {
+            /// The name. At most [`MAX_CALLED`](crate::MAX_CALLED) characters are shown.
+            name: Text,
+        },
         /// The phone ends the connection. Can come at any time.
         0xc2 Goodbye {
             /// Why.
@@ -140,7 +146,10 @@ impl Answer {
     /// Whether it can come at any time, and answers nothing.
     #[must_use]
     pub fn is_notice(&self) -> bool {
-        matches!(self, Self::Working | Self::Changed | Self::Goodbye { .. })
+        matches!(
+            self,
+            Self::Working | Self::Changed | Self::Called { .. } | Self::Goodbye { .. }
+        )
     }
 }
 

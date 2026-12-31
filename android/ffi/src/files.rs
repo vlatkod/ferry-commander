@@ -178,7 +178,8 @@ impl Files {
         Ok(storages.into_iter().filter_map(space).collect())
     }
 
-    /// Starts to read a folder. `path` starts with `/`, which alone is the top.
+    /// Starts to read a folder. `path` starts with `/`, which alone is the top. With `with_hidden`,
+    /// names that start with a dot are there too.
     ///
     /// # Errors
     ///
@@ -187,13 +188,21 @@ impl Files {
         clippy::needless_pass_by_value,
         reason = "UniFFI hands over values of its own"
     )]
-    pub fn open(&self, storage: u64, path: String) -> Result<FolderReader, FileProblem> {
+    pub fn open(
+        &self,
+        storage: u64,
+        path: String,
+        with_hidden: bool,
+    ) -> Result<FolderReader, FileProblem> {
         let listing = open(
             &self.phone,
             self.storage(storage)?,
             &DevicePath::new(&path)?,
         )?;
-        Ok(FolderReader(Mutex::new(listing)))
+        Ok(FolderReader {
+            listing: Mutex::new(listing),
+            with_hidden,
+        })
     }
 
     /// Starts to count the items of a folder.
@@ -205,7 +214,12 @@ impl Files {
         clippy::needless_pass_by_value,
         reason = "UniFFI hands over values of its own"
     )]
-    pub fn count(&self, storage: u64, path: String) -> Result<FolderCount, FileProblem> {
+    pub fn count(
+        &self,
+        storage: u64,
+        path: String,
+        with_hidden: bool,
+    ) -> Result<FolderCount, FileProblem> {
         let (phone, remembered) = {
             let mut counting = lock(&self.counting);
             if counting.items.load(Ordering::Relaxed) > MOST_COUNTED {
@@ -219,6 +233,7 @@ impl Files {
             listing: Mutex::new(listing),
             items: AtomicUsize::new(0),
             remembered,
+            with_hidden,
         })
     }
 
@@ -236,6 +251,7 @@ impl Files {
         storage: u64,
         path: String,
         text: String,
+        with_hidden: bool,
     ) -> Result<FileSearch, FileProblem> {
         Ok(FileSearch(Mutex::new(Search {
             phone: self.aside(),
@@ -243,6 +259,7 @@ impl Files {
             wanted: comparable(&text),
             folders: VecDeque::from([DevicePath::new(&path)?]),
             open: None,
+            with_hidden,
         })))
     }
 }
@@ -266,7 +283,10 @@ fn open(phone: &PhoneFiles, storage: StorageId, path: &DevicePath) -> Result<Lis
 
 /// Reads a folder page by page, in no order.
 #[derive(uniffi::Object)]
-pub struct FolderReader(Mutex<Listing>);
+pub struct FolderReader {
+    listing: Mutex<Listing>,
+    with_hidden: bool,
+}
 
 #[uniffi::export]
 impl FolderReader {
@@ -276,13 +296,14 @@ impl FolderReader {
     ///
     /// Returns an error if the folder can't be read any further. What came before is incomplete.
     pub fn next(&self) -> Result<Option<Vec<FileItem>>, FileProblem> {
-        let page = block_on(lock(&self.0).next_page())?;
+        let page = block_on(lock(&self.listing).next_page())?;
+        let is_shown = |entry: &Entry| is_shown(entry, self.with_hidden);
         Ok(page.map(|page| page.into_iter().filter(is_shown).map(item).collect()))
     }
 
     /// How many items can't be shown, because the storage or their names are damaged.
     pub fn unreadable(&self) -> u64 {
-        lock(&self.0).unreadable() as u64
+        lock(&self.listing).unreadable() as u64
     }
 }
 
@@ -292,6 +313,7 @@ pub struct FolderCount {
     listing: Mutex<Listing>,
     items: AtomicUsize,
     remembered: Arc<AtomicUsize>,
+    with_hidden: bool,
 }
 
 #[uniffi::export]
@@ -307,7 +329,10 @@ impl FolderCount {
             return Ok(false);
         };
         self.remembered.fetch_add(page.len(), Ordering::Relaxed);
-        let shown = page.iter().filter(|entry| is_shown(entry)).count();
+        let shown = page.iter();
+        let shown = shown
+            .filter(|entry| is_shown(entry, self.with_hidden))
+            .count();
         self.items.fetch_add(shown, Ordering::Relaxed);
         Ok(true)
     }
@@ -342,6 +367,7 @@ struct Search {
     /// Those that weren't opened yet.
     folders: VecDeque<DevicePath>,
     open: Option<(DevicePath, Listing)>,
+    with_hidden: bool,
 }
 
 impl Search {
@@ -358,6 +384,7 @@ impl Search {
                 continue;
             };
             if let Ok(Some(page)) = block_on(listing.next_page()) {
+                let is_shown = |entry: &Entry| is_shown(entry, self.with_hidden);
                 for entry in page.into_iter().filter(is_shown) {
                     if entry.kind == EntryKind::Folder
                         && let Ok(folder) = path.child(&entry.name)
@@ -386,8 +413,8 @@ fn comparable(name: &str) -> String {
 }
 
 /// Names with a dot are meant for apps, and so are the unfinished copies of this one.
-fn is_shown(entry: &Entry) -> bool {
-    !entry.name.starts_with('.')
+fn is_shown(entry: &Entry, with_hidden: bool) -> bool {
+    with_hidden || !entry.name.starts_with('.')
 }
 
 fn item(entry: Entry) -> FileItem {
@@ -452,7 +479,7 @@ mod tests {
     }
 
     fn count(files: &Files, path: &str) -> u64 {
-        let count = files.count(1, path.into()).unwrap();
+        let count = files.count(1, path.into(), false).unwrap();
         while count.next().unwrap() {}
         count.items()
     }
@@ -507,7 +534,7 @@ mod tests {
             .unwrap();
         file.set_modified(time).unwrap();
         let files = files(folder.path());
-        let reader = files.open(1, "/".into()).unwrap();
+        let reader = files.open(1, "/".into(), false).unwrap();
         let items = all(&reader);
         assert_eq!(reader.unreadable(), 0);
         assert_eq!((items[0].name.as_str(), items[0].size), ("DCIM", None));
@@ -526,15 +553,44 @@ mod tests {
     }
 
     #[test]
+    fn hidden_items_are_there_for_those_who_want_them() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::create_dir(folder.path().join(".thumbnails")).unwrap();
+        fs::write(folder.path().join(".thumbnails/1.jpg"), "").unwrap();
+        fs::write(folder.path().join("a.txt"), "").unwrap();
+        let files = files(folder.path());
+        let names = |with_hidden| {
+            let items = all(&files.open(1, "/".into(), with_hidden).unwrap());
+            items.into_iter().map(|item| item.name).collect::<Vec<_>>()
+        };
+        assert_eq!(names(true), [".thumbnails", "a.txt"]);
+        assert_eq!(names(false), ["a.txt"]);
+        for (with_hidden, wanted) in [(true, 2), (false, 1)] {
+            let count = files.count(1, "/".into(), with_hidden).unwrap();
+            while count.next().unwrap() {}
+            assert_eq!(count.items(), wanted);
+        }
+        let search = |with_hidden| {
+            let search = files.search(1, "/".into(), "1".into(), with_hidden);
+            found(&search.unwrap())
+        };
+        assert_eq!(search(true), ["/.thumbnails 1.jpg"]);
+        assert_eq!(search(false), Vec::<String>::new());
+    }
+
+    #[test]
     fn what_is_not_there_says_so() {
         let folder = tempfile::tempdir().unwrap();
         fs::write(folder.path().join("file"), "").unwrap();
         let files = files(folder.path());
         for path in ["/gone", "/file", "/../x", "x"] {
-            let problem = files.open(1, path.into()).err();
+            let problem = files.open(1, path.into(), false).err();
             assert_eq!(problem, Some(FileProblem::Gone), "{path}");
         }
-        assert_eq!(files.open(2, "/".into()).err(), Some(FileProblem::Gone));
+        assert_eq!(
+            files.open(2, "/".into(), false).err(),
+            Some(FileProblem::Gone)
+        );
     }
 
     #[test]
@@ -548,7 +604,7 @@ mod tests {
         }
         let files = files(top);
         let search = |path: &str, text: &str| {
-            let search = files.search(1, path.into(), text.into()).unwrap();
+            let search = files.search(1, path.into(), text.into(), false).unwrap();
             found(&search)
         };
         assert_eq!(
@@ -569,7 +625,7 @@ mod tests {
             fs::create_dir(folder.path().join(format!("folder {number}"))).unwrap();
         }
         let files = files(folder.path());
-        let search = files.search(1, "/".into(), "4".into()).unwrap();
+        let search = files.search(1, "/".into(), "4".into(), false).unwrap();
         let mut search = lock(&search.0);
         // No time at all: one step each.
         let now = Instant::now();

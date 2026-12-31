@@ -80,6 +80,8 @@ pub struct PhoneServer {
     app: Arc<dyn PhoneApp>,
     manufacturer: Text,
     model: Text,
+    /// How the person calls this phone. Macs are told once it is known.
+    name: Mutex<Option<Text>>,
     begun: Begun,
     times: Times,
     /// For all Macs together, so that connecting again and again doesn't start more of them.
@@ -163,6 +165,7 @@ impl PhoneServer {
             app,
             manufacturer: Text::new(manufacturer),
             model: Text::new(model),
+            name: Mutex::default(),
             begun: Begun::new(begun),
             times,
             pictures: Pictures::default(),
@@ -253,6 +256,18 @@ impl PhoneServer {
         drop(turn);
     }
 
+    /// The person calls this phone like this from now on. Macs that are connected learn it at
+    /// once, and the others when they connect.
+    pub fn rename(&self, name: &str) {
+        let name = Text::new(name);
+        // Held to the end, so that the name before never comes after this one.
+        let mut own = self.name.lock().unwrap_or_else(PoisonError::into_inner);
+        *own = Some(name.clone());
+        for guest in self.state().open.values() {
+            guest.pulse.tell_name(name.clone());
+        }
+    }
+
     /// Whether a Mac is connected.
     #[must_use]
     pub fn is_connected(&self) -> bool {
@@ -300,6 +315,13 @@ impl PhoneServer {
             say_goodbye(&sender, Farewell::Stopped);
             return ServeEnd::ByPhone;
         };
+        {
+            // After it was noted above, so that no new name gets lost in between.
+            let name = self.name.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(name) = &*name {
+                pulse.tell_name(name.clone());
+            }
+        }
         let leaving = Leaving {
             server: self,
             number,

@@ -67,6 +67,9 @@ interface MacCore {
 
     /** The person shares something else now. */
     fun accessChanged()
+
+    /** Macs call this phone like this now. */
+    fun rename(name: String)
 }
 
 /** What the core reports, on any thread. */
@@ -299,6 +302,11 @@ class MacList(
     /** The connected Macs look again at what they can see. */
     fun accessChanged() {
         scope.launch(connections) { core.accessChanged() }
+    }
+
+    /** Macs call this phone like this now. Those that are connected learn it at once. */
+    fun rename(name: String) {
+        scope.launch(connections) { core.rename(name) }
     }
 
     private fun say(news: MacNews) {
