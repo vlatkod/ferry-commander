@@ -194,6 +194,7 @@ const QUICK: Times = Times {
     working: Duration::from_millis(100),
     page: Duration::from_millis(500),
     names: 1_000_000,
+    deleting: Duration::from_millis(500),
     picture: [Duration::from_secs(5), Duration::from_millis(50)],
 };
 
@@ -253,6 +254,14 @@ impl Phone {
         Self::with_times(Times {
             picture: [patience; 2],
             ..Times::default()
+        })
+    }
+
+    /// It deletes only one item before it asks the Mac.
+    pub(crate) fn that_deletes_slowly() -> Self {
+        Self::with_times(Times {
+            deleting: Duration::ZERO,
+            ..QUICK
         })
     }
 
@@ -1554,6 +1563,110 @@ fn a_folder_that_cannot_be_deleted_completely_stays_complete() {
     set(0o700);
     assert_eq!(answer, failed(Problem::Denied));
     assert!((0..20).all(|number| phone.path(&format!("Trip/{number}/a")).exists()));
+}
+
+#[test]
+fn a_folder_is_deleted_a_part_at_a_time() {
+    let phone = Phone::that_deletes_slowly();
+    for name in ["Trip/1/a", "Trip/1/b", "Trip/2/c", "Trip/d", "keep"] {
+        phone.write(name, "x");
+    }
+    let mut mac = phone.connects();
+    let (item, _) = mac.find(TOP, "Trip");
+    let delete = Request::Delete {
+        item,
+        revision: None,
+    };
+    let left = || {
+        let folders = ["Trip", "Trip/1", "Trip/2"].map(|name| phone.path(name).exists());
+        let files = ["1/a", "1/b", "2/c", "d"].map(|name| phone.path("Trip").join(name).exists());
+        folders.into_iter().chain(files).filter(|is| *is).count()
+    };
+    let mut parts = 0;
+    loop {
+        let before = left();
+        let answer = mac.ask(&delete);
+        // Others get their turn, and nothing goes on by itself.
+        assert_eq!(mac.ask(&Request::Ping), Answer::Done);
+        // A folder goes together with the last item in it.
+        assert!((1..=3).contains(&(before - left())), "{before} {}", left());
+        if answer == Answer::Done {
+            break;
+        }
+        assert_eq!(answer, Answer::Deleting);
+        parts += 1;
+    }
+    assert_eq!((left(), parts), (0, 3));
+    assert!(phone.path("keep").exists());
+
+    // The person can take back the access in between.
+    phone.write("Trip/a", "x");
+    phone.write("Trip/b", "x");
+    let (item, _) = mac.find(TOP, "Trip");
+    let delete = Request::Delete {
+        item,
+        revision: None,
+    };
+    assert_eq!(mac.ask(&delete), Answer::Deleting);
+    phone.allow(Access::Photos);
+    assert_eq!(mac.ask(&delete), failed(Problem::NotShared));
+    phone.allow(Access::AllFiles);
+    assert_eq!(left(), 1);
+}
+
+#[cfg(not(target_os = "android"))]
+#[test]
+fn another_folder_in_its_place_is_checked_like_a_new_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let phone = Phone::that_deletes_slowly();
+    phone.write("Trip/a", "x");
+    phone.write("Trip/b", "x");
+    phone.write("other/1/c", "x");
+    phone.write("other/2/d", "x");
+    let mut mac = phone.connects();
+    let (item, _) = mac.find(TOP, "Trip");
+    let delete = Request::Delete {
+        item,
+        revision: None,
+    };
+    assert_eq!(mac.ask(&delete), Answer::Deleting);
+    fs::rename(phone.path("Trip"), phone.path("old")).unwrap();
+    fs::rename(phone.path("other"), phone.path("Trip")).unwrap();
+    let set = |mode| {
+        let mode = fs::Permissions::from_mode(mode);
+        fs::set_permissions(phone.path("Trip/1"), mode).unwrap();
+    };
+    set(0o000);
+    let answer = mac.ask(&delete);
+    set(0o700);
+    assert!(
+        matches!(answer, Answer::Failed { problem } if problem != Problem::PartlyDeleted),
+        "{answer:?}"
+    );
+    assert!(phone.path("Trip/1/c").exists() && phone.path("Trip/2/d").exists());
+}
+
+#[test]
+fn a_large_folder_is_deleted_completely() {
+    let phone = Phone::with_times(Times {
+        deleting: Duration::from_millis(5),
+        ..QUICK
+    });
+    for number in 0..2_500 {
+        phone.write(&format!("Trip/{number}"), "");
+    }
+    let mut mac = phone.connects();
+    let (item, _) = mac.find(TOP, "Trip");
+    let delete = Request::Delete {
+        item,
+        revision: None,
+    };
+    let mut parts = 0;
+    while mac.ask(&delete) == Answer::Deleting {
+        parts += 1;
+    }
+    assert!(parts > 1, "{parts}");
+    assert!(!phone.path("Trip").exists());
 }
 
 /// A file with two names could be one of the person.

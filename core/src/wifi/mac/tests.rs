@@ -22,7 +22,7 @@ use crate::transport::{
 };
 use crate::wifi::ServeEnd;
 use crate::wifi::tests::{Phone, key, links};
-use crate::{DateTime, DeviceId, Error, StorageId};
+use crate::{DateTime, DeviceId, Error, Stop, StorageId};
 
 const QUICK: Patience = Patience {
     back_soon: Duration::from_millis(300),
@@ -356,6 +356,32 @@ fn only_what_was_copied_is_deleted() {
     assert_eq!(delete("same", Proof::Looks), Err(Error::Changed));
     assert_eq!(delete("same", same), Ok(()));
     assert!(phone.path("changed").exists() && !phone.path("same").exists());
+}
+
+#[test]
+fn deleting_a_folder_can_be_stopped_in_the_middle() {
+    let phone = Phone::that_deletes_slowly();
+    for number in 0..20 {
+        phone.write(&format!("Trip/{number}"), "x");
+    }
+    let (phones, serving) = connected(&phone);
+    let connection = open(&phones);
+    let left = || std::fs::read_dir(phone.path("Trip")).map_or(0, Iterator::count);
+    let trip = find(&*connection, "Trip");
+    let stop = Stop::new();
+    stop.stop();
+    let deleted = block_on(connection.delete_until(STORAGE, trip, &stop)).unwrap();
+    assert!(matches!(deleted, Err(Error::Device { .. })), "{deleted:?}");
+    // What had begun when it was stopped, and nothing after it.
+    block_on(connection.storages()).unwrap();
+    assert_eq!(left(), 19);
+
+    let deleted = block_on(connection.delete_until(STORAGE, trip, &Stop::new()));
+    assert_eq!(deleted, Ok(Ok(())));
+    assert!(!phone.path("Trip").exists());
+    drop(connection);
+    phones.disconnect_all(Farewell::Ended);
+    serving.join().unwrap();
 }
 
 #[test]

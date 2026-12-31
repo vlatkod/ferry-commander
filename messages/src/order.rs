@@ -101,6 +101,8 @@ enum Expected {
     Digest(u64, u64),
     Renamed,
     Done,
+    /// `Done`, or that a part of a folder is gone.
+    Deleted,
     /// `Done`, or that the sending has ended.
     Sent,
     Created,
@@ -121,6 +123,7 @@ impl Answers {
             Request::Thumbnail { .. } => Expected::Picture,
             Request::Digest { from, to, .. } => Expected::Digest(*from, *to),
             Request::Rename { .. } | Request::Move { .. } => Expected::Renamed,
+            Request::Delete { revision: None, .. } => Expected::Deleted,
             Request::CreateFolder { .. }
             | Request::Delete { .. }
             | Request::DeleteEmpty { .. }
@@ -159,7 +162,11 @@ impl Answers {
             | (Expected::Child, Answer::Child { .. })
             | (Expected::Renamed, Answer::Renamed { .. })
             | (Expected::Picture, Answer::Picture { .. } | Answer::NoPicture)
-            | (Expected::Data(0) | Expected::Done | Expected::Sent, Answer::Done)
+            | (
+                Expected::Data(0) | Expected::Done | Expected::Deleted | Expected::Sent,
+                Answer::Done,
+            )
+            | (Expected::Deleted, Answer::Deleting)
             | (Expected::Sent | Expected::Created | Expected::Canceled, Answer::NotSent { .. })
             | (Expected::Created, Answer::Created { .. })
             | (Expected::Canceled, Answer::Canceled { .. })
@@ -173,7 +180,8 @@ impl Answers {
                 | Expected::Picture
                 | Expected::Digest(..)
                 | Expected::Renamed
-                | Expected::Done,
+                | Expected::Done
+                | Expected::Deleted,
                 Answer::Failed { .. },
             ) => Expected::Nothing,
             (Expected::Digest(from, most), Answer::Digest { to, .. })

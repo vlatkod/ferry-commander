@@ -98,7 +98,9 @@ final class DeleteDialog {
     fileprivate(set) var isWorking = false
     fileprivate(set) var done = 0
     /// The user doesn't want the rest to be deleted.
-    fileprivate(set) var isStopping = false
+    private(set) var isStopping = false
+    /// Over Wi-Fi, this works in the middle of a folder too.
+    @ObservationIgnored fileprivate let stop = CoreStop()
 
     var items: [FileItem] { seen.items }
     var isForever: Bool { source != nil }
@@ -106,6 +108,11 @@ final class DeleteDialog {
     fileprivate init(seen: any Seen, source: (device: String, storage: String)?) {
         self.seen = seen
         self.source = source
+    }
+
+    fileprivate func end() {
+        isStopping = true
+        stop.stop()
     }
 }
 
@@ -208,15 +215,16 @@ final class FileChanges {
     /// Stops deleting on this phone, and returns when that has ended. For ejecting it.
     func letGo(of device: DeviceId) async {
         guard case .delete(let delete) = dialog, delete.isWorking, delete.seen.device == device else { return }
-        delete.isStopping = true
+        delete.end()
         await withCheckedContinuation { waiting.append($0) }
     }
 
     /// Closes the dialog. What has begun already goes on, and tells if it fails.
     func cancel() {
         if case .delete(let delete) = dialog, delete.isWorking {
-            // Stays until the item is gone that the phone is deleting right now.
-            delete.isStopping = true
+            // Stays until the phone has stopped. With a cable, it always finishes the folder that
+            // it is deleting right now.
+            delete.end()
             return
         }
         dialog = nil
@@ -338,7 +346,7 @@ final class FileChanges {
                     if delete.isStopping { break items }
                     guard delete.seen.isSamePlace, let phone else { throw SourceGone() }
                     touched.insert(item.id.place)
-                    try await phone(item.entry, folder)
+                    try await phone(item.entry, folder, delete.stop)
                 case .mac(let folder):
                     let parent = try await access.location(of: folder, forWriting: true)
                     if delete.isStopping { break items }

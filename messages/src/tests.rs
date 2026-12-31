@@ -223,6 +223,7 @@ fn answers() -> Vec<Answer> {
         },
         Answer::Renamed { revision: Some(6) },
         Answer::Renamed { revision: None },
+        Answer::Deleting,
         Answer::Done,
         Answer::Created { object: 3 },
         Answer::Canceled { left: None },
@@ -725,6 +726,25 @@ fn after_a_failed_part_another_file_can_be_sent() {
     order.not_sent();
     assert_eq!(order.accept(&write(2)), Err(FormatError::OutOfOrder));
     assert_eq!(order.accept(&send(1)), Ok(()));
+}
+
+#[test]
+fn only_a_folder_can_be_deleted_in_parts() {
+    let accepts = |request: &Request| Answers::to(request).accept(&Answer::Deleting).is_ok();
+    let delete = |revision| Request::Delete {
+        item: FILE,
+        revision,
+    };
+    assert!(accepts(&delete(None)));
+    assert!(!accepts(&delete(Some(1))) && !accepts(&Request::Ping));
+    for revision in [None, Some(1)] {
+        let mut order = Answers::to(&delete(revision));
+        assert_eq!(order.accept(&Answer::Done), Ok(()));
+        assert!(order.is_complete());
+    }
+    let mut order = Answers::to(&delete(None));
+    order.accept(&Answer::Deleting).unwrap();
+    assert!(order.is_complete());
 }
 
 #[test]

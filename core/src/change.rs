@@ -62,7 +62,7 @@ pub(crate) trait Modify {
     fn delete(&self, storage: StorageId, object: ObjectId) -> BoxFuture<'_, Result<Answer, Error>>;
 
     /// The same, but a device that deletes one item after the other can be stopped in between.
-    /// Then it returns an error.
+    /// Then it returns an error. Over USB, a phone deletes a whole folder in one step.
     fn delete_until(
         &self,
         storage: StorageId,
@@ -118,7 +118,7 @@ pub struct Abilities {
 
 /// Why something on a device wasn't changed, or may not have been.
 ///
-/// Except for [`PartlyDeleted`](Self::PartlyDeleted) and
+/// Except for [`PartlyDeleted`](Self::PartlyDeleted), [`Stopped`](Self::Stopped) and
 /// [`Unknown`](Self::Unknown), nothing on the device was changed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ChangeError {
@@ -151,6 +151,9 @@ pub enum ChangeError {
     /// was in it may be gone.
     #[error("the folder may be partly deleted: {0}")]
     PartlyDeleted(Error),
+    /// The person has stopped deleting. Some of what was in a folder may be gone.
+    #[error("stopped")]
+    Stopped,
     /// No answer came, usually because the connection was lost. The change may
     /// or may not have been made, or a folder may be partly deleted. Read the
     /// folder again to find out.
@@ -316,30 +319,29 @@ impl Session {
     /// Like [`delete`](Self::delete), but only if the item still has this kind, size and
     /// date. For an item that a person chose from a list, which can be out of date.
     ///
-    /// The date of a folder says little about what is in it.
+    /// The date of a folder says little about what is in it. Except over USB, the person can stop
+    /// it in the middle of a folder. What is deleted stays deleted.
     ///
     /// # Errors
     ///
-    /// The same, and [`Error::Changed`] if the item is another one by now.
+    /// The same, [`ChangeError::Stopped`], and [`Error::Changed`] if the item is another one by
+    /// now.
     pub async fn delete_seen(
         self: &Arc<Self>,
         storage: StorageId,
         path: &DevicePath,
-        kind: EntryKind,
-        modified: Option<DateTime>,
+        (kind, modified): (EntryKind, Option<DateTime>),
+        stop: &Stop,
     ) -> Result<(), ChangeError> {
         let looks = Looks {
             kind,
             modified,
             any_date_for_folders: false,
         };
-        self.delete_if(storage, path, Some(looks), &Stop::new())
-            .await
+        self.delete_if(storage, path, Some(looks), stop).await
     }
 
-    /// Like [`delete_seen`](Self::delete_seen), but a folder can have another date by now, and
-    /// on this phone's own storage the person can stop it in the middle of a folder. Then it
-    /// returns an error, and what is deleted stays deleted.
+    /// Like [`delete_seen`](Self::delete_seen), but a folder can have another date by now.
     ///
     /// # Errors
     ///
@@ -369,6 +371,10 @@ impl Session {
         let _changing = self.start_change().await?;
         let (parent, name) = path.split().ok_or(ChangeError::StorageRoot)?;
         self.require(storage, |abilities| abilities.delete).await?;
+        // Getting here can take a while.
+        if stop.is_stopped() {
+            return Err(ChangeError::Stopped);
+        }
         let Seen {
             object, is_folder, ..
         } = self
@@ -381,6 +387,9 @@ impl Session {
             self.request(self.connection().delete_until(storage, object, stop))
                 .await,
         ) {
+            Err(ChangeError::Refused(_)) if is_folder && stop.is_stopped() => {
+                Err(ChangeError::Stopped)
+            }
             // Android answers like this when it could delete only some of a
             // folder, and doesn't say which.
             Err(ChangeError::Refused(error @ Error::Device { .. })) if is_folder => {

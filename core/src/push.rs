@@ -417,9 +417,11 @@ impl From<ChangeError> for PushError {
             | ChangeError::Refused(error)
             | ChangeError::PartlyDeleted(error)
             | ChangeError::Unknown(error) => Self::Device(error),
-            ChangeError::Unsupported | ChangeError::StorageRoot | ChangeError::IntoItself => {
-                Self::Unsupported
-            }
+            // Nothing here is ever stopped that way.
+            ChangeError::Unsupported
+            | ChangeError::StorageRoot
+            | ChangeError::IntoItself
+            | ChangeError::Stopped => Self::Unsupported,
         }
     }
 }

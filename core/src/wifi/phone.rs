@@ -29,7 +29,7 @@ use super::pictures::{Made, Pictures};
 use super::pulse::Pulse;
 use crate::change::Modify;
 use crate::import::media_kind;
-use crate::local::shared::{FolderItems, Found, Left, OpenFile, SharedUpload};
+use crate::local::shared::{FolderItems, Found, Left, OpenFile, SharedUpload, Unfinished};
 use crate::local::{Local, LocalStorage};
 use crate::transport::Connection;
 
@@ -108,6 +108,8 @@ pub(super) struct Times {
     pub(super) page: Duration,
     /// So many names are kept for all open lists together.
     pub(super) names: usize,
+    /// How long is deleted before the Mac is asked whether to go on.
+    pub(super) deleting: Duration,
     /// How long a picture may take if nothing is copied, and if something is.
     pub(super) picture: [Duration; 2],
 }
@@ -119,6 +121,7 @@ impl Default for Times {
             working: WORKING_EVERY.saturating_sub(Duration::from_millis(500)),
             page: PAGE_AFTER,
             names: MAX_FOLDER,
+            deleting: PAGE_AFTER,
             // The Mac asks again, and other requests don't have to wait for long.
             picture: [Duration::from_secs(1), Duration::from_millis(75)],
         }
@@ -324,6 +327,7 @@ impl PhoneServer {
                 sending: None,
                 failed: None,
                 last_bytes: None,
+                deleting: None,
                 is_stopped: &is_stopped,
             };
             visit.run(receiver)
@@ -385,6 +389,8 @@ struct Visit<'a> {
     /// Why the part that is arriving is of no use.
     failed: Option<Problem>,
     last_bytes: Option<Instant>,
+    /// The folder that the Mac may ask to go on with.
+    deleting: Option<Unfinished>,
     is_stopped: &'a AtomicBool,
 }
 
@@ -549,8 +555,18 @@ impl Visit<'_> {
                 .map(|revision| self.named(item, revision)),
             Request::Delete { item, revision } => self
                 .check_change()
-                .and_then(|()| self.local.delete_shared(item, revision))
-                .map(|()| Answer::Done),
+                .and_then(|()| {
+                    let time = self.server.times.deleting;
+                    self.local
+                        .delete_shared(item, revision, time, &mut self.deleting)
+                })
+                .map(|is_all| {
+                    if is_all {
+                        Answer::Done
+                    } else {
+                        Answer::Deleting
+                    }
+                }),
             Request::DeleteEmpty { item } => self
                 .check_change()
                 .and_then(|()| self.local.delete_empty_shared(item))

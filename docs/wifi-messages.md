@@ -190,7 +190,7 @@ The phone connects again, without wanting to pair, once both have said `Saved`.
 | `20` | `CreateFolder` | folder, name | `Done` |
 | `21` | `Rename` | item, name, optional revision (8) | `Renamed` |
 | `22` | `Move` | item, optional number of the new folder (8), optional revision (8) | `Renamed` |
-| `23` | `Delete` | item, optional revision (8) | `Done` |
+| `23` | `Delete` | item, optional revision (8) | `Done`, or without a revision also `Deleting` |
 | `24` | `DeleteEmpty` | item | `Done` |
 | `30` | `Send` | folder, name, size (8), optional date | `Done` |
 | `31` | `Resume` | item, revision (8), first byte (8), size (8), optional date | `Done` |
@@ -213,6 +213,10 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
   anything is in the folder. The phone checks both right when it deletes, so that nothing is lost
   that appeared a moment ago. If only a part of a folder could be deleted, the phone answers with
   `PartlyDeleted`.
+- If deleting a folder takes longer than half a second, the phone stops there and answers with
+  `Deleting`. At least one item is gone each time. The Mac sends the same `Delete` again to go on, or
+  doesn't if the person has stopped it. Other requests can come in between. The phone never goes on
+  by itself.
 - Only one file is being sent at a time. `Write` can't go beyond its size, and `Finish` comes only
   when nothing is missing.
 - `Digest` tells what is in a part of a file without sending it. The part has at least one byte.
@@ -242,6 +246,7 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
 | `a0` | `Done` | |
 | `a1` | `Failed` | [problem](#numbers-with-a-meaning) (1) |
 | `a2` | `Renamed` | optional revision (8), only for a file |
+| `a3` | `Deleting` | |
 | `b0` | `Created` | number of the file (8) |
 | `b1` | `Canceled` | optional number of the incomplete file (8), if it is still there |
 | `b2` | `NotSent` | [problem](#numbers-with-a-meaning) (1), optional number of the incomplete file (8), if it is still there |

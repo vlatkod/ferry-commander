@@ -365,6 +365,18 @@ struct ChangeTests {
         #expect(core.changes == ["delete / a.txt"] && changes.dialog == nil)
     }
 
+    @Test("After a stop in the middle of a folder, nothing else is deleted, and that is said")
+    func stoppingInAFolder() async throws {
+        try await start()
+        core.changeErrors = ["DCIM": ChangeError.Stopped]
+        changes.askToDelete(try ["DCIM", "a.txt"].map { try item($0, in: phonePane) }, in: phonePane)
+        let dialog = try #require(deletion)
+        core.whileChanging = { _ in changes.cancel() }
+        await changes.confirm(dialog)
+        #expect(core.changes == ["delete / DCIM"] && changes.dialog == nil)
+        #expect(changes.problem?.title.contains("DCIM") == true && changes.problem?.text.contains("You stopped") == true)
+    }
+
     @Test("On the Mac, items go to the Trash, and stay where there is none")
     func trash() async throws {
         try await start()
@@ -432,7 +444,7 @@ struct ChangeTests {
         let errors: [any Error] = [
             NameError.Empty, NameError.Reserved, NameError.Forbidden(character: "/"), NameError.TrailingDotOrSpace,
             NameError.TooLong, NameError.Taken, ChangeError.ReadOnly, ChangeError.Unsupported, ChangeError.StorageRoot,
-            ChangeError.IntoItself, ChangeError.IncompleteFolder, ChangeError.PartlyDeleted(reason: .Changed),
+            ChangeError.IntoItself, ChangeError.Stopped, ChangeError.IncompleteFolder, ChangeError.PartlyDeleted(reason: .Changed),
             ChangeError.Unknown(reason: .Disconnected), DeviceError.Disconnected, DeviceError.NotReady, DeviceError.InUse,
             DeviceError.NotFound, DeviceError.NotAFolder, DeviceError.DuplicateName, DeviceError.InvalidPath,
             DeviceError.AccessDenied, DeviceError.Changed, DeviceError.Device(detail: detail), DeviceError.Internal,

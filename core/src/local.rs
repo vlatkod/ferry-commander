@@ -29,7 +29,7 @@ use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -1120,6 +1120,7 @@ impl Modify for Local {
                 })?;
                 let mut deleting = Deleting {
                     stop: &stop,
+                    until: None,
                     has_begun: false,
                 };
                 let deleted = deleting.delete(&parent, OsStr::new(&name), 0);
@@ -1292,15 +1293,24 @@ fn check_tree(
 
 struct Deleting<'a> {
     stop: &'a Stop,
+    /// When to stop, but not before something is gone.
+    until: Option<Instant>,
     /// Something is gone already.
     has_begun: bool,
 }
 
+/// So many names of a folder are read at once.
+const NAMES_AT_ONCE: usize = 1_000;
+
 impl Deleting<'_> {
+    fn is_late(&self) -> bool {
+        self.has_begun && self.until.is_some_and(|until| Instant::now() >= until)
+    }
+
     /// Deletes an item, and first everything in it if it is a folder. Links are deleted, never
     /// followed.
     fn delete(&mut self, parent: &OwnedFd, name: &OsStr, depth: usize) -> Result<(), Errno> {
-        if self.stop.is_stopped() {
+        if self.stop.is_stopped() || self.is_late() {
             return Err(Errno::CANCELED);
         }
         let stat = stat_at(parent, name)?.ok_or(Errno::NOENT)?;
@@ -1313,20 +1323,31 @@ impl Deleting<'_> {
             return Err(Errno::MLINK);
         }
         let folder = rustix::fs::openat(parent, name, FOLDER, Mode::empty())?;
-        // All names first, because deleting while reading can leave some out.
-        let mut names = Vec::new();
-        for found in Dir::read_from(&folder)? {
-            let found = found?;
-            if !matches!(found.file_name().to_bytes(), b"." | b"..") {
-                names.push(found.file_name().to_owned());
+        loop {
+            // Names first, because deleting while reading can leave some out. Not all of them, so
+            // that going on in a very large folder doesn't take long each time.
+            let mut names = Vec::new();
+            for found in Dir::read_from(&folder)? {
+                let found = found?;
+                if !matches!(found.file_name().to_bytes(), b"." | b"..") {
+                    names.push(found.file_name().to_owned());
+                }
+                if names.len() == NAMES_AT_ONCE {
+                    break;
+                }
             }
-        }
-        for name in names {
-            let name = OsStr::from_bytes(name.to_bytes());
-            match self.delete(&folder, name, depth + 1) {
-                // Somebody else was faster.
-                Ok(()) | Err(Errno::NOENT) => {}
-                Err(error) => return Err(error),
+            let mut is_any_gone = false;
+            for name in &names {
+                let name = OsStr::from_bytes(name.to_bytes());
+                match self.delete(&folder, name, depth + 1) {
+                    Ok(()) => is_any_gone = true,
+                    // Somebody else was faster.
+                    Err(Errno::NOENT) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            if names.len() < NAMES_AT_ONCE || !is_any_gone {
+                break;
             }
         }
         rustix::fs::unlinkat(parent, name, AtFlags::REMOVEDIR)?;

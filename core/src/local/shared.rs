@@ -6,6 +6,8 @@
 //!
 //! Nothing here asks whether the Mac may do it. [`PhoneServer`](crate::PhoneServer) does.
 
+use std::time::{Duration, Instant};
+
 use ferry_messages::{Date, Folder, Item as Entry, ItemKind, Name, Object, Problem};
 
 use super::{
@@ -287,6 +289,10 @@ fn item(object: Object) -> (StorageId, ObjectId) {
 }
 
 /// Requests of a paired Mac.
+/// A folder of which a part is deleted, and which one it is on the disk.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Unfinished(Object, u64, u64);
+
 impl Local {
     pub(crate) fn items(&self, folder: Folder) -> Result<FolderItems, Problem> {
         let (storage, inside) = place(folder);
@@ -455,41 +461,55 @@ impl Local {
         Ok(new_revision(&target, &name))
     }
 
-    /// Deletes a file, or without a revision also a folder with everything in it.
+    /// Deletes a file, or without a revision also a folder with everything in it. Returns whether
+    /// all of it is gone. If that takes longer than `time`, only a part is. `unfinished` holds the
+    /// folder then, and the next call for it goes on.
     pub(crate) fn delete_shared(
         &self,
         object: Object,
         expected: Option<u64>,
-    ) -> Result<(), Problem> {
-        let (parent, name, _) = self.checked(object, expected)?;
+        time: Duration,
+        unfinished: &mut Option<Unfinished>,
+    ) -> Result<bool, Problem> {
+        let until = Instant::now() + time;
+        let before = unfinished.take();
+        let (parent, name, stat) = self.checked(object, expected)?;
+        // Another folder can have its name by now.
+        let this = Unfinished(object, drive(&stat), stat.st_ino);
+        let goes_on = before.as_ref() == Some(&this);
         let name = OsStr::new(&name);
         if expected.is_some() {
             // This never deletes a folder.
             rustix::fs::unlinkat(&parent, name, AtFlags::empty()).map_err(refusal)?;
         } else {
-            let above = rustix::fs::fstat(&parent).map_err(refusal)?;
-            // The Mac waits for the answer and can't stop it.
+            // The Mac stops it by not asking again.
             let stop = Stop::new();
-            check_tree(&parent, name, 0, drive(&above), &stop).map_err(|error| {
-                match refusal(error) {
-                    Problem::Changed => Problem::Changed,
-                    _ => Problem::Denied,
-                }
-            })?;
+            if !goes_on {
+                let above = rustix::fs::fstat(&parent).map_err(refusal)?;
+                check_tree(&parent, name, 0, drive(&above), &stop).map_err(
+                    |error| match refusal(error) {
+                        Problem::Changed => Problem::Changed,
+                        _ => Problem::Denied,
+                    },
+                )?;
+            }
             let mut deleting = Deleting {
                 stop: &stop,
+                until: Some(until),
                 has_begun: false,
             };
-            deleting.delete(&parent, name, 0).map_err(|error| {
-                if deleting.has_begun {
-                    Problem::PartlyDeleted
-                } else {
-                    refusal(error)
+            match deleting.delete(&parent, name, 0) {
+                Ok(()) => {}
+                Err(Errno::CANCELED) if deleting.is_late() => {
+                    *unfinished = Some(this);
+                    return Ok(false);
                 }
-            })?;
+                Err(_) if deleting.has_begun || goes_on => return Err(Problem::PartlyDeleted),
+                Err(error) => return Err(refusal(error)),
+            }
         }
         self.0.known().forget(item(object).1);
-        Ok(())
+        Ok(true)
     }
 
     pub(crate) fn delete_empty_shared(&self, object: Object) -> Result<(), Problem> {

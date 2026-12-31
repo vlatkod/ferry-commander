@@ -136,7 +136,7 @@ final class StandInCore: PhoneCore {
 
     nonisolated func deleter(on _: DeviceId) async throws -> Deleter {
         await noteDeleter()
-        return { [weak self] entry, folder in try await self?.change("delete \(folder.path.text()) \(entry.name)", entry.name) }
+        return { [weak self] entry, folder, _ in try await self?.change("delete \(folder.path.text()) \(entry.name)", entry.name) }
     }
 
     private func noteDeleter() { deleters += 1 }

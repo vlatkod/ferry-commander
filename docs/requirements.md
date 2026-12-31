@@ -95,7 +95,7 @@ A phone moves through these states:
 | SCR-4 | Two panes | The active pane is obvious. Copy and Move go to the other pane. Tab switches panes. |
 | SCR-5 | Search | Filters the current folder as you type. The empty result offers "Clear". |
 | SCR-6 | New folder, rename | Rejects empty and duplicate names, `/` and `:`. If the phone refuses a name, the dialog stays open with a clear reason. |
-| SCR-7 | Delete | On the Mac, items go to the Trash. On the phone, the dialog says they can't be recovered. |
+| SCR-7 | Delete | On the Mac, items go to the Trash. On the phone, the dialog says they can't be recovered. "Stop" ends it. Over Wi-Fi, that works in the middle of a folder. Over the cable, the phone deletes a folder in one step, so it ends after that. What is deleted stays deleted. |
 | SCR-8 | Transfers popover | Shows each file's progress, speed and time left, with pause, resume, cancel and retry. Finished items can be cleared. |
 | SCR-9 | Conflict dialog | Replace, Skip or Keep Both, with "apply to all". "Cancel All" and Escape stop the whole operation before anything is copied. "Keep Both" is the default button. |
 | SCR-10 | Info inspector | Large preview, general details, and media details when known. Several selected items show a combined count, size and kinds. |
@@ -302,7 +302,7 @@ video.
 | TUI-9 | Always restore the terminal on exit, including after a crash or Control-C. |
 | TUI-10 | Show control characters in file names as visible symbols. Otherwise a file name from the phone could send commands to the terminal. The same applies to command output. |
 | TUI-11 | Measure text by display width, so that Japanese names and emoji keep the columns straight. |
-| TUI-12 | Deleting on the Mac moves items to the Trash. Deleting on the phone says it can't be undone. |
+| TUI-12 | Deleting on the Mac moves items to the Trash. Deleting on the phone says it can't be undone. Esc stops it, as in SCR-7. |
 | TUI-13 | The terminal app and the Homebrew Mac app share one import history, so a photo isn't offered twice. The files are locked against concurrent use, and both apps accept a history written by a slightly newer version. The sandboxed App Store version keeps its own history. The help says so. |
 | TUI-14 | Transfer queues are separate. Each app resumes only what it started. |
 | TUI-15 | Ship one signed and notarised program for Apple silicon and Intel, with shell completions and a manual page. A notarisation ticket can't be attached to a plain command-line program, so test a first run on a clean Mac. |

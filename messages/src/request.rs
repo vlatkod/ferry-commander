@@ -110,7 +110,9 @@ messages! {
             /// [`Problem::Changed`](crate::Problem::Changed).
             revision: Option<u64>,
         },
-        /// Deletes a file, or a folder with everything in it.
+        /// Deletes a file, or a folder with everything in it. If that takes longer than
+        /// [`PAGE_AFTER`](crate::PAGE_AFTER), the phone answers with
+        /// [`Answer::Deleting`](crate::Answer::Deleting), and the Mac asks again or stops there.
         0x23 Delete {
             /// The item.
             item: Object,

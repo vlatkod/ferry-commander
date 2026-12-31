@@ -12,8 +12,8 @@ use std::process::Command;
 use std::sync::Arc;
 
 use ferry_core::{
-    ChangeError, DateTime, DevicePath, EntryKind, Error, NameError, Session, StorageId, UsageFile,
-    mac_name_key,
+    ChangeError, DateTime, DevicePath, EntryKind, Error, NameError, Session, Stop, StorageId,
+    UsageFile, mac_name_key,
 };
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
@@ -162,11 +162,11 @@ pub fn trash(
     folder: &Path,
     items: &[Item],
     trash: &Trash,
-    may_go_on: &dyn Fn() -> bool,
+    stop: &Stop,
 ) -> (usize, Option<(String, MacError)>) {
     let mut done = 0;
     for some in items.chunks(AT_ONCE) {
-        if !may_go_on() {
+        if stop.is_stopped() {
             break;
         }
         let checked: Vec<_> = some.iter().map(|item| check_same(folder, item)).collect();
@@ -245,13 +245,13 @@ pub async fn delete(
     storage: StorageId,
     folder: &DevicePath,
     items: &[Item],
-    may_go_on: &dyn Fn() -> bool,
+    stop: &Stop,
 ) -> (usize, Option<(String, ChangeError)>) {
     let items = items.iter().map(|item| {
         let path = folder.child(&item.name);
         (item.name.as_str(), path, item.kind, item.modified)
     });
-    let (done, problem) = delete_each(session, storage, items, may_go_on).await;
+    let (done, problem) = delete_each(session, storage, items, stop).await;
     (done.len(), problem)
 }
 
@@ -260,14 +260,14 @@ pub async fn delete_files(
     session: &Arc<Session>,
     storage: StorageId,
     files: &[UsageFile],
-    may_go_on: &dyn Fn() -> bool,
+    stop: &Stop,
 ) -> (Vec<DevicePath>, Option<(String, ChangeError)>) {
     let files = files.iter().map(|file| {
         let name = file.path.components().last().unwrap_or_default();
         let kind = EntryKind::File { size: file.size };
         (name, Ok(file.path.clone()), kind, file.modified)
     });
-    delete_each(session, storage, files, may_go_on).await
+    delete_each(session, storage, files, stop).await
 }
 
 async fn delete_each<'a>(
@@ -281,17 +281,19 @@ async fn delete_each<'a>(
             Option<DateTime>,
         ),
     >,
-    may_go_on: &dyn Fn() -> bool,
+    stop: &Stop,
 ) -> (Vec<DevicePath>, Option<(String, ChangeError)>) {
     let mut done = Vec::new();
     let mut problem: Option<(String, ChangeError)> = None;
     for (name, path, kind, modified) in items {
-        if !may_go_on() {
+        if stop.is_stopped() {
             break;
         }
         let result = match path {
             Ok(path) => {
-                let result = session.delete_seen(storage, &path, kind, modified).await;
+                let result = session
+                    .delete_seen(storage, &path, (kind, modified), stop)
+                    .await;
                 result.map(|()| path)
             }
             Err(error) => Err(error.into()),
@@ -320,14 +322,17 @@ async fn delete_each<'a>(
 pub fn is_uncertain(error: &ChangeError) -> bool {
     matches!(
         error,
-        ChangeError::Unknown(_) | ChangeError::PartlyDeleted(_)
+        ChangeError::Unknown(_) | ChangeError::PartlyDeleted(_) | ChangeError::Stopped
     )
 }
 
 /// Whether the phone won't do anything else either.
 fn is_over(error: &ChangeError) -> bool {
     match error {
-        ChangeError::Unknown(_) | ChangeError::ReadOnly | ChangeError::Unsupported => true,
+        ChangeError::Unknown(_)
+        | ChangeError::Stopped
+        | ChangeError::ReadOnly
+        | ChangeError::Unsupported => true,
         ChangeError::Failed(error)
         | ChangeError::Refused(error)
         | ChangeError::PartlyDeleted(error) => error.ends_everything(),
@@ -395,10 +400,10 @@ mod tests {
         fs::write(folder.join("a"), "something else").unwrap();
         assert_eq!(rename(folder, &item, "b"), Err(MacError::Changed));
         let changed = |error| (0, Some(("a".to_owned(), error)));
-        let result = trash(folder, std::slice::from_ref(&item), &never, &|| true);
+        let result = trash(folder, std::slice::from_ref(&item), &never, &Stop::new());
         assert_eq!(result, changed(MacError::Changed));
         fs::remove_file(folder.join("a")).unwrap();
-        let result = trash(folder, &[item], &never, &|| true);
+        let result = trash(folder, &[item], &never, &Stop::new());
         assert_eq!(result, changed(MacError::Gone));
     }
 
@@ -415,8 +420,10 @@ mod tests {
             seen(folder, name)
         });
         let expected = (1, Some(("b".into(), MacError::NoTrash)));
-        assert_eq!(trash(folder, &items, &half, &|| true), expected);
-        assert_eq!(trash(folder, &items, &half, &|| false), (0, None));
+        assert_eq!(trash(folder, &items, &half, &Stop::new()), expected);
+        let stop = Stop::new();
+        stop.stop();
+        assert_eq!(trash(folder, &items, &half, &stop), (0, None));
     }
 
     #[test]

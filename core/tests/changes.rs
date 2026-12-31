@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use ferry_core::{
     Abilities, ChangeError, DateTime, DeviceManager, DevicePath, EntryKind, Error, NameError,
-    Session, StorageId, register_virtual_device, unregister_virtual_device,
+    Session, Stop, StorageId, register_virtual_device, unregister_virtual_device,
 };
 use futures_executor::block_on;
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, rekey_virtual_object};
@@ -340,11 +340,14 @@ fn deletes_only_what_was_seen() {
             (seen.kind, date),
             (EntryKind::Folder, seen.modified),
         ] {
-            let result = session.delete_seen(storage, &file, kind, modified).await;
+            let result = session
+                .delete_seen(storage, &file, (kind, modified), &Stop::new())
+                .await;
             assert_eq!(result, changed_since);
             assert_eq!(phone.files(), before);
         }
-        let result = session.delete_seen(storage, &file, seen.kind, seen.modified);
+        let (looks, stop) = ((seen.kind, seen.modified), Stop::new());
+        let result = session.delete_seen(storage, &file, looks, &stop);
         result.await.unwrap();
         assert_eq!(phone.files(), changed(&["A/a.txt=a"], &[]));
     });

@@ -24,7 +24,7 @@ use crate::transport::{
     BoxFuture, Connection, Contents, Continues, Digest, Item, Items, ObjectId, Part, Proof,
     SendError, Small, Upload,
 };
-use crate::{DateTime, Entry, EntryKind, Error, MacProgress, Shares, Storage, StorageId};
+use crate::{DateTime, Entry, EntryKind, Error, MacProgress, Shares, Stop, Storage, StorageId};
 
 /// A phone says something about at least so many bytes at once, or about all that it was asked for.
 const SMALLEST_DIGEST: u64 = 1024 * 1024;
@@ -532,10 +532,37 @@ impl Modify for WifiConnection {
     }
 
     fn delete(&self, storage: StorageId, item: ObjectId) -> BoxFuture<'_, Result<Changed, Error>> {
-        Box::pin(self.change(Request::Delete {
-            item: object(storage, item),
-            revision: None,
-        }))
+        self.delete_until(storage, item, &Stop::new())
+    }
+
+    /// The phone deletes for a moment each time, so that others get their turn in between.
+    fn delete_until(
+        &self,
+        storage: StorageId,
+        item: ObjectId,
+        stop: &Stop,
+    ) -> BoxFuture<'_, Result<Changed, Error>> {
+        let stop = stop.clone();
+        Box::pin(async move {
+            let item = object(storage, item);
+            // From a part on, whatever goes wrong means that something is gone.
+            let partly = || Ok(Err(from_problem(Problem::PartlyDeleted)));
+            let mut has_begun = false;
+            loop {
+                let request = Request::Delete {
+                    item,
+                    revision: None,
+                };
+                match self.line()?.ask(request).await?.last()? {
+                    Answer::Done => return Ok(Ok(())),
+                    Answer::Deleting if stop.is_stopped() => return partly(),
+                    Answer::Deleting => has_begun = true,
+                    Answer::Failed { .. } if has_begun => return partly(),
+                    Answer::Failed { problem } => return Ok(Err(from_problem(problem))),
+                    _ => return Err(unexpected()),
+                }
+            }
+        })
     }
 
     fn delete_copied(

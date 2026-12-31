@@ -57,7 +57,7 @@ pub use preview::{
     PreviewLack, PreviewSnapshot, PreviewSource, PreviewState, PreviewWanted, StreamError,
 };
 pub use queue::{CoreQueue, CoreQueueUpdates, MacFolders, TransferQuestion};
-pub use session::{CoreCancellation, CoreListing, CoreSession};
+pub use session::{CoreCancellation, CoreListing, CoreSession, CoreStop};
 pub use transfer::{
     Answer, FailedItem, KeptOriginal, KeptReason, LeftoverFile, LeftoverKind, NewTransfer,
     NewTransfers, QueueAddError, QueueChange, QueueOpenError, Transfer, TransferDetails,

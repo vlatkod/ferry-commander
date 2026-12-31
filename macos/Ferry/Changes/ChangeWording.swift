@@ -103,7 +103,7 @@ enum ChangeWording {
     /// Whether something may be different now, although it failed.
     static func mayHaveChanged(_ error: any Error) -> Bool {
         switch error {
-        case ChangeError.PartlyDeleted, ChangeError.Unknown: true
+        case ChangeError.PartlyDeleted, ChangeError.Stopped, ChangeError.Unknown: true
         default: false
         }
     }
@@ -111,7 +111,7 @@ enum ChangeWording {
     /// Whether there is no point in going on with the next item.
     static func endsAll(_ error: any Error) -> Bool {
         switch error {
-        case is SourceGone, ChangeError.ReadOnly, ChangeError.Unsupported, ChangeError.Unknown, is CancellationError, is FolderProblem,
+        case is SourceGone, ChangeError.ReadOnly, ChangeError.Unsupported, ChangeError.Stopped, ChangeError.Unknown, is CancellationError, is FolderProblem,
              MacChangeError.noTrash:
             true
         case ChangeError.Failed(let reason), ChangeError.Refused(let reason), ChangeError.PartlyDeleted(let reason):
@@ -183,6 +183,8 @@ enum ChangeWording {
             text(reason)
         case .PartlyDeleted:
             String(localized: "The phone stopped with an error. Some of what was in the folder may be gone.", bundle: #bundle, comment: "Why a folder on a phone wasn’t deleted completely.")
+        case .Stopped:
+            String(localized: "You stopped deleting. Some of what was in the folder may be gone.", bundle: #bundle, comment: "Why a folder on a phone wasn’t deleted completely.")
         case .Unknown:
             String(localized: "The phone didn’t answer, so Freight Commander doesn’t know whether this worked. Look at the folder before you try again.", bundle: #bundle, comment: "Why something on a phone may not have been changed. “Freight Commander” is the app’s name.")
         }
