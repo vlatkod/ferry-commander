@@ -685,7 +685,17 @@ fn pausing_at_the_end_keeps_everything() {
         let queue = air.open();
         let items = vec![air.to_phone("video.mp4")];
         queue.add(air.operation(false, items)).unwrap();
-        let (_, number) = air.wait_for_more_than(LARGE as u64 - 1);
+        let start = Instant::now();
+        let number = loop {
+            // It gets its name so soon after the last byte that a busy computer can miss that.
+            let copy = air.phone.path("DCIM/Camera/video.mp4");
+            let found = air.part().unwrap_or(copy).metadata().ok();
+            if let Some(found) = found.filter(|found| found.len() == LARGE as u64) {
+                break found.ino();
+            }
+            assert!(start.elapsed() < LIMIT, "it never ends");
+            thread::yield_now();
+        };
         if cuts {
             air.cut();
             air.connect();

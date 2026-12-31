@@ -31,11 +31,12 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import android_files  # noqa: E402
 import release  # noqa: E402
 from release import Problem, parse_tag  # noqa: E402
 
-DMG, CLI = b"disk image", b"terminal app"
-NAMES = ["Freight-Commander-1.2.3.dmg", "freight-cli-1.2.3.zip", "SHA256SUMS"]
+DMG, CLI, APK = b"disk image", b"terminal app", b"android app"
+NAMES = ["Freight-Commander-1.2.3.dmg", "freight-cli-1.2.3.zip", "Freight-Commander-1.2.3.apk", "SHA256SUMS"]
 
 
 def public(tag, draft=False, prerelease=False, names=NAMES, number=1):
@@ -153,6 +154,8 @@ class Checks(Quiet):
         (self.folder / "macos/Config/Shared.xcconfig").write_text("MARKETING_VERSION = 1.2.3\n")
         (self.folder / "docs/release-notes").mkdir(parents=True)
         (self.folder / "docs/release-notes/1.2.3.md").write_text("New")
+        (self.folder / "android").mkdir()
+        self.android("com.app", "0a" * 32)
         patch = mock.patch.object(release, "ROOT", self.folder)
         patch.start()
         self.addCleanup(patch.stop)
@@ -163,6 +166,10 @@ class Checks(Quiet):
         self.policies = [{"name": "v*", "type": "tag"}]
         self.github = SimpleNamespace(find=lambda path: {"branch_policies": self.policies}
                                       if path.endswith("policies") else self.environment)  # fmt: skip
+
+    def android(self, application_id, certificate):
+        (self.folder / "android/gradle.properties").write_text(
+            f"a=b\nfreight.applicationId={application_id}\n# x\nfreight.certificate={certificate}\n")  # fmt: skip
 
     def git(self, *arguments):
         subprocess.run(
@@ -184,6 +191,25 @@ class Checks(Quiet):
         for change in (lambda: notes.write_text("\n"), notes.unlink):
             change()
             self.refuses("docs/release-notes/1.2.3.md")
+
+    def test_refuses_an_android_app_that_nobody_could_update(self):
+        for application_id, certificate, text in [
+            ("org.example.freightcommander", "0a" * 32, "real ID"),
+            ("", "0a" * 32, "can't have the ID"),
+            ("com.app; ls", "0a" * 32, "can't have the ID"),
+            ("com.app", "", "certificate"),
+            ("com.app", "0A" * 32, "certificate"),
+            ("com.app", "0a" * 31, "certificate"),
+        ]:
+            with self.subTest(application_id=application_id, certificate=certificate):
+                self.android(application_id, certificate)
+                self.refuses(text)
+
+    def test_the_settings_of_the_android_app_are_found(self):
+        self.assertEqual(release.android_settings(), ("com.app", "0a" * 32))
+        root = Path(__file__).resolve().parents[2]
+        with mock.patch.object(release, "ROOT", root):
+            self.assertTrue(release.android_settings()[0])
 
     def test_refuses_a_commit_that_is_not_on_main(self):
         self.git("commit", "-q", "--allow-empty", "-m", "2")
@@ -236,6 +262,7 @@ class Publishing(Quiet):
     def build(self, dmg):
         (self.folder / NAMES[0]).write_bytes(dmg)
         (self.folder / NAMES[1]).write_bytes(CLI)
+        (self.folder / NAMES[2]).write_bytes(APK)
 
     def publish(self, github, tag="v1.2.3"):
         release.publish(tag, self.folder, github, "c1", github.fetch)
@@ -258,7 +285,7 @@ class Publishing(Quiet):
         self.publish(github)
         self.assertEqual(github.changes[1][2]["make_latest"], "false")
 
-        for name in [self.folder / name for name in NAMES[:2]]:
+        for name in [self.folder / name for name in NAMES[:3]]:
             name.rename(self.folder / name.name.replace("1.2.3", "1.2.3-rc.1"))
         github = FakeGitHub()
         self.publish(github, "v1.2.3-rc.1")
@@ -295,7 +322,7 @@ class Publishing(Quiet):
 
     def test_refuses(self):
         for text, github in [
-            ("without SHA256SUMS", FakeGitHub([public("v1.2.3", names=NAMES[:2])])),
+            ("without SHA256SUMS", FakeGitHub([public("v1.2.3", names=NAMES[:3])])),
             ("2 releases or drafts", FakeGitHub([public("v1.2.3", draft=True), public("v1.2.3")])),
             ("moved to another commit", FakeGitHub(commit="c2")),
         ]:
@@ -359,8 +386,8 @@ class Tap(Quiet):
         super().setUp()
         self.github, self.tap = FakeGitHub([public("v1.2.3")]), FakeGitHub()
         sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n"
-                       for name, data in zip(NAMES, (DMG, CLI)))  # fmt: skip
-        self.github.attached = dict(zip(NAMES, (DMG, CLI, sums.encode())))
+                       for name, data in zip(NAMES, (DMG, CLI, APK)))  # fmt: skip
+        self.github.attached = dict(zip(NAMES, (DMG, CLI, APK, sums.encode())))
 
     def update(self):
         release.tap("v1.2.3", self.github, self.tap, "c1", self.github.fetch)
@@ -638,7 +665,7 @@ class Workflow(unittest.TestCase):
     def test_nothing_is_unpacked_into_the_checkout(self):
         steps = re.split(r"(?m)^      - ", self.text)
         downloads = [step for step in steps if "download-artifact@" in step]
-        self.assertEqual(len(downloads), 4)
+        self.assertEqual(len(downloads), 6)
         for step in downloads:
             self.assertRegex(step, r"\n          path: \$\{\{ runner\.temp \}\}/\w+\n")
         self.assertNotRegex(self.text, r"\b(tar|unzip|ditto|bsdtar|cpio)\s")
@@ -647,18 +674,153 @@ class Workflow(unittest.TestCase):
 
     def test_jobs_with_secrets_build_nothing(self):
         self.assertEqual(sorted(name for name, job in self.jobs.items() if "secrets." in job),
-                         ["app-store", "sign", "tap"])  # fmt: skip
+                         ["app-store", "sign", "sign-android", "tap"])  # fmt: skip
         for name, job in self.jobs.items():
             with self.subTest(name):
                 self.assertEqual("secrets." in job, "environment: release" in job)
                 if "secrets." in job:
-                    self.assertNotRegex(job, r"cargo|rustup|xcodebuild|build\.sh")
+                    self.assertNotRegex(job, r"cargo|rustup|xcodebuild|gradle|build(-android)?\.sh")
+
+    def test_one_approval_is_enough(self):
+        """GitHub asks once for all jobs that begin to wait at the same time."""
+        needs = {re.search(r"needs: (.*)", job)[1] for job in self.jobs.values() if "secrets." in job}
+        self.assertEqual(needs, {"[test, build, build-android]"})
+
+    def test_only_files_of_the_signing_jobs_are_published(self):
+        """Every job can upload something with any name."""
+        publish = self.jobs["publish"]
+        self.assertNotIn("pattern:", publish)
+        self.assertNotRegex(publish, r"\n          name:")
+        ids = "${{ needs.sign.outputs.downloads }},${{ needs.sign-android.outputs.downloads }}"
+        self.assertIn(f"\n          artifact-ids: {ids}\n", publish)
+        for name in ("sign", "sign-android"):
+            with self.subTest(name):
+                self.assertIn("downloads: ${{ steps.downloads.outputs.artifact-id }}\n", self.jobs[name])
+                self.assertEqual(self.jobs[name].count("        id: downloads\n"), 1)
+                step = self.jobs[name].split("        id: downloads\n")[1].split("\n      - ")[0]
+                self.assertIn("path: build/release/downloads/\n", step)
 
     def test_no_expression_in_a_command(self):
         for step in re.split(r"(?m)^(?:      - |  [a-z-]+:$)", self.text):
             command = re.search(r"(?ms)^ *(?:- )?run: (.*?)(?=^        \w|\Z)", step)
             if command:
                 self.assertNotIn("${{", command[1])
+
+
+SPACE = "http://schemas.android.com/apk/res/android:"
+APP = f"""N: android=http://schemas.android.com/apk/res/android (line=2)
+  E: manifest (line=2)
+    A: {SPACE}versionCode(0x0101021b)=88
+    A: {SPACE}versionName(0x0101021c)="1.2.3" (Raw: "1.2.3")
+    A: package="org.example.app" (Raw: "org.example.app")
+      E: application (line=7)
+        A: {SPACE}label(0x01010001)=@0x7f0a001c
+        A: {SPACE}allowBackup(0x01010280)=false
+          E: provider (line=9)
+            A: {SPACE}authorities(0x01010018)="org.example.app.opened" (Raw: "org.example.app.opened")
+"""
+# The same in the form of a bundle.
+BUNDLE = f"""N: android=http://schemas.android.com/apk/res/android (line=2)
+  E: manifest (line=2)
+    A: package="org.example.app" (Raw: "org.example.app")
+    A: {SPACE}versionCode(0x0101021b)=88 (Raw: "88")
+    A: {SPACE}versionName(0x0101021c)="1.2.3" (Raw: "1.2.3")
+      T: '\\n\\n    '
+      E: application (line=17)
+        A: {SPACE}allowBackup(0x01010280)=false (Raw: "false")
+        A: {SPACE}label(0x01010001)=@string/app_name (Raw: "@string/app_name")
+          E: provider (line=19)
+            A: {SPACE}authorities(0x01010018)="org.example.app.opened" (Raw: "org.example.app.opened")
+"""
+MANIFEST = """  manifest
+    package="${applicationId}"
+    versionCode(0x0101021b)=${build}
+    versionName(0x0101021c)="${version}"
+      application
+        allowBackup(0x01010280)=false
+        label(0x01010001)=@
+          provider
+            authorities(0x01010018)="${applicationId}.opened"
+"""
+
+
+class AndroidFiles(unittest.TestCase):
+    def read(self, dump):
+        return android_files.manifest(dump, "org.example.app", "1.2.3", "88")
+
+    def test_app_and_bundle_give_the_same(self):
+        self.assertEqual(self.read(APP), MANIFEST)
+        self.assertEqual(self.read(BUNDLE), MANIFEST)
+
+    def test_every_other_setting_is_noticed(self):
+        """Also those that "aapt2 dump badging" doesn't show, or whose name is forged."""
+        for line in (
+            f"{SPACE}versionCodeMajor(0x01010576)=1",
+            f'{SPACE}sharedUserId(0x0101000b)="a.b" (Raw: "a.b")',
+            f"{SPACE}debuggable(0x0101000f)=@0x7f050001",
+            f"{SPACE}debuggable(0x0101000f)=true",
+            f"{SPACE}allowBackup(0x0101000f)=false",
+            "debuggable=true",
+        ):
+            with self.subTest(line):
+                changed = self.read(APP.replace("      E: application", f"    A: {line}\n      E: application"))
+                self.assertEqual(len(changed.splitlines()), len(MANIFEST.splitlines()) + 1)
+        for old, new in (("=88", "=89"), ('"1.2.3"', '"1.2.4"'), ("org.example.app", "org.example.application"),
+                         ("=false", "=true"), ("(0x01010280)", "(0x01010281)")):  # fmt: skip
+            with self.subTest(new):
+                self.assertNotEqual(self.read(APP.replace(old, new)), MANIFEST)
+
+    def test_unknown_forms_are_refused(self):
+        """A name can hold quotes and new lines, to look like something else."""
+        for line in (
+            'A: package="a" (Raw: "b")',
+            'A: package="a" (Raw: "a") (Raw: "b")',
+            'A: package="a" (Raw: "b" (Raw: "a" (Raw: "b")',
+            'A: package="a',
+            "A: package=",
+            "A: package=1 2",
+            "E: activity",
+            "E: activity (line=1) more",
+            "T: 'text'",
+            "N: tools=http://schemas.android.com/tools (line=1)",
+            "",
+        ):
+            with self.subTest(line), self.assertRaises(android_files.Refused):
+                self.read(APP + f"            {line}\n" + APP)
+
+    def files(self, end, *files):
+        with tempfile.TemporaryDirectory() as folder:
+            path = f"{folder}/app{end}"
+            with zipfile.ZipFile(path, "w") as archive:
+                for name, content in files:
+                    archive.writestr(name, content)
+            android_files.check_files(path)
+
+    def test_code_is_only_where_it_belongs(self):
+        dex, library, text = b"dex\n035\0", b"\x7fELF\2", b"text"
+        self.files(".apk", ("classes.dex", dex), ("classes2.dex", dex), ("lib/x86_64/libone.so", library),
+                   ("assets/a.txt", text), ("assets/empty", b""))  # fmt: skip
+        self.files(".aab", ("base/dex/classes.dex", dex), ("base/lib/x86_64/libone.so", library),
+                   ("BundleConfig.pb", text), ("META-INF/A.SF", text),
+                   ("BUNDLE-METADATA/com.android.tools.build.debugsymbols/x86_64/libone.so.dbg", library))  # fmt: skip
+        for end, name, content in (
+            (".apk", "assets/a.txt", dex),
+            (".apk", "assets/classes.dex", dex),
+            (".apk", "res/raw/a", library),
+            (".apk", "assets/more.apk", b"PK\3\4"),
+            (".apk", "lib/x86_64/more/libone.so", library),
+            (".apk", "classes.dex\n", dex),
+            (".aab", "base/assets/a", dex),
+            (".aab", "base/root/a", library),
+            (".aab", "more/a.txt", text),
+            (".aab", "a.txt", text),
+        ):
+            with self.subTest(name), self.assertRaises(android_files.Refused):
+                self.files(end, (name, content))
+
+    def test_two_files_with_the_same_name_are_refused(self):
+        with self.assertWarns(UserWarning), self.assertRaises(android_files.Refused):
+            self.files(".apk", ("a", b"1"), ("a", b"2"))
 
 
 # What package.sh calls. Each notes its arguments and does as little as possible. "arch"

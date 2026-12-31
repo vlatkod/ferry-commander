@@ -2,11 +2,11 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Releases all three downloads from one version tag. docs/releasing.md explains it.
+# Releases all downloads from one version tag. docs/releasing.md explains it.
 #
-#   check ─► test, build ─► one approval ─┬─► sign ─► publish ─► website
-#                                         ├─► tap (waits until it is published)
-#                                         └─► app-store
+#   check ─► test, build, ─► one approval ─┬─► sign, sign-android ─► publish ─► website
+#            build-android                 ├─► tap (waits until it is published)
+#                                          └─► app-store
 #
 # Started by hand, it only checks, tests, builds and packs, without any secret.
 #
@@ -73,7 +73,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   build:
-    name: Build all downloads
+    name: Build the downloads for the Mac
     needs: check
     runs-on: macos-26
     timeout-minutes: 45
@@ -108,6 +108,41 @@ jobs:
           retention-days: 90
           overwrite: true
 
+  build-android:
+    name: Build the Android app
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the Rust version from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+      - name: Install the parts of the Android SDK
+        run: |
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/app/build.gradle.kts)
+          yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.1" "ndk;$ndk" >/dev/null || true
+          test -d "$ANDROID_HOME/ndk/$ndk"
+      - run: JAVA_HOME=$JAVA_HOME_21_X64 scripts/release/build-android.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-android
+          path: build/release/android/unsigned/
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-android
+          path: build/release/android/symbols.tar.gz
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
+
   # On the same kind of machine as the real jobs below, so that a mistake there shows before
   # a release.
   try-packing:
@@ -138,20 +173,42 @@ jobs:
       - run: scripts/release/package.sh cli
       - run: scripts/release/package.sh app-store
 
-  # The next three wait for the same approval. A job that began later would need its own.
+  try-signing-android:
+    name: Sign the Android app with a key for one day
+    needs: build-android
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-android
+          # Not into the checkout: it could replace the scripts that get the secrets.
+          path: ${{ runner.temp }}/unsigned
+      - run: UNSIGNED="$RUNNER_TEMP/unsigned" scripts/release/sign-android.sh
+
+  # The next four wait for the same approval. A job that began later would need its own.
   #
   # Those that sign compile nothing, so they can use an Intel Mac. GitHub often has no free
   # Mac with Apple silicon, and each new attempt would need another approval.
 
   sign:
     name: Sign and notarise
-    needs: [test, build]
+    needs: [test, build, build-android]
     if: github.event_name == 'push'
     runs-on: macos-26-intel
     timeout-minutes: 240
     environment: release
     permissions:
       contents: read
+    outputs:
+      downloads: ${{ steps.downloads.outputs.artifact-id }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       SIGN: release
@@ -187,16 +244,60 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: scripts/release/package.sh cli
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: downloads
         with:
           name: downloads
           path: build/release/downloads/
           if-no-files-found: error
           overwrite: true
 
+  sign-android:
+    name: Sign the Android app
+    needs: [test, build, build-android]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      downloads: ${{ steps.downloads.outputs.artifact-id }}
+    env:
+      SIGN: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-android
+          # Not into the checkout: it could replace the scripts that get the secrets.
+          path: ${{ runner.temp }}/unsigned
+      - name: Sign the app and the bundle
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: UNSIGNED="$RUNNER_TEMP/unsigned" scripts/release/sign-android.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: downloads
+        with:
+          name: downloads-android
+          path: build/release/downloads/
+          if-no-files-found: error
+          overwrite: true
+      # Uploaded by hand.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: google-play
+          path: build/release/google-play/
+          if-no-files-found: error
+          overwrite: true
+
   # Independent of the others: if Apple refuses the app, the rest is still released.
   app-store:
     name: Upload to App Store Connect
-    needs: [test, build]
+    needs: [test, build, build-android]
     if: github.event_name == 'push' && !contains(github.ref_name, '-')
     runs-on: macos-26-intel
     timeout-minutes: 90
@@ -235,7 +336,7 @@ jobs:
 
   tap:
     name: Update the Homebrew tap
-    needs: [test, build]
+    needs: [test, build, build-android]
     if: github.event_name == 'push' && !contains(github.ref_name, '-')
     runs-on: ubuntu-24.04
     timeout-minutes: 300
@@ -260,7 +361,7 @@ jobs:
 
   publish:
     name: Publish the GitHub Release
-    needs: sign
+    needs: [sign, sign-android]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -271,7 +372,10 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: downloads
+          # Exactly what these two jobs have made. By its name, it could come from a job that ran
+          # code of other projects.
+          artifact-ids: ${{ needs.sign.outputs.downloads }},${{ needs.sign-android.outputs.downloads }}
+          merge-multiple: true
           path: ${{ runner.temp }}/downloads
       - env:
           GH_TOKEN: ${{ github.token }}

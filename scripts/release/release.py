@@ -106,6 +106,10 @@ def cli_name(version):
     return f"freight-cli-{version}.zip"
 
 
+def apk_name(version):
+    return f"Freight-Commander-{version}.apk"
+
+
 # Decisions. They only look at what they are given, so that tests can try every case.
 
 
@@ -116,6 +120,16 @@ def check_versions(version, cargo, marketing):
         raise Problem(
             f"The tag is for {version.marketing}, but macos/Config/Shared.xcconfig says {marketing}."
         )
+
+
+def check_android(application_id, certificate):
+    """Neither can ever be corrected for people who have installed the app."""
+    if not re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+", application_id):
+        raise Problem(f"The Android app can't have the ID {application_id!r}.")
+    if application_id.startswith("org.example."):
+        raise Problem("Set the real ID of the Android app in android/gradle.properties.")
+    if not re.fullmatch(r"[0-9a-f]{64}", certificate):
+        raise Problem("Set the checksum of the certificate in android/gradle.properties.")
 
 
 def check_environment(environment, policies):
@@ -368,6 +382,13 @@ def project_versions():
     return cargo[1], marketing[1]
 
 
+def android_settings():
+    """The ID of the Android app, and the checksum of its certificate."""
+    text = (ROOT / "android/gradle.properties").read_text(encoding="utf-8")
+    values = dict(re.findall(r"^freight\.(applicationId|certificate)=(.*)$", text, re.M))
+    return values.get("applicationId", ""), values.get("certificate", "")
+
+
 def release_notes(version):
     """What people read on the page of the release. A candidate can do without."""
     path = f"docs/release-notes/{version}.md"
@@ -431,6 +452,7 @@ def unpack(archive, folder):
 def check(tag, github):
     version = parse_tag(tag)
     check_versions(version, *project_versions())
+    check_android(*android_settings())
     release_notes(version)
     head = git("rev-parse", "HEAD")
     if git("rev-parse", f"refs/tags/{tag}^{{commit}}") != head:
@@ -451,7 +473,7 @@ def check(tag, github):
 
 def publish(tag, directory, github, commit, fetch=download):
     version = parse_tag(tag)
-    names = [dmg_name(version), cli_name(version)]
+    names = [dmg_name(version), cli_name(version), apk_name(version)]
     check_commit(tag, github, commit)
     releases = github.releases()
     step, release = release_step(tag, [*names, SUMS], releases)
