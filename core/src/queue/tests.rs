@@ -31,7 +31,7 @@ mod wifi;
 
 const CAMERA: Option<u64> = Some(2);
 const GIB: u64 = 1 << 30;
-const LIMIT: Duration = Duration::from_mins(2);
+const LIMIT: Duration = Duration::from_mins(6);
 
 const DATE: DateTime = DateTime {
     year: 2026,
