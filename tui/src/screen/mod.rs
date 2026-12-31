@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -269,6 +269,8 @@ struct Shared {
     plan: Mutex<Option<(u64, ImportPlan)>>,
     /// Ends the search for photos.
     search: Mutex<Stop>,
+    /// Ends the present deletion. There is only one at a time.
+    deleting: Mutex<Stop>,
     /// Phones that were there, to close them at the end.
     phones: Mutex<Vec<DeviceId>>,
     /// For the thread that phones over Wi-Fi connect through.
@@ -327,6 +329,7 @@ impl Work {
             history: support.map(ImportHistory::new),
             plan: Mutex::default(),
             search: Mutex::default(),
+            deleting: Mutex::default(),
             phones: Mutex::default(),
             orders,
             asks: Mutex::default(),
@@ -424,6 +427,7 @@ impl Work {
                 Some(queue),
             ) => shared.search(Arc::clone(queue), request, device, model),
             (Effect::EndSearch, _) => shared.end_search(),
+            (Effect::StopDeleting, _) => shared.deleting().stop(),
             (Effect::Import(importing), Some(queue)) => {
                 shared.import(Arc::clone(queue), importing);
             }
@@ -475,6 +479,7 @@ impl Work {
             (Effect::Quit, queue) => {
                 shared.is_ending.store(true, Ordering::Release);
                 shared.end_search();
+                shared.deleting().stop();
                 // Ends the reading of a storage too.
                 drop(shared.asks.lock().map(|mut asks| asks.take()));
                 match queue {
@@ -646,9 +651,10 @@ impl Shared {
         // The phones aren't closed before this is over. A drive of the Mac may never answer, so
         // nobody waits for it.
         let reading = change.place.device().map(|_| Reading::new(self));
+        let stop = self.new_deletion();
         self.spawn(move |shared| {
             let _reading = reading;
-            let (done, problem) = shared.make(&change);
+            let (done, problem) = shared.make(&change, &stop);
             shared.send(Event::Changed(Changed {
                 change,
                 done,
@@ -657,8 +663,21 @@ impl Shared {
         });
     }
 
-    fn make(&self, change: &Change) -> (usize, Option<Problem>) {
-        let may_go_on = || !self.is_ending.load(Ordering::Acquire);
+    fn deleting(&self) -> MutexGuard<'_, Stop> {
+        self.deleting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What stops the change that begins now, if it is a deletion. Quitting stops it too.
+    fn new_deletion(&self) -> Stop {
+        let mut deleting = self.deleting();
+        *deleting = Stop::new();
+        if self.is_ending.load(Ordering::Acquire) {
+            deleting.stop();
+        }
+        deleting.clone()
+    }
+
+    fn make(&self, change: &Change, stop: &Stop) -> (usize, Option<Problem>) {
         let on_mac = |(name, error): (String, MacError)| Problem {
             name,
             reason: words::mac_problem(&error),
@@ -673,8 +692,7 @@ impl Shared {
             Place::Mac(folder) => {
                 let (name, result) = match &change.what {
                     What::Delete(items) => {
-                        let (done, problem) =
-                            change::trash(folder, items, &*self.trash, &may_go_on);
+                        let (done, problem) = change::trash(folder, items, &*self.trash, stop);
                         return (done, problem.map(on_mac));
                     }
                     What::Create(name) => (name, change::create(folder, name)),
@@ -701,7 +719,7 @@ impl Shared {
             let (name, result) = match &change.what {
                 What::Delete(items) => {
                     let (done, problem) =
-                        change::delete(&session, storage, path, items, &may_go_on).await;
+                        change::delete(&session, storage, path, items, stop).await;
                     return (done, problem.map(on_phone));
                 }
                 What::Create(name) => (name, session.create_folder(storage, path, name).await),
@@ -729,9 +747,9 @@ impl Shared {
 
     fn delete_files(self: &Arc<Self>, deletion: Deletion) {
         let reading = Reading::new(self);
+        let stop = self.new_deletion();
         self.spawn(move |shared| {
             let _reading = reading;
-            let may_go_on = || !shared.is_ending.load(Ordering::Acquire);
             let (done, problem) = block_on(async {
                 let Some(session) = shared.manager.open_session(&deletion.device).await else {
                     let name = deletion
@@ -745,7 +763,7 @@ impl Shared {
                     );
                 };
                 let (storage, files) = (deletion.storage, &deletion.files);
-                change::delete_files(&session, storage, files, &may_go_on).await
+                change::delete_files(&session, storage, files, &stop).await
             });
             let problem = problem.map(|(name, error)| Problem {
                 name,

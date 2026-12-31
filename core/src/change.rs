@@ -30,6 +30,17 @@ use crate::{
 /// nobody knows whether the change was made.
 pub(crate) type Answer = Result<(), Error>;
 
+/// How deleting has ended without an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Deleted {
+    All,
+    /// The person has stopped it.
+    Stopped {
+        /// Whether something in the folder is deleted.
+        is_any_gone: bool,
+    },
+}
+
 /// The part of a [`Connection`](crate::transport::Connection) that changes
 /// things. `None` as a folder is the top of the storage.
 pub(crate) trait Modify {
@@ -62,15 +73,16 @@ pub(crate) trait Modify {
     fn delete(&self, storage: StorageId, object: ObjectId) -> BoxFuture<'_, Result<Answer, Error>>;
 
     /// The same, but a device that deletes one item after the other can be stopped in between.
-    /// Then it returns an error.
+    /// Over USB, a phone deletes a whole folder in one step.
     fn delete_until(
         &self,
         storage: StorageId,
         object: ObjectId,
         stop: &Stop,
-    ) -> BoxFuture<'_, Result<Answer, Error>> {
+    ) -> BoxFuture<'_, Result<Result<Deleted, Error>, Error>> {
         let _ = stop;
-        self.delete(storage, object)
+        let deleting = self.delete(storage, object);
+        Box::pin(async move { Ok(deleting.await?.map(|()| Deleted::All)) })
     }
 
     /// Deletes a file that was copied. A device that can check and delete in one step refuses
@@ -118,7 +130,7 @@ pub struct Abilities {
 
 /// Why something on a device wasn't changed, or may not have been.
 ///
-/// Except for [`PartlyDeleted`](Self::PartlyDeleted) and
+/// Except for [`PartlyDeleted`](Self::PartlyDeleted), [`StoppedInside`](Self::StoppedInside) and
 /// [`Unknown`](Self::Unknown), nothing on the device was changed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ChangeError {
@@ -151,6 +163,12 @@ pub enum ChangeError {
     /// was in it may be gone.
     #[error("the folder may be partly deleted: {0}")]
     PartlyDeleted(Error),
+    /// The person has stopped it before anything was deleted.
+    #[error("stopped")]
+    Stopped,
+    /// The person has stopped deleting in the middle of a folder. Some of what was in it is gone.
+    #[error("stopped in the middle of a folder")]
+    StoppedInside,
     /// No answer came, usually because the connection was lost. The change may
     /// or may not have been made, or a folder may be partly deleted. Read the
     /// folder again to find out.
@@ -316,30 +334,29 @@ impl Session {
     /// Like [`delete`](Self::delete), but only if the item still has this kind, size and
     /// date. For an item that a person chose from a list, which can be out of date.
     ///
-    /// The date of a folder says little about what is in it.
+    /// The date of a folder says little about what is in it. Except over USB, the person can stop
+    /// it in the middle of a folder. What is deleted stays deleted.
     ///
     /// # Errors
     ///
-    /// The same, and [`Error::Changed`] if the item is another one by now.
+    /// The same, [`ChangeError::Stopped`], [`ChangeError::StoppedInside`], and
+    /// [`Error::Changed`] if the item is another one by now.
     pub async fn delete_seen(
         self: &Arc<Self>,
         storage: StorageId,
         path: &DevicePath,
-        kind: EntryKind,
-        modified: Option<DateTime>,
+        (kind, modified): (EntryKind, Option<DateTime>),
+        stop: &Stop,
     ) -> Result<(), ChangeError> {
         let looks = Looks {
             kind,
             modified,
             any_date_for_folders: false,
         };
-        self.delete_if(storage, path, Some(looks), &Stop::new())
-            .await
+        self.delete_if(storage, path, Some(looks), stop).await
     }
 
-    /// Like [`delete_seen`](Self::delete_seen), but a folder can have another date by now, and
-    /// on this phone's own storage the person can stop it in the middle of a folder. Then it
-    /// returns an error, and what is deleted stays deleted.
+    /// Like [`delete_seen`](Self::delete_seen), but a folder can have another date by now.
     ///
     /// # Errors
     ///
@@ -377,6 +394,10 @@ impl Session {
                 self.find_for_delete(storage, &parent, name, expected),
             )
             .await?;
+        // Getting here can take a while, for example in a large folder.
+        if stop.is_stopped() {
+            return Err(ChangeError::Stopped);
+        }
         match outcome(
             self.request(self.connection().delete_until(storage, object, stop))
                 .await,
@@ -386,7 +407,10 @@ impl Session {
             Err(ChangeError::Refused(error @ Error::Device { .. })) if is_folder => {
                 Err(ChangeError::PartlyDeleted(error))
             }
-            result => result,
+            Err(error) => Err(error),
+            Ok(Deleted::All) => Ok(()),
+            Ok(Deleted::Stopped { is_any_gone: true }) => Err(ChangeError::StoppedInside),
+            Ok(Deleted::Stopped { is_any_gone: false }) => Err(ChangeError::Stopped),
         }
     }
 

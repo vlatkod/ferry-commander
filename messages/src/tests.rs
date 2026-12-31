@@ -125,10 +125,17 @@ fn requests() -> Vec<Request> {
         Request::Delete {
             item: FILE,
             revision: None,
+            goes_on: false,
+        },
+        Request::Delete {
+            item: FILE,
+            revision: None,
+            goes_on: true,
         },
         Request::Delete {
             item: FILE,
             revision: Some(6),
+            goes_on: false,
         },
         Request::DeleteEmpty { item: FILE },
         Request::Send {
@@ -223,6 +230,8 @@ fn answers() -> Vec<Answer> {
         },
         Answer::Renamed { revision: Some(6) },
         Answer::Renamed { revision: None },
+        Answer::Deleting { is_any_gone: true },
+        Answer::Deleting { is_any_gone: false },
         Answer::Done,
         Answer::Created { object: 3 },
         Answer::Canceled { left: None },
@@ -725,6 +734,32 @@ fn after_a_failed_part_another_file_can_be_sent() {
     order.not_sent();
     assert_eq!(order.accept(&write(2)), Err(FormatError::OutOfOrder));
     assert_eq!(order.accept(&send(1)), Ok(()));
+}
+
+#[test]
+fn only_a_folder_can_be_deleted_in_parts() {
+    let deleting = Answer::Deleting { is_any_gone: true };
+    let accepts = |request: &Request| Answers::to(request).accept(&deleting).is_ok();
+    let go_on = |revision, goes_on| Request::Delete {
+        item: FILE,
+        revision,
+        goes_on,
+    };
+    let delete = |revision| go_on(revision, false);
+    let request = |revision, goes_on| Requests::default().accept(&go_on(revision, goes_on));
+    assert_eq!(request(None, true), Ok(()));
+    assert_eq!(request(Some(1), false), Ok(()));
+    assert_eq!(request(Some(1), true), Err(FormatError::Invalid));
+    assert!(accepts(&delete(None)));
+    assert!(!accepts(&delete(Some(1))) && !accepts(&Request::Ping));
+    for revision in [None, Some(1)] {
+        let mut order = Answers::to(&delete(revision));
+        assert_eq!(order.accept(&Answer::Done), Ok(()));
+        assert!(order.is_complete());
+    }
+    let mut order = Answers::to(&delete(None));
+    order.accept(&deleting).unwrap();
+    assert!(order.is_complete());
 }
 
 #[test]

@@ -15,7 +15,7 @@
 ///   changed then.
 ///
 /// Otherwise reading throws `DeviceError` and changes throw `ChangeError`. Of the latter,
-/// only `.PartlyDeleted` and `.Unknown` mean that something may have changed.
+/// only `.PartlyDeleted`, `.StoppedInside` and `.Unknown` mean that something may have changed.
 struct DeviceSession: Sendable {
     let core: CoreSession
 
@@ -69,11 +69,12 @@ struct DeviceSession: Sendable {
     }
 
     /// The same for an item that the user chose from a list. Throws `.Failed(.Changed)` if it
-    /// has another size or date by now, because it is another file then.
-    func delete(_ seen: FolderEntry, in folder: DevicePath, on storage: StorageId) async throws {
+    /// has another size or date by now, because it is another file then, and `.Stopped` if `stop`
+    /// ended it.
+    func delete(_ seen: FolderEntry, in folder: DevicePath, on storage: StorageId, until stop: CoreStop) async throws {
         try Task.checkCancellation()
         try await core.deleteSeen(
-            storage: storage, path: folder.child(name: seen.name), kind: seen.kind, modified: seen.modified
+            storage: storage, path: folder.child(name: seen.name), kind: seen.kind, modified: seen.modified, stop: stop
         )
     }
 }

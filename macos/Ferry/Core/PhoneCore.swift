@@ -49,7 +49,7 @@ protocol PhoneCore: Sendable {
 }
 
 /// Deletes an item of this folder.
-typealias Deleter = @Sendable (FolderEntry, PhoneFolder) async throws -> Void
+typealias Deleter = @Sendable (FolderEntry, PhoneFolder, CoreStop) async throws -> Void
 
 /// Finds out what fills one storage. Letting go of it ends the reading.
 protocol StorageReader: AnyObject, Sendable {
@@ -113,7 +113,7 @@ extension DeviceManager: PhoneCore {
 
     func deleter(on device: DeviceId) async throws -> Deleter {
         let session = try await open(device)
-        return { try await session.delete($0, in: $1.path, on: $1.storage) }
+        return { try await session.delete($0, in: $1.path, on: $1.storage, until: $2) }
     }
 
     func reader(of storage: StorageId, on device: DeviceId) -> any StorageReader {

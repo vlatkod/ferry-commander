@@ -359,10 +359,29 @@ struct ChangeTests {
         let dialog = try #require(deletion)
         core.whileChanging = { _ in
             changes.cancel()
-            #expect(dialog.isStopping && deletion === dialog)
+            #expect(dialog.isStopping && deletion === dialog && core.deletionStop?.isStopped() == true)
         }
         await changes.confirm(dialog)
-        #expect(core.changes == ["delete / a.txt"] && changes.dialog == nil)
+        #expect(core.changes == ["delete / a.txt"] && changes.dialog == nil && changes.problem == nil)
+
+        // The phone wasn't even asked for the first one.
+        core.whileChanging = { _ in }
+        core.changeErrors = ["b.txt": ChangeError.Stopped]
+        changes.askToDelete([try item("b.txt", in: phonePane)], in: phonePane)
+        await changes.confirm(try #require(deletion))
+        #expect(changes.dialog == nil && changes.problem == nil)
+    }
+
+    @Test("After a stop in the middle of a folder, nothing else is deleted, and that is said")
+    func stoppingInAFolder() async throws {
+        try await start()
+        core.changeErrors = ["DCIM": ChangeError.StoppedInside]
+        changes.askToDelete(try ["DCIM", "a.txt"].map { try item($0, in: phonePane) }, in: phonePane)
+        let dialog = try #require(deletion)
+        core.whileChanging = { _ in changes.cancel() }
+        await changes.confirm(dialog)
+        #expect(core.changes == ["delete / DCIM"] && changes.dialog == nil)
+        #expect(changes.problem?.title.contains("DCIM") == true && changes.problem?.text.contains("You stopped") == true)
     }
 
     @Test("On the Mac, items go to the Trash, and stay where there is none")
@@ -432,7 +451,7 @@ struct ChangeTests {
         let errors: [any Error] = [
             NameError.Empty, NameError.Reserved, NameError.Forbidden(character: "/"), NameError.TrailingDotOrSpace,
             NameError.TooLong, NameError.Taken, ChangeError.ReadOnly, ChangeError.Unsupported, ChangeError.StorageRoot,
-            ChangeError.IntoItself, ChangeError.IncompleteFolder, ChangeError.PartlyDeleted(reason: .Changed),
+            ChangeError.IntoItself, ChangeError.Stopped, ChangeError.IncompleteFolder, ChangeError.PartlyDeleted(reason: .Changed),
             ChangeError.Unknown(reason: .Disconnected), DeviceError.Disconnected, DeviceError.NotReady, DeviceError.InUse,
             DeviceError.NotFound, DeviceError.NotAFolder, DeviceError.DuplicateName, DeviceError.InvalidPath,
             DeviceError.AccessDenied, DeviceError.Changed, DeviceError.Device(detail: detail), DeviceError.Internal,

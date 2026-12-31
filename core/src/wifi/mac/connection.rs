@@ -18,13 +18,13 @@ use jiff::tz::TimeZone;
 
 use super::line::{Line, Reply, unexpected};
 use super::upload::{WifiUpload, check};
-use crate::change::{Abilities, Answer as Changed, Modify};
+use crate::change::{Abilities, Answer as Changed, Deleted, Modify};
 use crate::mac_folder::system_time;
 use crate::transport::{
     BoxFuture, Connection, Contents, Continues, Digest, Item, Items, ObjectId, Part, Proof,
     SendError, Small, Upload,
 };
-use crate::{DateTime, Entry, EntryKind, Error, MacProgress, Shares, Storage, StorageId};
+use crate::{DateTime, Entry, EntryKind, Error, MacProgress, Shares, Stop, Storage, StorageId};
 
 /// A phone says something about at least so many bytes at once, or about all that it was asked for.
 const SMALLEST_DIGEST: u64 = 1024 * 1024;
@@ -532,10 +532,48 @@ impl Modify for WifiConnection {
     }
 
     fn delete(&self, storage: StorageId, item: ObjectId) -> BoxFuture<'_, Result<Changed, Error>> {
-        Box::pin(self.change(Request::Delete {
-            item: object(storage, item),
-            revision: None,
-        }))
+        let deleting = self.delete_until(storage, item, &Stop::new());
+        // Nobody stops it.
+        Box::pin(async move { Ok(deleting.await?.map(|_| ())) })
+    }
+
+    /// The phone checks or deletes for a moment each time, so that others get their turn in
+    /// between. A stop counts after the first time. Whoever calls this looks at it before.
+    fn delete_until(
+        &self,
+        storage: StorageId,
+        item: ObjectId,
+        stop: &Stop,
+    ) -> BoxFuture<'_, Result<Result<Deleted, Error>, Error>> {
+        let stop = stop.clone();
+        Box::pin(async move {
+            let item = object(storage, item);
+            // As soon as something is gone, whatever goes wrong means that.
+            let mut is_any_gone = false;
+            let mut goes_on = false;
+            loop {
+                let request = Request::Delete {
+                    item,
+                    revision: None,
+                    goes_on,
+                };
+                match self.line()?.ask(request).await?.last()? {
+                    Answer::Done => return Ok(Ok(Deleted::All)),
+                    Answer::Deleting {
+                        is_any_gone: is_now,
+                    } => is_any_gone |= is_now,
+                    Answer::Failed { .. } if is_any_gone => {
+                        return Ok(Err(from_problem(Problem::PartlyDeleted)));
+                    }
+                    Answer::Failed { problem } => return Ok(Err(from_problem(problem))),
+                    _ => return Err(unexpected()),
+                }
+                if stop.is_stopped() {
+                    return Ok(Ok(Deleted::Stopped { is_any_gone }));
+                }
+                goes_on = true;
+            }
+        })
     }
 
     fn delete_copied(
@@ -552,6 +590,7 @@ impl Modify for WifiConnection {
             let request = Request::Delete {
                 item: object(storage, file),
                 revision: Some(revision),
+                goes_on: false,
             };
             self.change(request).await
         })

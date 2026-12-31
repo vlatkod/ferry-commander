@@ -208,6 +208,8 @@ pub enum Event {
 
 #[derive(Debug)]
 pub enum Effect {
+    /// What is deleted stays deleted.
+    StopDeleting,
     Read {
         side: usize,
         request: u64,
@@ -391,6 +393,8 @@ pub struct App {
     unfinished: BTreeSet<OperationId>,
     /// Files are being changed. One change at a time.
     changing: bool,
+    /// They are being deleted, and the user hasn't stopped that yet.
+    can_stop: bool,
     /// The pane in which something is being created or renamed, unless the user has moved the
     /// cursor there since. It goes to the new item.
     new_item_in: Option<usize>,
@@ -450,6 +454,7 @@ impl App {
             names: HashMap::new(),
             unfinished: BTreeSet::new(),
             changing: false,
+            can_stop: false,
             new_item_in: None,
             is_importing: false,
             awaited: BTreeSet::new(),
@@ -751,6 +756,10 @@ impl App {
             }
         } else if key.modifiers.contains(KeyModifiers::ALT) {
             // Another command was meant.
+        } else if self.can_stop && key.code == KeyCode::Esc {
+            self.can_stop = false;
+            self.say(Tone::Plain, words::STOPPING);
+            self.effects.push(Effect::StopDeleting);
         } else if self.is_usage_open {
             self.usage_key(key.code);
         } else {

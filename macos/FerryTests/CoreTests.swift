@@ -406,14 +406,18 @@ struct CoreTests {
             let entries = try await phone.entries(of: "/")
             let (trip, file) = (try #require(entries.first { $0.name == "Trip" }), try #require(entries.first { $0.name == "a.jpg" }))
             let delete = try await core.deleter(on: top.device)
-            try await delete(trip, top)
+            try await delete(trip, top, CoreStop())
             #expect(phone.has("a.jpg") && !phone.has("Trip"))
             // The list is older than the file.
             let old = FolderEntry(name: file.name, kind: .file(size: 5), modified: file.modified)
-            await #expect(throws: ChangeError.Failed(reason: .Changed)) { try await delete(old, top) }
+            await #expect(throws: ChangeError.Failed(reason: .Changed)) { try await delete(old, top, CoreStop()) }
+            let stop = CoreStop()
+            stop.stop()
+            await #expect(throws: ChangeError.Stopped) { try await delete(file, top, stop) }
+            #expect(phone.has("a.jpg"))
             // Ejecting ends it for good.
             try await phone.devices.close(phone.device.id)
-            await #expect(throws: (any Error).self) { try await delete(file, top) }
+            await #expect(throws: (any Error).self) { try await delete(file, top, CoreStop()) }
             #expect(phone.has("a.jpg"))
         }
     }

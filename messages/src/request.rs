@@ -110,7 +110,9 @@ messages! {
             /// [`Problem::Changed`](crate::Problem::Changed).
             revision: Option<u64>,
         },
-        /// Deletes a file, or a folder with everything in it.
+        /// Deletes a file, or a folder with everything in it. If that takes longer than
+        /// [`PAGE_AFTER`](crate::PAGE_AFTER), the phone answers with
+        /// [`Answer::Deleting`](crate::Answer::Deleting), and the Mac asks it to go on or stops there.
         0x23 Delete {
             /// The item.
             item: Object,
@@ -118,6 +120,11 @@ messages! {
             /// [`Problem::Changed`](crate::Problem::Changed). Always given when the original of
             /// a move is deleted.
             revision: Option<u64>,
+            /// Only the rest of the folder with which the last `Delete` has begun, and never with a
+            /// revision. If it isn't that one any more, nothing else is deleted, and this fails
+            /// with [`Problem::Changed`](crate::Problem::Changed), or if something is gone, with
+            /// [`Problem::PartlyDeleted`](crate::Problem::PartlyDeleted).
+            goes_on: bool,
         },
         /// Deletes a folder if nothing is in it. The phone checks that in the same step.
         0x24 DeleteEmpty {

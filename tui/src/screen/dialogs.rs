@@ -326,6 +326,7 @@ impl App {
     fn start(&mut self, change: Change) {
         self.changing = true;
         let is_delete = matches!(change.what, What::Delete(_));
+        self.can_stop = is_delete;
         self.new_item_in = (!is_delete).then_some(self.active);
         self.say(Tone::Plain, words::changing(&change.what));
         self.effects.push(Effect::Change(change));
@@ -333,6 +334,7 @@ impl App {
 
     pub(super) fn changed(&mut self, changed: &Changed) {
         self.changing = false;
+        self.can_stop = false;
         let new_item_in = self.new_item_in.take();
         let (tone, text) = words::changed(changed);
         self.say(tone, text);

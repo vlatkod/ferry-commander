@@ -126,6 +126,27 @@ fn no_key_means_the_item_that_the_cursor_is_about_to_leave() {
     assert_eq!(items[..], [file("zz.txt")]);
 }
 
+#[test]
+fn esc_stops_deleting_but_nothing_else() {
+    let mut app = renamed();
+    answer(&mut app, 0, vec![file("a.txt")]);
+    app.effects();
+    press(&mut app, KeyCode::Char('D'));
+    press(&mut app, KeyCode::Char('y'));
+    let change = the_change(&mut app);
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.effects()[..], [Effect::StopDeleting]));
+    assert_eq!(app.message.text, words::STOPPING);
+    // Once is enough.
+    press(&mut app, KeyCode::Esc);
+    assert!(app.effects().is_empty());
+    created(&mut app, change);
+
+    creating(&mut app);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.effects().is_empty());
+}
+
 /// Starts to create the folder “zz”.
 fn creating(app: &mut App) -> Change {
     press(app, KeyCode::Char('n'));
@@ -533,6 +554,13 @@ fn nothing_is_said_to_be_unchanged_if_nobody_knows() {
     );
     let text = "“a” wasn't deleted: Why. (1 of 2 deleted)";
     assert_eq!(words::changed(&changed(false)).1, text);
+    // The user has stopped it between the two.
+    let mut stopped = changed(false);
+    stopped.problem = None;
+    let text = "Stopped. Moved 1 of 2 items to the Trash.";
+    assert_eq!(words::changed(&stopped).1, text);
+    let text = "Stopped. Deleted 0 of 2 files from the phone.";
+    assert_eq!(words::files_deleted(0, 2, None).1, text);
 }
 
 #[test]

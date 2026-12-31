@@ -282,12 +282,12 @@ answer is for exactly the questions that are passed back.
 |---|---|
 | The task is cancelled | It goes on. If a read hasn't begun, it never will. Reading stops waiting and throws `CancellationError`. A change keeps waiting, so that its result is known. UniFFI itself ignores cancellation |
 | The session, a loop or the device manager is released | It goes on, and holds what it needs until it is done |
-| The app quits | It would be cut off. The app has to wait for `DeviceManager.shutDown()` first. It stops the queue, whose copies continue after the next start, and then the phones. That has no limit: a phone may take minutes to delete or move something, and changes that wait for others are made too. The app has to offer to quit anyway, by cancelling the task that waits |
+| The app quits | It would be cut off. The app has to wait for `DeviceManager.shutDown()` first. It stops the queue, whose copies continue after the next start, and then the phones. That has no limit: a phone may take minutes to delete or move something, and changes that wait for others are made too. The Mac app stops deleting first: over the cable after the item that is being deleted, over Wi-Fi also in the middle of a folder. The app has to offer to quit anyway, by cancelling the task that waits |
 | The app crashes or is killed | It is cut off |
 
 A change that throws `CancellationError` was never begun. Otherwise it throws a
-`ChangeError`, of which only `PartlyDeleted` and `Unknown` mean that something may have
-changed.
+`ChangeError`, of which only `PartlyDeleted`, `StoppedInside` and `Unknown` mean that
+something may have changed.
 
 **Threads.** No request runs on the main thread or on Swift's own threads. Only calls
 that don't talk to a device do, such as building a path. Releasing a session or listing
@@ -784,8 +784,8 @@ The terminal app comes with the same file.
 - **On a phone**, the question before deleting names the items, the storage and the phone, and
   Return doesn't confirm it. One item that can't be deleted doesn't stop the others, but a lost
   connection does. All of it uses one connection, so a phone that was ejected is never opened
-  again for the rest, and ejecting waits for the item that is being deleted. If the phone didn't
-  answer, the message says that nobody knows.
+  again for the rest. Ejecting stops it, and waits for the item that is being deleted, over Wi-Fi
+  only for a part of it, also while the phone still looks whether all of it can be deleted. If the phone didn't answer, the message says that nobody knows.
 - **On the Mac**, items only ever go to the Trash. Where a drive has none, Freight Commander refuses.
   Renaming uses `RENAME_EXCL`, which never replaces anything. Drives that don't have it get an
   empty placeholder first, and only that is replaced.

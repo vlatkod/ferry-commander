@@ -17,12 +17,15 @@ use futures_executor::block_on;
 use futures_util::{FutureExt, StreamExt};
 
 use super::{PairedPhone, Patience, WifiPhones};
+use crate::change::Deleted;
 use crate::transport::{
     Address, Change, Connection, Item, ObjectId, Proof, SendFailure, Small, Transport,
 };
 use crate::wifi::ServeEnd;
 use crate::wifi::tests::{Phone, key, links};
-use crate::{DateTime, DeviceId, Error, StorageId};
+use crate::{
+    ChangeError, DateTime, DeviceId, DeviceManager, DevicePath, EntryKind, Error, Stop, StorageId,
+};
 
 const QUICK: Patience = Patience {
     back_soon: Duration::from_millis(300),
@@ -356,6 +359,124 @@ fn only_what_was_copied_is_deleted() {
     assert_eq!(delete("same", Proof::Looks), Err(Error::Changed));
     assert_eq!(delete("same", same), Ok(()));
     assert!(phone.path("changed").exists() && !phone.path("same").exists());
+}
+
+#[test]
+fn deleting_a_folder_can_be_stopped_in_the_middle() {
+    let phone = Phone::that_deletes_slowly();
+    for number in 0..20 {
+        phone.write(&format!("Trip/{number}"), "x");
+    }
+    let (phones, serving) = connected(&phone);
+    let connection = open(&phones);
+    let left = || std::fs::read_dir(phone.path("Trip")).map_or(0, Iterator::count);
+    let trip = find(&*connection, "Trip");
+    let stop = Stop::new();
+    stop.stop();
+    let deleted = block_on(connection.delete_until(STORAGE, trip, &stop)).unwrap();
+    // The phone was still looking.
+    assert_eq!(deleted, Ok(Deleted::Stopped { is_any_gone: false }));
+    block_on(connection.storages()).unwrap();
+    assert_eq!(left(), 20);
+
+    let deleted = block_on(connection.delete_until(STORAGE, trip, &Stop::new()));
+    assert_eq!(deleted, Ok(Ok(Deleted::All)));
+    assert!(!phone.path("Trip").exists());
+    drop(connection);
+    phones.disconnect_all(Farewell::Ended);
+    serving.join().unwrap();
+}
+
+#[test]
+fn whoever_stops_in_the_middle_learns_that_a_part_is_gone() {
+    let phone = Phone::that_deletes_slowly();
+    for number in 0..3_000 {
+        phone.write(&format!("Trip/{number}"), "");
+    }
+    let (phones, _) = connected(&phone);
+    let manager = DeviceManager::with_transport(Box::new(phones));
+    let session = block_on(manager.open(&id())).unwrap();
+    let left = || std::fs::read_dir(phone.path("Trip")).map_or(0, Iterator::count);
+    let trip = DevicePath::new("/Trip").unwrap();
+    let stop = Stop::new();
+    let delete = || {
+        let looks = (EntryKind::Folder, None);
+        block_on(session.delete_listed(STORAGE, &trip, looks, &stop))
+    };
+    let result = thread::scope(|scope| {
+        let deleting = scope.spawn(delete);
+        while left() == 3_000 && !deleting.is_finished() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        stop.stop();
+        deleting.join().unwrap()
+    });
+    assert_eq!(result, Err(ChangeError::StoppedInside));
+    assert!((1..3_000).contains(&left()), "{}", left());
+}
+
+/// Something goes wrong after a part of a folder is gone.
+#[test]
+fn a_folder_that_is_partly_gone_is_never_called_untouched() {
+    let problems = [Some(Problem::Denied), Some(Problem::Changed), None];
+    for problem in problems {
+        let script = move |mut phone: Script| {
+            let is_delete = |request: Option<Request>, on: bool| matches!(request, Some(Request::Delete { goes_on, .. }) if goes_on == on);
+            assert!(is_delete(phone.next(), false));
+            phone.say(&Answer::Deleting { is_any_gone: true });
+            assert!(is_delete(phone.next(), true));
+            if let Some(problem) = problem {
+                phone.say(&Answer::Failed { problem });
+                assert!(matches!(phone.next(), None | Some(Request::Goodbye { .. })));
+            }
+        };
+        play(QUICK, script, |_, connection| {
+            let result = block_on(connection.delete_until(STORAGE, ObjectId(1), &Stop::new()));
+            if problem.is_some() {
+                assert!(
+                    matches!(result, Ok(Err(Error::Device { .. }))),
+                    "{result:?}"
+                );
+            } else {
+                // Nobody knows more.
+                assert!(result.is_err(), "{result:?}");
+            }
+        });
+    }
+}
+
+/// Whoever stops isn't blamed for what the phone couldn't do, and nothing is called gone that isn't.
+#[test]
+fn the_phone_says_whether_anything_is_gone() {
+    let changed = Answer::Failed {
+        problem: Problem::Changed,
+    };
+    let deleting = |is_any_gone| Answer::Deleting { is_any_gone };
+    let stopped = |is_any_gone| Ok(Deleted::Stopped { is_any_gone });
+    let cases = [
+        (true, vec![deleting(false)], stopped(false)),
+        (true, vec![deleting(true)], stopped(true)),
+        (true, vec![changed.clone()], Err(Error::Changed)),
+        (true, vec![Answer::Done], Ok(Deleted::All)),
+        (false, vec![deleting(false), changed], Err(Error::Changed)),
+    ];
+    for (is_stopped, answers, expected) in cases {
+        let script = move |mut phone: Script| {
+            for answer in answers {
+                assert!(matches!(phone.next(), Some(Request::Delete { .. })));
+                phone.say(&answer);
+            }
+            assert!(matches!(phone.next(), None | Some(Request::Goodbye { .. })));
+        };
+        play(QUICK, script, |_, connection| {
+            let stop = Stop::new();
+            if is_stopped {
+                stop.stop();
+            }
+            let result = block_on(connection.delete_until(STORAGE, ObjectId(1), &stop));
+            assert_eq!(result, Ok(expected));
+        });
+    }
 }
 
 #[test]

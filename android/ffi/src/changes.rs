@@ -68,6 +68,7 @@ impl From<ChangeError> for ChangeProblem {
             },
             ChangeError::IntoItself => Self::IntoItself,
             ChangeError::PartlyDeleted(_) => Self::PartlyDeleted,
+            ChangeError::Stopped | ChangeError::StoppedInside => Self::Stopped,
             ChangeError::ReadOnly | ChangeError::Unsupported | ChangeError::StorageRoot => {
                 FileProblem::Denied.into()
             }

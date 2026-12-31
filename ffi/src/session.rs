@@ -49,6 +49,31 @@ impl CoreCancellation {
     }
 }
 
+/// Stops deleting in the middle of a folder.
+#[derive(Default, uniffi::Object)]
+pub struct CoreStop(ferry_core::Stop);
+
+#[uniffi::export]
+impl CoreStop {
+    /// For any number of items that are deleted together.
+    #[uniffi::constructor]
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Asks to stop. This can't be taken back. What is deleted stays deleted.
+    pub fn stop(&self) {
+        self.0.stop();
+    }
+
+    /// Whether somebody has asked for it.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
+        self.0.is_stopped()
+    }
+}
+
 impl CoreSession {
     pub(crate) fn new(session: Arc<Session>, requests: Arc<Requests>, turns: Arc<Turns>) -> Self {
         Self {
@@ -205,20 +230,24 @@ impl CoreSession {
     /// Like `delete`, but only if the item still has this kind, size and date. For an item
     /// that the user chose from a list, which can be out of date.
     ///
+    /// Over Wi-Fi, `stop` works in the middle of a folder. Over USB, a phone deletes a folder in
+    /// one step, so it only keeps the next one from beginning.
+    ///
     /// # Errors
     ///
-    /// The same, and `Changed` if the item is another one by now.
+    /// The same, `Stopped`, and `Changed` if the item is another one by now.
     pub async fn delete_seen(
         &self,
         storage: Arc<StorageId>,
         path: Arc<DevicePath>,
         kind: EntryKind,
         modified: Option<DeviceDate>,
+        stop: Arc<CoreStop>,
     ) -> Result<(), ChangeError> {
-        let (kind, modified) = (kind.into(), modified.map(Into::into));
+        let looks = (kind.into(), modified.map(Into::into));
         self.change(async move |session| {
             session
-                .delete_seen(storage.0, &path.0, kind, modified)
+                .delete_seen(storage.0, &path.0, looks, &stop.0)
                 .await
         })
         .await

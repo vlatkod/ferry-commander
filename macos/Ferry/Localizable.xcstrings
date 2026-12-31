@@ -29590,6 +29590,53 @@
         }
       }
     },
+    "You stopped deleting. Some of what was in the folder may be gone." : {
+      "comment" : "Why a folder on a phone wasn’t deleted completely.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لقد أوقفت الحذف. ربما حُذف بعض ما كان في المجلد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast das Löschen gestoppt. Ein Teil des Ordnerinhalts ist vielleicht schon gelöscht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has detenido la eliminación. Puede que parte del contenido de la carpeta ya no esté."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez arrêté la suppression. Une partie du contenu du dossier a peut-être disparu."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除を停止しました。フォルダの内容の一部が削除された可能性があります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você parou de apagar. Parte do que estava na pasta pode ter sido apagada."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已停止删除。文件夹中的部分内容可能已被删除。"
+          }
+        }
+      }
+    },
     "Your Mac can’t wake the phone, so start the connection there." : {
       "comment" : "Below “… isn’t connected”, for a phone that was added over Wi-Fi.",
       "localizations" : {

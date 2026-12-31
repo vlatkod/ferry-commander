@@ -797,6 +797,7 @@ impl App {
             files: doomed.files,
         };
         self.changing = true;
+        self.can_stop = true;
         self.say(Tone::Plain, words::deleting_files(deletion.files.len()));
         self.effects.push(Effect::DeleteFiles(deletion));
     }
@@ -809,6 +810,7 @@ impl App {
         problem: Option<&super::Problem>,
     ) {
         self.changing = false;
+        self.can_stop = false;
         let (tone, text) = words::files_deleted(done.len(), deletion.files.len(), problem);
         self.say(tone, text);
         if let Some(usage) = self

@@ -6,13 +6,15 @@
 //!
 //! Nothing here asks whether the Mac may do it. [`PhoneServer`](crate::PhoneServer) does.
 
+use std::time::{Duration, Instant};
+
 use ferry_messages::{Date, Folder, Item as Entry, ItemKind, Name, Object, Problem};
 
 use super::{
     Arc, AtFlags, CString, Deleting, Errno, Error, File, FileExt, FileType, Item, Local,
     LocalItems, LocalUpload, Look, Mode, OFlags, ObjectId, OsStr, OwnedFd, PathBuf, Seek, SeekFrom,
-    Stat, Stop, StorageId, SystemTime, TimeZone, Timestamp, check_tree, drive, flush, from_errno,
-    from_io, is_settled, lasting_hash, offset, rename, revision, size, stat_at, zone,
+    Stat, Stop, StorageId, SystemTime, TimeZone, Timestamp, TreeCheck, flush, from_errno, from_io,
+    identity, is_settled, lasting_hash, offset, rename, revision, size, stat_at, zone,
 };
 
 /// Something in a folder.
@@ -144,6 +146,14 @@ fn refusal(error: Errno) -> Problem {
         Errno::XDEV => Problem::Unsupported,
         Errno::NODEV | Errno::NXIO => Problem::StorageGone,
         error => problem(&from_errno(error)),
+    }
+}
+
+/// Why a folder can't be deleted completely, so that all of it stays.
+fn check_problem(error: Errno) -> Problem {
+    match refusal(error) {
+        Problem::Changed => Problem::Changed,
+        _ => Problem::Denied,
     }
 }
 
@@ -284,6 +294,28 @@ fn place(folder: Folder) -> (StorageId, Option<ObjectId>) {
 
 fn item(object: Object) -> (StorageId, ObjectId) {
     (StorageId(object.storage), ObjectId(object.object))
+}
+
+/// A folder that is being deleted, a bit at a time.
+#[derive(Debug)]
+pub(crate) struct Unfinished {
+    object: Object,
+    /// Which one it is on the disk.
+    identity: (u64, u64),
+    /// As long as this is here, nothing is deleted.
+    check: Option<TreeCheck>,
+    pub(crate) is_any_gone: bool,
+}
+
+impl Unfinished {
+    /// Why it doesn't go on.
+    fn problem(&self, problem: Problem) -> Problem {
+        if self.is_any_gone {
+            Problem::PartlyDeleted
+        } else {
+            problem
+        }
+    }
 }
 
 /// Requests of a paired Mac.
@@ -455,41 +487,87 @@ impl Local {
         Ok(new_revision(&target, &name))
     }
 
-    /// Deletes a file, or without a revision also a folder with everything in it.
+    /// Deletes a file, or without a revision also a folder with everything in it. If that takes
+    /// longer than `time`, it isn't done, and this returns what
+    /// [`go_on_deleting`](Self::go_on_deleting) needs.
     pub(crate) fn delete_shared(
         &self,
         object: Object,
         expected: Option<u64>,
-    ) -> Result<(), Problem> {
-        let (parent, name, _) = self.checked(object, expected)?;
+        time: Duration,
+    ) -> Result<Option<Unfinished>, Problem> {
+        let until = Instant::now() + time;
+        let (parent, name, stat) = self.checked(object, expected)?;
         let name = OsStr::new(&name);
         if expected.is_some() {
             // This never deletes a folder.
             rustix::fs::unlinkat(&parent, name, AtFlags::empty()).map_err(refusal)?;
-        } else {
-            let above = rustix::fs::fstat(&parent).map_err(refusal)?;
-            // The Mac waits for the answer and can't stop it.
-            let stop = Stop::new();
-            check_tree(&parent, name, 0, drive(&above), &stop).map_err(|error| {
-                match refusal(error) {
-                    Problem::Changed => Problem::Changed,
-                    _ => Problem::Denied,
-                }
-            })?;
-            let mut deleting = Deleting {
-                stop: &stop,
-                has_begun: false,
-            };
-            deleting.delete(&parent, name, 0).map_err(|error| {
-                if deleting.has_begun {
-                    Problem::PartlyDeleted
-                } else {
-                    refusal(error)
-                }
-            })?;
+            self.0.known().forget(item(object).1);
+            return Ok(None);
         }
-        self.0.known().forget(item(object).1);
-        Ok(())
+        let is_folder = FileType::from_raw_mode(stat.st_mode) == FileType::Directory;
+        let check = is_folder.then(|| TreeCheck::new(&parent, name));
+        let this = Unfinished {
+            object,
+            identity: identity(&stat),
+            check: check.transpose().map_err(check_problem)?,
+            is_any_gone: false,
+        };
+        self.delete_part(this, &parent, name, until)
+    }
+
+    /// Checks or deletes the next part of a folder. Another folder can have its name by now. Then
+    /// nothing is deleted: nobody has asked for that.
+    pub(crate) fn go_on_deleting(
+        &self,
+        object: Object,
+        begun: Unfinished,
+        time: Duration,
+    ) -> Result<Option<Unfinished>, Problem> {
+        let until = Instant::now() + time;
+        let checked = self.checked(object, None);
+        let (parent, name, stat) = checked.map_err(|problem| begun.problem(problem))?;
+        if (begun.object, begun.identity) != (object, identity(&stat)) {
+            return Err(begun.problem(Problem::Changed));
+        }
+        self.delete_part(begun, &parent, OsStr::new(&name), until)
+    }
+
+    fn delete_part(
+        &self,
+        mut this: Unfinished,
+        parent: &OwnedFd,
+        name: &OsStr,
+        until: Instant,
+    ) -> Result<Option<Unfinished>, Problem> {
+        // The Mac stops it by not asking again.
+        let stop = Stop::new();
+        if let Some(check) = &mut this.check {
+            let is_checked = check.go_on(parent, name, Some(until), &stop);
+            if is_checked.map_err(check_problem)? {
+                this.check = None;
+            }
+            // Before the first item goes, the person may have stopped it, on either side.
+            if Instant::now() >= until || this.check.is_some() {
+                return Ok(Some(this));
+            }
+        }
+        let mut deleting = Deleting {
+            expected: this.identity,
+            stop: &stop,
+            until: Some(until),
+            has_begun: false,
+        };
+        let result = deleting.delete(parent, name, 0);
+        this.is_any_gone |= deleting.has_begun;
+        match result {
+            Ok(()) => {
+                self.0.known().forget(item(this.object).1);
+                Ok(None)
+            }
+            Err(Errno::CANCELED) => Ok(Some(this)),
+            Err(error) => Err(this.problem(refusal(error))),
+        }
     }
 
     pub(crate) fn delete_empty_shared(&self, object: Object) -> Result<(), Problem> {

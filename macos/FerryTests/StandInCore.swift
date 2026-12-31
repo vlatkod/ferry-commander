@@ -136,10 +136,18 @@ final class StandInCore: PhoneCore {
 
     nonisolated func deleter(on _: DeviceId) async throws -> Deleter {
         await noteDeleter()
-        return { [weak self] entry, folder in try await self?.change("delete \(folder.path.text()) \(entry.name)", entry.name) }
+        return { [weak self] entry, folder, stop in
+            await self?.note(stop)
+            try await self?.change("delete \(folder.path.text()) \(entry.name)", entry.name)
+        }
     }
 
     private func noteDeleter() { deleters += 1 }
+
+    /// What stops the last deletion.
+    private(set) var deletionStop: CoreStop?
+
+    private func note(_ stop: CoreStop) { deletionStop = stop }
 
     /// Every one that was asked for, in order.
     private(set) var storageReaders: [StandInReader] = []

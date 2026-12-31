@@ -534,11 +534,20 @@ fn draw_path(path: &str) -> String {
 }
 
 pub fn deleting_files(count: usize) -> String {
-    format!("Deleting {}…", plural(count, "file", "files"))
+    format!(
+        "Deleting {}… [Esc] stops it.",
+        plural(count, "file", "files")
+    )
 }
 
 pub fn files_deleted(done: usize, all: usize, problem: Option<&Problem>) -> (Tone, String) {
     let files = plural(done, "file", "files");
+    if problem.is_none() && done < all {
+        return (
+            Tone::Plain,
+            format!("Stopped. Deleted {done} of {all} files from the phone."),
+        );
+    }
     let Some(problem) = problem else {
         return (Tone::Good, format!("Deleted {files} from the phone."));
     };
@@ -1090,6 +1099,10 @@ pub fn phone_problem(error: &ChangeError) -> String {
         ChangeError::PartlyDeleted(_) => {
             "The phone stopped with an error. Some of what was in the folder may be gone.".into()
         }
+        ChangeError::Stopped => "You stopped it. Nothing was changed.".into(),
+        ChangeError::StoppedInside => {
+            "You stopped deleting. Some of what was in the folder may be gone.".into()
+        }
         ChangeError::Unknown(_) => {
             "The phone didn't answer, so nobody knows whether it worked. Look at the folder first."
                 .into()
@@ -1104,11 +1117,13 @@ pub fn sentence(text: &str) -> String {
     first.map_or_else(String::new, |c| c.to_uppercase().chain(rest).collect())
 }
 
+pub const STOPPING: &str = "Stopping…";
+
 pub fn changing(what: &What) -> String {
     match what {
         What::Create(_) => "Creating the folder…".into(),
         What::Rename(..) => "Renaming…".into(),
-        What::Delete(all) => format!("Deleting {}…", items(all.len())),
+        What::Delete(all) => format!("Deleting {}… [Esc] stops it.", items(all.len())),
     }
 }
 
@@ -1133,6 +1148,17 @@ pub fn changed(changed: &Changed) -> (Tone, String) {
             format!("“{name}” wasn't {what}: {reason}{rest}")
         };
         return (Tone::Bad, text);
+    }
+    if let What::Delete(all) = &changed.change.what
+        && count < all.len()
+    {
+        let all = items(all.len());
+        let text = if is_mac {
+            format!("Stopped. Moved {count} of {all} to the Trash.")
+        } else {
+            format!("Stopped. Deleted {count} of {all} from the phone.")
+        };
+        return (Tone::Plain, text);
     }
     let text = match &changed.change.what {
         What::Create(name) => format!("Created “{}”.", printable(name)),
