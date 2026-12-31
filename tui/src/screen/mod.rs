@@ -14,6 +14,7 @@ mod desk;
 mod draw;
 mod line;
 mod mac;
+mod measure;
 mod pane;
 mod release;
 mod words;
@@ -55,12 +56,13 @@ use crate::reason::Reason;
 use crate::text::printable;
 use crate::wifi::{FOLDER, Wifi};
 use app::{
-    App, Change, Changed, Effect, Ending, Event, Found, Importing, Job, Listed, Overlay, Paired,
-    Phone, Problem, Status, What,
+    App, Change, Changed, Deletion, Effect, Ending, Event, Found, Importing, Job, Listed, Overlay,
+    Paired, Phone, Problem, Status, What,
 };
 use change::{MacError, Trash};
 use desk::Order;
 use draw::Look;
+use measure::Ask;
 use pane::{Item, Place};
 
 /// How often to look who uses a phone.
@@ -271,6 +273,8 @@ struct Shared {
     phones: Mutex<Vec<DeviceId>>,
     /// For the thread that phones over Wi-Fi connect through.
     orders: Sender<Order>,
+    /// For the thread that finds out what fills a phone.
+    asks: Mutex<Option<Sender<Ask>>>,
 }
 
 impl Work {
@@ -325,6 +329,7 @@ impl Work {
             search: Mutex::default(),
             phones: Mutex::default(),
             orders,
+            asks: Mutex::default(),
         });
         shared.spawn(move |shared| desk::run(shared, wifi, &wanted));
         let looks = shared.look_for_holders();
@@ -429,6 +434,30 @@ impl Work {
                 let _ = self.looks.send((device, location));
             }
             (Effect::Release { device, location }, _) => shared.release(device, location),
+            (
+                Effect::Measure {
+                    request,
+                    device,
+                    storage,
+                    search,
+                    filter,
+                },
+                _,
+            ) => {
+                let (ask, asked) = mpsc::channel();
+                let _ = ask.send(Ask::List { search, filter });
+                let _ = ask.send(Ask::Read);
+                // The thread for another storage ends without its sender.
+                *shared.asks.lock().unwrap_or_else(PoisonError::into_inner) = Some(ask);
+                shared.spawn(move |shared| {
+                    measure::run(shared, request, &device, storage, &asked);
+                });
+            }
+            (Effect::StopMeasuring, _) => shared.ask(Ask::Pause),
+            (Effect::GoOnMeasuring, _) => shared.ask(Ask::Read),
+            (Effect::ListFiles { search, filter }, _) => shared.ask(Ask::List { search, filter }),
+            (Effect::Forget(paths), _) => shared.ask(Ask::Forget(paths)),
+            (Effect::DeleteFiles(deletion), _) => shared.delete_files(deletion),
             (Effect::Pair { with_code }, _) => shared.order(Order::Pair { with_code }),
             (Effect::EndPairing, _) => shared.order(Order::EndPairing),
             (Effect::AnswerPairing(attempt, is_allowed), _) => {
@@ -446,6 +475,8 @@ impl Work {
             (Effect::Quit, queue) => {
                 shared.is_ending.store(true, Ordering::Release);
                 shared.end_search();
+                // Ends the reading of a storage too.
+                drop(shared.asks.lock().map(|mut asks| asks.take()));
                 match queue {
                     // `follow_jobs` does the rest.
                     Some(queue) => queue.stop(),
@@ -685,6 +716,48 @@ impl Shared {
             let problem = result.err().map(|error| on_phone((name.clone(), error)));
             (usize::from(problem.is_none()), problem)
         })
+    }
+
+    // What fills a phone
+
+    fn ask(&self, ask: Ask) {
+        let asks = self.asks.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(asks) = &*asks {
+            let _ = asks.send(ask);
+        }
+    }
+
+    fn delete_files(self: &Arc<Self>, deletion: Deletion) {
+        let reading = Reading::new(self);
+        self.spawn(move |shared| {
+            let _reading = reading;
+            let may_go_on = || !shared.is_ending.load(Ordering::Acquire);
+            let (done, problem) = block_on(async {
+                let Some(session) = shared.manager.open_session(&deletion.device).await else {
+                    let name = deletion
+                        .files
+                        .first()
+                        .and_then(|f| f.path.components().last());
+                    let error = ChangeError::Failed(Error::Disconnected);
+                    return (
+                        Vec::new(),
+                        Some((name.unwrap_or_default().to_owned(), error)),
+                    );
+                };
+                let (storage, files) = (deletion.storage, &deletion.files);
+                change::delete_files(&session, storage, files, &may_go_on).await
+            });
+            let problem = problem.map(|(name, error)| Problem {
+                name,
+                reason: words::phone_problem(&error),
+                is_uncertain: change::is_uncertain(&error),
+            });
+            shared.send(Event::FilesDeleted {
+                deletion,
+                done,
+                problem,
+            });
+        });
     }
 
     // Importing

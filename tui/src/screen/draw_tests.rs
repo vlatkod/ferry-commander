@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crossterm::event::KeyCode;
-use ferry_core::{DateTime, TransferId};
+use ferry_core::{DateTime, Shares, TransferId, UsageState};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -12,6 +12,7 @@ use super::*;
 use crate::screen::app::tests::{
     answer, app, file, folder, job, jobs, outcome, phone, phones, press,
 };
+use crate::screen::app::usage::tests::{file as usage_file, page, tell};
 use crate::screen::app::wireless::tests::{known, offer, paired, wireless};
 use crate::screen::app::{Event, Listed, Pairing, Same};
 use crate::screen::release::{Holder, Service, Use};
@@ -571,4 +572,82 @@ fn a_phone_over_wi_fi_says_how_it_can_be_used() {
         assert!(pane.contains(words), "{words}: {pane}");
         assert!(pane.contains("[d] choose another place"), "{pane}");
     }
+}
+
+#[test]
+fn the_storage_page_fits_and_each_part_has_a_character_of_its_own() {
+    let mut app = page();
+    let shown = rows(&mut app, 80, 24);
+    let text = shown.join("\n");
+    println!("{text}");
+    for part in [
+        "What fills Pixel a: Internal",
+        "[1] ██ Photos",
+        "[5] ▞▞ Archives and installers",
+        "== Apps and system",
+        "·· Free",
+        "[l] ( ) large",
+        "[h] ( ) screenshots",
+        "a.mp4",
+        "/DCIM",
+        "All files: 3 files",
+        "Esc Close",
+    ] {
+        assert!(text.contains(part), "{part}");
+    }
+    // Everything is there without cutting a line off.
+    assert!(shown.iter().all(|row| row.width() <= 80));
+    assert_eq!(shown[3].width(), 80);
+
+    press(&mut app, KeyCode::Char('D'));
+    let text = dialog(&mut app, 24);
+    assert!(text.contains("/DCIM/a.mp4") && text.contains("can't be recovered"));
+    press(&mut app, KeyCode::Esc);
+
+    // Long and strange names.
+    let name = format!("/{}/{}.mp4", "写真".repeat(40), "\u{1b}[2J long".repeat(10));
+    tell(
+        &mut app,
+        UsageState::Reading,
+        vec![usage_file(&name, 5); 30],
+    );
+    for (width, height) in [(80, 24), (100, 30), (200, 60)] {
+        let shown = rows(&mut app, width, height);
+        assert!(shown.iter().all(|row| row.width() <= width.into()));
+        assert!(shown.iter().any(|row| row.contains("?? Not read yet")));
+    }
+    app.overlay = Some(Overlay::Sharing(
+        "A long name of a phone ".repeat(4),
+        Shares::ChosenPhotos,
+    ));
+    assert!(dialog(&mut app, 24).contains("Press any key"));
+}
+
+#[test]
+fn a_storage_page_without_its_phone_says_why() {
+    let mut app = page();
+    phones(&mut app, vec![phone("a", Status::Locked)]);
+    let text = rows(&mut app, 80, 24).join("\n");
+    assert!(text.contains("Unlock Pixel a"), "{text}");
+    assert!(!text.contains("[d] choose"), "{text}");
+}
+
+#[test]
+fn the_bar_shows_how_much_there_is_of_everything() {
+    let mut app = page();
+    let usage = app.usage.as_mut().unwrap();
+    (usage.storage.capacity, usage.storage.free) = (800, 200);
+    app.phones[0].status = Status::Ready(vec![usage.storage.clone()]);
+    let found = usage.found.as_mut().unwrap();
+    for (row, size) in [100, 50, 0, 0, 0, 1].into_iter().enumerate() {
+        found.types[row].1 = ferry_core::Amount { count: 1, size };
+    }
+    assert_eq!(usage.rest(), 449);
+    let shown = rows(&mut app, 80, 24);
+    let bar = shown[3].clone();
+    let count = |sign: char| bar.chars().filter(|c| *c == sign).count();
+    // The smallest part can still be seen, and the largest one pays for it.
+    let counts = ['█', '▓', '▒', '▚', '▞', '░', '=', '·'].map(count);
+    assert_eq!(counts, [10, 5, 0, 0, 0, 1, 44, 20], "{bar}");
+    assert!(shown.join("\n").contains("449B"));
 }

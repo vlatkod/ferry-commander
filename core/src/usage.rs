@@ -242,6 +242,7 @@ impl StorageUsage {
                 types: FileType::ALL.map(|file_type| (file_type, Amount::default())),
                 unreadable: 0,
                 readers: Vec::new(),
+                workers: 0,
             }),
             wake: Condvar::new(),
         }))
@@ -266,6 +267,13 @@ impl StorageUsage {
             state.session = None;
             Some(())
         });
+    }
+
+    /// Whether the last request has ended after a [`pause`](Self::pause). Only then nothing uses
+    /// the session any more.
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        self.0.state().workers == 0
     }
 
     /// What was found so far.
@@ -367,6 +375,8 @@ struct State {
     types: [(FileType, Amount); 6],
     unreadable: usize,
     readers: Vec<Waker>,
+    /// The threads that haven't ended yet, also those that were replaced.
+    workers: usize,
 }
 
 /// The folders in a folder, by name.

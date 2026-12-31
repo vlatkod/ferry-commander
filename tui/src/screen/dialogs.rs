@@ -10,8 +10,8 @@ use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ferry_core::{
-    DeviceId, KnownPhone, OnConflict, QuestionId, Route, Shares, TransferId, TransferState,
-    check_name,
+    DeviceId, DevicePath, KnownPhone, OnConflict, QuestionId, Route, Shares, TransferId,
+    TransferState, check_name,
 };
 
 use super::{App, Effect, Ending, Job, Overlay, Status, Tone};
@@ -337,6 +337,9 @@ impl App {
         let (tone, text) = words::changed(changed);
         self.say(tone, text);
         let place = &changed.change.place;
+        if let Some(device) = place.device() {
+            self.usage_changed(device);
+        }
         for side in 0..2 {
             let pane = &mut self.panes[side];
             if pane.place.is_same(place) && changed.done > 0 {
@@ -400,32 +403,29 @@ impl App {
         self.start(Change { place, what });
     }
 
-    /// Whether an unfinished transfer copies the item, or something in it, or into it.
-    fn is_in_transfer(&self, place: &Place, item: &Item) -> bool {
+    /// Whether an unfinished transfer copies the item, or something in it, or into it. The item can
+    /// also be in a folder that is being copied.
+    pub(super) fn is_in_transfer(&self, place: &Place, item: &Item) -> bool {
         let Some(item) = place.child(&item.name) else {
             return false;
         };
+        // Whether the first one is the second one, or in it.
+        let is_in = |inner: &DevicePath, outer: &DevicePath| {
+            let mut names = inner.components();
+            outer.components().all(|name| names.next() == Some(name))
+        };
         let unfinished = self.jobs.iter().filter(|job| !job.state.is_finished());
         unfinished.into_iter().any(|job| match (&item, &job.route) {
-            (
-                Place::Mac(item),
-                Route::ToMac { into: path, .. } | Route::ToDevice { original: path, .. },
-            ) => path.starts_with(item),
+            (Place::Mac(item), Route::ToMac { into, .. }) => into.starts_with(item),
+            (Place::Mac(item), Route::ToDevice { original, .. }) => {
+                original.starts_with(item) || item.starts_with(original)
+            }
             // Whatever the storage: rather once too often.
-            (
-                Place::Phone {
-                    device, path: item, ..
-                },
-                Route::ToMac { original: path, .. },
-            )
-            | (
-                Place::Phone {
-                    device, path: item, ..
-                },
-                Route::ToDevice { into: path, .. },
-            ) => {
-                let mut names = path.components();
-                job.device == *device && item.components().all(|name| names.next() == Some(name))
+            (Place::Phone { device, path, .. }, Route::ToMac { original, .. }) => {
+                job.device == *device && (is_in(original, path) || is_in(path, original))
+            }
+            (Place::Phone { device, path, .. }, Route::ToDevice { into, .. }) => {
+                job.device == *device && is_in(into, path)
             }
             (Place::AnyPhone, _) => false,
         })

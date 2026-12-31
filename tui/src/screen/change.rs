@@ -11,7 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use ferry_core::{ChangeError, DevicePath, NameError, Session, StorageId, mac_name_key};
+use ferry_core::{
+    ChangeError, DateTime, DevicePath, EntryKind, Error, NameError, Session, StorageId, UsageFile,
+    mac_name_key,
+};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
 
@@ -244,21 +247,57 @@ pub async fn delete(
     items: &[Item],
     may_go_on: &dyn Fn() -> bool,
 ) -> (usize, Option<(String, ChangeError)>) {
-    let mut done = 0;
+    let items = items.iter().map(|item| {
+        let path = folder.child(&item.name);
+        (item.name.as_str(), path, item.kind, item.modified)
+    });
+    let (done, problem) = delete_each(session, storage, items, may_go_on).await;
+    (done.len(), problem)
+}
+
+/// The same for files in different folders. Returns those that are gone.
+pub async fn delete_files(
+    session: &Arc<Session>,
+    storage: StorageId,
+    files: &[UsageFile],
+    may_go_on: &dyn Fn() -> bool,
+) -> (Vec<DevicePath>, Option<(String, ChangeError)>) {
+    let files = files.iter().map(|file| {
+        let name = file.path.components().last().unwrap_or_default();
+        let kind = EntryKind::File { size: file.size };
+        (name, Ok(file.path.clone()), kind, file.modified)
+    });
+    delete_each(session, storage, files, may_go_on).await
+}
+
+async fn delete_each<'a>(
+    session: &Arc<Session>,
+    storage: StorageId,
+    items: impl Iterator<
+        Item = (
+            &'a str,
+            Result<DevicePath, Error>,
+            EntryKind,
+            Option<DateTime>,
+        ),
+    >,
+    may_go_on: &dyn Fn() -> bool,
+) -> (Vec<DevicePath>, Option<(String, ChangeError)>) {
+    let mut done = Vec::new();
     let mut problem: Option<(String, ChangeError)> = None;
-    for item in items {
+    for (name, path, kind, modified) in items {
         if !may_go_on() {
             break;
         }
-        let result = match folder.child(&item.name) {
+        let result = match path {
             Ok(path) => {
-                let delete = session.delete_seen(storage, &path, item.kind, item.modified);
-                delete.await
+                let result = session.delete_seen(storage, &path, kind, modified).await;
+                result.map(|()| path)
             }
             Err(error) => Err(error.into()),
         };
         match result {
-            Ok(()) => done += 1,
+            Ok(path) => done.push(path),
             Err(error) => {
                 let is_over = is_over(&error);
                 // One that may be half gone is what the user has to know about most.
@@ -266,7 +305,7 @@ pub async fn delete(
                     .as_ref()
                     .is_none_or(|(_, first)| is_uncertain(&error) && !is_uncertain(first));
                 if is_worse {
-                    problem = Some((item.name.clone(), error));
+                    problem = Some((name.to_owned(), error));
                 }
                 if is_over {
                     break;

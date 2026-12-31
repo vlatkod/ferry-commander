@@ -1283,10 +1283,13 @@ contain neither.
 | `pane.rs` | One pane: its folder, items, marks, filter and cursor |
 | `dialogs.rs` | What the app does with the dialogs: names, deleting, transfers, names that are taken, importing |
 | `wireless.rs` | The same for phones over Wi-Fi: the list, adding and removing, and the question about the same phone |
+| `usage.rs` | The storage page: what fills a phone, the filters, and copying or deleting the large files |
 | `line.rs` | A line of text that the user types |
 | `draw.rs` | Draws the app with `ratatui`. Tests compare the picture at 80 x 24 and check larger ones |
+| `draw_usage.rs` | The same for the storage page |
 | `mod.rs` | Does the work. Each thread waits for one thing: keys, signals, the phones, the queue, or one folder |
 | `desk.rs` | The thread that phones over Wi-Fi connect through. It owns `Wifi` (`tui/src/wifi.rs`), which the commands use too |
+| `measure.rs` | The thread that reads a storage for that page, with `StorageUsage` of the core |
 | `mac.rs` | Reads folders on the Mac |
 | `change.rs` | Makes folders, renames and deletes, on the Mac and on phones |
 | `release.rs` | Finds out who uses a phone, and takes it back from macOS |
@@ -1321,6 +1324,13 @@ Rules:
   change, or that is damaged, lets nobody in.
 - The question whether a phone may connect comes by itself too, and only `y` says yes. An import over
   Wi-Fi asks about the same phone before it can begin, and looks for photos again after the answer.
+- **The storage page** takes the place of the panes, so transfers and messages stay visible below it.
+  What was read is kept until the program ends or something changes on the phone. Then the page reads
+  again by itself, but not before all copies are done.
+- Its list has the 500 largest files that fit the filters. Marks of files that aren't in it any more
+  are dropped, so nothing is deleted that the user can't see. The question about deleting is void
+  once the connection, the card or the sharing changes.
+- Each type has a character of its own in the bar, so it can be read without colours.
 - The code is black on white also with `NO_COLOR`, because a phone couldn't read it otherwise. It
   has no frame, so it fits into 80 x 24 characters.
 - Only the watch connects to phones. Reading a folder uses the session that is there, because some
