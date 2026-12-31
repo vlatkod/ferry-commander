@@ -421,7 +421,8 @@ impl From<ChangeError> for PushError {
             ChangeError::Unsupported
             | ChangeError::StorageRoot
             | ChangeError::IntoItself
-            | ChangeError::Stopped => Self::Unsupported,
+            | ChangeError::Stopped
+            | ChangeError::StoppedInside => Self::Unsupported,
         }
     }
 }

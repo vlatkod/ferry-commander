@@ -553,18 +553,27 @@ impl Visit<'_> {
                 .check_change()
                 .and_then(|()| self.local.move_shared(item, to, revision))
                 .map(|revision| self.named(item, revision)),
-            Request::Delete { item, revision } => self
+            Request::Delete {
+                item,
+                revision,
+                goes_on,
+            } => self
                 .check_change()
                 .and_then(|()| {
                     let time = self.server.times.deleting;
-                    self.local
-                        .delete_shared(item, revision, time, &mut self.deleting)
-                })
-                .map(|is_all| {
-                    if is_all {
-                        Answer::Done
+                    let begun = self.deleting.take();
+                    if goes_on {
+                        let begun = begun.ok_or(Problem::PartlyDeleted)?;
+                        self.local.go_on_deleting(item, begun, time)
                     } else {
-                        Answer::Deleting
+                        self.local.delete_shared(item, revision, time)
+                    }
+                })
+                .map(|unfinished| {
+                    self.deleting = unfinished;
+                    match self.deleting {
+                        None => Answer::Done,
+                        Some(_) => Answer::Deleting,
                     }
                 }),
             Request::DeleteEmpty { item } => self

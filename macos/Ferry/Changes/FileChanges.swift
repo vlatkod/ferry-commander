@@ -357,6 +357,9 @@ final class FileChanges {
                 }
                 delete.done += 1
                 gone.append(item)
+            } catch ChangeError.Stopped {
+                // Before the phone was asked, so nothing is wrong with this one.
+                break
             } catch {
                 touched.insert(item.id.place)
                 failures.append((item.entry.name, error))

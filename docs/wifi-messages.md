@@ -190,7 +190,7 @@ The phone connects again, without wanting to pair, once both have said `Saved`.
 | `20` | `CreateFolder` | folder, name | `Done` |
 | `21` | `Rename` | item, name, optional revision (8) | `Renamed` |
 | `22` | `Move` | item, optional number of the new folder (8), optional revision (8) | `Renamed` |
-| `23` | `Delete` | item, optional revision (8) | `Done`, or without a revision also `Deleting` |
+| `23` | `Delete` | item, optional revision (8), whether it goes on (1) | `Done`, or without a revision also `Deleting` |
 | `24` | `DeleteEmpty` | item | `Done` |
 | `30` | `Send` | folder, name, size (8), optional date | `Done` |
 | `31` | `Resume` | item, revision (8), first byte (8), size (8), optional date | `Done` |
@@ -214,9 +214,15 @@ the sending, so the Mac doesn't cancel it too. All other requests with an answer
   that appeared a moment ago. If only a part of a folder could be deleted, the phone answers with
   `PartlyDeleted`.
 - If deleting a folder takes longer than half a second, the phone stops there and answers with
-  `Deleting`. At least one item is gone each time. The Mac sends the same `Delete` again to go on, or
-  doesn't if the person has stopped it. Other requests can come in between. The phone never goes on
-  by itself.
+  `Deleting`. At least one item is gone each time. To go on, the Mac sends `Delete` for the same
+  folder and says that it goes on. If the person has stopped it, it doesn't. Other requests can come
+  in between. The phone never goes on by itself.
+- The phone goes on only with the folder of which the last `Delete` on this connection has deleted
+  a part. If another folder has its name by now, nothing in that one is deleted, and the answer is
+  `PartlyDeleted`. A `Delete` that doesn't go on always begins anew.
+- Before the first item of a folder goes, the phone looks at the whole folder: if something in it
+  can't be deleted, all of it stays. That has no limit in time, so in a very large folder the first
+  answer takes longer. `Working` comes meanwhile.
 - Only one file is being sent at a time. `Write` can't go beyond its size, and `Finish` comes only
   when nothing is missing.
 - `Digest` tells what is in a part of a file without sending it. The part has at least one byte.

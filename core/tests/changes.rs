@@ -349,6 +349,11 @@ fn deletes_only_what_was_seen() {
         let (looks, stop) = ((seen.kind, seen.modified), Stop::new());
         let result = session.delete_seen(storage, &file, looks, &stop);
         result.await.unwrap();
+        // Stopped before the phone was asked.
+        let (folder, looks) = (path("/A"), (EntryKind::Folder, None));
+        stop.stop();
+        let result = session.delete_listed(storage, &folder, looks, &stop);
+        assert_eq!(result.await, Err(ChangeError::Stopped));
         assert_eq!(phone.files(), changed(&["A/a.txt=a"], &[]));
     });
 }

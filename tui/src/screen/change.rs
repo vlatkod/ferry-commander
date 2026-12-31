@@ -300,6 +300,8 @@ async fn delete_each<'a>(
         };
         match result {
             Ok(path) => done.push(path),
+            // Nothing is wrong with it. The user knows.
+            Err(ChangeError::Stopped) => break,
             Err(error) => {
                 let is_over = is_over(&error);
                 // One that may be half gone is what the user has to know about most.
@@ -322,7 +324,7 @@ async fn delete_each<'a>(
 pub fn is_uncertain(error: &ChangeError) -> bool {
     matches!(
         error,
-        ChangeError::Unknown(_) | ChangeError::PartlyDeleted(_) | ChangeError::Stopped
+        ChangeError::Unknown(_) | ChangeError::PartlyDeleted(_) | ChangeError::StoppedInside
     )
 }
 
@@ -331,6 +333,7 @@ fn is_over(error: &ChangeError) -> bool {
     match error {
         ChangeError::Unknown(_)
         | ChangeError::Stopped
+        | ChangeError::StoppedInside
         | ChangeError::ReadOnly
         | ChangeError::Unsupported => true,
         ChangeError::Failed(error)

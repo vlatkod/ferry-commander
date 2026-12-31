@@ -92,7 +92,7 @@ pub enum DeviceError {
 
 /// Why something on a device wasn't changed, or may not have been.
 ///
-/// Except for `PartlyDeleted`, `Stopped` and `Unknown`, nothing on the device was changed.
+/// Except for `PartlyDeleted`, `StoppedInside` and `Unknown`, nothing on the device was changed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error, uniffi::Error)]
 #[uniffi::export(Eq, Hash)]
 #[error("{self:?}")]
@@ -129,8 +129,10 @@ pub enum ChangeError {
         /// What the device said.
         reason: DeviceError,
     },
-    /// The user has stopped deleting. Some of what was in a folder may be gone.
+    /// The user has stopped it before anything was deleted.
     Stopped,
+    /// The user has stopped deleting in the middle of a folder. Some of what was in it is gone.
+    StoppedInside,
     /// No answer came. The change may or may not have been made, or a folder may be
     /// partly deleted. Read the folder again to find out.
     Unknown {
@@ -245,6 +247,7 @@ impl From<ferry_core::ChangeError> for ChangeError {
                 reason: reason.into(),
             },
             Change::Stopped => Self::Stopped,
+            Change::StoppedInside => Self::StoppedInside,
             Change::Unknown(reason) => Self::Unknown {
                 reason: reason.into(),
             },
@@ -292,14 +295,15 @@ mod tests {
             matches!(
                 error,
                 ChangeError::PartlyDeleted { .. }
-                    | ChangeError::Stopped
+                    | ChangeError::StoppedInside
                     | ChangeError::Unknown { .. }
             )
         };
         assert!(may_have_changed(
             Change::PartlyDeleted(Error::Changed).into()
         ));
-        assert!(may_have_changed(Change::Stopped.into()));
+        assert!(may_have_changed(Change::StoppedInside.into()));
+        assert!(!may_have_changed(Change::Stopped.into()));
         assert!(may_have_changed(
             Change::Unknown(Error::Disconnected).into()
         ));

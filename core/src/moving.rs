@@ -73,9 +73,10 @@ impl From<ChangeError> for KeptReason {
             | ChangeError::Name(_)
             | ChangeError::IntoItself
             | ChangeError::IncompleteFolder => Self::Problem,
-            ChangeError::PartlyDeleted(_) | ChangeError::Stopped | ChangeError::Unknown(_) => {
-                Self::Unknown
-            }
+            ChangeError::PartlyDeleted(_)
+            | ChangeError::Stopped
+            | ChangeError::StoppedInside
+            | ChangeError::Unknown(_) => Self::Unknown,
         }
     }
 }

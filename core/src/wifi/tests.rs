@@ -658,7 +658,11 @@ fn a_mac_changes_files() {
     assert_eq!(renamed, Answer::Renamed { revision: None });
     assert_eq!(mac.names(inside(trip)), ["d", "sub", "x"]);
 
-    let delete = |item, revision| Request::Delete { item, revision };
+    let delete = |item, revision| Request::Delete {
+        item,
+        revision,
+        goes_on: false,
+    };
     let (b, revision) = mac.find(TOP, "b");
     assert_eq!(mac.ask(&delete(b, wrong)), failed(Problem::Changed));
     assert_eq!(mac.ask(&delete(b, Some(revision))), Answer::Done);
@@ -957,10 +961,12 @@ fn changes(item: Object, revision: u64) -> [Request; 6] {
         Request::Delete {
             item,
             revision: Some(revision),
+            goes_on: false,
         },
         Request::Delete {
             item,
             revision: None,
+            goes_on: false,
         },
         Request::DeleteEmpty { item },
     ]
@@ -1071,7 +1077,11 @@ fn only_the_very_file_that_was_begun_is_continued() {
         |_, mac| {
             let (item, _) = mac.find(TOP, "x");
             let revision = None;
-            mac.ask(&Request::Delete { item, revision });
+            mac.ask(&Request::Delete {
+                item,
+                revision,
+                goes_on: false,
+            });
         },
         |_, mac| {
             let (item, _) = mac.find(TOP, "x");
@@ -1559,10 +1569,22 @@ fn a_folder_that_cannot_be_deleted_completely_stays_complete() {
     let mut mac = phone.connects();
     let (item, _) = mac.find(TOP, "Trip");
     let revision = None;
-    let answer = mac.ask(&Request::Delete { item, revision });
+    let answer = mac.ask(&Request::Delete {
+        item,
+        revision,
+        goes_on: false,
+    });
     set(0o700);
     assert_eq!(answer, failed(Problem::Denied));
     assert!((0..20).all(|number| phone.path(&format!("Trip/{number}/a")).exists()));
+}
+
+fn delete_folder(item: Object, goes_on: bool) -> Request {
+    Request::Delete {
+        item,
+        revision: None,
+        goes_on,
+    }
 }
 
 #[test]
@@ -1573,10 +1595,7 @@ fn a_folder_is_deleted_a_part_at_a_time() {
     }
     let mut mac = phone.connects();
     let (item, _) = mac.find(TOP, "Trip");
-    let delete = Request::Delete {
-        item,
-        revision: None,
-    };
+    let delete = |goes_on| delete_folder(item, goes_on);
     let left = || {
         let folders = ["Trip", "Trip/1", "Trip/2"].map(|name| phone.path(name).exists());
         let files = ["1/a", "1/b", "2/c", "d"].map(|name| phone.path("Trip").join(name).exists());
@@ -1585,7 +1604,7 @@ fn a_folder_is_deleted_a_part_at_a_time() {
     let mut parts = 0;
     loop {
         let before = left();
-        let answer = mac.ask(&delete);
+        let answer = mac.ask(&delete(parts > 0));
         // Others get their turn, and nothing goes on by itself.
         assert_eq!(mac.ask(&Request::Ping), Answer::Done);
         // A folder goes together with the last item in it.
@@ -1603,53 +1622,84 @@ fn a_folder_is_deleted_a_part_at_a_time() {
     phone.write("Trip/a", "x");
     phone.write("Trip/b", "x");
     let (item, _) = mac.find(TOP, "Trip");
-    let delete = Request::Delete {
-        item,
-        revision: None,
-    };
-    assert_eq!(mac.ask(&delete), Answer::Deleting);
+    let delete = |goes_on| delete_folder(item, goes_on);
+    assert_eq!(mac.ask(&delete(false)), Answer::Deleting);
     phone.allow(Access::Photos);
-    assert_eq!(mac.ask(&delete), failed(Problem::NotShared));
+    assert_eq!(mac.ask(&delete(true)), failed(Problem::NotShared));
     phone.allow(Access::AllFiles);
     assert_eq!(left(), 1);
 }
 
+#[test]
+fn another_folder_that_takes_the_name_meanwhile_stays() {
+    let phone = Phone::that_deletes_slowly();
+    phone.write("Trip/a", "x");
+    phone.write("Trip/b", "x");
+    phone.write("precious/1/c", "x");
+    let mut mac = phone.connects();
+    let (item, _) = mac.find(TOP, "Trip");
+    assert_eq!(mac.ask(&delete_folder(item, false)), Answer::Deleting);
+    fs::rename(phone.path("Trip"), phone.path("old")).unwrap();
+    fs::rename(phone.path("precious"), phone.path("Trip")).unwrap();
+    for _ in 0..2 {
+        let answer = mac.ask(&delete_folder(item, true));
+        assert_eq!(answer, failed(Problem::PartlyDeleted));
+    }
+    assert!(phone.path("Trip/1/c").exists());
+    assert_eq!(fs::read_dir(phone.path("old")).unwrap().count(), 1);
+}
+
+#[test]
+fn nobody_goes_on_with_what_was_not_begun() {
+    let phone = Phone::that_deletes_slowly();
+    for name in ["Trip/a", "Trip/b", "Trip/c", "Other/d", "Other/e"] {
+        phone.write(name, "x");
+    }
+    let mut mac = phone.connects();
+    let (trip, _) = mac.find(TOP, "Trip");
+    let (other, _) = mac.find(TOP, "Other");
+    let refused = failed(Problem::PartlyDeleted);
+    assert_eq!(mac.ask(&delete_folder(trip, true)), refused);
+    // Only the last one, and only on the same connection.
+    assert_eq!(mac.ask(&delete_folder(trip, false)), Answer::Deleting);
+    assert_eq!(mac.ask(&delete_folder(other, true)), refused);
+    assert_eq!(mac.ask(&delete_folder(trip, false)), Answer::Deleting);
+    assert_eq!(phone.connects().ask(&delete_folder(trip, true)), refused);
+    assert!(
+        phone.path("Trip/c").exists()
+            || phone.path("Trip/a").exists()
+            || phone.path("Trip/b").exists()
+    );
+    assert!(phone.path("Other/d").exists() && phone.path("Other/e").exists());
+}
+
+/// Much later, anything can be in it.
 #[cfg(not(target_os = "android"))]
 #[test]
-fn another_folder_in_its_place_is_checked_like_a_new_one() {
+fn deleting_the_rest_later_checks_the_folder_again() {
     use std::os::unix::fs::PermissionsExt;
     let phone = Phone::that_deletes_slowly();
     phone.write("Trip/a", "x");
     phone.write("Trip/b", "x");
-    phone.write("other/1/c", "x");
-    phone.write("other/2/d", "x");
     let mut mac = phone.connects();
     let (item, _) = mac.find(TOP, "Trip");
-    let delete = Request::Delete {
-        item,
-        revision: None,
-    };
-    assert_eq!(mac.ask(&delete), Answer::Deleting);
-    fs::rename(phone.path("Trip"), phone.path("old")).unwrap();
-    fs::rename(phone.path("other"), phone.path("Trip")).unwrap();
+    assert_eq!(mac.ask(&delete_folder(item, false)), Answer::Deleting);
+    phone.write("Trip/1/c", "x");
     let set = |mode| {
         let mode = fs::Permissions::from_mode(mode);
         fs::set_permissions(phone.path("Trip/1"), mode).unwrap();
     };
     set(0o000);
-    let answer = mac.ask(&delete);
+    let answer = mac.ask(&delete_folder(item, false));
     set(0o700);
-    assert!(
-        matches!(answer, Answer::Failed { problem } if problem != Problem::PartlyDeleted),
-        "{answer:?}"
-    );
-    assert!(phone.path("Trip/1/c").exists() && phone.path("Trip/2/d").exists());
+    assert_eq!(answer, failed(Problem::Denied));
+    assert_eq!(fs::read_dir(phone.path("Trip")).unwrap().count(), 2);
 }
 
 #[test]
 fn a_large_folder_is_deleted_completely() {
     let phone = Phone::with_times(Times {
-        deleting: Duration::from_millis(5),
+        deleting: Duration::from_millis(1),
         ..QUICK
     });
     for number in 0..2_500 {
@@ -1657,12 +1707,9 @@ fn a_large_folder_is_deleted_completely() {
     }
     let mut mac = phone.connects();
     let (item, _) = mac.find(TOP, "Trip");
-    let delete = Request::Delete {
-        item,
-        revision: None,
-    };
+    let delete = |goes_on| delete_folder(item, goes_on);
     let mut parts = 0;
-    while mac.ask(&delete) == Answer::Deleting {
+    while mac.ask(&delete(parts > 0)) == Answer::Deleting {
         parts += 1;
     }
     assert!(parts > 1, "{parts}");
@@ -2109,10 +2156,12 @@ fn links_are_never_followed() {
         Request::Delete {
             item: photo,
             revision: Some(revision),
+            goes_on: false,
         },
         Request::Delete {
             item: photo,
             revision: None,
+            goes_on: false,
         },
     ] {
         let answer = mac.ask(&request);

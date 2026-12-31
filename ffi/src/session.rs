@@ -66,6 +66,12 @@ impl CoreStop {
     pub fn stop(&self) {
         self.0.stop();
     }
+
+    /// Whether somebody has asked for it.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
+        self.0.is_stopped()
+    }
 }
 
 impl CoreSession {

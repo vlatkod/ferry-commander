@@ -118,7 +118,7 @@ pub struct Abilities {
 
 /// Why something on a device wasn't changed, or may not have been.
 ///
-/// Except for [`PartlyDeleted`](Self::PartlyDeleted), [`Stopped`](Self::Stopped) and
+/// Except for [`PartlyDeleted`](Self::PartlyDeleted), [`StoppedInside`](Self::StoppedInside) and
 /// [`Unknown`](Self::Unknown), nothing on the device was changed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ChangeError {
@@ -151,9 +151,12 @@ pub enum ChangeError {
     /// was in it may be gone.
     #[error("the folder may be partly deleted: {0}")]
     PartlyDeleted(Error),
-    /// The person has stopped deleting. Some of what was in a folder may be gone.
+    /// The person has stopped it before anything was deleted.
     #[error("stopped")]
     Stopped,
+    /// The person has stopped deleting in the middle of a folder. Some of what was in it is gone.
+    #[error("stopped in the middle of a folder")]
+    StoppedInside,
     /// No answer came, usually because the connection was lost. The change may
     /// or may not have been made, or a folder may be partly deleted. Read the
     /// folder again to find out.
@@ -324,8 +327,8 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// The same, [`ChangeError::Stopped`], and [`Error::Changed`] if the item is another one by
-    /// now.
+    /// The same, [`ChangeError::Stopped`], [`ChangeError::StoppedInside`], and
+    /// [`Error::Changed`] if the item is another one by now.
     pub async fn delete_seen(
         self: &Arc<Self>,
         storage: StorageId,
@@ -371,10 +374,6 @@ impl Session {
         let _changing = self.start_change().await?;
         let (parent, name) = path.split().ok_or(ChangeError::StorageRoot)?;
         self.require(storage, |abilities| abilities.delete).await?;
-        // Getting here can take a while.
-        if stop.is_stopped() {
-            return Err(ChangeError::Stopped);
-        }
         let Seen {
             object, is_folder, ..
         } = self
@@ -383,17 +382,22 @@ impl Session {
                 self.find_for_delete(storage, &parent, name, expected),
             )
             .await?;
+        // Getting here can take a while, for example in a large folder.
+        if stop.is_stopped() {
+            return Err(ChangeError::Stopped);
+        }
         match outcome(
             self.request(self.connection().delete_until(storage, object, stop))
                 .await,
         ) {
-            Err(ChangeError::Refused(_)) if is_folder && stop.is_stopped() => {
-                Err(ChangeError::Stopped)
-            }
             // Android answers like this when it could delete only some of a
             // folder, and doesn't say which.
             Err(ChangeError::Refused(error @ Error::Device { .. })) if is_folder => {
-                Err(ChangeError::PartlyDeleted(error))
+                Err(if stop.is_stopped() {
+                    ChangeError::StoppedInside
+                } else {
+                    ChangeError::PartlyDeleted(error)
+                })
             }
             result => result,
         }

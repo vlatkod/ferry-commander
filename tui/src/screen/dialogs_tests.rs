@@ -554,6 +554,13 @@ fn nothing_is_said_to_be_unchanged_if_nobody_knows() {
     );
     let text = "“a” wasn't deleted: Why. (1 of 2 deleted)";
     assert_eq!(words::changed(&changed(false)).1, text);
+    // The user has stopped it between the two.
+    let mut stopped = changed(false);
+    stopped.problem = None;
+    let text = "Stopped. Moved 1 of 2 items to the Trash.";
+    assert_eq!(words::changed(&stopped).1, text);
+    let text = "Stopped. Deleted 0 of 2 files from the phone.";
+    assert_eq!(words::files_deleted(0, 2, None).1, text);
 }
 
 #[test]

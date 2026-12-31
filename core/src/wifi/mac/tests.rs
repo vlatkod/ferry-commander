@@ -22,7 +22,9 @@ use crate::transport::{
 };
 use crate::wifi::ServeEnd;
 use crate::wifi::tests::{Phone, key, links};
-use crate::{DateTime, DeviceId, Error, Stop, StorageId};
+use crate::{
+    ChangeError, DateTime, DeviceId, DeviceManager, DevicePath, EntryKind, Error, Stop, StorageId,
+};
 
 const QUICK: Patience = Patience {
     back_soon: Duration::from_millis(300),
@@ -382,6 +384,64 @@ fn deleting_a_folder_can_be_stopped_in_the_middle() {
     drop(connection);
     phones.disconnect_all(Farewell::Ended);
     serving.join().unwrap();
+}
+
+#[test]
+fn whoever_stops_in_the_middle_learns_that_a_part_is_gone() {
+    let phone = Phone::that_deletes_slowly();
+    for number in 0..3_000 {
+        phone.write(&format!("Trip/{number}"), "");
+    }
+    let (phones, _) = connected(&phone);
+    let manager = DeviceManager::with_transport(Box::new(phones));
+    let session = block_on(manager.open(&id())).unwrap();
+    let left = || std::fs::read_dir(phone.path("Trip")).map_or(0, Iterator::count);
+    let trip = DevicePath::new("/Trip").unwrap();
+    let stop = Stop::new();
+    let delete = || {
+        let looks = (EntryKind::Folder, None);
+        block_on(session.delete_listed(STORAGE, &trip, looks, &stop))
+    };
+    let result = thread::scope(|scope| {
+        let deleting = scope.spawn(delete);
+        while left() == 3_000 && !deleting.is_finished() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        stop.stop();
+        deleting.join().unwrap()
+    });
+    assert_eq!(result, Err(ChangeError::StoppedInside));
+    assert!((1..3_000).contains(&left()), "{}", left());
+}
+
+/// Something goes wrong after a part of a folder is gone.
+#[test]
+fn a_folder_that_is_partly_gone_is_never_called_untouched() {
+    let problems = [Some(Problem::Denied), Some(Problem::Changed), None];
+    for problem in problems {
+        let script = move |mut phone: Script| {
+            let is_delete = |request: Option<Request>, on: bool| matches!(request, Some(Request::Delete { goes_on, .. }) if goes_on == on);
+            assert!(is_delete(phone.next(), false));
+            phone.say(&Answer::Deleting);
+            assert!(is_delete(phone.next(), true));
+            if let Some(problem) = problem {
+                phone.say(&Answer::Failed { problem });
+                assert!(matches!(phone.next(), None | Some(Request::Goodbye { .. })));
+            }
+        };
+        play(QUICK, script, |_, connection| {
+            let result = block_on(connection.delete_until(STORAGE, ObjectId(1), &Stop::new()));
+            if problem.is_some() {
+                assert!(
+                    matches!(result, Ok(Err(Error::Device { .. }))),
+                    "{result:?}"
+                );
+            } else {
+                // Nobody knows more.
+                assert!(result.is_err(), "{result:?}");
+            }
+        });
+    }
 }
 
 #[test]

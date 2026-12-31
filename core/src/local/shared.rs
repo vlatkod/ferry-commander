@@ -288,11 +288,11 @@ fn item(object: Object) -> (StorageId, ObjectId) {
     (StorageId(object.storage), ObjectId(object.object))
 }
 
-/// Requests of a paired Mac.
 /// A folder of which a part is deleted, and which one it is on the disk.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Unfinished(Object, u64, u64);
 
+/// Requests of a paired Mac.
 impl Local {
     pub(crate) fn items(&self, folder: Folder) -> Result<FolderItems, Problem> {
         let (storage, inside) = place(folder);
@@ -461,55 +461,75 @@ impl Local {
         Ok(new_revision(&target, &name))
     }
 
-    /// Deletes a file, or without a revision also a folder with everything in it. Returns whether
-    /// all of it is gone. If that takes longer than `time`, only a part is. `unfinished` holds the
-    /// folder then, and the next call for it goes on.
+    /// Deletes a file, or without a revision also a folder with everything in it. If that takes
+    /// longer than `time`, only a part is gone, and this returns what
+    /// [`go_on_deleting`](Self::go_on_deleting) needs.
     pub(crate) fn delete_shared(
         &self,
         object: Object,
         expected: Option<u64>,
         time: Duration,
-        unfinished: &mut Option<Unfinished>,
-    ) -> Result<bool, Problem> {
+    ) -> Result<Option<Unfinished>, Problem> {
         let until = Instant::now() + time;
-        let before = unfinished.take();
         let (parent, name, stat) = self.checked(object, expected)?;
-        // Another folder can have its name by now.
-        let this = Unfinished(object, drive(&stat), stat.st_ino);
-        let goes_on = before.as_ref() == Some(&this);
         let name = OsStr::new(&name);
         if expected.is_some() {
             // This never deletes a folder.
             rustix::fs::unlinkat(&parent, name, AtFlags::empty()).map_err(refusal)?;
-        } else {
-            // The Mac stops it by not asking again.
-            let stop = Stop::new();
-            if !goes_on {
-                let above = rustix::fs::fstat(&parent).map_err(refusal)?;
-                check_tree(&parent, name, 0, drive(&above), &stop).map_err(
-                    |error| match refusal(error) {
-                        Problem::Changed => Problem::Changed,
-                        _ => Problem::Denied,
-                    },
-                )?;
-            }
-            let mut deleting = Deleting {
-                stop: &stop,
-                until: Some(until),
-                has_begun: false,
-            };
-            match deleting.delete(&parent, name, 0) {
-                Ok(()) => {}
-                Err(Errno::CANCELED) if deleting.is_late() => {
-                    *unfinished = Some(this);
-                    return Ok(false);
-                }
-                Err(_) if deleting.has_begun || goes_on => return Err(Problem::PartlyDeleted),
-                Err(error) => return Err(refusal(error)),
-            }
+            self.0.known().forget(item(object).1);
+            return Ok(None);
         }
-        self.0.known().forget(item(object).1);
-        Ok(true)
+        let above = rustix::fs::fstat(&parent).map_err(refusal)?;
+        check_tree(&parent, name, 0, drive(&above), &Stop::new()).map_err(
+            |error| match refusal(error) {
+                Problem::Changed => Problem::Changed,
+                _ => Problem::Denied,
+            },
+        )?;
+        let this = Unfinished(object, drive(&stat), stat.st_ino);
+        self.delete_part(this, &parent, name, until, false)
+    }
+
+    /// Deletes the rest of a folder, or the next part of it. Another folder can have its name by
+    /// now. Then nothing is deleted: nobody has asked for that.
+    pub(crate) fn go_on_deleting(
+        &self,
+        object: Object,
+        begun: Unfinished,
+        time: Duration,
+    ) -> Result<Option<Unfinished>, Problem> {
+        let until = Instant::now() + time;
+        let checked = self.checked(object, None);
+        let (parent, name, stat) = checked.map_err(|_| Problem::PartlyDeleted)?;
+        if begun != Unfinished(object, drive(&stat), stat.st_ino) {
+            return Err(Problem::PartlyDeleted);
+        }
+        self.delete_part(begun, &parent, OsStr::new(&name), until, true)
+    }
+
+    fn delete_part(
+        &self,
+        this: Unfinished,
+        parent: &OwnedFd,
+        name: &OsStr,
+        until: Instant,
+        is_part_gone: bool,
+    ) -> Result<Option<Unfinished>, Problem> {
+        let mut deleting = Deleting {
+            // The Mac stops it by not asking again.
+            stop: &Stop::new(),
+            until: Some(until),
+            has_begun: false,
+        };
+        match deleting.delete(parent, name, 0) {
+            Ok(()) => {
+                self.0.known().forget(item(this.0).1);
+                Ok(None)
+            }
+            Err(Errno::CANCELED) if deleting.is_late() => Ok(Some(this)),
+            Err(_) if deleting.has_begun || is_part_gone => Err(Problem::PartlyDeleted),
+            Err(error) => Err(refusal(error)),
+        }
     }
 
     pub(crate) fn delete_empty_shared(&self, object: Object) -> Result<(), Problem> {

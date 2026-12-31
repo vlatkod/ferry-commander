@@ -120,7 +120,9 @@ final class BrowserModel {
         copies = CopyStarter(transfers: transfers, access: access, chooser: chooser, deliveries: deliveries)
         changes = FileChanges(core: core, access: access, announce: announce)
         notices = Notices(system: notifications)
-        shutDown = {
+        shutDown = { [changes] in
+            // What is left stays. Over Wi-Fi, this also counts in the middle of a folder.
+            await changes.cancel()
             // At the same time: a slow drive must not keep the phone from being told to stop.
             async let ended: Void = deliveries.end()
             try await core.shutDown()

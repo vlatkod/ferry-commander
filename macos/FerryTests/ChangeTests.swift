@@ -359,16 +359,22 @@ struct ChangeTests {
         let dialog = try #require(deletion)
         core.whileChanging = { _ in
             changes.cancel()
-            #expect(dialog.isStopping && deletion === dialog)
+            #expect(dialog.isStopping && deletion === dialog && core.deletionStop?.isStopped() == true)
         }
         await changes.confirm(dialog)
-        #expect(core.changes == ["delete / a.txt"] && changes.dialog == nil)
+        #expect(core.changes == ["delete / a.txt"] && changes.dialog == nil && changes.problem == nil)
+
+        // The phone wasn't even asked for the first one.
+        core.changeErrors = ["b.txt": ChangeError.Stopped]
+        changes.askToDelete([try item("b.txt", in: phonePane)], in: phonePane)
+        await changes.confirm(try #require(deletion))
+        #expect(changes.dialog == nil && changes.problem == nil)
     }
 
     @Test("After a stop in the middle of a folder, nothing else is deleted, and that is said")
     func stoppingInAFolder() async throws {
         try await start()
-        core.changeErrors = ["DCIM": ChangeError.Stopped]
+        core.changeErrors = ["DCIM": ChangeError.StoppedInside]
         changes.askToDelete(try ["DCIM", "a.txt"].map { try item($0, in: phonePane) }, in: phonePane)
         let dialog = try #require(deletion)
         core.whileChanging = { _ in changes.cancel() }

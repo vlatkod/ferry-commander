@@ -15,7 +15,7 @@
 ///   changed then.
 ///
 /// Otherwise reading throws `DeviceError` and changes throw `ChangeError`. Of the latter,
-/// only `.PartlyDeleted`, `.Stopped` and `.Unknown` mean that something may have changed.
+/// only `.PartlyDeleted`, `.StoppedInside` and `.Unknown` mean that something may have changed.
 struct DeviceSession: Sendable {
     let core: CoreSession
 

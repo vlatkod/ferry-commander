@@ -196,7 +196,7 @@ impl From<ChangeError> for Code {
             ChangeError::Name(error) => error.into(),
             ChangeError::ReadOnly => Self::Other("the storage is read-only".into()),
             ChangeError::Unsupported => Self::Unsupported,
-            ChangeError::Stopped => Self::Other("stopped".into()),
+            ChangeError::Stopped | ChangeError::StoppedInside => Self::Other("stopped".into()),
             ChangeError::Failed(error)
             | ChangeError::Refused(error)
             | ChangeError::PartlyDeleted(error)

@@ -312,6 +312,15 @@ whether the copy ended by itself, became slow or stopped.
 **What it decides:** whether the hint about the charger stays (AND-9), and whether the screen has
 to stay on.
 
+### Deleting a large folder (needs your hands)
+
+Copy a folder with at least 2,000 files to the phone, once to the internal storage and once to an SD
+card. Delete it in the Mac app over Wi-Fi, and stop after a few seconds. Then delete the rest.
+
+- After "Stop", the dialog closes within about a second, and the folder is still there with fewer files.
+- Without stopping, the whole folder is gone, and the app doesn't report an error.
+- Meanwhile, another folder of the phone still opens.
+
 ### Changing networks (needs your hands)
 
 Copy a large file from the phone with the Mac app. In the middle of the copy:

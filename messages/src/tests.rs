@@ -125,10 +125,17 @@ fn requests() -> Vec<Request> {
         Request::Delete {
             item: FILE,
             revision: None,
+            goes_on: false,
+        },
+        Request::Delete {
+            item: FILE,
+            revision: None,
+            goes_on: true,
         },
         Request::Delete {
             item: FILE,
             revision: Some(6),
+            goes_on: false,
         },
         Request::DeleteEmpty { item: FILE },
         Request::Send {
@@ -734,6 +741,7 @@ fn only_a_folder_can_be_deleted_in_parts() {
     let delete = |revision| Request::Delete {
         item: FILE,
         revision,
+        goes_on: false,
     };
     assert!(accepts(&delete(None)));
     assert!(!accepts(&delete(Some(1))) && !accepts(&Request::Ping));

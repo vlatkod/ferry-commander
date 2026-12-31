@@ -535,7 +535,8 @@ impl Modify for WifiConnection {
         self.delete_until(storage, item, &Stop::new())
     }
 
-    /// The phone deletes for a moment each time, so that others get their turn in between.
+    /// The phone deletes for a moment each time, so that others get their turn in between. A stop
+    /// counts from the first part on. Whoever calls this looks at it before.
     fn delete_until(
         &self,
         storage: StorageId,
@@ -552,6 +553,7 @@ impl Modify for WifiConnection {
                 let request = Request::Delete {
                     item,
                     revision: None,
+                    goes_on: has_begun,
                 };
                 match self.line()?.ask(request).await?.last()? {
                     Answer::Done => return Ok(Ok(())),
@@ -579,6 +581,7 @@ impl Modify for WifiConnection {
             let request = Request::Delete {
                 item: object(storage, file),
                 revision: Some(revision),
+                goes_on: false,
             };
             self.change(request).await
         })
