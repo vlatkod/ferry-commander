@@ -284,7 +284,7 @@ impl DeskApp for App {
 struct Running {
     desk: PhoneDesk,
     app: Arc<App>,
-    _lock: File,
+    _lock: Lock,
 }
 
 /// The phones over Wi-Fi. There is one for the whole program.
@@ -378,7 +378,8 @@ impl Wifi {
             .truncate(false)
             .mode(0o600)
             .open(folder.join(LOCK))?;
-        match lock.try_lock() {
+        let lock = Lock(lock);
+        match lock.0.try_lock() {
             Err(TryLockError::WouldBlock) => {
                 self.is_busy = true;
                 return Err(WifiError::InUse);
@@ -442,6 +443,17 @@ impl Wifi {
         {
             self.known = known;
         }
+    }
+}
+
+/// Held by the one `freight` that phones can connect to.
+struct Lock(File);
+
+/// Closing the file isn't enough: a program that is being started at that moment has a copy of it
+/// for a short time, which would keep the lock.
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
     }
 }
 
@@ -568,6 +580,19 @@ mod tests {
             Wifi::new(None, Arc::new(|_| {})).start(),
             Err(WifiError::NoHome)
         );
+    }
+
+    #[test]
+    fn a_program_that_is_being_started_does_not_keep_the_lock() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let lock = Lock(file.reopen().unwrap());
+        lock.0.try_lock().unwrap();
+        let copy = lock.0.try_clone().unwrap();
+        let other = file.reopen().unwrap();
+        assert!(other.try_lock().is_err());
+        drop(lock);
+        other.try_lock().unwrap();
+        drop(copy);
     }
 
     #[test]
