@@ -6,7 +6,6 @@ import AppKit
 import SwiftUI
 import Testing
 
-@testable import Ferry
 
 /// What fills a phone, and its largest files (STO-1 to STO-8).
 @MainActor
