@@ -1412,7 +1412,9 @@ struct Screen {
     other_end: fs::File,
     before: rustix::termios::Termios,
     shown: std::sync::mpsc::Receiver<Vec<u8>>,
+    /// Everything since the last key.
     all: String,
+    picture: Picture,
 }
 
 fn screen(setup: &Setup, change: impl FnOnce(&mut Command)) -> Screen {
@@ -1459,6 +1461,7 @@ fn screen(setup: &Setup, change: impl FnOnce(&mut Command)) -> Screen {
         before,
         shown,
         all: String::new(),
+        picture: Picture::default(),
     }
 }
 
@@ -1486,6 +1489,87 @@ fn without_commands(shown: &str) -> String {
     text
 }
 
+/// What the full-screen interface shows now. It draws only the characters that change. If one of a
+/// new text was there already, the text never comes as a whole.
+///
+/// It knows only the commands that the program sends: `2J`, and `H` with a row and a column.
+#[derive(Default)]
+struct Picture {
+    /// The beginning of a character or command.
+    rest: Vec<u8>,
+    /// By row and column. Each with whether it was drawn since the last key.
+    cells: std::collections::BTreeMap<(usize, usize), (char, bool)>,
+    cursor: (usize, usize),
+    /// Nothing is half drawn. Each time ends with the command that shows or hides the cursor.
+    is_whole: bool,
+}
+
+impl Picture {
+    fn draw(&mut self, more: &[u8]) {
+        self.rest.extend(more);
+        let bytes = std::mem::take(&mut self.rest);
+        let length = std::str::from_utf8(&bytes).map_or_else(|error| error.valid_up_to(), str::len);
+        let mut text = std::str::from_utf8(&bytes[..length]).unwrap();
+        while let Some(c) = text.chars().next() {
+            let Some(command) = text.strip_prefix('\u{1b}') else {
+                match c {
+                    '\r' => self.cursor.1 = 1,
+                    '\n' => self.cursor.0 += 1,
+                    _ => {
+                        self.is_whole = false;
+                        self.cells.insert(self.cursor, (c, true));
+                        self.cursor.1 += 1;
+                    }
+                }
+                text = &text[c.len_utf8()..];
+                continue;
+            };
+            let Some(command) = command.strip_prefix('[') else {
+                if command.is_empty() {
+                    break;
+                }
+                text = &command[command.chars().next().unwrap().len_utf8()..];
+                continue;
+            };
+            let Some(end) = command.find(|c| matches!(c, '@'..='~')) else {
+                break;
+            };
+            let numbers = &command[..end];
+            match &command[end..=end] {
+                "H" => {
+                    let (row, column) = numbers.split_once(';').unwrap_or(("1", "1"));
+                    self.cursor = (row.parse().unwrap(), column.parse().unwrap());
+                }
+                "J" => self.cells.clear(),
+                "h" | "l" if numbers == "?25" => self.is_whole = true,
+                _ => {}
+            }
+            text = &command[end + 1..];
+        }
+        self.rest = [text.as_bytes(), &bytes[length..]].concat();
+    }
+
+    /// Whether this text without spaces is there, and at least a part of it is new.
+    fn has_new(&self, wanted: &str) -> bool {
+        let mut rows: Vec<(usize, String, Vec<bool>)> = Vec::new();
+        for (&(row, _), &(c, is_new)) in self.cells.iter().filter(|(_, cell)| cell.0 != ' ') {
+            if rows.last().is_none_or(|last| last.0 != row) {
+                rows.push((row, String::new(), Vec::new()));
+            }
+            let (_, text, news) = rows.last_mut().unwrap();
+            text.push(c);
+            // For each byte, as in what is found below.
+            news.resize(text.len(), is_new);
+        }
+        let mut rows = rows.iter();
+        self.is_whole
+            && rows.any(|(_, text, news)| {
+                let mut found = text.match_indices(wanted);
+                found.any(|(at, _)| news[at..at + wanted.len()].contains(&true))
+            })
+    }
+}
+
 impl Screen {
     /// Waits for text that is new on the screen. Between words, the cursor may just move, so
     /// spaces don't count.
@@ -1495,14 +1579,17 @@ impl Screen {
         let mut bytes = std::mem::take(&mut self.all).into_bytes();
         loop {
             let all = String::from_utf8_lossy(&bytes);
-            if without_commands(&all).contains(&wanted) {
+            if without_commands(&all).contains(&wanted) || self.picture.has_new(&wanted) {
                 self.all = all.into_owned();
                 return;
             }
             // The program draws all the time while the cursor is shown.
             let left = Duration::from_secs(20).saturating_sub(start.elapsed());
             match self.shown.recv_timeout(left) {
-                Ok(more) => bytes.extend(more),
+                Ok(more) => {
+                    self.picture.draw(&more);
+                    bytes.extend(more);
+                }
                 Err(error) => panic!("no “{text}” in {all:?}: {error}"),
             }
         }
@@ -1510,6 +1597,10 @@ impl Screen {
 
     fn press(&mut self, keys: &str) {
         self.all.clear();
+        self.picture
+            .cells
+            .values_mut()
+            .for_each(|cell| cell.1 = false);
         self.terminal.write_all(keys.as_bytes()).unwrap();
     }
 
@@ -1541,6 +1632,30 @@ impl Screen {
         let rest = rest.strip_prefix("\u{1b}[?25h").unwrap();
         rest.replace("\u{1b}[?25h", "")
     }
+}
+
+#[test]
+fn a_new_text_is_found_if_some_of_it_was_there_already() {
+    let mut picture = Picture::default();
+    picture.draw(b"\x1b[2;3Hxxxx a\x1b[3;1Hready.");
+    assert!(!picture.has_new("ready."), "half drawn");
+    picture.draw(b"\x1b[?25l");
+    assert!(picture.has_new("ready."));
+    picture.cells.values_mut().for_each(|cell| cell.1 = false);
+    assert!(!picture.has_new("ready."));
+    // As in pieces from the terminal, even in the middle of a command or character.
+    for piece in ["\x1b[2;3H\x1b[38;5;6m[a] ", "\x1b[2", ";9H phone"] {
+        assert!(!picture.has_new("[a]aphone"));
+        picture.draw(piece.as_bytes());
+    }
+    assert!(!picture.has_new("[a]aphone"), "half drawn");
+    picture.draw(b"\x1b[?25h");
+    assert!(picture.has_new("[a]aphone"), "{:?}", picture.cells);
+    let (one, two) = "é".as_bytes().split_at(1);
+    picture.draw(one);
+    picture.draw(two);
+    picture.draw(b"\x1b[?25h");
+    assert!(picture.has_new("phoneé"));
 }
 
 #[test]
