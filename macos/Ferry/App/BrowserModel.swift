@@ -713,7 +713,8 @@ final class BrowserModel {
             return SpokenProblems.Pane(
                 side: side, place: pane.contents?.place, attempts: pane.attempts, state: pane.spokenState, isActive: side == active
             )
-        }, others: [storage?.spokenProblem, TransferWording.banner(transfers)?.text, devices.hasProblem ? DeviceWording.cannotList : nil].compactMap(\.self))
+        }, others: [storage?.spokenProblem, TransferWording.banner(transfers)?.text, devices.hasProblem ? DeviceWording.cannotList : nil].compactMap(\.self),
+        hints: (storage == nil ? sides : []).map(pane).filter(isLow).compactMap(\.storage).map(StorageText.low))
     }
 
     func speakProblems() { problems.news(problemsNow).forEach(announce) }
@@ -822,6 +823,13 @@ final class BrowserModel {
 
     func showSharingHelp(_ side: PaneSide) { if let device = pane(side).device { showSharingHelp(device) } }
     func closeSharingHelp() { sharingHelp = nil }
+
+    /// The phone that the command in the menu is about: the one that is shown, if it shares only
+    /// photos.
+    var limitedDevice: DeviceId? {
+        let device = storage?.device ?? pane.device
+        return device.flatMap { id in devices.shares(of: id).flatMap { $0 == .allFiles ? nil : id } }
+    }
 
     func hidesStrip(_ pane: PaneModel) -> Bool {
         pane.device.map { hiddenStrips[$0] == pane.shares } ?? true

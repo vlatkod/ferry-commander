@@ -86,7 +86,8 @@ struct MenuBarView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: name).lineLimit(1).truncationMode(.middle)
                     ForEach(Self.lines(device, isEjecting: list.isEjecting(device.id)), id: \.self) { line in
-                        Text(verbatim: line).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        Text(verbatim: line).font(.callout).foregroundStyle(.secondary)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -152,7 +153,7 @@ struct MenuBarView: View {
             Label {
                 Text(verbatim: Self.failed(totals.failed))
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
             }
             .font(.callout)
         }

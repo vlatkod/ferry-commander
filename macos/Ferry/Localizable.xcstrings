@@ -6743,6 +6743,53 @@
         }
       }
     },
+    "Choose one of the phones first." : {
+      "comment" : "Why the button “Same Phone” is dimmed, as a tooltip and spoken by VoiceOver. The phones are in a list above it.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر أحد الهواتف أولاً."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle zuerst eines der Telefone aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige primero uno de los teléfonos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez d’abord l’un des téléphones."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まずスマートフォンを 1 台選んでください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primeiro, escolha um dos telefones."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先选择一部手机。"
+          }
+        }
+      }
+    },
     "Choose your Mac folders" : {
       "comment" : "Heading in the welcome window.",
       "localizations" : {

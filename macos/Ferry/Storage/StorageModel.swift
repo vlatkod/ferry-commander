@@ -64,6 +64,8 @@ final class StorageModel {
     @ObservationIgnored private var wanted = 0
     @ObservationIgnored private var searching: Task<Void, Never>?
     @ObservationIgnored private var lastSearch: ContinuousClock.Instant?
+    /// Tells people who use VoiceOver what a filter has found.
+    @ObservationIgnored private var sayingFound: Task<Void, Never>?
     /// Where the first of the deleted files was, so that the keyboard goes on from there.
     @ObservationIgnored private var next: Int?
     /// The core is told what was deleted. Until then, it still finds that.
@@ -89,6 +91,7 @@ final class StorageModel {
         reader.cancel()
         following?.cancel()
         searching?.cancel()
+        sayingFound?.cancel()
     }
 
     // MARK: Reading
@@ -99,23 +102,32 @@ final class StorageModel {
         isOpen = true
         if following == nil { follow() }
         read()
+        sayReading()
     }
 
     /// The view is closed. What was found is kept.
     func close() {
         isOpen = false
         reader.pause()
+        sayingFound?.cancel()
     }
 
     func stop() {
         isStopped = true
         reader.pause()
+        announce(StorageText.stopped)
     }
 
     func resume() {
         isStopped = false
         losses.count = 0
         read()
+        sayReading()
+    }
+
+    /// Once, and not every number.
+    private func sayReading() {
+        if isOpen, problem == nil, progress == .reading { announce(StorageText.reading(count)) }
     }
 
     /// Forgets everything and reads it again.
@@ -129,6 +141,7 @@ final class StorageModel {
         lastSearch = nil
         follow()
         read()
+        sayReading()
     }
 
     /// Files have come or gone. Call `readIfOutdated` once nothing else is going to change.
@@ -309,6 +322,15 @@ final class StorageModel {
     private func filterChanged() {
         limit = Self.page
         search()
+        // The number is only drawn. While somebody types, it is said once they pause.
+        sayingFound?.cancel()
+        guard isOpen else { return }
+        sayingFound = Task { [weak self, pause] in
+            try? await Task.sleep(for: pause * 4)
+            await self?.searching?.value
+            guard let self, !Task.isCancelled, isOpen, problem == nil else { return }
+            announce(files.isEmpty ? StorageText.nothingTitle : StorageText.count(matching.count, matching.size))
+        }
     }
 
     private var filter: UsageFilter {

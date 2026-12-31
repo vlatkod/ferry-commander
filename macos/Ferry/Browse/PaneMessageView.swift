@@ -50,7 +50,7 @@ struct PaneMessageView: View {
                 .padding(.vertical, 4)
             }
             if let result = message.result {
-                Label { Text(verbatim: result) } icon: { Image(systemName: "exclamationmark.triangle") }
+                Label { Text(verbatim: result) } icon: { Image(systemName: "exclamationmark.triangle").accessibilityHidden(true) }
                     .font(.callout)
             }
             if let action = message.action {

@@ -138,6 +138,10 @@ struct BrowserCommands: Commands {
             Divider()
             Button(action: browser.showAddPhone) { WifiText.add }
             Button {
+                if let device = browser.limitedDevice { browser.ifWindowInFront { browser.showSharingHelp(device) } }
+            } label: { Text(verbatim: SharingText.showAll) }
+                .disabled(browser.limitedDevice == nil)
+            Button {
                 if let device = browser.ejectable { browser.ifWindowInFront { browser.eject(device) } }
             } label: {
                 if let name = browser.ejectable.map({ browser.devices.lastName(of: $0) }) {

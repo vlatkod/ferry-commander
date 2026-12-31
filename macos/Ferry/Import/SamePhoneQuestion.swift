@@ -78,7 +78,7 @@ struct SamePhoneQuestion: View {
             } label: {
                 Text("Same Phone", bundle: #bundle, comment: "Answer to “Is this the same phone?”.")
             }
-            .disabled(choice == nil)
+            .dimmed(choice == nil, because: choice == nil ? SamePhoneWording.chooseFirst : nil)
         }
     }
 }
@@ -97,6 +97,7 @@ struct SamePhoneSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             SamePhoneQuestion(name: name, phones: phones, picked: $picked, isSaving: isSaving, cancel: close) { answer in
                 isSaving = true
+                problem = nil
                 Task {
                     defer { isSaving = false }
                     do {
@@ -118,6 +119,8 @@ struct SamePhoneSheet: View {
         .padding(20)
         .frame(width: 500)
         .interactiveDismissDisabled(isSaving)
+        // It appears below the buttons, where VoiceOver isn't.
+        .onChange(of: problem) { if let problem { AccessibilityNotification.Announcement(problem).post() } }
     }
 }
 
@@ -126,6 +129,11 @@ struct SamePhoneSheet: View {
 enum SamePhoneWording {
     static var title: String {
         String(localized: "Is this the same phone?", bundle: #bundle, comment: "Title of a question at the first import over Wi-Fi.")
+    }
+
+    /// Why “Same Phone” is dimmed.
+    static var chooseFirst: String {
+        String(localized: "Choose one of the phones first.", bundle: #bundle, comment: "Why the button “Same Phone” is dimmed, as a tooltip and spoken by VoiceOver. The phones are in a list above it.")
     }
 
     static func body(name: String, phones: [KnownPhone]) -> String {
