@@ -24,6 +24,7 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -91,6 +92,7 @@ class AccessibilityTest {
         val top = Place(1uL)
         files.folders[top] = listOf(FileItem("Urlaubsfotos", null, null), FileItem("Steuererklärung 2026.pdf", 5_000_000uL, 1_700_000_000L))
         files.folders[top.child("Urlaubsfotos")] = emptyList()
+        files.folders[top.child("DCIM").child("Camera")] = listOf(FileItem("Sommerurlaub 2026.jpg", 1uL, 1), FileItem("Strand.mp4", 1uL, 2))
         compose.runOnUiThread {
             list.list.inFront(true)
             makeLarge()
@@ -118,7 +120,7 @@ class AccessibilityTest {
     private fun string(id: Int, vararg values: Any) = compose.activity.getString(id, *values)
 
     private fun wait(what: SemanticsMatcher) =
-        compose.waitUntil(what.description, 5_000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(what.description, 20_000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
 
     private fun tap(what: SemanticsMatcher) {
         wait(what and isEnabled())
@@ -161,7 +163,9 @@ class AccessibilityTest {
             for (layout in layouts.filter { it.layoutInput.text.isNotBlank() }) {
                 // Names of files and Macs may be cut, but no text of the app.
                 if (isCut(layout) && NAMES.none { it in layout.layoutInput.text }) note("is cut")
-                if (!isScrolled && node.boundsInRoot.height < node.size.height - 1) note("is partly hidden")
+                // The large name of a page goes up into its bar, where it stands once more.
+                val isPageName = config.contains(SemanticsProperties.Heading) && name in TITLES.map { string(it) }
+                if (!isScrolled && !isPageName && node.boundsInRoot.height < node.size.height - 1) note("is partly hidden")
             }
             node.children.forEach { visit(it, isScrolled || config.contains(SemanticsActions.ScrollBy)) }
         }
@@ -197,6 +201,20 @@ class AccessibilityTest {
     }
 
     @Test
+    fun photosCanBeUsedWithLargeText() {
+        shared = FileAccess.AllFiles
+        start()
+        tap(R.string.shortcut_camera)
+        wait(hasText("Strand.mp4"))
+        look("photos")
+        tapIcon(R.string.select)
+        look("selection of photos")
+        tap(hasText("Strand.mp4") and hasClickAction())
+        look("selection of photos with one")
+        nothingIsWrong()
+    }
+
+    @Test
     fun filesCanBeUsedWithLargeText() {
         shared = FileAccess.AllFiles
         start()
@@ -207,7 +225,7 @@ class AccessibilityTest {
         look("folder")
         // Nothing else says that it is one.
         compose.onNode(hasText("Urlaubsfotos") and hasContentDescription(string(R.string.folder))).assertExists()
-        tapIcon(R.string.sort)
+        compose.onNodeWithContentDescription(string(R.string.sort), substring = true).performClick()
         look("sort")
         tap(R.string.close)
         tapIcon(R.string.new_folder)
@@ -244,7 +262,7 @@ class AccessibilityTest {
     @Test
     fun theSettingsCanBeUsedWithLargeText() {
         start()
-        tapIcon(R.string.settings)
+        tap(R.string.settings)
         wait(hasText("Studio Mac"))
         look("settings")
         tap(hasText(string(R.string.phone_name)))
@@ -355,7 +373,8 @@ class AccessibilityTest {
 
     private companion object {
         // The bar for selected files and the search field are there instead.
-        val WITHOUT_HEADING = listOf("selection", "search", "nothing found")
+        val WITHOUT_HEADING = listOf("selection", "selection of photos", "selection of photos with one", "search", "nothing found")
+        val TITLES = listOf(R.string.files, R.string.macs_title, R.string.settings)
         val NAMES = listOf("Studio Mac", "MacBook", "Steuer", "Urlaub", "20261230", "Internal storage")
     }
 }

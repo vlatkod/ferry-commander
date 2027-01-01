@@ -488,6 +488,12 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   behind that. Slow storage shows what it has about three times a second.
 - **Rows** exist only while they are on the screen. Their pictures and numbers are asked for after a
   row has stayed for a moment, three at a time, so fast scrolling asks for nothing.
+- **The grid** is for folders with nothing but photos and videos. `Browser` finds that out together
+  with the order, in the background. On slow storage, a folder whose first files are all photos can
+  turn into a list when another one comes. Tiles ask for larger pictures than rows do. They come from
+  Android's gallery too, if it has them, and otherwise from the photo itself, because the picture that
+  cameras put into it is too small. Grid and list share their place, so changing between them stays at
+  the same file.
 - **Other apps** get a file through `OpenedFiles`: a random address, for reading only, with Android's
   permission for that one file. The address says nothing about the path. Which files were opened is
   only in the memory. So after the app was ended, another app can't open the address again. Apps
@@ -525,10 +531,30 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   and light codes on dark are read, because terminals show both. Without a camera, the page offers
   the address.
 
+### Pages and look
+
+- **`Pages`** shows one page at a time and moves between them. It knows the level of each page, so a
+  deeper one comes in from the end of the line. Android's gesture for going back moves the same
+  transition, so the page below shows before the finger is lifted. A page that
+  leaves, or that the gesture only shows, can't be used. It is still drawn for a moment, so its
+  content has to cope with data that is gone, and anything that acts by itself asks `LocalIsOpen` first.
+- **`App`** works out which page belongs on the screen from what is open, and keeps the state of each
+  tab. A page never opens another one itself.
+- **Folders are pages too**, so opening one moves like everything else. The one that leaves keeps
+  the rows that it had, because `Browser` already holds those of the next. The bars at the bottom
+  belong to all folders together and stay where they are. Each list gets their height, so that its
+  last row can be scrolled clear of them.
+- **Colours** are in `Theme.kt` and always used by their role. In the colours of the wallpaper, the
+  page takes the surface container, so that the cards on it are brighter there too.
+- **Little room** counts the size of the text too. In a narrow or low window, pictures get smaller or
+  go away, and a button that floats elsewhere stands in the page, so that it covers nothing.
+- **Without animations**, the wave of the progress and the shape behind the icon stand still.
+- **Icons** are Material Symbols, and their licence is in the list of licences.
+
 ### The settings
 
 - **`Choices`** keeps what the person has chosen in a file of its own: the name for the Macs, hidden
-  files and the theme. The screens follow at once. There is no copy of a permission in there: the page
+  files, the theme and the colours of the wallpaper. The screens follow at once. There is no copy of a permission in there: the page
   asks Android each time.
 - **The name** goes to connected Macs with the notice `Called`, and to all others when they connect.
   A Mac cleans and shortens it again, takes at most one a second, and saves it next to the key. The

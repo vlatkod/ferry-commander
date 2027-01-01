@@ -37,8 +37,9 @@
 
     <!-- The first page of the files. -->
     <string name="storage_internal">Internal storage</string>
-    <!-- %1$s and %2$s are sizes, such as 12 GB. -->
-    <string name="storage_free">%1$s of %2$s free</string>
+    <!-- %1$s is a size, such as 12 GB. The second text goes on behind the first one. -->
+    <string name="storage_free">%1$s free</string>
+    <string name="storage_of">of %1$s</string>
     <string name="shortcuts">Shortcuts</string>
     <string name="shortcut_camera">Camera</string>
     <string name="shortcut_downloads">Downloads</string>
@@ -75,6 +76,10 @@
     <string name="sort_name">Name</string>
     <string name="sort_newest">Newest first</string>
     <string name="sort_largest">Largest first</string>
+    <string name="view">View</string>
+    <string name="view_grid">Grid</string>
+    <string name="view_list">List</string>
+    <string name="video">Video</string>
 
     <string name="search">Search</string>
     <!-- %1$s is the name of a folder or storage. -->
@@ -385,6 +390,8 @@
     <string name="as_phone">Same as phone</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="wallpaper">Use wallpaper colours</string>
+    <string name="wallpaper_about">The app takes its colours from your wallpaper</string>
     <string name="help">Help</string>
     <string name="help_about">When a Mac doesn’t appear or a copy stops</string>
     <string name="report">Report a problem</string>

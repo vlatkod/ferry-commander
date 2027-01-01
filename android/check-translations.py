@@ -33,7 +33,7 @@ VARIABLE = re.compile(r"%(?:\d+\$)?[a-zA-Z]")
 OTHER_ORDER = {("ja", name) for name in ("copy_bytes", "copy_count", "copy_speed", "storage_free")}
 # These are the same as in English, on purpose.
 SAME = {(language, name) for language in ("ar", "de", "es", "ja") for name in ("mac_action", "mac_unnamed")} | {
-    ("de", name) for name in ("macs", "name", "shortcut_downloads", "shortcut_screenshots", "sort_name", "version")
+    ("de", name) for name in ("macs", "name", "shortcut_downloads", "shortcut_screenshots", "sort_name", "version", "video")
 }
 ISOLATED = re.compile("[\u2066\u2068][^\u2069]*\u2069")
 ARABIC = "[\u0600-\u06ff]"

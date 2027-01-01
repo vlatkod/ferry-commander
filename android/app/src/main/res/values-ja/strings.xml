@@ -28,7 +28,8 @@
     <string name="only_photos">Freight Commander には写真と動画だけが表示されます。ここで管理するには、すべてのファイルを許可してください。</string>
     <string name="only_chosen">Freight Commander には、選んだ写真と動画だけが表示されます。ここで管理するには、すべてのファイルを許可してください。</string>
     <string name="storage_internal">内部ストレージ</string>
-    <string name="storage_free">%2$s 中 %1$s 空き</string>
+    <string name="storage_free">空き %1$s</string>
+    <string name="storage_of">/ %1$s</string>
     <string name="shortcuts">ショートカット</string>
     <string name="shortcut_camera">カメラ</string>
     <string name="shortcut_downloads">ダウンロード</string>
@@ -57,6 +58,10 @@
     <string name="sort_name">名前</string>
     <string name="sort_newest">新しい順</string>
     <string name="sort_largest">大きい順</string>
+    <string name="view">表示方法</string>
+    <string name="view_grid">グリッド</string>
+    <string name="view_list">リスト</string>
+    <string name="video">動画</string>
     <string name="search">検索</string>
     <string name="search_in">%1$s 内を検索</string>
     <string name="search_running">検索中</string>
@@ -307,6 +312,8 @@
     <string name="as_phone">デバイスに合わせる</string>
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
+    <string name="wallpaper">壁紙の色を使う</string>
+    <string name="wallpaper_about">アプリの色を壁紙に合わせます</string>
     <string name="help">ヘルプ</string>
     <string name="help_about">Mac が表示されない、コピーが止まるときに</string>
     <string name="report">問題を報告</string>

@@ -116,6 +116,7 @@ class ChangesTest {
         }
 
         override fun sort(rows: List<Entry>, order: SortOrder) = rows.sorted(order) { it }
+        override fun arePictures(rows: List<Entry>) = rows.all { it.item.name.endsWith(".jpg") }
     }
 
     private class Nowhere : BrowserMemory, ClipMemory, WorkMemory {
@@ -181,6 +182,25 @@ class ChangesTest {
         assertTrue(changes.selected.isEmpty())
         select("a.txt")
         assertEquals(listOf(trips.child("a.txt")), changes.selected.map { it.place })
+    }
+
+    @Test
+    fun selectingCanBeginWithNothing() = test {
+        assertFalse(changes.isSelecting)
+        changes.startSelection()
+        assertTrue(changes.isSelecting)
+        assertTrue(changes.selected.isEmpty())
+        select("a.txt")
+        assertTrue(changes.isSelecting)
+        select("a.txt")
+        assertFalse(changes.isSelecting)
+        changes.startSelection()
+        open(trips)
+        assertFalse(changes.isSelecting)
+        // What was selected can be gone meanwhile.
+        select("a.txt")
+        open(top)
+        assertFalse(changes.isSelecting)
     }
 
     @Test

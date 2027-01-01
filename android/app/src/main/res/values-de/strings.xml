@@ -28,7 +28,8 @@
     <string name="only_photos">Freight Commander sieht nur Fotos und Videos. Erlaube alle Dateien, um sie hier zu verwalten.</string>
     <string name="only_chosen">Freight Commander sieht nur die Fotos und Videos, die du ausgewählt hast. Erlaube alle Dateien, um sie hier zu verwalten.</string>
     <string name="storage_internal">Interner Speicher</string>
-    <string name="storage_free">%1$s von %2$s frei</string>
+    <string name="storage_free">%1$s frei</string>
+    <string name="storage_of">von %1$s</string>
     <string name="shortcuts">Schnellzugriff</string>
     <string name="shortcut_camera">Kamera</string>
     <string name="shortcut_downloads">Downloads</string>
@@ -59,6 +60,10 @@
     <string name="sort_name">Name</string>
     <string name="sort_newest">Neueste zuerst</string>
     <string name="sort_largest">Größte zuerst</string>
+    <string name="view">Ansicht</string>
+    <string name="view_grid">Raster</string>
+    <string name="view_list">Liste</string>
+    <string name="video">Video</string>
     <string name="search">Suchen</string>
     <string name="search_in">In „%1$s“ suchen</string>
     <string name="search_running">Suche läuft</string>
@@ -211,7 +216,7 @@
     <string name="mac_forgotten">Dieser Mac kennt dein Telefon nicht mehr. Scanne seinen Code noch einmal.</string>
     <string name="mac_update_phone">Aktualisiere diese App, um dich zu verbinden</string>
     <string name="mac_update_mac">Aktualisiere Freight Commander am Mac, um dich zu verbinden</string>
-    <string name="mac_no_key">Der Schlüssel deines Telefone kann gerade nicht verwendet werden. Starte das Telefon neu und versuche es noch einmal. Hilft das nicht, installiere die App neu und füge deine Macs wieder hinzu.</string>
+    <string name="mac_no_key">Der Schlüssel deines Telefons kann gerade nicht verwendet werden. Starte das Telefon neu und versuche es noch einmal. Hilft das nicht, installiere die App neu und füge deine Macs wieder hinzu.</string>
     <string name="mac_remove">Entfernen</string>
     <string name="mac_remove_title">%1$s entfernen?</string>
     <string name="mac_remove_body">Für eine neue Verbindung musst du wieder einen Code scannen.</string>
@@ -291,7 +296,7 @@
     <string name="update_mac_body">Freight Commander auf deinem Mac ist zu alt für diese Version. Aktualisiere es und versuche es dann noch einmal.</string>
     <string name="lost_title">Die Verbindung wurde unterbrochen</string>
     <string name="lost_body">Bleib in der Nähe deines WLANs, wähle am Mac „Neuer Code“ und versuche es dann noch einmal.</string>
-    <string name="key_title">Der Schlüssel deines Telefone kann nicht verwendet werden</string>
+    <string name="key_title">Der Schlüssel deines Telefons kann nicht verwendet werden</string>
 
     <string name="settings">Einstellungen</string>
     <string name="settings_phone">Dieses Telefon</string>
@@ -319,6 +324,8 @@
     <string name="as_phone">Wie auf dem Telefon</string>
     <string name="theme_light">Hell</string>
     <string name="theme_dark">Dunkel</string>
+    <string name="wallpaper">Farben des Hintergrundbilds</string>
+    <string name="wallpaper_about">Die App übernimmt die Farben deines Hintergrundbilds</string>
     <string name="help">Hilfe</string>
     <string name="help_about">Wenn ein Mac fehlt oder eine Kopie abbricht</string>
     <string name="report">Problem melden</string>

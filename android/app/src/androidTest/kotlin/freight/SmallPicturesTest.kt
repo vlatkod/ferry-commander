@@ -4,6 +4,8 @@
 
 package freight
 
+import android.os.CancellationSignal
+import org.junit.Assert.assertFalse
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -196,5 +198,25 @@ class SmallPicturesTest {
 
     private companion object {
         const val FRAMES = 10
+    }
+
+    @Test
+    fun aTileIsFilledAlsoByAVeryLongPicture() {
+        val signal = CancellationSignal()
+        for ((width, height) in listOf(1_080 to 2_400, 4_000 to 500, 900 to 900)) {
+            val file = jpeg("$width.jpg", width, height, Color.RED)
+            val picture = pictures.fill(file, isVideo = false, edge = 360, signal)
+            assertEquals("$width × $height", 360 to 360, picture.width to picture.height)
+        }
+        // A small one isn't made larger.
+        assertEquals(40, pictures.fill(jpeg("small.jpg", 40, 60, Color.RED), isVideo = false, edge = 360, signal).width)
+    }
+
+    @Test
+    fun theViewOfPhotosIsKept() {
+        val choices = testChoices(context)
+        assertTrue(choices.showsGrid)
+        choices.showGrid(false)
+        assertFalse(Choices(context, "test_settings") {}.showsGrid)
     }
 }

@@ -4,6 +4,9 @@
 
 package freight
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.content.Context
 import android.graphics.Bitmap
 import freight.core.ChangeProblem
@@ -33,6 +36,12 @@ class FakeFiles(private val sorter: PhoneFiles) : FilesOnScreen, FileSource, Fil
     /** As the settings say. */
     var hidden: () -> Boolean = { false }
     override val showsHidden: Boolean get() = hidden()
+    override var showsGrid by mutableStateOf(true)
+    override fun showGrid(isOn: Boolean) {
+        showsGrid = isOn
+    }
+
+    override fun arePictures(rows: List<Entry>) = sorter.arePictures(rows)
 
     /** With this, a job goes on until it is stopped or a permit comes. */
     @Volatile var gate: Semaphore? = null
@@ -110,7 +119,7 @@ class FakeFiles(private val sorter: PhoneFiles) : FilesOnScreen, FileSource, Fil
 
     override fun sort(rows: List<Entry>, order: SortOrder) = sorter.sort(rows, order)
 
-    override fun knownPicture(row: Entry): Bitmap? = null
+    override fun knownPicture(row: Entry, edge: Int): Bitmap? = null
     override fun knownCount(row: Entry): ULong? = null
 
     override suspend fun picture(row: Entry, kind: Kind, edge: Int): Bitmap {

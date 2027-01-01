@@ -4,6 +4,11 @@
 
 package freight
 
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.hasClickAction
+import org.junit.Assert.assertFalse
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -137,7 +142,8 @@ class MacsScreensTest {
         compose.waitUntil { notifications.askedOnce == 1 }
         compose.onNodeWithContentDescription(string(R.string.back)).performClick()
         wait(R.string.mac_connected)
-        button(R.string.mac_disconnect, "Studio Mac").performClick()
+        button(R.string.connection_show, "Studio Mac").performClick()
+        tap(R.string.mac_disconnect)
         wait(R.string.mac_away)
     }
 
@@ -357,6 +363,33 @@ class MacsScreensTest {
         wait(R.string.mac_nearby)
         macs.show("1", ConnectionState.Ended(ConnectionEnd.REMOVED))
         wait(R.string.mac_forgotten)
+    }
+
+    /** The one that floats covers nothing at the end of the list. In a narrow window, it is the last thing there. */
+    @Test
+    fun anotherMacCanBeAddedBelowTheList() {
+        show(studio, KnownMac("2", "Air"), KnownMac("3", "Mini"))
+        wait(hasText("Studio Mac"))
+        val sees = hasText(string(R.string.settings_sees))
+        repeat(4) { compose.onNode(hasScrollAction()).performTouchInput { swipeUp() } }
+        compose.waitForIdle()
+        val row = compose.onNode(sees).fetchSemanticsNode().boundsInRoot
+        val add = compose.onNode(hasText(string(R.string.macs_scan)) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertFalse("$row $add", row.overlaps(add))
+        tap(R.string.macs_scan)
+        compose.waitUntil { camera.asked == 1 }
+    }
+
+    @Test
+    fun aConnectionThatIsNotThereYetCanBeShown() {
+        show(studio)
+        wait(hasText("Studio Mac"))
+        compose.runOnUiThread { macs.list.connect("1") }
+        macs.list.open(null)
+        wait(R.string.mac_connecting)
+        button(R.string.connection_show, "Studio Mac").performClick()
+        tap(R.string.cancel)
+        wait(R.string.mac_away)
     }
 
     @Test

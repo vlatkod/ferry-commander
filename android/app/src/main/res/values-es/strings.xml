@@ -28,7 +28,8 @@
     <string name="only_photos">Freight Commander solo ve fotos y vídeos. Permite todos los archivos para gestionarlos aquí.</string>
     <string name="only_chosen">Freight Commander solo ve las fotos y los vídeos que has elegido. Permite todos los archivos para gestionarlos aquí.</string>
     <string name="storage_internal">Almacenamiento interno</string>
-    <string name="storage_free">%1$s libres de %2$s</string>
+    <string name="storage_free">%1$s libres</string>
+    <string name="storage_of">de %1$s</string>
     <string name="shortcuts">Accesos directos</string>
     <string name="shortcut_camera">Cámara</string>
     <string name="shortcut_downloads">Descargas</string>
@@ -61,6 +62,10 @@
     <string name="sort_name">Nombre</string>
     <string name="sort_newest">Más recientes primero</string>
     <string name="sort_largest">Más grandes primero</string>
+    <string name="view">Vista</string>
+    <string name="view_grid">Cuadrícula</string>
+    <string name="view_list">Lista</string>
+    <string name="video">Vídeo</string>
     <string name="search">Buscar</string>
     <string name="search_in">Buscar en %1$s</string>
     <string name="search_running">Buscando</string>
@@ -331,6 +336,8 @@
     <string name="as_phone">Igual que el teléfono</string>
     <string name="theme_light">Claro</string>
     <string name="theme_dark">Oscuro</string>
+    <string name="wallpaper">Usar los colores del fondo</string>
+    <string name="wallpaper_about">La app toma los colores de tu fondo de pantalla</string>
     <string name="help">Ayuda</string>
     <string name="help_about">Si no aparece un Mac o se detiene una copia</string>
     <string name="report">Informar de un problema</string>

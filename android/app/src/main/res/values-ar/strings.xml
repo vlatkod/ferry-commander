@@ -28,7 +28,8 @@
     <string name="only_photos">يرى Freight Commander الصور والفيديو فقط. اسمح بكل الملفات لإدارتها هنا.</string>
     <string name="only_chosen">يرى Freight Commander الصور ومقاطع الفيديو التي اخترتها فقط. اسمح بكل الملفات لإدارتها هنا.</string>
     <string name="storage_internal">التخزين الداخلي</string>
-    <string name="storage_free">المتاح ⁨%1$s⁩ من ⁨%2$s⁩</string>
+    <string name="storage_free">⁨%1$s⁩ متاحة</string>
+    <string name="storage_of">من ⁨%1$s⁩</string>
     <string name="shortcuts">اختصارات</string>
     <string name="shortcut_camera">الكاميرا</string>
     <string name="shortcut_downloads">التنزيلات</string>
@@ -67,6 +68,10 @@
     <string name="sort_name">الاسم</string>
     <string name="sort_newest">الأحدث أولًا</string>
     <string name="sort_largest">الأكبر أولًا</string>
+    <string name="view">طريقة العرض</string>
+    <string name="view_grid">شبكة</string>
+    <string name="view_list">قائمة</string>
+    <string name="video">فيديو</string>
     <string name="search">بحث</string>
     <string name="search_in">البحث في ⁨%1$s⁩</string>
     <string name="search_running">جارٍ البحث</string>
@@ -367,6 +372,8 @@
     <string name="as_phone">مثل الهاتف</string>
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
+    <string name="wallpaper">استخدام ألوان الخلفية</string>
+    <string name="wallpaper_about">يأخذ التطبيق ألوانه من خلفية هاتفك</string>
     <string name="help">المساعدة</string>
     <string name="help_about">عندما لا يظهر Mac أو يتوقف النسخ</string>
     <string name="report">الإبلاغ عن مشكلة</string>

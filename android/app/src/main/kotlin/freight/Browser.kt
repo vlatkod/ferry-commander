@@ -32,6 +32,9 @@ interface FileSource {
 
     /** Puts the rows in order, by the rules of the person's language. */
     fun sort(rows: List<Entry>, order: SortOrder): List<Entry>
+
+    /** Whether all of them are photos or videos. */
+    fun arePictures(rows: List<Entry>): Boolean
 }
 
 /** What outlasts the app being ended in the background. */
@@ -54,6 +57,8 @@ data class Listed(
     val isLoading: Boolean = false,
     val unreadable: ULong = 0uL,
     val problem: FileProblem? = null,
+    /** Whether there is nothing but photos and videos. Never for what was found. */
+    val isPictures: Boolean = false,
 )
 
 /** Something that happened and is said once. */
@@ -192,13 +197,19 @@ class Browser(
         memory.place = null
     }
 
+    /** The folder that one step back leads to. Nothing for the first page. */
+    val above: Place? get() = place?.let { open -> open.parent.takeIf { open.names.size > memory.base } }
+
+    /** What a folder had when it was open, to show it at once. */
+    fun lastSeen(place: Place): Listed? = known[place]
+
     /** One step back. Returns whether there was one. */
     fun back(): Boolean {
-        val open = place ?: return false
-        val above = open.parent
+        if (place == null) return false
+        val above = above
         when {
             query != null -> endSearch()
-            above != null && open.names.size > memory.base -> show(above)
+            above != null -> show(above)
             else -> {
                 showStart()
                 refresh()
@@ -234,11 +245,11 @@ class Browser(
                         page.filter { names.add(it.name) }.mapTo(rows) { Entry(open, it) }
                         // Slow storage shows what it has. What was known already stays until the end.
                         if (old == null && rows.isNotEmpty() && pace.isDue()) {
-                            val part = pace.show { Listed(source.sort(rows, order), isLoading = true) }
+                            val part = pace.show { Listed(source.sort(rows, order), isLoading = true, isPictures = source.arePictures(rows)) }
                             scope.launch { if (reading?.isActive == true && place == open && folder.isLoading) folder = part }
                         }
                     }
-                    Listed(source.sort(rows, order), unreadable = unreadable)
+                    Listed(source.sort(rows, order), unreadable = unreadable, isPictures = source.arePictures(rows))
                 }
             }
             ensureActive()
