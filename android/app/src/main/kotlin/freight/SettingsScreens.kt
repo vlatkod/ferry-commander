@@ -37,7 +37,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -113,10 +112,7 @@ fun SettingsScreen(
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val rows = macs.macs
     // It has to say which ones are nearby.
-    DisposableEffect(macs) {
-        macs.shown(true)
-        onDispose { macs.shown(false) }
-    }
+    ListShown(macs)
     val name = choices.phoneName ?: remember(context) { context.ownName() }
     // Android makes the screen again after a change.
     val chosenLanguage = remember(LocalConfiguration.current) { language.chosen }
@@ -255,6 +251,14 @@ fun SettingsScreen(
             choices.use(it)
         }
         null -> {}
+    }
+    val isOpen = LocalIsOpen.current
+    // A question that something else has covered is over.
+    LaunchedEffect(isOpen) {
+        if (!isOpen) {
+            asked = null
+            removing = null
+        }
     }
     rows?.find { it.id == removing }?.let { mac -> RemoveQuestion(mac, macs) { removing = null } }
 }

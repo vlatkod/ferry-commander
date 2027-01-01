@@ -9,8 +9,10 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.core.SeekableTransitionState
-import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -18,22 +20,36 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+/**
+ * Whether the page around it is the open one. A page that leaves, or that the gesture for going back
+ * only shows, is still on the screen, but must not do anything.
+ */
+val LocalIsOpen = compositionLocalOf { true }
 
 /**
  * One page at a time. A page of a higher level comes in from the end of the line, and leaves that way.
  * Pages of the same level only fade.
  *
- * @param previous where the gesture for going back leads, which shows it on the way. Nothing if that
- *   isn't known here
- * @param onBack has to make [previous] the page
+ * @param previous where the gesture for going back leads, which shows it on the way. Nothing if it
+ *   can't be shown
+ * @param canGoBack whether going back is done here, by [onBack]
  * @param key two pages with the same one are the same page with other contents
  * @param content is called for the page that leaves too, whose data may be gone already
  */
@@ -43,25 +59,38 @@ fun <T : Any> Pages(
     level: (T) -> Int,
     modifier: Modifier = Modifier,
     previous: T? = null,
+    canGoBack: Boolean = previous != null,
     onBack: () -> Unit = {},
     key: (T) -> Any = { it },
     content: @Composable (T) -> Unit,
 ) {
     val state = remember { SeekableTransitionState(page) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(page) { state.animateTo(page) }
-    PredictiveBackHandler(previous != null) { events ->
+    val isOpen = LocalIsOpen.current
+    val now by rememberUpdatedState(page)
+    val below by rememberUpdatedState(previous)
+    val goBack by rememberUpdatedState(onBack)
+    // The page that a finger moves. Something else can open another page meanwhile.
+    var moved by remember { mutableStateOf<T?>(null) }
+    LaunchedEffect(page, moved == page) { if (moved != page) state.settle(page) }
+    PredictiveBackHandler(canGoBack && isOpen) { events ->
+        val start = now
+        moved = start
         try {
             events.collect { event ->
+                val to = below
                 // Whoever has turned off animations wants no page to move with the finger either.
-                if (previous != null && ValueAnimator.areAnimatorsEnabled()) state.seekTo(event.progress, previous)
+                if (now == start && to != null && ValueAnimator.areAnimatorsEnabled()) {
+                    try {
+                        state.seekTo(event.progress, to)
+                    } catch (_: CancellationException) {
+                        // Either the gesture has ended, or another page comes in now.
+                        currentCoroutineContext().ensureActive()
+                    }
+                }
             }
-            onBack()
-        } catch (e: CancellationException) {
-            scope.launch {
-                animate(state.fraction, 0f) { fraction, _ -> launch { if (fraction > 0f) state.seekTo(fraction) else state.snapTo(page) } }
-            }
-            throw e
+            if (now == start) goBack()
+        } finally {
+            moved = null
         }
     }
     val motion = MaterialTheme.motionScheme
@@ -69,7 +98,7 @@ fun <T : Any> Pages(
         modifier,
         transitionSpec = {
             val way = level(targetState).compareTo(level(initialState))
-            if (way == 0) {
+            val move = if (way == 0) {
                 fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.97f) togetherWith
                     fadeOut(motion.fastEffectsSpec())
             } else {
@@ -77,12 +106,33 @@ fun <T : Any> Pages(
                 slideIntoContainer(direction, motion.defaultSpatialSpec()) { it / 6 } + fadeIn(motion.defaultEffectsSpec()) togetherWith
                     slideOutOfContainer(direction, motion.defaultSpatialSpec()) { it / 6 } + fadeOut(motion.fastEffectsSpec())
             }
+            // A page lies on the one that it came from, also when it leaves. So taps reach it until then.
+            move.apply { targetContentZIndex = level(targetState).toFloat() }
         },
         contentKey = key,
     ) { one ->
-        // The page that leaves looks the same for a moment, and could still be tapped.
-        Box(if (key(one) == key(state.targetState)) Modifier else Modifier.withoutTouch()) { content(one) }
+        val isThis = key(one) == key(page)
+        CompositionLocalProvider(LocalIsOpen provides (isOpen && isThis)) {
+            // The others look as if they could be used, but neither a finger nor a screen reader gets there.
+            Box(if (isThis) Modifier else Modifier.withoutTouch().clearAndSetSemantics {}) { content(one) }
+        }
     }
+}
+
+/** Ends whatever moves, with this page on the screen. */
+private suspend fun <T> SeekableTransitionState<T>.settle(page: T) {
+    if (currentState != page) return animateTo(page)
+    // It was about to leave, and comes back the same way.
+    if (targetState != page && ValueAnimator.areAnimatorsEnabled()) {
+        val way = TargetBasedAnimation(spring(), Float.VectorConverter, fraction, 0f)
+        var start: Long? = null
+        do {
+            val now = withFrameNanos { it }
+            val time = now - (start ?: now.also { start = it })
+            seekTo(way.getValueFromNanos(time).coerceIn(0f, 1f))
+        } while (!way.isFinishedFromNanos(time))
+    }
+    snapTo(page)
 }
 
 private fun Modifier.withoutTouch() = pointerInput(Unit) {

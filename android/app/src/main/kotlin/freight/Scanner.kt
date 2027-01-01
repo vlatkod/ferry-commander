@@ -4,6 +4,7 @@
 
 package freight
 
+import java.util.concurrent.atomic.AtomicBoolean
 import android.Manifest.permission
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -127,6 +128,10 @@ fun Scanner(onText: (String) -> Boolean, onFailure: () -> Unit, modifier: Modifi
     val found by rememberUpdatedState(onText)
     val failed by rememberUpdatedState(onFailure)
     var surface by remember { mutableStateOf<SurfaceRequest?>(null) }
+    // After a code, somebody can come back to scan another one.
+    val isDone = remember { AtomicBoolean() }
+    val isOpen = LocalIsOpen.current
+    LaunchedEffect(isOpen) { if (isOpen) isDone.set(false) }
     LaunchedEffect(owner) {
         val thread = Executors.newSingleThreadExecutor()
         try {
@@ -136,12 +141,11 @@ fun Scanner(onText: (String) -> Boolean, onFailure: () -> Unit, modifier: Modifi
                 .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(Sharp).build())
                 .build()
             val reader = CodeReader()
-            var isDone = false
             pictures.setAnalyzer(thread) { picture ->
                 picture.use {
                     val light = it.planes[0]
-                    val text = if (isDone) null else reader.read(light.buffer, light.rowStride, it.width, it.height)
-                    if (text != null) isDone = found(text)
+                    val text = if (isDone.get()) null else reader.read(light.buffer, light.rowStride, it.width, it.height)
+                    if (text != null) isDone.set(found(text))
                 }
             }
             val back = CameraSelector.DEFAULT_BACK_CAMERA

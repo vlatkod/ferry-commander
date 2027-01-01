@@ -4,6 +4,9 @@
 
 package freight
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertTrue
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedDispatcher
@@ -35,11 +38,18 @@ class PagesTest {
     private var page by mutableStateOf(1)
     private val tapped = mutableListOf<Int>()
 
+    /** Those on the screen, also if they can't be used. */
+    private val drawn = mutableListOf<Int>()
+
     @Before
     fun show() = compose.runOnUiThread {
         compose.activity.setContent {
             FreightTheme {
                 Pages(page, level = { it }, previous = (page - 1).takeIf { it >= 0 }, onBack = { page-- }) { one ->
+                    DisposableEffect(one) {
+                        drawn += one
+                        onDispose { drawn -= one }
+                    }
                     Text("page $one", Modifier.fillMaxSize().clickable { tapped += one })
                 }
             }
@@ -55,8 +65,12 @@ class PagesTest {
     fun theGestureShowsWhereItLeads() {
         back { dispatchOnBackStarted(event(0f)) }
         back { dispatchOnBackProgressed(event(0.5f)) }
-        compose.onNodeWithText("page 0").assertExists()
-        compose.onNodeWithText("page 1").assertExists()
+        compose.waitForIdle()
+        assertEquals(listOf(1, 0), drawn)
+        // What is only shown isn't read out, and a tap goes to the open page.
+        compose.onNodeWithText("page 0").assertDoesNotExist()
+        compose.onNodeWithText("page 1").performClick()
+        assertEquals(listOf(1), tapped)
         assertEquals("nothing has happened yet", 1, page)
         back { onBackPressed() }
         compose.onNodeWithText("page 0").assertIsDisplayed()
@@ -76,12 +90,64 @@ class PagesTest {
         compose.onNodeWithText("page 2").assertIsDisplayed()
     }
 
+    /** The way back takes a moment, in which everything can happen. */
+    @Test
+    fun anotherPageCanOpenWhileTheGestureIsTakenBack() {
+        compose.mainClock.autoAdvance = false
+        takeBack()
+        page = 2
+        end(2)
+    }
+
+    @Test
+    fun aSecondGestureCanFollowAtOnce() {
+        compose.mainClock.autoAdvance = false
+        takeBack()
+        back { dispatchOnBackStarted(event(0f)) }
+        back { dispatchOnBackProgressed(event(0.7f)) }
+        compose.mainClock.advanceTimeBy(32)
+        back { onBackPressed() }
+        end(0)
+    }
+
+    @Test
+    fun anotherPageCanOpenDuringTheGesture() {
+        for (isTakenBack in listOf(true, false)) {
+            compose.mainClock.autoAdvance = false
+            back { dispatchOnBackStarted(event(0f)) }
+            back { dispatchOnBackProgressed(event(0.5f)) }
+            compose.mainClock.advanceTimeBy(64)
+            page += 2
+            val next = page
+            compose.mainClock.advanceTimeBy(64)
+            back { dispatchOnBackProgressed(event(0.6f)) }
+            compose.mainClock.advanceTimeBy(64)
+            back { if (isTakenBack) dispatchOnBackCancelled() else onBackPressed() }
+            end(next)
+        }
+    }
+
+    private fun takeBack() {
+        back { dispatchOnBackStarted(event(0f)) }
+        back { dispatchOnBackProgressed(event(0.5f)) }
+        compose.mainClock.advanceTimeBy(64)
+        back { dispatchOnBackCancelled() }
+        compose.mainClock.advanceTimeBy(48)
+    }
+
+    private fun end(wanted: Int) {
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("page $wanted").assertIsDisplayed()
+        assertEquals(wanted, page)
+        assertEquals(listOf(wanted), drawn)
+    }
+
     @Test
     fun aPageThatLeavesCanNotBeTapped() {
         compose.mainClock.autoAdvance = false
         page = 0
         compose.mainClock.advanceTimeBy(64)
-        compose.onNodeWithText("page 1").assertExists()
+        assertTrue(1 in drawn)
         compose.onRoot().performTouchInput {
             down(Offset(10f, 10f))
             up()

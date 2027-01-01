@@ -50,7 +50,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -133,6 +132,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
     val changes = files.changes
     val worker = changes.worker
     val canChange = access == FileAccess.AllFiles
+    val isOpen = LocalIsOpen.current
     val resources = LocalResources.current
     LifecycleResumeEffect(browser, access) {
         browser.refresh()
@@ -153,16 +153,16 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
         snackbar.showSnackbar(text)
         browser.event = null
     }
-    FinishedJob(changes, snackbar)
+    if (isOpen) FinishedJob(changes, snackbar)
     var seen by rememberSaveable { mutableIntStateOf(worker.changes) }
     LaunchedEffect(worker.changes) {
         if (seen != worker.changes) browser.changed()
         seen = worker.changes
     }
     LaunchedEffect(canChange) { if (!canChange) changes.endAll() }
-    BackHandler(browser.place != null) { browser.back() }
+    BackHandler(isOpen && browser.place != null) { browser.back() }
     // The last one that is there comes first.
-    BackHandler(changes.selected.isNotEmpty()) { changes.endSelection() }
+    BackHandler(isOpen && changes.selected.isNotEmpty()) { changes.endSelection() }
     val note: (@Composable () -> Unit)? = when (access) {
         FileAccess.Photos -> R.string.only_photos
         FileAccess.ChosenPhotos -> R.string.only_chosen
@@ -174,7 +174,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
     } else {
         FolderPage(files, place, canChange, note, snackbar)
     }
-    ChangeDialogs(changes)
+    if (isOpen) ChangeDialogs(changes)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -355,7 +355,7 @@ private fun FolderPage(
             }
         },
         bottomBar = { ChangeBars(changes) },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { Messages(snackbar) },
     ) { insets ->
         val isSearch = !query.isNullOrBlank()
         positions.SaveableStateProvider(if (isSearch) SEARCH else positionOf(place)) {

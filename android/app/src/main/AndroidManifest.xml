@@ -40,7 +40,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Nothing goes into a backup: later there are keys and paired Macs that belong to this
-         device only. From Android 13 on, the gesture for going back can show where it leads. -->
+         device only. From Android 14 on, the gesture for going back can show where it leads. -->
     <application
         android:name="freight.FreightApp"
         android:allowBackup="false"

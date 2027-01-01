@@ -529,8 +529,9 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
 
 - **`Pages`** shows one page at a time and moves between them. It knows the level of each page, so a
   deeper one comes in from the end of the line. Android's gesture for going back moves the same
-  transition, so the page below shows before the finger is lifted. The page that leaves can't be
-  tapped any more. It is still drawn for a moment, so its content has to cope with data that is gone.
+  transition, so the page below shows before the finger is lifted. A page that
+  leaves, or that the gesture only shows, can't be used. It is still drawn for a moment, so its
+  content has to cope with data that is gone, and anything that acts by itself asks `LocalIsOpen` first.
 - **`App`** works out which page belongs on the screen from what is open, and keeps the state of each
   tab. A page never opens another one itself.
 - **Colours** are in `Theme.kt` and always used by their role. In the colours of the wallpaper, the

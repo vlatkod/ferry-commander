@@ -507,7 +507,7 @@ The prototypes are `design/android.html`, `design/mac-wifi.html` and `design/tui
 | LOOK-6 | Folders that hold only photos and videos open as a grid of three columns, or five in wide windows. The person can switch to the list, and that choice then counts for all such folders. "Select" starts a selection without a long press. FIL-2 to FIL-4 apply to the grid too. |
 | LOOK-7 | Selecting shows a floating toolbar. The menu of a file comes up from the bottom. Both end above the area for Android's gestures. |
 | LOOK-8 | Content runs behind the bars of the system. The last item can always be scrolled clear of them. |
-| LOOK-9 | Motion uses the springs of the library. Pages slide in the direction of travel, and Android's gesture for going back shows where it leads. With animations turned off in Android, nothing moves. |
+| LOOK-9 | Motion uses the springs of the library. Pages slide in the direction of travel, and from Android 14 on, the gesture for going back shows where it leads. With animations turned off in Android, nothing moves. |
 | LOOK-10 | What can be tapped is at least 48 dp high and wide. Text can be read at 200 % size, and rows grow with it. The contrast is right with the colours of the wallpaper too. |
 
 ### Wide windows and folds (WIDE)

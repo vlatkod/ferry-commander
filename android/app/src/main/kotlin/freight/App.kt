@@ -103,13 +103,16 @@ fun App(
     }
     macs.macs?.find { it.id == macs.leaving }?.let { mac -> LeaveQuestion(mac, macs) }
     val opened = macs.macs?.find { it.id == macs.opened }
-    val stop = when {
-        page == Page.Welcome -> Stop.Welcome
-        page == Page.Access -> Stop.Access
+    val below = if (isInLicences) Stop.Licences else Stop.Tabs
+    val main = when {
         macs.adding != null -> Stop.AddMac
         opened != null -> Stop.Connection(opened.id)
-        isInLicences -> Stop.Licences
-        else -> Stop.Tabs
+        else -> below
+    }
+    val stop = when (page) {
+        Page.Welcome -> Stop.Welcome
+        Page.Access -> Stop.Access
+        Page.Main -> main
     }
     // One for all, so that no message covers another one. Each page has a place for it above its own bars.
     val snackbar = remember { SnackbarHostState() }
@@ -118,8 +121,15 @@ fun App(
     Pages(
         stop,
         level = { it.level },
+        previous = when (stop) {
+            // The camera must not start only to be shown on the way.
+            Stop.Access -> main.takeIf { it != Stop.AddMac }
+            is Stop.Connection -> below
+            Stop.Licences -> Stop.Tabs
+            else -> null
+        },
         // The steps for adding a Mac have a way back of their own.
-        previous = Stop.Tabs.takeIf { stop == Stop.Access || stop is Stop.Connection || stop == Stop.Licences },
+        canGoBack = stop == Stop.Access || stop is Stop.Connection || stop == Stop.Licences,
         onBack = {
             when (stop) {
                 // The app opens also without access.
@@ -162,11 +172,13 @@ fun App(
             Stop.Tabs -> {
                 // The buttons for selected files take the place of the tabs.
                 val hasActions = tab == Tab.Files && (files.changes.selected.isNotEmpty() || files.changes.clip != null)
-                News(macs, snackbar)
-                // The files say it themselves.
-                if (tab != Tab.Files) {
-                    FinishedJob(files.changes, snackbar)
-                    FailedJob(files.changes)
+                if (LocalIsOpen.current) {
+                    News(macs, snackbar)
+                    // The files say it themselves.
+                    if (tab != Tab.Files) {
+                        FinishedJob(files.changes, snackbar)
+                        FailedJob(files.changes)
+                    }
                 }
                 Tabs(tab, isShown = !hasActions, onChoose = { tab = it }, macs.macs?.toShow(), { macs.open(it) }) { one ->
                     kept.SaveableStateProvider(one.name) {

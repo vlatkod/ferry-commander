@@ -168,6 +168,20 @@ class SettingsScreenTest {
         wait(hasText(".nomedia"))
     }
 
+    /** Both tabs show the Macs, and for a moment both are on the screen. */
+    @Test
+    fun macsAreLookedForInBothTabs() {
+        compose.waitUntil(5_000) { macs.looks.lastOrNull() == true }
+        for (one in listOf(R.string.macs, R.string.settings, R.string.macs)) {
+            tab(one)
+            compose.waitForIdle()
+            Thread.sleep(200)
+            assertEquals(string(one), true, macs.looks.last())
+        }
+        tab(R.string.files)
+        compose.waitUntil(5_000) { !macs.looks.last() }
+    }
+
     @Test
     fun hiddenFilesNeedAccessToAllFiles() {
         choices.showHidden(true)

@@ -118,7 +118,7 @@ fun Step(
     Scaffold(
         modifier.then(if (isTab) Modifier.nestedScroll(scrolling.nestedScrollConnection) else Modifier).semantics { paneTitle = name },
         topBar = { if (isTab) LargeBar(name, scrolling) else topBar() },
-        snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
+        snackbarHost = { if (snackbar != null) Messages(snackbar) },
         bottomBar = {
             if (!isLow) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -213,7 +213,7 @@ fun TabPage(
         Modifier.nestedScroll(scrolling.nestedScrollConnection).semantics { paneTitle = title },
         topBar = { LargeBar(title, scrolling) },
         bottomBar = bottomBar,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { Messages(snackbar) },
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
             Column(
@@ -223,6 +223,12 @@ fun TabPage(
             )
         }
     }
+}
+
+/** Where short messages appear. Only the open page shows them, so that nobody hears them twice. */
+@Composable
+fun Messages(snackbar: SnackbarHostState) {
+    if (LocalIsOpen.current) SnackbarHost(snackbar)
 }
 
 /** What the circle behind an icon looks like. */

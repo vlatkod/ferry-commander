@@ -4,6 +4,11 @@
 
 package freight
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -48,18 +53,21 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(SystemBarStyle.auto(TRANSPARENT, TRANSPARENT) { isDark }, SystemBarStyle.auto(LightBar, DarkBar) { isDark })
             }
             FreightTheme(isDark, app.choices.usesWallpaper) {
-                App(
-                    app.access,
-                    app.memory,
-                    app.choices,
-                    app.language,
-                    rememberAccessRequests(app.access, app.memory),
-                    files,
-                    app.macs,
-                    rememberCameraAccess(app.memory),
-                    rememberNotificationAccess(app.memory, app.macs),
-                    wish,
-                ) { wish = null }
+                // Pages are see-through while they move.
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    App(
+                        app.access,
+                        app.memory,
+                        app.choices,
+                        app.language,
+                        rememberAccessRequests(app.access, app.memory),
+                        files,
+                        app.macs,
+                        rememberCameraAccess(app.memory),
+                        rememberNotificationAccess(app.memory, app.macs),
+                        wish,
+                    ) { wish = null }
+                }
             }
         }
     }

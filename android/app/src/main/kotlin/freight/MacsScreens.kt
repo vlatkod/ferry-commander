@@ -83,10 +83,7 @@ fun News(macs: MacList, snackbar: SnackbarHostState) {
 @Composable
 fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
     val title = stringResource(R.string.macs_title)
-    DisposableEffect(macs) {
-        macs.shown(true)
-        onDispose { macs.shown(false) }
-    }
+    ListShown(macs)
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val rows = macs.macs
     val note: (@Composable () -> Unit)? = if (access != FileAccess.Nothing) null else {
@@ -116,6 +113,9 @@ fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, o
             }
         }
     }
+    val isOpen = LocalIsOpen.current
+    // A question that something else has covered is over.
+    LaunchedEffect(isOpen) { if (!isOpen) removing = null }
     rows?.find { it.id == removing }?.let { mac -> RemoveQuestion(mac, macs) { removing = null } }
 }
 
@@ -267,3 +267,14 @@ internal fun Points(points: List<Int>) {
 
 internal val BLOCKED = listOf(R.string.blocked_cable, R.string.blocked_other, R.string.blocked_vpn)
 private val MISSING = listOf(R.string.missing_awake, R.string.missing_network, R.string.missing_scan)
+
+/** Looks for Macs as long as the page is open. */
+@Composable
+fun ListShown(macs: MacList) {
+    if (LocalIsOpen.current) {
+        DisposableEffect(macs) {
+            macs.shown(true)
+            onDispose { macs.shown(false) }
+        }
+    }
+}

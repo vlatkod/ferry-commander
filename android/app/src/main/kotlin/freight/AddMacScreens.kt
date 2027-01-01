@@ -74,7 +74,7 @@ import kotlinx.coroutines.delay
 /** Everything between "Scan a Mac" and a Mac in the list. */
 @Composable
 fun AddMacScreen(macs: MacList, access: FileAccess, camera: CameraAccess, phoneName: String) {
-    BackHandler { macs.back() }
+    BackHandler(LocalIsOpen.current) { macs.back() }
     // It is over before the page has left.
     var last by remember { mutableStateOf(macs.adding) }
     SideEffect { macs.adding?.let { last = it } }

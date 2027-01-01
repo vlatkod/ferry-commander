@@ -137,9 +137,9 @@ private fun JobBar(task: Task, worker: Worker) {
             val progress = worker.progress
             val modifier = Modifier.fillMaxWidth().semantics { contentDescription = text }
             if (progress == null) {
-                LinearProgressIndicator(modifier)
+                LinearProgressIndicator(modifier, color = MaterialTheme.colorScheme.tertiary)
             } else {
-                LinearProgressIndicator({ progress }, modifier)
+                LinearProgressIndicator({ progress }, modifier, color = MaterialTheme.colorScheme.tertiary)
             }
         }
         TextButton(worker::stop, enabled = canStop) { Text(stringResource(R.string.cancel)) }
