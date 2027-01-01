@@ -250,7 +250,11 @@ class FilesScreensTest {
     private fun names(place: Place) = files.folders.getValue(place).map { it.name }
 
     /** A button at the bottom or in a dialog. The dialog comes last. */
-    private fun tap(id: Int) = compose.onAllNodes(hasText(string(id)).and(hasClickAction())).onLast().performClick()
+    private fun tap(id: Int) {
+        // Longer than a double tap.
+        compose.mainClock.advanceTimeBy(600)
+        compose.onAllNodes(hasText(string(id)).and(hasClickAction())).onLast().performClick()
+    }
 
     @Test
     fun aLongPressSelectsAndAShortOneGoesOn() {
@@ -270,6 +274,48 @@ class FilesScreensTest {
         compose.onAllNodesWithText(plural(R.plurals.selected, 4)).assertCountEquals(0)
         assertEquals(top, files.browser.place)
         assertTrue(files.opened.isEmpty())
+    }
+
+    @Test
+    fun aFolderStaysWhereItWasScrolledTo() {
+        files.folders[top] = listOf(FileItem("DCIM", null, null)) + List(60) { FileItem("A $it", null, null) } + FileItem("Zoo", null, null)
+        files.folders[top.child("Zoo")] = listOf(FileItem("lion.txt", 1uL, null))
+        openFirst("A 0")
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(61)
+        waitFor("Zoo")
+        val before = row("Zoo").fetchSemanticsNode().positionInRoot
+        row("Zoo").performClick()
+        waitFor("lion.txt")
+        compose.waitForIdle()
+        button(string(R.string.back)).performClick()
+        waitFor("Zoo")
+        compose.waitForIdle()
+        assertEquals(before, row("Zoo").fetchSemanticsNode().positionInRoot)
+    }
+
+    /** "Cancel" and "Copy here" come where "Copy" was. */
+    @Test
+    fun aDoubleTapOnCopyDoesNothingElse() {
+        openTop()
+        row("IMG_9.txt").performTouchInput { longClick() }
+        waitFor(plural(R.plurals.selected, 1))
+        compose.mainClock.autoAdvance = false
+        tap(R.string.copy)
+        compose.mainClock.advanceTimeBy(100)
+        text(string(R.string.cancel)).performClick()
+        text(string(R.string.copy_here)).performClick()
+        compose.mainClock.advanceTimeBy(100)
+        text(string(R.string.copy_here)).assertExists()
+        compose.mainClock.autoAdvance = true
+        tap(R.string.cancel)
+        compose.onAllNodesWithText(string(R.string.copy_here)).assertCountEquals(0)
+        assertEquals(1, names(top).count { it.startsWith("IMG_9") })
+    }
+
+    private fun openFirst(wanted: String) {
+        waitFor("Internal storage")
+        text("Internal storage").performClick()
+        waitFor(wanted)
     }
 
     @Test

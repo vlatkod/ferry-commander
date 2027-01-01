@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -68,17 +67,18 @@ import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -89,6 +89,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -102,6 +103,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -206,12 +208,15 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
     // Keeps where each folder was scrolled to.
     val positions = rememberSaveableStateHolder()
     val place = browser.place
+    LaunchedEffect(place) { changes.endOtherSelection() }
     val isInFolder = place != null
     val endsOnlySomething = browser.query != null || changes.isSelecting
     Scaffold(
         // They stay where they are while the folders move.
         bottomBar = { ChangeBars(changes) },
-        snackbarHost = { Messages(snackbar) },
+        snackbarHost = {
+            Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))) { Messages(snackbar) }
+        },
         contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
     ) { insets ->
         Pages(
@@ -225,7 +230,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
             if (spot.place == null) {
                 StartPage(browser, changes, access, note, bottom)
             } else {
-                FolderPage(files, spot.place, isOpen = spot.place == place, canChange, note, positions, bottom)
+                FolderPage(files, spot.place, canChange, note, positions, bottom)
             }
         }
     }
@@ -235,7 +240,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
 
 /** The bars of a folder or the first page. The other ones are the same for all of them. */
 @Composable
-private fun topInsets(): WindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+private fun topInsets(): WindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
 
 private fun PaddingValues.withBottom(bottom: Dp, direction: LayoutDirection) = PaddingValues(
     start = calculateStartPadding(direction),
@@ -258,12 +263,7 @@ private fun StartPage(browser: Browser, changes: Changes, access: FileAccess, no
         topBar = {
             TopBars(isLifted = scroll.canScrollBackward) {
                 if (hasSearch) {
-                    // Only screen readers need the name here, to find the top of the page.
-                    Box(Modifier.fillMaxWidth().height(1.dp).semantics {
-                        contentDescription = title
-                        heading()
-                    })
-                    SearchBar(internal) { storage ->
+                    SearchBar(title, internal) { storage ->
                         browser.open(Place(storage.id), isStart = true)
                         browser.startSearch()
                     }
@@ -312,14 +312,19 @@ private fun TopBars(isLifted: Boolean, content: @Composable ColumnScope.() -> Un
         MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "bar",
     )
-    Column(Modifier.fillMaxWidth().background(color), content = content)
+    // What goes under it can't be tapped.
+    Column(Modifier.fillMaxWidth().background(color).pointerInput(Unit) {}, content = content)
 }
 
 /** Looks like a field, and leads to the search. */
 @Composable
-private fun SearchBar(storage: Storage?, onSearch: (Storage) -> Unit) {
+private fun SearchBar(title: String, storage: Storage?, onSearch: (Storage) -> Unit) {
     Box(
-        Modifier.fillMaxWidth().windowInsetsPadding(topInsets()).padding(horizontal = 16.dp, vertical = 8.dp),
+        // Only screen readers need the name of the page here, to find its top.
+        Modifier.fillMaxWidth().windowInsetsPadding(topInsets()).semantics {
+            contentDescription = title
+            heading()
+        }.padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -347,7 +352,7 @@ private fun SearchBar(storage: Storage?, onSearch: (Storage) -> Unit) {
     }
 }
 
-/** Tiles in full rows, as many next to each other as their names allow. */
+/** Tiles in full rows, two or three next to each other. With long names or large text, they are fewer. */
 @Composable
 private fun Shortcuts(all: List<Shortcut>, onOpen: (Shortcut) -> Unit) {
     val names = all.associateWith { stringResource(name(it)) }
@@ -480,8 +485,8 @@ private fun rememberDays(): DateTimeFormatter {
 private data class OnPage(val listed: Listed, val query: String?, val storageName: String)
 
 /**
- * @param isOpen whether it is the open folder, and not one that is leaving or that the gesture for
- *   going back shows
+ * It can also be a folder that is leaving, or that the gesture for going back shows.
+ *
  * @param bottom what the bars there need, which the last row can be scrolled clear of
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -489,7 +494,6 @@ private data class OnPage(val listed: Listed, val query: String?, val storageNam
 private fun FolderPage(
     files: FilesOnScreen,
     place: Place,
-    isOpen: Boolean,
     canChange: Boolean,
     note: (@Composable () -> Unit)?,
     positions: SaveableStateHolder,
@@ -498,12 +502,14 @@ private fun FolderPage(
     val browser = files.browser
     val changes = files.changes
     val context = LocalContext.current
+    // Asked here, together with what is in the folder. From outside, it would come a moment later.
+    val isOpen = browser.place == place
     val held = remember { arrayOfNulls<OnPage>(1) }
     val storageName = browser.storages?.find { it.id == place.storage }?.name
     val page = if (isOpen) {
         OnPage(browser.listed, browser.query, storageName.orEmpty()).also { held[0] = it }
     } else {
-        held[0] ?: OnPage(browser.lastSeen(place) ?: Listed(), null, storageName.orEmpty())
+        held[0] ?: OnPage(browser.lastSeen(place) ?: Listed(isLoading = true), null, storageName.orEmpty())
     }
     val (listed, query) = page
     val isSelecting = isOpen && changes.isSelecting
@@ -558,7 +564,7 @@ private fun FolderPage(
                 // The top of a storage has no way to show.
                 if (query == null && place.parent != null) Crumbs(place, page.storageName, isEnabled = !isSelecting) { browser.open(it) }
                 // Always as high, so that nothing jumps.
-                Box(Modifier.fillMaxWidth().height(4.dp)) {
+                Box(Modifier.fillMaxWidth().windowInsetsPadding(topInsets().only(WindowInsetsSides.Horizontal)).height(4.dp)) {
                     if (listed.isLoading) {
                         val text = stringResource(if (query.isNullOrBlank()) R.string.folder_loading else R.string.search_running)
                         LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = text })
@@ -591,6 +597,7 @@ private fun FolderPage(
                     onMenu = { menu = it },
                     onRetry = browser::refresh,
                     changes = changes.takeIf { canChange },
+                    isSelecting,
                     onLift = { isLifted = it },
                 )
             }
@@ -655,12 +662,16 @@ private fun SearchField(query: String, hint: String, onChange: (String) -> Unit)
     val keyboard = LocalSoftwareKeyboardController.current
     // What is typed must not wait for anything.
     var text by rememberSaveable { mutableStateOf(query) }
+    val isOpen by rememberUpdatedState(LocalIsOpen.current)
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
     TextField(
         text,
         onValueChange = {
-            text = it
-            onChange(it)
+            // A letter can still come while the page leaves.
+            if (isOpen) {
+                text = it
+                onChange(it)
+            }
         },
         // The hint disappears with the first letter.
         Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint },
@@ -695,7 +706,8 @@ private fun Crumbs(place: Place, storageName: String, isEnabled: Boolean = true,
     val label = stringResource(R.string.folder_path)
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().semantics { contentDescription = label }.horizontalScroll(scroll).padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().windowInsetsPadding(topInsets().only(WindowInsetsSides.Horizontal))
+            .semantics { contentDescription = label }.horizontalScroll(scroll).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val names = listOf(storageName) + place.names
@@ -733,6 +745,7 @@ private fun Listing(
     onMenu: (Entry) -> Unit,
     onRetry: () -> Unit,
     changes: Changes?,
+    isSelecting: Boolean,
     onLift: (Boolean) -> Unit,
 ) {
     if (listed.rows.isEmpty()) {
@@ -760,8 +773,7 @@ private fun Listing(
         return
     }
     val days = rememberDays()
-    val isSelecting = changes?.isSelecting == true
-    val selected = changes?.selected.orEmpty().mapTo(HashSet()) { it.place }
+    val selected = if (isSelecting) changes?.selectedPlaces.orEmpty() else emptySet()
     val clip = changes?.clip
     val list = rememberLazyListState()
     // The list follows its first row. Whoever is at the top wants to see what is first now.
