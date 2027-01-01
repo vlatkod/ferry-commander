@@ -57,6 +57,7 @@
         allowBackup(0x01010280)=false
         appComponentFactory(0x0101057a)="androidx.core.app.CoreComponentFactory"
         dataExtractionRules(0x0101063e)=@
+        enableOnBackInvokedCallback(0x0101066c)=true
         extractNativeLibs(0x010104ea)=false
         fullBackupContent(0x010104eb)=false
         icon(0x01010002)=@
