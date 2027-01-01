@@ -406,4 +406,31 @@
     <string name="about_free">Free and open source. Your files never pass through a server.</string>
     <!-- %1$s is the address of a page. There is no browser. -->
     <string name="web_none">No app can open %1$s</string>
+
+    <!-- The details of a file, next to its folder on a large screen. -->
+    <string name="details">Details</string>
+    <string name="details_none">Select a file to see it here</string>
+    <string name="details_size">Size</string>
+    <string name="details_date">Changed</string>
+    <string name="details_where">Folder</string>
+
+    <!-- On tablets, instead of the texts with the same names without "tablet_". -->
+    <string name="tablet_welcome_title">Your tablet’s files, on your Mac</string>
+    <string name="tablet_open_no_app">No app on this tablet can open this file</string>
+    <string name="tablet_copy_to_phone">Copying to this tablet</string>
+    <string name="tablet_copy_charge">Plug in the tablet for long copies. Android can pause them on battery.</string>
+    <string name="tablet_mac_forgotten">This Mac doesn’t know your tablet any more. Scan its code again.</string>
+    <string name="tablet_mac_no_key">Your tablet’s key can’t be used now. Restart the tablet, then try again. If that doesn’t help, install the app again and add your Macs again.</string>
+    <string name="tablet_mac_not_removed">%1$s can’t connect now, but it couldn’t be deleted from the list. Check that the tablet has free space, then remove it again.</string>
+    <string name="tablet_blocked_body">Guest, hotel and some office networks do this on purpose. Your tablet can’t reach the Mac here.</string>
+    <string name="tablet_offline_title">Your tablet isn’t on a network</string>
+    <string name="tablet_scan_hint">Hold the tablet so the code fits in the frame.</string>
+    <string name="tablet_closed_title">Your Mac isn’t waiting for a tablet</string>
+    <string name="tablet_busy_body">It’s adding another device right now. Wait a moment, then try again.</string>
+    <string name="tablet_unsaved_body">Check that both the tablet and the Mac have free space, then try again.</string>
+    <string name="tablet_elsewhere_body">Connect your tablet to the same Wi‑Fi as your Mac, then try again.</string>
+    <string name="tablet_key_title">Your tablet’s key can’t be used</string>
+    <string name="tablet_settings_phone">This tablet</string>
+    <string name="tablet_phone_name_about">Helps you tell two tablets of the same model apart.</string>
+    <string name="tablet_as_phone">Same as tablet</string>
 </resources>

@@ -350,4 +350,29 @@
     <string name="version">Versión %1$s</string>
     <string name="about_free">Gratis y de código abierto. Tus archivos nunca pasan por un servidor.</string>
     <string name="web_none">Ninguna app puede abrir %1$s</string>
+
+    <string name="details">Detalles</string>
+    <string name="details_none">Selecciona un archivo para verlo aquí</string>
+    <string name="details_size">Tamaño</string>
+    <string name="details_date">Modificado</string>
+    <string name="details_where">Carpeta</string>
+
+    <string name="tablet_welcome_title">Los archivos de la tablet, en tu Mac</string>
+    <string name="tablet_open_no_app">Ninguna app de esta tablet puede abrir este archivo</string>
+    <string name="tablet_copy_to_phone">Copiando a esta tablet</string>
+    <string name="tablet_copy_charge">Enchufa la tablet para copias largas. Con batería, Android puede pausarlas.</string>
+    <string name="tablet_mac_forgotten">Este Mac ya no reconoce tu tablet. Escanea su código otra vez.</string>
+    <string name="tablet_mac_no_key">Ahora no se puede usar la clave de tu tablet. Reinicia la tablet e inténtalo de nuevo. Si no funciona, vuelve a instalar la app y añade otra vez tus Mac.</string>
+    <string name="tablet_mac_not_removed">%1$s ya no puede conectarse, pero no se ha podido borrar de la lista. Comprueba que la tablet tenga espacio libre y vuelve a quitarlo.</string>
+    <string name="tablet_blocked_body">Las redes de invitados, de hoteles y de algunas oficinas lo hacen a propósito. Aquí la tablet no puede llegar al Mac.</string>
+    <string name="tablet_offline_title">Tu tablet no está en ninguna red</string>
+    <string name="tablet_scan_hint">Coloca el código dentro del marco.</string>
+    <string name="tablet_closed_title">Tu Mac no está esperando ninguna tablet</string>
+    <string name="tablet_busy_body">Ahora mismo está añadiendo otro dispositivo. Espera un momento e inténtalo de nuevo.</string>
+    <string name="tablet_unsaved_body">Comprueba que la tablet y el Mac tengan espacio libre e inténtalo de nuevo.</string>
+    <string name="tablet_elsewhere_body">Conecta la tablet a la misma red Wi‑Fi que tu Mac e inténtalo de nuevo.</string>
+    <string name="tablet_key_title">No se puede usar la clave de tu tablet</string>
+    <string name="tablet_settings_phone">Esta tablet</string>
+    <string name="tablet_phone_name_about">Te ayuda a distinguir dos tablets del mismo modelo.</string>
+    <string name="tablet_as_phone">Igual que la tablet</string>
 </resources>

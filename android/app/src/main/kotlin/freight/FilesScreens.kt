@@ -4,6 +4,10 @@
 
 package freight
 
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.semantics.selected
 import android.content.Context
 import android.graphics.Bitmap
 import android.text.format.Formatter
@@ -199,6 +203,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
     val canChange = access == FileAccess.AllFiles
     val isOpen = LocalIsOpen.current
     val resources = LocalResources.current
+    val isTablet = LocalIsTablet.current
     LifecycleResumeEffect(browser, access) {
         browser.refresh()
         onPauseOrDispose {}
@@ -208,7 +213,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
         val text = when (event) {
             is Event.StorageRemoved -> resources.getString(R.string.storage_removed, event.name)
             Event.FolderGone -> resources.getString(R.string.folder_gone)
-            Event.NoAppToOpen -> resources.getString(R.string.open_no_app)
+            Event.NoAppToOpen -> resources.getString(if (isTablet) R.string.tablet_open_no_app else R.string.open_no_app)
             Event.IsAnApp -> resources.getString(R.string.open_is_app)
             Event.FileGone -> resources.getString(R.string.open_gone)
             Event.Busy -> resources.getString(R.string.busy)
@@ -236,29 +241,55 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
     LaunchedEffect(place) { changes.endOtherSelection() }
     val isInFolder = place != null
     val endsOnlySomething = browser.query != null || changes.isSelecting
-    Scaffold(
-        // They stay where they are while the folders move.
-        bottomBar = { ChangeBars(changes) },
-        snackbarHost = {
-            Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))) { Messages(snackbar) }
-        },
-        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
-    ) { insets ->
-        Pages(
-            Spot(place),
-            level = { it.level },
-            Modifier.fillMaxSize(),
-            previous = Spot(browser.above).takeIf { isInFolder && !endsOnlySomething },
-            onBack = { browser.back() },
-        ) { spot ->
-            val bottom = insets.calculateBottomPadding()
-            if (spot.place == null) {
-                StartPage(browser, changes, access, note, bottom)
-            } else {
-                FolderPage(files, spot.place, canChange, note, positions, bottom)
+    val room = LocalRoom.current
+    val isSplit = room.areas > 1
+    // The places are always there then, and something has to be next to them.
+    LaunchedEffect(isSplit, place == null, browser.storages) {
+        val first = browser.storages?.let { all -> all.find { it.isInternal } ?: all.firstOrNull() }
+        if (isSplit && place == null && first != null) browser.open(Place(first.id), isStart = true)
+    }
+    // Next to the places, back goes up to the top of the storage.
+    val up = browser.above ?: if (isSplit) place?.parent else null
+    val isBelow = if (isSplit) up != null else isInFolder
+    fun goBack() {
+        if (isSplit && browser.above == null && !endsOnlySomething) up?.let { browser.open(it, isStart = true) } else browser.back()
+    }
+    // The file whose details are on the screen, if there is room for them.
+    var looked by rememberSaveable(place?.storage?.toLong(), place?.path) { mutableStateOf<String?>(null) }
+    val folder = @Composable {
+        Scaffold(
+            // They stay where they are while the folders move.
+            bottomBar = { ChangeBars(changes) },
+            snackbarHost = {
+                Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))) { Messages(snackbar) }
+            },
+            contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+        ) { insets ->
+            Pages(
+                Spot(place),
+                level = { it.level },
+                Modifier.fillMaxSize(),
+                previous = Spot(up).takeIf { isBelow && !endsOnlySomething },
+                onBack = ::goBack,
+            ) { spot ->
+                val bottom = insets.calculateBottomPadding()
+                when {
+                    spot.place != null -> FolderPage(
+                        files, spot.place, canChange, note.takeIf { !isSplit }, positions, bottom,
+                        onBack = (::goBack).takeIf { isBelow || endsOnlySomething },
+                        looked = looked.takeIf { room.areas > 2 },
+                        onLook = { row: Entry -> looked = row.place.path }.takeIf { room.areas > 2 },
+                    )
+                    !isSplit -> StartPage(browser, changes, access, note, bottom, place = null)
+                }
             }
         }
     }
+    Areas(
+        side = { StartPage(browser, changes, access, note, bottom = 0.dp, place) },
+        main = folder,
+        more = { DetailsPage(files, looked, changes.takeIf { canChange }) },
+    )
     BackHandler(isOpen && endsOnlySomething) { if (changes.isSelecting) changes.endSelection() else browser.back() }
     if (isOpen) ChangeDialogs(changes)
 }
@@ -275,9 +306,10 @@ private fun PaddingValues.forList(bottom: Dp, direction: LayoutDirection) = Padd
     bottom = calculateBottomPadding() + bottom,
 )
 
+/** @param place what is open next to it */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StartPage(browser: Browser, changes: Changes, access: FileAccess, note: (@Composable () -> Unit)?, bottom: Dp) {
+private fun StartPage(browser: Browser, changes: Changes, access: FileAccess, note: (@Composable () -> Unit)?, bottom: Dp, place: Place?) {
     val title = stringResource(R.string.files)
     val storages = browser.storages
     val internal = storages?.find { it.isInternal }
@@ -304,26 +336,41 @@ private fun StartPage(browser: Browser, changes: Changes, access: FileAccess, no
         contentWindowInsets = topInsets(),
     ) { insets ->
         Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(insets), contentAlignment = Alignment.TopCenter) {
-            Column(
-                Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = bottom + 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                note?.invoke()
-                if (storages?.isEmpty() == true) {
-                    Message(R.drawable.ic_sd_card, stringResource(R.string.storage_none), action = R.string.try_again, onAction = browser::refresh)
-                }
-                Group(storages.orEmpty().map { storage -> { shapes -> StorageCard(storage, shapes.shape) { browser.open(Place(storage.id), isStart = true) } } })
-                // Without all files, only the pictures are there.
-                val shortcuts = browser.shortcuts.filterKeys { access == FileAccess.AllFiles || it.isForPictures }
-                if (shortcuts.isNotEmpty()) {
-                    Text(
-                        stringResource(R.string.shortcuts),
-                        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Shortcuts(shortcuts.keys.toList()) { browser.open(shortcuts.getValue(it), isStart = true) }
-                }
+            BoxWithConstraints(Modifier.widthIn(max = WIDE_PLACES).padding(horizontal = 16.dp)) {
+                // Large text needs the whole line.
+                val areSideBySide = maxWidth / LocalDensity.current.fontScale >= 560.dp
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 8.dp, bottom = bottom + 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    note?.invoke()
+                    if (storages?.isEmpty() == true) {
+                        Message(R.drawable.ic_sd_card, stringResource(R.string.storage_none), action = R.string.try_again, onAction = browser::refresh)
+                    }
+                    fun open(storage: Storage) = browser.open(Place(storage.id), isStart = true)
+                    if (areSideBySide) {
+                        for (two in storages.orEmpty().chunked(2)) {
+                            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (storage in two) {
+                                    StorageCard(storage, RoundedCornerShape(20.dp), storage.id == place?.storage, Modifier.weight(1f).fillMaxHeight()) { open(storage) }
+                                }
+                            }
+                        }
+                    } else {
+                        Group(storages.orEmpty().map { storage -> { shapes -> StorageCard(storage, shapes.shape, storage.id == place?.storage) { open(storage) } } })
+                    }
+                    // Without all files, only the pictures are there.
+                    val shortcuts = browser.shortcuts.filterKeys { access == FileAccess.AllFiles || it.isForPictures }
+                    if (shortcuts.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.shortcuts),
+                            Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Shortcuts(shortcuts.keys.toList()) { browser.open(shortcuts.getValue(it), isStart = true) }
+                    }
+            }
             }
         }
     }
@@ -355,7 +402,7 @@ private fun SearchBar(title: String, storage: Storage?, onSearch: (Storage) -> U
     ) {
         Surface(
             onClick = { if (storage != null) onSearch(storage) },
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().semantics { role = Role.Button },
+            Modifier.widthIn(max = WIDE_PLACES).fillMaxWidth().semantics { role = Role.Button },
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceBright,
         ) {
@@ -378,7 +425,7 @@ private fun SearchBar(title: String, storage: Storage?, onSearch: (Storage) -> U
     }
 }
 
-/** Tiles in full rows, two or three next to each other. With long names or large text, they are fewer. */
+/** Tiles in full rows, two or three next to each other, or all of them if there is room. With long names or large text, they are fewer. */
 @Composable
 private fun Shortcuts(all: List<Shortcut>, onOpen: (Shortcut) -> Unit) {
     val names = all.associateWith { stringResource(name(it)) }
@@ -391,6 +438,7 @@ private fun Shortcuts(all: List<Shortcut>, onOpen: (Shortcut) -> Unit) {
         // The space between the tiles, and inside on both sides.
         fun fits(columns: Int) = widest + 28.dp <= (maxWidth - 8.dp * (columns - 1)) / columns
         val rows = when {
+            maxWidth >= 560.dp && fits(all.size) -> listOf(all)
             !fits(2) -> all.chunked(1)
             all.size == 3 && fits(3) -> listOf(all)
             all.size == 5 && fits(3) -> listOf(all.take(2), all.drop(2))
@@ -454,15 +502,23 @@ private fun icon(shortcut: Shortcut): Int = when (shortcut) {
 }
 
 @Composable
-private fun StorageCard(storage: Storage, shape: Shape, onOpen: () -> Unit) {
+private fun StorageCard(storage: Storage, shape: Shape, isOpen: Boolean, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val used = if (storage.capacity == 0uL) 0f else 1f - (storage.free.toDouble() / storage.capacity.toDouble()).toFloat()
     val isAlmostFull = used > 0.95f
-    Surface(onOpen, Modifier.fillMaxWidth().semantics { role = Role.Button }, shape = shape, color = colors.surfaceBright) {
+    Surface(
+        onOpen,
+        modifier.fillMaxWidth().semantics {
+            role = Role.Button
+            if (isOpen) selected = true
+        },
+        shape = shape,
+        color = if (isOpen) colors.primaryContainer else colors.surfaceBright,
+    ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 val icon = if (storage.isInternal) R.drawable.ic_phone else R.drawable.ic_sd_card
-                RowIcon(icon, if (isAlmostFull) Tint.Problem else if (storage.isInternal) Tint.First else Tint.Second)
+                RowIcon(icon, if (isAlmostFull) Tint.Problem else if (isOpen) Tint.Full else if (storage.isInternal) Tint.First else Tint.Second)
                 Box(Modifier.weight(1f)) { RowTitle(shown(storage.name)) }
                 Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = colors.onSurfaceVariant)
             }
@@ -485,7 +541,7 @@ private fun StorageCard(storage: Storage, shape: Shape, onOpen: () -> Unit) {
                 progress = { used },
                 Modifier.fillMaxWidth().height(10.dp).clearAndSetSemantics {},
                 color = if (isAlmostFull) colors.error else colors.primary,
-                trackColor = if (isAlmostFull) colors.errorContainer else colors.primaryContainer,
+                trackColor = if (isAlmostFull) colors.errorContainer else if (isOpen) colors.surfaceBright else colors.primaryContainer,
                 drawStopIndicator = {},
             )
         }
@@ -514,6 +570,9 @@ private data class OnPage(val listed: Listed, val query: String?, val storageNam
  * It can also be a folder that is leaving, or that the gesture for going back shows.
  *
  * @param bottom what the bars there need, which the last row can be scrolled clear of
+ * @param onBack is nothing where there is no way back
+ * @param looked the path of the file whose details are shown next to the folder
+ * @param onLook shows the details of a file instead of opening it
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -524,6 +583,9 @@ private fun FolderPage(
     note: (@Composable () -> Unit)?,
     positions: SaveableStateHolder,
     bottom: Dp,
+    onBack: (() -> Unit)?,
+    looked: String?,
+    onLook: ((Entry) -> Unit)?,
 ) {
     val browser = files.browser
     val changes = files.changes
@@ -543,6 +605,8 @@ private fun FolderPage(
     var isSorting by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf<Entry?>(null) }
     var isLifted by remember { mutableStateOf(false) }
+    // On a phone that stands half-folded, it would lie across the fold.
+    val isMenuBeside = LocalRoom.current.run { isWide && standing == null }
     fun positionOf(place: Place) = "${place.storage}${place.path}|${browser.orderOf(place)}"
     val search = "?${place.storage}${place.path}"
 
@@ -567,7 +631,7 @@ private fun FolderPage(
                 } else if (query == null) {
                     TopAppBar(
                         title = { Text(shown(title), Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        navigationIcon = { BackButton(browser) },
+                        navigationIcon = { if (onBack != null) BackButton(onBack) },
                         actions = {
                             IconButton(browser::startSearch) {
                                 Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search))
@@ -583,7 +647,7 @@ private fun FolderPage(
                 } else {
                     TopAppBar(
                         title = { SearchField(query, stringResource(R.string.search_in, title), browser::search) },
-                        navigationIcon = { BackButton(browser) },
+                        navigationIcon = { if (onBack != null) BackButton(onBack) },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     )
                 }
@@ -622,8 +686,14 @@ private fun FolderPage(
                             onSelect = (changes::startSelection).takeIf { canChange && !isSelecting && changes.clip == null },
                         )
                     },
-                    onOpen = ::open,
+                    onOpen = { if (onLook == null || it.item.isFolder) open(it) else onLook(it) },
                     onMenu = { menu = it },
+                    menu = { row ->
+                        if (isMenuBeside && menu == row) {
+                            RowDropdown(row, isSearch, changes.takeIf { canChange }, onClose = { menu = null }, onOpen = ::open) { browser.open(it) }
+                        }
+                    },
+                    looked = looked,
                     onRetry = browser::refresh,
                     changes = changes.takeIf { canChange },
                     isSelecting,
@@ -638,7 +708,7 @@ private fun FolderPage(
             browser.sortBy(it)
         }
     }
-    menu?.let { row ->
+    menu?.takeIf { !isMenuBeside }?.let { row ->
         RowMenu(row, files.details, isFound = !query.isNullOrBlank(), changes.takeIf { canChange }, onClose = { menu = null }, onOpen = ::open) {
             browser.open(it)
         }
@@ -712,8 +782,8 @@ private fun ViewChoice(isGrid: Boolean, onGrid: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun BackButton(browser: Browser) {
-    IconButton({ browser.back() }) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
+private fun BackButton(onBack: () -> Unit) {
+    IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
 }
 
 @Composable
@@ -804,6 +874,8 @@ private fun Listing(
     tools: @Composable () -> Unit,
     onOpen: (Entry) -> Unit,
     onMenu: (Entry) -> Unit,
+    menu: @Composable (Entry) -> Unit,
+    looked: String?,
     onRetry: () -> Unit,
     changes: Changes?,
     isSelecting: Boolean,
@@ -884,7 +956,7 @@ private fun Listing(
                 itemsIndexed(listed.rows, key = { _, row -> row.place.path }, contentType = { _, _ -> "tile" }) { index, row ->
                     val isInLast = index >= last - last % columns
                     FileTile(
-                        details, row, edge, days, use(row), onOpen, onMenu, onSelect,
+                        details, row, edge, days, use(row), row.place.path == looked, onOpen, onMenu, menu, onSelect,
                         RoundedCornerShape(
                             topStart = if (index == 0) OUTER else TILE,
                             topEnd = if (index == minOf(columns - 1, last)) OUTER else TILE,
@@ -925,7 +997,7 @@ private fun Listing(
         }
         itemsIndexed(listed.rows, key = { _, row -> row.place.path }, contentType = { _, _ -> "row" }) { index, row ->
             val folderName = if (isSearch) (listOf(storageName) + row.folder.names).map { shown(it) }.joinToString(" › ") else null
-            FileRow(details, row, folderName, days, use(row), onOpen, onMenu, onSelect, isFirst = index == 0, isLast = index == last)
+            FileRow(details, row, folderName, days, use(row), row.place.path == looked, onOpen, onMenu, menu, onSelect, isFirst = index == 0, isLast = index == last)
         }
         if (unreadable != null) item("unreadable", "unreadable") { unreadable() }
     }
@@ -1016,8 +1088,10 @@ private fun FileTile(
     edge: Int,
     days: DateTimeFormatter,
     use: RowUse,
+    isLooked: Boolean,
     onOpen: (Entry) -> Unit,
     onMenu: (Entry) -> Unit,
+    menu: @Composable (Entry) -> Unit,
     onSelect: ((Entry) -> Unit)?,
     shape: Shape,
 ) {
@@ -1033,6 +1107,7 @@ private fun FileTile(
         Modifier.aspectRatio(1f).clip(shape).background(if (isSelected) colors.primaryContainer else Color.Transparent)
             .touch(row, use, onOpen, onSelect, onMenu)
             .semantics {
+                if (isLooked) selected = true
                 set(SemanticsProperties.Text, said.map(::AnnotatedString))
                 // There is no room for a button. With a finger, it is the list, a selection or a long press.
                 if (use == RowUse.Open) {
@@ -1068,6 +1143,9 @@ private fun FileTile(
             }
         }
         if (use.isSelecting) Tick(isSelected, Modifier.padding(8.dp))
+        // A frame, because the picture is everything else.
+        if (isLooked) Box(Modifier.fillMaxSize().border(4.dp, colors.primary, shape))
+        menu(row)
     }
 }
 
@@ -1090,8 +1168,10 @@ private fun FileRow(
     folderName: String?,
     days: DateTimeFormatter,
     use: RowUse,
+    isLooked: Boolean,
     onOpen: (Entry) -> Unit,
     onMenu: (Entry) -> Unit,
+    menu: @Composable (Entry) -> Unit,
     onSelect: ((Entry) -> Unit)?,
     isFirst: Boolean,
     isLast: Boolean,
@@ -1110,12 +1190,13 @@ private fun FileRow(
     val colors = MaterialTheme.colorScheme
     val isSelected = use == RowUse.Selected
     val spring = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
-    val top by animateDpAsState(if (isSelected) SELECTED else if (isFirst) OUTER else INNER, spring, label = "top")
-    val bottom by animateDpAsState(if (isSelected) SELECTED else if (isLast) OUTER else INNER, spring, label = "bottom")
+    val top by animateDpAsState(if (isSelected || isLooked) SELECTED else if (isFirst) OUTER else INNER, spring, label = "top")
+    val bottom by animateDpAsState(if (isSelected || isLooked) SELECTED else if (isLast) OUTER else INNER, spring, label = "bottom")
     val shape = RoundedCornerShape(top.coerceAtLeast(0.dp), top.coerceAtLeast(0.dp), bottom.coerceAtLeast(0.dp), bottom.coerceAtLeast(0.dp))
     Row(
         Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(shape)
-            .background(if (isSelected) colors.primaryContainer else colors.surfaceBright).touch(row, use, onOpen, onSelect)
+            .background(if (isSelected || isLooked) colors.primaryContainer else colors.surfaceBright).touch(row, use, onOpen, onSelect)
+            .semantics { if (isLooked) selected = true }
             .alpha(if (use == RowUse.Nothing) 0.5f else 1f).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1127,7 +1208,7 @@ private fun FileRow(
         Column(Modifier.weight(1f)) {
             Text(
                 shown(item.name),
-                color = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
+                color = if (isSelected || isLooked) colors.onPrimaryContainer else colors.onSurface,
                 fontWeight = FontWeight.Medium,
                 maxLines = if (isLargeText()) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1145,8 +1226,11 @@ private fun FileRow(
             )
         }
         if (use == RowUse.Open) {
-            IconButton({ onMenu(row) }) {
-                Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more, item.name))
+            Box {
+                IconButton({ onMenu(row) }) {
+                    Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more, item.name))
+                }
+                menu(row)
             }
         } else {
             // The text stays where it is.
@@ -1239,6 +1323,131 @@ private fun name(order: SortOrder): Int = when (order) {
     SortOrder.Largest -> R.string.sort_largest
 }
 
+private fun actionsOf(
+    row: Entry,
+    isFound: Boolean,
+    changes: Changes?,
+    onOpen: (Entry) -> Unit,
+    onShow: (Place) -> Unit,
+): List<MenuAction> = buildList {
+    add(MenuAction(R.drawable.ic_open, R.string.open) { onOpen(row) })
+    if (isFound) add(MenuAction(R.drawable.ic_folder_outline, R.string.show_in_folder) { onShow(row.folder) })
+    if (changes != null) {
+        add(MenuAction(R.drawable.ic_check, R.string.select) { changes.toggle(row) })
+        addAll(changesOf(row, changes))
+    }
+}
+
+private fun changesOf(row: Entry, changes: Changes): List<MenuAction> = listOf(
+    MenuAction(R.drawable.ic_rename, R.string.rename) { changes.askForName(row) },
+    MenuAction(R.drawable.ic_move, R.string.move) { changes.pickUp(Task.Move, listOf(row)) },
+    MenuAction(R.drawable.ic_copy, R.string.copy) { changes.pickUp(Task.Copy, listOf(row)) },
+    MenuAction(R.drawable.ic_delete, R.string.delete, isDangerous = true) { changes.askToDelete(listOf(row)) },
+)
+
+/** The same in a wide window, next to the file. */
+@Composable
+private fun RowDropdown(
+    row: Entry,
+    isFound: Boolean,
+    changes: Changes?,
+    onClose: () -> Unit,
+    onOpen: (Entry) -> Unit,
+    onShow: (Place) -> Unit,
+) = DropdownMenu(expanded = true, onDismissRequest = onClose, shape = RoundedCornerShape(16.dp)) {
+    for (item in actionsOf(row, isFound, changes, onOpen, onShow)) {
+        val color = if (item.isDangerous) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+        DropdownMenuItem(
+            text = { Text(stringResource(item.text), color = color) },
+            onClick = {
+                onClose()
+                item.act()
+            },
+            leadingIcon = { Icon(painterResource(item.icon), contentDescription = null, tint = color) },
+        )
+    }
+}
+
+/** The file that was tapped last, or what is selected. Only where there is room next to the folder. */
+@Composable
+private fun DetailsPage(files: FilesOnScreen, path: String?, changes: Changes?) {
+    val browser = files.browser
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val rows = browser.listed.rows
+    val looked = remember(rows, path) { if (path == null) null else rows.find { it.place.path == path } }
+    val several = changes?.selected.orEmpty()
+    val one = several.singleOrNull() ?: looked.takeIf { several.isEmpty() }
+    val title = stringResource(R.string.details)
+    var opening by remember { mutableStateOf<Job?>(null) }
+    Column(
+        Modifier.fillMaxSize().semantics { paneTitle = title }.verticalScroll(rememberScrollState())
+            .windowInsetsPadding(ScaffoldDefaults.contentWindowInsets).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (one == null && several.isEmpty()) {
+            Message(R.drawable.ic_document, stringResource(R.string.details_none))
+            return@Column
+        }
+        if (one != null) {
+            val kind = remember(one) { kind(one.item, typeOf(one.item.name)) }
+            val colors = MaterialTheme.colorScheme
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RoundedCornerShape(28.dp)).background(colors.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                PictureAndSign(kind, rememberPicture(files.details, one, kind, with(LocalDensity.current) { maxWidth.roundToPx() }), colors.onSecondaryContainer)
+            }
+        }
+        Text(
+            one?.let { shown(it.item.name) } ?: pluralStringResource(R.plurals.selected, several.size, several.size),
+            Modifier.semantics { heading() },
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        val isSelecting = several.isNotEmpty()
+        if (one != null && !isSelecting) {
+            Button(
+                { if (opening?.isActive != true) opening = scope.launch { files.open(context, one)?.let { browser.event = it } } },
+                Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.open)) }
+        }
+        val days = rememberDays()
+        val place = one?.folder
+        Group(
+            buildList {
+                // How much is in a folder would take long to find out.
+                val sizes = if (one != null) listOf(one.item.size) else several.map { it.item.size }
+                if (null !in sizes) add { shapes -> Fact(shapes, R.drawable.ic_box, R.string.details_size, size(sizes.sumOf { it ?: 0uL })) }
+                one?.item?.modified?.let { date ->
+                    add { shapes -> Fact(shapes, R.drawable.ic_clock, R.string.details_date, days.format(Instant.ofEpochSecond(date))) }
+                }
+                if (place != null) {
+                    add { shapes ->
+                        val name = place.names.lastOrNull() ?: browser.storages?.find { it.id == place.storage }?.name.orEmpty()
+                        Fact(shapes, R.drawable.ic_folder_outline, R.string.details_where, shown(name))
+                    }
+                }
+            },
+        )
+        if (one != null && !isSelecting && changes != null && changes.clip == null) {
+            Group(changesOf(one, changes).map { item -> { shapes -> MenuRow(item, shapes) {} } })
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Fact(shapes: ListItemShapes, @DrawableRes icon: Int, @StringRes title: Int, value: String) = SegmentedListItem(
+    shapes,
+    Modifier.semantics(mergeDescendants = true) {},
+    leadingContent = { RowIcon(icon, Tint.Second) },
+    overlineContent = { Text(stringResource(title), style = MaterialTheme.typography.bodyMedium) },
+    colors = rowColors(),
+) { RowTitle(value) }
+
+private val WIDE_PLACES = 760.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RowMenu(
@@ -1251,21 +1460,14 @@ private fun RowMenu(
     onShow: (Place) -> Unit,
 ) {
     val days = rememberDays()
-    val items = buildList {
-        add(MenuAction(R.drawable.ic_open, R.string.open) { onOpen(row) })
-        if (isFound) add(MenuAction(R.drawable.ic_folder_outline, R.string.show_in_folder) { onShow(row.folder) })
-        if (changes != null) {
-            add(MenuAction(R.drawable.ic_check, R.string.select) { changes.toggle(row) })
-            add(MenuAction(R.drawable.ic_rename, R.string.rename) { changes.askForName(row) })
-            add(MenuAction(R.drawable.ic_move, R.string.move) { changes.pickUp(Task.Move, listOf(row)) })
-            add(MenuAction(R.drawable.ic_copy, R.string.copy) { changes.pickUp(Task.Copy, listOf(row)) })
-            add(MenuAction(R.drawable.ic_delete, R.string.delete, isDangerous = true) { changes.askToDelete(listOf(row)) })
-        }
-    }
+    val items = actionsOf(row, isFound, changes, onOpen, onShow)
     val colors = MaterialTheme.colorScheme
     // Half open, the last row would lie in the area for gestures.
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)), containerColor = colors.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+    val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    // With its handle, it stays below the fold of a phone that stands half-folded.
+    val most = LocalRoom.current.run { if (standing == null) Dp.Unspecified else height - standing.end - 48.dp }
+    ModalBottomSheet(onClose, sheetState = state, containerColor = colors.surfaceContainer) {
+        Column(Modifier.heightIn(max = most).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),

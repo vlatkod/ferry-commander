@@ -528,7 +528,7 @@ apps side by side can show the layout for phones.
 |---|---|
 | WIDE-1 | Folding, turning and resizing keep the open folder, the selection, the text being typed, the place in the list and a running copy. |
 | WIDE-2 | Side by side, the files start with the internal storage open. Back goes up one folder and never closes an area. |
-| WIDE-3 | In the widest layout, one tap on a file selects it and shows its details, and "Open" opens it. Elsewhere one tap opens it. During a selection, the details show the total size. |
+| WIDE-3 | In the widest layout, one tap on a file selects it and shows its details, and "Open" opens it. Elsewhere one tap opens it. During a selection, the details show the total size, unless a folder is selected: how much is in it would take long to find out. |
 | WIDE-4 | No button or text lies across a fold. Areas meet there, and dialogs stay in one half. |
 | WIDE-5 | Half-folded and standing, what the person watches is above the fold, and what they tap is below it, with the navigation at the bottom. The actions for selected files stay with the open folder. |
 | WIDE-6 | In wide windows, the menu of a file opens beside the file. Dialogs are at most 400 dp wide. |

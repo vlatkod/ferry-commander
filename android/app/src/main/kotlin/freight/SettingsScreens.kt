@@ -4,6 +4,9 @@
 
 package freight
 
+import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material3.ListItemDefaults
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -21,7 +24,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +84,16 @@ private enum class Web(val address: String) {
     Source("https://github.com/vlatkod/freight-commander"),
 }
 
+/** The parts of the settings, which are also a list if there is room next to it. */
+private enum class Part(@StringRes val title: Int, @DrawableRes val icon: Int) {
+    Phone(R.string.settings_phone, R.drawable.ic_phone),
+    Files(R.string.files, R.drawable.ic_folder),
+    Macs(R.string.settings_macs, R.drawable.ic_mac),
+    Permissions(R.string.settings_permissions, R.drawable.ic_lock),
+    Look(R.string.settings_look, R.drawable.ic_palette),
+    Help(R.string.settings_help, R.drawable.ic_help),
+}
+
 private enum class Asked { Name, Language, Theme }
 
 /**
@@ -125,97 +137,112 @@ fun SettingsScreen(
             scope.launch { snackbar.showSnackbar(resources.getString(R.string.web_none, web.address)) }
         }
     }
-    TabPage(title, snackbar) {
-        Section(R.string.settings_phone)
-        Group(listOf { shapes -> Setting(shapes, R.drawable.ic_phone, stringResource(R.string.phone_name), shown(name)) { asked = Asked.Name } })
+    val rowsOf = @Composable { part: Part ->
+        when (part) {
+            Part.Phone -> Group(listOf { shapes -> Setting(shapes, R.drawable.ic_phone, stringResource(R.string.phone_name), shown(name)) { asked = Asked.Name } })
 
-        Section(R.string.files)
-        Group(
-            listOf(
-                { shapes -> SeenByAll(shapes, access, onChangeAccess) },
-                { shapes -> HiddenFiles(shapes, choices, canShow = access == FileAccess.AllFiles) },
-            ),
-        )
+            Part.Files -> Group(
+                listOf(
+                    { shapes -> SeenByAll(shapes, access, onChangeAccess) },
+                    { shapes -> HiddenFiles(shapes, choices, canShow = access == FileAccess.AllFiles) },
+                ),
+            )
 
-        Section(R.string.settings_macs)
-        Group(
-            when {
-                rows == null -> emptyList()
-                rows.isEmpty() -> listOf { shapes ->
-                    SegmentedListItem(shapes, colors = rowColors()) {
-                        Text(stringResource(R.string.settings_no_macs), style = MaterialTheme.typography.bodyMedium)
+            Part.Macs -> Group(
+                when {
+                    rows == null -> emptyList()
+                    rows.isEmpty() -> listOf { shapes ->
+                        SegmentedListItem(shapes, colors = rowColors()) {
+                            Text(stringResource(R.string.settings_no_macs), style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
-                }
-                else -> rows.map { mac -> { shapes -> RememberedMac(shapes, mac) { removing = mac.id } } }
-            },
-        )
+                    else -> rows.map { mac -> { shapes -> RememberedMac(shapes, mac) { removing = mac.id } } }
+                },
+            )
 
-        Section(R.string.settings_permissions)
-        Group(
-            buildList {
-                add { shapes ->
-                    Permission(
-                        shapes,
-                        R.drawable.ic_bell,
-                        R.string.permission_notifications,
-                        notifications.isAllowed,
-                        notifications.isOpen,
-                        R.string.permission_notifications_open,
-                        R.string.permission_notifications_off,
-                    ) { if (notifications.isAllowed) requests.openAppSettings() else notifications.ask() }
-                }
-                if (camera.state != CameraState.Missing) {
+            Part.Permissions -> Group(
+                buildList {
                     add { shapes ->
-                        val isCameraAllowed = camera.state == CameraState.Allowed || camera.state == CameraState.Broken
                         Permission(
                             shapes,
-                            R.drawable.ic_camera,
-                            R.string.permission_camera,
-                            isCameraAllowed,
-                            camera.state == CameraState.NotAsked,
-                            R.string.permission_camera_open,
-                            R.string.permission_camera_off,
-                        ) { if (isCameraAllowed) requests.openAppSettings() else camera.ask() }
+                            R.drawable.ic_bell,
+                            R.string.permission_notifications,
+                            notifications.isAllowed,
+                            notifications.isOpen,
+                            R.string.permission_notifications_open,
+                            R.string.permission_notifications_off,
+                        ) { if (notifications.isAllowed) requests.openAppSettings() else notifications.ask() }
                     }
+                    if (camera.state != CameraState.Missing) {
+                        add { shapes ->
+                            val isCameraAllowed = camera.state == CameraState.Allowed || camera.state == CameraState.Broken
+                            Permission(
+                                shapes,
+                                R.drawable.ic_camera,
+                                R.string.permission_camera,
+                                isCameraAllowed,
+                                camera.state == CameraState.NotAsked,
+                                R.string.permission_camera_open,
+                                R.string.permission_camera_off,
+                            ) { if (isCameraAllowed) requests.openAppSettings() else camera.ask() }
+                        }
+                    }
+                },
+            )
+
+            Part.Look -> {
+                val languageName = Languages.find { it.first == chosenLanguage }?.second ?: deviceText(R.string.as_phone)
+                Group(
+                    buildList {
+                        add { shapes ->
+                            Setting(shapes, R.drawable.ic_language, stringResource(R.string.language), languageName, Tint.Third) { asked = Asked.Language }
+                        }
+                        add { shapes -> Setting(shapes, R.drawable.ic_theme, stringResource(R.string.theme), name(choices.theme), Tint.Third) { asked = Asked.Theme } }
+                        if (hasWallpaperColors) {
+                            add { shapes ->
+                                SwitchRow(
+                                    shapes,
+                                    R.drawable.ic_palette,
+                                    stringResource(R.string.wallpaper),
+                                    stringResource(R.string.wallpaper_about),
+                                    choices.usesWallpaper,
+                                    Tint.Third,
+                                    onChange = choices::useWallpaper,
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+            Part.Help -> Group(
+                listOf(
+                    { shapes -> Link(shapes, R.drawable.ic_help, R.string.help, stringResource(R.string.help_about)) { open(Web.Help) } },
+                    { shapes -> Link(shapes, R.drawable.ic_flag, R.string.report, stringResource(R.string.report_about)) { open(Web.Problem) } },
+                    { shapes -> Link(shapes, R.drawable.ic_shield, R.string.privacy, stringResource(R.string.privacy_about)) { open(Web.Privacy) } },
+                    { shapes -> Link(shapes, R.drawable.ic_code, R.string.source_code, "GitHub · MPL-2.0") { open(Web.Source) } },
+                    { shapes -> Link(shapes, R.drawable.ic_licence, R.string.licences, stringResource(R.string.licences_about), onLicences) },
+                    { shapes -> About(shapes) },
+                ),
+            )
+        }
+    }
+    if (LocalRoom.current.areas > 1) {
+        var chosen by rememberSaveable { mutableStateOf(Part.Phone) }
+        Areas(
+            side = {
+                TabPage(title, snackbar, messages = false) {
+                    Group(Part.entries.map { part -> { shapes -> PartRow(shapes, part, isChosen = part == chosen) { chosen = part } } })
                 }
             },
+            main = { key(chosen) { TabPage(deviceText(chosen.title), snackbar) { rowsOf(chosen) } } },
         )
-
-        Section(R.string.settings_look)
-        val languageName = Languages.find { it.first == chosenLanguage }?.second ?: stringResource(R.string.as_phone)
-        Group(
-            buildList {
-                add { shapes ->
-                    Setting(shapes, R.drawable.ic_language, stringResource(R.string.language), languageName, Tint.Third) { asked = Asked.Language }
-                }
-                add { shapes -> Setting(shapes, R.drawable.ic_theme, stringResource(R.string.theme), name(choices.theme), Tint.Third) { asked = Asked.Theme } }
-                if (hasWallpaperColors) {
-                    add { shapes ->
-                        SwitchRow(
-                            shapes,
-                            R.drawable.ic_palette,
-                            stringResource(R.string.wallpaper),
-                            stringResource(R.string.wallpaper_about),
-                            choices.usesWallpaper,
-                            Tint.Third,
-                            onChange = choices::useWallpaper,
-                        )
-                    }
-                }
-            },
-        )
-
-        Section(R.string.settings_help)
-        Group(
-            listOf(
-                { shapes -> Link(shapes, R.drawable.ic_help, R.string.help, stringResource(R.string.help_about)) { open(Web.Help) } },
-                { shapes -> Link(shapes, R.drawable.ic_flag, R.string.report, stringResource(R.string.report_about)) { open(Web.Problem) } },
-                { shapes -> Link(shapes, R.drawable.ic_shield, R.string.privacy, stringResource(R.string.privacy_about)) { open(Web.Privacy) } },
-                { shapes -> Link(shapes, R.drawable.ic_code, R.string.source_code, "GitHub · MPL-2.0") { open(Web.Source) } },
-                { shapes -> Link(shapes, R.drawable.ic_licence, R.string.licences, stringResource(R.string.licences_about), onLicences) },
-                { shapes -> About(shapes) },
-            ),
-        )
+    } else {
+        TabPage(title, snackbar) {
+            for (part in Part.entries) {
+                Section(part.title)
+                rowsOf(part)
+            }
+        }
     }
     when (asked) {
         Asked.Name -> PhoneNameDialog(name, onClose = { asked = null }) {
@@ -225,7 +252,7 @@ fun SettingsScreen(
         }
         Asked.Language -> ChoiceDialog(
             stringResource(R.string.language),
-            listOf(null to stringResource(R.string.as_phone)) + Languages,
+            listOf(null to deviceText(R.string.as_phone)) + Languages,
             chosenLanguage,
             onClose = { asked = null },
         ) {
@@ -264,7 +291,7 @@ private fun PageTopBar(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun name(theme: ThemeChoice): String = stringResource(
+private fun name(theme: ThemeChoice): String = deviceText(
     when (theme) {
         ThemeChoice.Phone -> R.string.as_phone
         ThemeChoice.Light -> R.string.theme_light
@@ -275,11 +302,23 @@ private fun name(theme: ThemeChoice): String = stringResource(
 @Composable
 private fun Section(@StringRes title: Int) {
     Text(
-        stringResource(title),
+        deviceText(title),
         Modifier.padding(horizontal = 16.dp).padding(top = 24.dp, bottom = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
     )
+}
+
+@Composable
+private fun PartRow(shapes: ListItemShapes, part: Part, isChosen: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = shapes,
+        modifier = Modifier.semantics { if (isChosen) selected = true },
+        leadingContent = { RowIcon(part.icon, if (isChosen) Tint.Full else Tint.Second) },
+        colors = if (isChosen) ListItemDefaults.segmentedColors(containerColor = colors.primaryContainer) else rowColors(),
+    ) { RowTitle(deviceText(part.title), if (isChosen) colors.onPrimaryContainer else Color.Unspecified) }
 }
 
 /** What a row says below its title. */
@@ -371,7 +410,7 @@ private fun RememberedMac(shapes: ListItemShapes, mac: MacRow, onRemove: () -> U
         Modifier.semantics(mergeDescendants = true) {},
         leadingContent = { RowIcon(R.drawable.ic_mac, Tint.Third) },
         trailingContent = { TextButton(onRemove, Modifier.semantics { contentDescription = description }) { Text(remove) } },
-        supportingContent = { RowText(stringResource(status(mac))) },
+        supportingContent = { RowText(deviceText(status(mac))) },
         colors = rowColors(),
     ) { RowTitle(shown(name)) }
 }
@@ -405,7 +444,7 @@ private fun PhoneNameDialog(old: String, onClose: () -> Unit, onSave: (String) -
         val name = phoneName(value.text)
         if (name.isEmpty()) isEmpty = true else onSave(name)
     }
-    AlertDialog(
+    Question(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.phone_name)) },
         text = {
@@ -420,7 +459,7 @@ private fun PhoneNameDialog(old: String, onClose: () -> Unit, onSave: (String) -
                     Modifier.fillMaxWidth().focusRequester(focus).semantics { if (problem != null) error(problem) },
                     textStyle = typedStyle(),
                     label = { Text(stringResource(R.string.name)) },
-                    supportingText = { Text(problem ?: stringResource(R.string.phone_name_about)) },
+                    supportingText = { Text(problem ?: deviceText(R.string.phone_name_about)) },
                     isError = isEmpty,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),

@@ -14,7 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -51,13 +50,13 @@ import kotlin.math.roundToInt
 @Composable
 fun WelcomeScreen(onStart: () -> Unit) {
     Step(
-        stringResource(R.string.welcome_title),
+        deviceText(R.string.welcome_title),
         topBar = {},
         actions = { Button(onStart, Modifier.fillMaxWidth()) { Text(stringResource(R.string.welcome_start)) } },
         centered = true,
     ) {
-        Hero()
-        Title(stringResource(R.string.welcome_title), isLarge = true)
+        if (!LocalHasEmblem.current) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Emblem() }
+        Title(deviceText(R.string.welcome_title), isLarge = true)
         Explanation(stringResource(R.string.welcome_body))
         Text(
             stringResource(R.string.welcome_free),
@@ -70,12 +69,12 @@ fun WelcomeScreen(onStart: () -> Unit) {
 /** The icon of the app on a shape that turns very slowly, unless the person has turned animations off. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ColumnScope.Hero() {
+fun Emblem() {
     val isLow = isLowWindow()
     val turn = rememberInfiniteTransition(label = "turn").animateFloat(
         0f, 360f, infiniteRepeatable(tween(60_000, easing = LinearEasing)), label = "turn",
     )
-    Box(Modifier.align(Alignment.CenterHorizontally).size(if (isLow) 128.dp else 216.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(if (isLow) 128.dp else 216.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.fillMaxSize().graphicsLayer { rotationZ = turn.value }
                 .background(MaterialTheme.colorScheme.primaryContainer, MaterialShapes.Cookie12Sided.toShape()),
@@ -166,13 +165,14 @@ private fun AccessPoint(@StringRes text: Int, isShared: Boolean) {
 /** The files, as long as nothing is shared. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoAccessScreen(snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
+fun NoAccessScreen(snackbar: SnackbarHostState, below: Dp, onChangeAccess: () -> Unit) {
     Step(
         stringResource(R.string.files),
         actions = { Button(onChangeAccess, Modifier.fillMaxWidth()) { Text(stringResource(R.string.no_access_fix)) } },
         isTab = true,
         centered = true,
         snackbar = snackbar,
+        below = below,
     ) {
         Badge(R.drawable.ic_lock, isWarning = true)
         Title(stringResource(R.string.no_access_title))

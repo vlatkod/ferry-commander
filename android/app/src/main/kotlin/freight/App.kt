@@ -4,6 +4,27 @@
 
 package freight
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.WideNavigationRailItem
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
@@ -64,7 +85,30 @@ fun App(
     notifications: NotificationAccess,
     wish: Wish? = null,
     onWishDone: () -> Unit = {},
+    fold: Fold? = null,
+    isTablet: Boolean = LocalContext.current.isTablet(),
+) = BoxWithConstraints {
+    val room = Room(maxWidth, maxHeight, fold, LocalDensity.current.fontScale)
+    CompositionLocalProvider(LocalRoom provides room, LocalArea provides room, LocalIsTablet provides isTablet) {
+        Everything(access, memory, choices, language, requests, files, macs, camera, notifications, wish, onWishDone)
+    }
+}
+
+@Composable
+private fun Everything(
+    access: AccessState,
+    memory: Memory,
+    choices: Choices,
+    language: AppLanguage,
+    requests: AccessRequests,
+    files: FilesOnScreen,
+    macs: MacList,
+    camera: CameraAccess,
+    notifications: NotificationAccess,
+    wish: Wish?,
+    onWishDone: () -> Unit,
 ) {
+    val room = LocalRoom.current
     var page by rememberSaveable { mutableStateOf(if (memory.isWelcomed) Page.Main else Page.Welcome) }
     var tab by rememberSaveable { mutableStateOf(Tab.Files) }
     var isInLicences by rememberSaveable { mutableStateOf(false) }
@@ -103,10 +147,13 @@ fun App(
     }
     macs.macs?.find { it.id == macs.leaving }?.let { mac -> LeaveQuestion(mac, macs) }
     val opened = macs.macs?.find { it.id == macs.opened }
+    // With two areas, the connection is next to the list of the Macs.
+    val isNextToList = room.areas > 1
+    LaunchedEffect(isNextToList, macs.opened) { if (isNextToList && macs.opened != null) tab = Tab.Macs }
     val below = if (isInLicences) Stop.Licences else Stop.Tabs
     val main = when {
         macs.adding != null -> Stop.AddMac
-        opened != null -> Stop.Connection(opened.id)
+        opened != null && !isNextToList -> Stop.Connection(opened.id)
         else -> below
     }
     val stop = when (page) {
@@ -140,12 +187,14 @@ fun App(
         },
     ) { shown ->
         when (shown) {
-            Stop.Welcome -> WelcomeScreen(
-                onStart = {
-                    memory.isWelcomed = true
-                    if (access.current == FileAccess.Nothing) change() else page = Page.Main
-                },
-            )
+            Stop.Welcome -> Alone {
+                WelcomeScreen(
+                    onStart = {
+                        memory.isWelcomed = true
+                        if (access.current == FileAccess.Nothing) change() else page = Page.Main
+                    },
+                )
+            }
             Stop.Access -> {
                 LaunchedEffect(access.current) {
                     val now = access.current
@@ -159,16 +208,17 @@ fun App(
                         page = Page.Main
                     }
                 }
-                AccessScreen(access.current, requests, onBack = { page = Page.Main })
+                Alone { AccessScreen(access.current, requests, onBack = { page = Page.Main }) }
             }
             Stop.AddMac -> {
                 val context = LocalContext.current
-                AddMacScreen(macs, access.current, camera, choices.phoneName ?: remember(context) { context.ownName() })
+                val name = choices.phoneName ?: remember(context) { context.ownName() }
+                Alone { AddMacScreen(macs, access.current, camera, name) }
             }
             is Stop.Connection -> macs.macs?.find { it.id == shown.mac }?.let { mac ->
-                ConnectionScreen(mac, macs, access.current, notifications, onChangeAccess = ::change)
+                Alone { ConnectionScreen(mac, macs, access.current, notifications, onBack = { macs.open(null) }, onChangeAccess = ::change) }
             }
-            Stop.Licences -> LicencesScreen { isInLicences = false }
+            Stop.Licences -> Alone { LicencesScreen { isInLicences = false } }
             Stop.Tabs -> {
                 // The buttons for selected files take the place of the tabs.
                 val hasActions = tab == Tab.Files && (files.changes.isSelecting || files.changes.clip != null)
@@ -180,16 +230,26 @@ fun App(
                         FailedJob(files.changes)
                     }
                 }
-                Tabs(tab, isShown = !hasActions, onChoose = { tab = it }, macs.macs?.toShow(), { macs.open(it) }) { one ->
+                Tabs(
+                    tab,
+                    isShown = !hasActions,
+                    onChoose = {
+                        tab = it
+                        // Otherwise it would come back in a narrow window, above another tab.
+                        if (isNextToList) macs.open(null)
+                    },
+                    macs.macs?.toShow(),
+                    { macs.open(it) },
+                ) { one, below ->
                     kept.SaveableStateProvider(one.name) {
                         when {
-                            one == Tab.Macs -> MacsScreen(macs, access.current, snackbar, onChangeAccess = ::change)
+                            one == Tab.Macs -> MacsScreen(macs, access.current, notifications, snackbar, below, onChangeAccess = ::change)
                             one == Tab.Settings -> SettingsScreen(
                                 choices, language, access.current, macs, camera, notifications, requests, snackbar,
                                 onChangeAccess = ::change,
                                 onLicences = { isInLicences = true },
                             )
-                            access.current == FileAccess.Nothing -> NoAccessScreen(snackbar, onChangeAccess = ::change)
+                            access.current == FileAccess.Nothing -> Alone { NoAccessScreen(snackbar, below, onChangeAccess = ::change) }
                             else -> FilesScreen(files, access.current, snackbar, onChangeAccess = ::change)
                         }
                     }
@@ -199,6 +259,7 @@ fun App(
     }
 }
 
+/** @param content gets how much of the window is used below it */
 @Composable
 private fun Tabs(
     tab: Tab,
@@ -206,26 +267,62 @@ private fun Tabs(
     onChoose: (Tab) -> Unit,
     mac: MacRow?,
     onOpen: (String) -> Unit,
-    content: @Composable (Tab) -> Unit,
+    content: @Composable (Tab, Dp) -> Unit,
 ) {
-    Scaffold(
-        bottomBar = {
-            Column {
-                if (mac != null) ConnectionBar(mac, isLast = !isShown, isInList = tab == Tab.Macs) { onOpen(mac.id) }
-                if (isShown) TabBar(tab, onChoose)
+    val room = LocalRoom.current
+    val hasTabsBelow = !room.hasRail && (isShown || room.areas > 1)
+    val isInArea = room.areas > 1
+    val bar: (@Composable () -> Unit)? = mac?.takeIf { !isInArea || tab != Tab.Macs }?.let {
+        { ConnectionBar(it, isLast = !hasTabsBelow, isInList = tab == Tab.Macs) { onOpen(it.id) } }
+    }
+    Row(Modifier.fillMaxSize().background(if (room.hasRail) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)) {
+        if (room.hasRail) Rail(tab, onChoose)
+        Scaffold(
+            if (room.hasRail) Modifier.weight(1f).consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)) else Modifier.weight(1f),
+            bottomBar = {
+                Column {
+                    if (!isInArea) bar?.invoke()
+                    if (hasTabsBelow) TabBar(tab, onChoose)
+                }
+            },
+            containerColor = if (room.hasRail) Color.Transparent else MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0),
+        ) { insets ->
+            CompositionLocalProvider(LocalBar provides bar.takeIf { isInArea }, LocalStart provides if (room.hasRail) railWidth() else 0.dp) {
+                Pages(
+                    tab,
+                    level = { 0 },
+                    // The screens have bars of their own, and must not leave room for the system again.
+                    Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).then(
+                        // With one area, the page is next to the tabs.
+                        if (room.hasRail && !isInArea) Modifier.clip(RoundedCornerShape(topStart = 28.dp)) else Modifier,
+                    ),
+                    previous = Tab.Files.takeIf { tab != it },
+                    onBack = { onChoose(Tab.Files) },
+                ) { content(it, insets.calculateBottomPadding()) }
             }
-        },
-        contentWindowInsets = WindowInsets(0),
-    ) { insets ->
-        Pages(
-            tab,
-            level = { 0 },
-            // The screens have bars of their own, and must not leave room for the system again.
-            Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
-            previous = Tab.Files.takeIf { tab != it },
-            onBack = { onChoose(Tab.Files) },
-            content = content,
-        )
+        }
+    }
+}
+
+@Composable
+private fun Rail(tab: Tab, onChoose: (Tab) -> Unit) {
+    Column(
+        Modifier.width(railWidth()).fillMaxHeight().verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
+            .padding(vertical = 20.dp).selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        for (one in Tab.entries) {
+            WideNavigationRailItem(
+                selected = one == tab,
+                onClick = { onChoose(one) },
+                icon = { Icon(painterResource(if (one == tab) one.chosen else one.icon), contentDescription = null) },
+                label = { Text(stringResource(one.text)) },
+                railExpanded = false,
+                modifier = Modifier.width(RAIL),
+            )
+        }
     }
 }
 

@@ -4,16 +4,8 @@
 
 package freight
 
+import androidx.compose.material3.TopAppBar
 import android.animation.ValueAnimator
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.toShape
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -24,10 +16,12 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -35,7 +29,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -43,7 +37,9 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -53,24 +49,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import freight.commander.R
@@ -109,17 +109,13 @@ fun isLargeText(): Boolean = LocalDensity.current.fontScale >= 1.5f
 /** Whether there is little room from top to bottom, also because the text is large. */
 @Composable
 fun isLowWindow(): Boolean {
-    val density = LocalDensity.current
-    val height = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-    return height / density.fontScale < LowestWithButtons
+    val area = LocalArea.current
+    return (area.standing?.start ?: area.height) / LocalDensity.current.fontScale < LowestWithButtons
 }
 
-/** How wide the window is for its text. Large text needs more of it. */
+/** How wide the page is for its text. Large text needs more of it. */
 @Composable
-private fun roomForText(): Dp {
-    val density = LocalDensity.current
-    return with(density) { LocalWindowInfo.current.containerSize.width.toDp() } / density.fontScale
-}
+private fun roomForText(): Dp = LocalArea.current.width / LocalDensity.current.fontScale
 
 /** Whether a sentence and two buttons fit next to each other. */
 @Composable
@@ -134,6 +130,7 @@ fun isNarrowWindow(): Boolean = roomForText() < NarrowestPhone
  *
  * @param name what a screen reader says when the page appears or its meaning changes
  * @param isTab whether the name also stands above the page, in large letters
+ * @param below how much of the window is used by something below this page
  * @param centered whether the text stands in the middle of the height, because there is little of it
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -146,17 +143,23 @@ fun Step(
     isTab: Boolean = false,
     centered: Boolean = false,
     snackbar: SnackbarHostState? = null,
+    below: Dp = 0.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val isLow = isLowWindow()
+    val standing = LocalArea.current.standing
+    val isLow = isLowWindow() && standing == null
     val scrolling = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier.then(if (isTab) Modifier.nestedScroll(scrolling.nestedScrollConnection) else Modifier).semantics { paneTitle = name },
-        topBar = { if (isTab) LargeBar(name, scrolling) else topBar() },
+        topBar = { if (isTab && standing == null) LargeBar(name, scrolling) else topBar() },
         snackbarHost = { if (snackbar != null) Messages(snackbar) },
         bottomBar = {
             if (!isLow) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    // What there is to tap has the lower half for itself.
+                    if (standing == null) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(LocalArea.current.height - standing.end - below),
+                    contentAlignment = if (standing == null) Alignment.Center else Alignment.TopCenter,
+                ) {
                     Column(
                         Modifier.widthIn(max = Widest).fillMaxWidth().navigationBarsPadding()
                             .padding(horizontal = 24.dp, vertical = 16.dp),
@@ -247,18 +250,23 @@ fun Loading() {
     }
 }
 
-/** The name of a page in large letters, which goes up into the bar when the page is scrolled. */
+/**
+ * The name of a page in large letters, which goes up into the bar when the page is scrolled. With little
+ * room from top to bottom, it is there from the start.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LargeBar(title: String, scrolling: TopAppBarScrollBehavior) {
-    LargeFlexibleTopAppBar(
-        title = { Text(title, Modifier.semantics { heading() }, fontWeight = FontWeight.SemiBold) },
-        colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        scrollBehavior = scrolling,
-    )
+    val text = @Composable { Text(title, Modifier.semantics { heading() }, fontWeight = FontWeight.SemiBold) }
+    val colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+    if (isLowWindow()) TopAppBar(text, colors = colors, scrollBehavior = scrolling) else LargeFlexibleTopAppBar(text, colors = colors, scrollBehavior = scrolling)
 }
 
-/** The page of a tab, in one column that scrolls. */
+/**
+ * The page of a tab, in one column that scrolls.
+ *
+ * @param messages whether they appear here. Of two pages at the same time, only one has them
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TabPage(
@@ -266,6 +274,7 @@ fun TabPage(
     snackbar: SnackbarHostState,
     bottomBar: @Composable () -> Unit = {},
     button: (@Composable () -> Unit)? = null,
+    messages: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrolling = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -273,10 +282,12 @@ fun TabPage(
         Modifier.nestedScroll(scrolling.nestedScrollConnection).semantics { paneTitle = title },
         topBar = { LargeBar(title, scrolling) },
         bottomBar = bottomBar,
-        snackbarHost = { Messages(snackbar) },
+        snackbarHost = { if (messages) Messages(snackbar) },
         floatingActionButton = { button?.invoke() },
     ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
+        // Next to another area, it begins where its title does.
+        val alignment = if (LocalRoom.current.run { areas > 1 && standing == null }) Alignment.TopStart else Alignment.TopCenter
+        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = alignment) {
             Column(
                 Modifier.widthIn(max = Widest).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
                     // Nothing stays below the button that floats there.
@@ -294,7 +305,7 @@ fun Messages(snackbar: SnackbarHostState) {
 }
 
 /** What the circle behind an icon looks like. */
-enum class Tint { First, Second, Third, Problem }
+enum class Tint { First, Second, Third, Problem, Full }
 
 /** The icon at the start of a row. */
 @Composable
@@ -305,6 +316,7 @@ fun RowIcon(@DrawableRes icon: Int, tint: Tint = Tint.First) {
         Tint.Second -> colors.secondaryContainer to colors.onSecondaryContainer
         Tint.Third -> colors.tertiaryContainer to colors.onTertiaryContainer
         Tint.Problem -> colors.errorContainer to colors.onErrorContainer
+        Tint.Full -> colors.primary to colors.onPrimary
     }
     Box(Modifier.size(40.dp).background(back, CircleShape), contentAlignment = Alignment.Center) {
         Icon(painterResource(icon), contentDescription = null, Modifier.size(22.dp), tint = front)
@@ -332,7 +344,7 @@ fun rowColors(): ListItemColors = MaterialTheme.colorScheme.surfaceBright.let { 
 /** Lets the person choose one of a few things, with a tap. */
 @Composable
 fun <T> ChoiceDialog(title: String, choices: List<Pair<T, String>>, chosen: T, onClose: () -> Unit, onChoose: (T) -> Unit) {
-    AlertDialog(
+    Question(
         onDismissRequest = onClose,
         confirmButton = { TextButton(onClose) { Text(stringResource(R.string.close)) } },
         title = { Text(title) },

@@ -104,6 +104,12 @@
               meta-data
                 name(0x01010003)="androidx.camera.core.impl.MetadataHolderService.DEFAULT_CONFIG_PROVIDER"
                 value(0x01010024)="androidx.camera.camera2.Camera2Config$DefaultProvider"
+          uses-library
+            name(0x01010003)="androidx.window.extensions"
+            required(0x0101028e)=false
+          uses-library
+            name(0x01010003)="androidx.window.sidecar"
+            required(0x0101028e)=false
           provider
             authorities(0x01010018)="${applicationId}.androidx-startup"
             exported(0x01010010)=false
@@ -117,9 +123,3 @@
               meta-data
                 name(0x01010003)="androidx.profileinstaller.ProfileInstallerInitializer"
                 value(0x01010024)="androidx.startup"
-          uses-library
-            name(0x01010003)="androidx.window.extensions"
-            required(0x0101028e)=false
-          uses-library
-            name(0x01010003)="androidx.window.sidecar"
-            required(0x0101028e)=false

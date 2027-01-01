@@ -326,4 +326,29 @@
     <string name="version">バージョン %1$s</string>
     <string name="about_free">無料のオープンソースです。ファイルがサーバーを経由することはありません。</string>
     <string name="web_none">%1$s を開けるアプリがありません</string>
+
+    <string name="details">詳細</string>
+    <string name="details_none">ファイルを選ぶとここに表示されます</string>
+    <string name="details_size">サイズ</string>
+    <string name="details_date">更新日</string>
+    <string name="details_where">フォルダ</string>
+
+    <string name="tablet_welcome_title">タブレットのファイルを Mac で</string>
+    <string name="tablet_open_no_app">このファイルを開けるアプリがありません</string>
+    <string name="tablet_copy_to_phone">このタブレットにコピー中</string>
+    <string name="tablet_copy_charge">長いコピーでは充電してください。バッテリー使用時は Android が一時停止することがあります。</string>
+    <string name="tablet_mac_forgotten">この Mac には、このタブレットの登録がもうありません。もう一度コードをスキャンしてください。</string>
+    <string name="tablet_mac_no_key">タブレットの鍵を現在使用できません。再起動してからもう一度お試しください。それでも解決しない場合は、アプリを再インストールして Mac を追加し直してください。</string>
+    <string name="tablet_mac_not_removed">%1$s は接続できなくなりましたが、リストから削除できませんでした。タブレットの空き容量を確認し、もう一度削除してください。</string>
+    <string name="tablet_blocked_body">ゲスト用やホテル、一部の職場のネットワークでは意図的に制限されています。ここでは Mac に接続できません。</string>
+    <string name="tablet_offline_title">タブレットがネットワークに接続されていません</string>
+    <string name="tablet_scan_hint">コードが枠に収まるように向けてください。</string>
+    <string name="tablet_closed_title">Mac がタブレットの接続を待っていません</string>
+    <string name="tablet_busy_body">別のデバイスを追加しています。少し待ってからもう一度お試しください。</string>
+    <string name="tablet_unsaved_body">タブレットと Mac の両方に空き容量があることを確認して、もう一度お試しください。</string>
+    <string name="tablet_elsewhere_body">タブレットを Mac と同じ Wi‑Fi に接続して、もう一度お試しください。</string>
+    <string name="tablet_key_title">タブレットの鍵を使用できません</string>
+    <string name="tablet_settings_phone">このタブレット</string>
+    <string name="tablet_phone_name_about">同じ機種を複数お使いの場合に見分けやすくなります。</string>
+    <string name="tablet_as_phone">デバイスに合わせる</string>
 </resources>

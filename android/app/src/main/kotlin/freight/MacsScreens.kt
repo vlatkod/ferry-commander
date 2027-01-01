@@ -4,6 +4,12 @@
 
 package freight
 
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -64,17 +69,19 @@ import freight.core.ConnectionTrouble
 @Composable
 fun News(macs: MacList, snackbar: SnackbarHostState) {
     val resources = LocalResources.current
+    val isTablet = LocalIsTablet.current
     LaunchedEffect(macs.news) {
         val news = macs.news ?: return@LaunchedEffect
+        fun forDevice(@StringRes text: Int) = if (isTablet) forTablets(text) else text
         fun say(@StringRes text: Int, name: String, vararg more: String) =
-            resources.getString(text, name.ifEmpty { resources.getString(R.string.mac_unnamed) }, *more)
+            resources.getString(forDevice(text), name.ifEmpty { resources.getString(R.string.mac_unnamed) }, *more)
         val text = when (news) {
             is MacNews.Added -> say(R.string.mac_added, news.name)
             is MacNews.Removed -> say(R.string.mac_removed, news.name)
             is MacNews.NotRemoved -> say(R.string.mac_not_removed, news.name)
-            MacNews.NoKey -> resources.getString(R.string.mac_no_key)
+            MacNews.NoKey -> resources.getString(forDevice(R.string.mac_no_key))
             is MacNews.Ended -> {
-                val why = resources.getString(if (news.hasLeft) R.string.mac_left else status(news.mac))
+                val why = resources.getString(forDevice(if (news.hasLeft) R.string.mac_left else status(news.mac)))
                 say(R.string.mac_action, news.mac.name, why)
             }
         }
@@ -86,7 +93,14 @@ fun News(macs: MacList, snackbar: SnackbarHostState) {
 
 /** The Macs that the person has added. One tap connects. */
 @Composable
-fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
+fun MacsScreen(
+    macs: MacList,
+    access: FileAccess,
+    notifications: NotificationAccess,
+    snackbar: SnackbarHostState,
+    below: Dp,
+    onChangeAccess: () -> Unit,
+) {
     val title = stringResource(R.string.macs_title)
     ListShown(macs)
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -95,42 +109,72 @@ fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, o
         { Note(R.drawable.ic_lock, stringResource(R.string.macs_no_access), R.string.no_access_fix, onChangeAccess) }
     }
     if (rows?.isEmpty() == true) {
-        Step(
-            title,
-            actions = { Button({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) } },
-            isTab = true,
-            centered = true,
-            snackbar = snackbar,
-        ) {
-            note?.invoke()
-            Badge(R.drawable.ic_mac)
-            Title(stringResource(R.string.macs_none))
-            Explanation(stringResource(R.string.macs_none_body))
+        Alone {
+            Step(
+                title,
+                actions = { Button({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) } },
+                isTab = true,
+                centered = true,
+                snackbar = snackbar,
+                below = below,
+            ) {
+                note?.invoke()
+                Badge(R.drawable.ic_mac)
+                Title(stringResource(R.string.macs_none))
+                Explanation(stringResource(R.string.macs_none_body))
+            }
         }
         return
     }
-    val canFloat = !isNarrowWindow() && !isLowWindow()
-    TabPage(
-        title,
-        snackbar,
-        // With little room, it would cover the cards.
-        button = if (rows == null || !canFloat) null else {
-            {
-                ExtendedFloatingActionButton({ macs.add() }, containerColor = MaterialTheme.colorScheme.tertiaryContainer) {
-                    Icon(painterResource(R.drawable.ic_scan), contentDescription = null)
-                    Text(stringResource(R.string.macs_scan), Modifier.padding(start = 12.dp))
+    if (LocalRoom.current.areas > 1 && rows != null) {
+        // A Mac stays there when its connection ends.
+        var last by rememberSaveable { mutableStateOf<String?>(null) }
+        LaunchedEffect(macs.opened) { macs.opened?.let { last = it } }
+        val shown = rows.find { it.id == macs.opened } ?: rows.find { it.id == last } ?: rows.toShow() ?: rows.first()
+        Areas(
+            side = {
+                TabPage(title, snackbar) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        note?.invoke()
+                        Group(
+                            rows.map { mac ->
+                                { shapes ->
+                                    MacChoice(shapes, mac, isChosen = mac == shown, onOpen = { macs.open(mac.id) }, onRemove = { removing = mac.id })
+                                }
+                            },
+                        )
+                        if (note == null) Group(listOf { shapes -> SeenByAll(shapes, access, onChangeAccess) })
+                        FilledTonalButton({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) }
+                    }
                 }
+            },
+            // Another Mac begins at the top.
+            main = { key(shown.id) { ConnectionScreen(shown, macs, access, notifications, onBack = null, onChangeAccess) } },
+        )
+    } else {
+        val canFloat = !isNarrowWindow() && !isLowWindow()
+        TabPage(
+            title,
+            snackbar,
+            // With little room, it would cover the cards.
+            button = if (rows == null || !canFloat) null else {
+                {
+                    ExtendedFloatingActionButton({ macs.add() }, containerColor = MaterialTheme.colorScheme.tertiaryContainer) {
+                        Icon(painterResource(R.drawable.ic_scan), contentDescription = null)
+                        Text(stringResource(R.string.macs_scan), Modifier.padding(start = 12.dp))
+                    }
+                }
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                note?.invoke()
+                rows?.forEach { mac -> key(mac.id) { MacCard(mac, macs, onRemove = { removing = mac.id }) } }
+                if (rows != null && !canFloat) {
+                    FilledTonalButton({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) }
+                }
+                // While a note says that they see nothing, it has the button for that.
+                if (rows != null && note == null) Group(listOf { shapes -> SeenByAll(shapes, access, onChangeAccess) })
             }
-        },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            note?.invoke()
-            rows?.forEach { mac -> key(mac.id) { MacCard(mac, macs, onRemove = { removing = mac.id }) } }
-            if (rows != null && !canFloat) {
-                FilledTonalButton({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) }
-            }
-            // While a note says that they see nothing, it has the button for that.
-            if (rows != null && note == null) Group(listOf { shapes -> SeenByAll(shapes, access, onChangeAccess) })
         }
     }
     val isOpen = LocalIsOpen.current
@@ -142,7 +186,7 @@ fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, o
 /** Asks before a Mac is forgotten. */
 @Composable
 internal fun RemoveQuestion(mac: MacRow, macs: MacList, onClose: () -> Unit) {
-    AlertDialog(
+    Question(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.mac_remove_title, mac.shownName())) },
         text = { Text(stringResource(R.string.mac_remove_body), Modifier.verticalScroll(rememberScrollState())) },
@@ -158,6 +202,26 @@ internal fun RemoveQuestion(mac: MacRow, macs: MacList, onClose: () -> Unit) {
 
 @Composable
 internal fun MacRow.shownName() = name.ifEmpty { stringResource(R.string.mac_unnamed) }
+
+/** A Mac in the list next to its page, which has the buttons. */
+@Composable
+private fun MacChoice(shapes: ListItemShapes, mac: MacRow, isChosen: Boolean, onOpen: () -> Unit, onRemove: () -> Unit) {
+    val name = mac.shownName()
+    val colors = MaterialTheme.colorScheme
+    val front = if (isChosen) colors.onPrimaryContainer else colors.onSurfaceVariant
+    SegmentedListItem(
+        onClick = onOpen,
+        shapes = shapes,
+        modifier = Modifier.semantics { if (isChosen) selected = true },
+        leadingContent = { RowIcon(R.drawable.ic_mac, if (isChosen) Tint.Full else if (mac.isWanted || mac.isNearby) Tint.First else Tint.Second) },
+        trailingContent = { MacMenu(name, front, onRemove) },
+        // The page next to it says the whole reason.
+        supportingContent = {
+            Text(deviceText(status(mac)), color = front, maxLines = if (isLargeText()) 4 else 2, overflow = TextOverflow.Ellipsis)
+        },
+        colors = if (isChosen) ListItemDefaults.segmentedColors(containerColor = colors.primaryContainer) else rowColors(),
+    ) { RowTitle(shown(name), if (isChosen) colors.onPrimaryContainer else Color.Unspecified) }
+}
 
 /** A Mac with its state and one button. Whoever wants to end a connection finds that on its page. */
 @Composable
@@ -214,7 +278,7 @@ private fun MacState(mac: MacRow) {
     ) {
         Box(Modifier.size(8.dp).background(if (isConnected) colors.primary else colors.onSurfaceVariant, CircleShape))
         Text(
-            stringResource(status(mac)),
+            deviceText(status(mac)),
             // A connection takes a while, and the person may look at the Mac.
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = colors.onSurface,
@@ -276,7 +340,7 @@ private fun MacMenu(name: String, tint: Color, onRemove: () -> Unit) {
 internal fun Help(trouble: ConnectionTrouble, name: String, color: Color = MaterialTheme.colorScheme.onSurface) {
     val (title, points) = when (trouble) {
         ConnectionTrouble.BLOCKED -> stringResource(R.string.blocked_title) to BLOCKED
-        ConnectionTrouble.NO_NETWORK -> stringResource(R.string.offline_title) to listOf(R.string.offline_body)
+        ConnectionTrouble.NO_NETWORK -> deviceText(R.string.offline_title) to listOf(R.string.offline_body)
         ConnectionTrouble.NOT_OPEN, ConnectionTrouble.NOT_FOUND -> stringResource(R.string.missing_title, name) to MISSING
     }
     Column(

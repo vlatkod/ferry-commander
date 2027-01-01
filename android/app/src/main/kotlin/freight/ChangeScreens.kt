@@ -29,7 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -277,7 +276,7 @@ private fun ClipBar(changes: Changes, clip: Clip) {
 fun ChangeDialogs(changes: Changes) {
     changes.naming?.let { naming -> key(naming.folder, naming.item) { NameDialog(naming, changes) } }
     changes.toDelete?.let { rows ->
-        AlertDialog(
+        Question(
             onDismissRequest = { changes.delete(isAgreed = false) },
             title = {
                 Text(
@@ -316,7 +315,7 @@ fun FinishedJob(changes: Changes, snackbar: SnackbarHostState) {
 fun FailedJob(changes: Changes) {
     val outcome = changes.worker.outcome
     if (outcome != null && shortText(outcome) == null) {
-        AlertDialog(
+        Question(
             onDismissRequest = { changes.worker.outcome = null },
             title = { Text(stringResource(title(outcome))) },
             text = { Text(explanation(outcome), Modifier.verticalScroll(rememberScrollState())) },
@@ -337,8 +336,9 @@ private fun NameDialog(naming: Naming, changes: Changes) {
     val issue = naming.issue?.let { text(it) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    AlertDialog(
+    Question(
         onDismissRequest = changes::endNaming,
+        isTyped = true,
         title = { Text(stringResource(if (old == null) R.string.new_folder else R.string.rename)) },
         text = {
             // With large text on a small screen, the keyboard leaves too little room.

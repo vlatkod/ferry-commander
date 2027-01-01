@@ -43,7 +43,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -192,7 +191,11 @@ private fun isCharging(): Boolean {
     return isCharging
 }
 
-/** One connection: what it does, what the Mac can see, and how to end it. */
+/**
+ * One connection: what it does, what the Mac can see, and how to end it.
+ *
+ * @param onBack is nothing if the page is next to the list of the Macs
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectionScreen(
@@ -200,6 +203,7 @@ fun ConnectionScreen(
     macs: MacList,
     access: FileAccess,
     notifications: NotificationAccess,
+    onBack: (() -> Unit)?,
     onChangeAccess: () -> Unit,
 ) {
     val name = mac.shownName()
@@ -214,7 +218,7 @@ fun ConnectionScreen(
             TopAppBar(
                 title = { Text(shown(name), Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton({ macs.open(null) }) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
+                    if (onBack != null) IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
                 },
             )
         },
@@ -236,7 +240,7 @@ fun ConnectionScreen(
         ) {
             val headline = if (isConnected && copy == null) R.string.connection_ready else mac.headline()
             Text(
-                stringResource(headline, name),
+                deviceText(headline, name),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.headlineSmall,
@@ -254,7 +258,7 @@ fun ConnectionScreen(
                 )
             }
         }
-        if (copy != null && mac.isCopying) CopyProgress(copy, stringResource(mac.headline(), name), isConnected)
+        if (copy != null && mac.isCopying) CopyProgress(copy, deviceText(mac.headline(), name), isConnected)
         (mac.state as? ConnectionState.Looking)?.trouble?.let { Help(it, name) }
         if (mac.isWanted && !notifications.isAllowed) {
             Note(R.drawable.ic_bell, stringResource(R.string.connection_notify), R.string.connection_notify_allow, notifications::ask)
@@ -333,7 +337,7 @@ private fun Hint(@StringRes text: Int) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(painterResource(R.drawable.ic_bolt), contentDescription = null, tint = front)
-        Text(stringResource(text), color = front, style = MaterialTheme.typography.bodyMedium)
+        Text(deviceText(text), color = front, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -408,7 +412,7 @@ private fun DrawScope.device(at: Offset, size: Size, round: Float, colors: Color
 @Composable
 fun ConnectionBar(mac: MacRow, isLast: Boolean, isInList: Boolean, onOpen: () -> Unit) {
     val copy = mac.copy.takeIf { mac.isCopying }
-    val text = stringResource(mac.headline(), mac.shownName())
+    val text = deviceText(mac.headline(), mac.shownName())
     Column(
         Modifier.then(if (isLast) Modifier.navigationBarsPadding() else Modifier).padding(horizontal = 12.dp, vertical = 4.dp)
             .fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceBright),
@@ -455,7 +459,7 @@ fun ConnectionBar(mac: MacRow, isLast: Boolean, isInList: Boolean, onOpen: () ->
 /** Asked wherever the person is, also after a tap in the notification. */
 @Composable
 fun LeaveQuestion(mac: MacRow, macs: MacList) {
-    AlertDialog(
+    Question(
         onDismissRequest = { macs.leaving = null },
         title = { Text(stringResource(R.string.leave_title)) },
         text = { Text(stringResource(R.string.leave_body), Modifier.verticalScroll(rememberScrollState())) },

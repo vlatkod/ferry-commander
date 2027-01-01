@@ -386,4 +386,29 @@
     <string name="version">الإصدار ⁨%1$s⁩</string>
     <string name="about_free">مجاني ومفتوح المصدر. لا تمر ملفاتك عبر أي خادم.</string>
     <string name="web_none">لا يوجد تطبيق يمكنه فتح ⁨%1$s⁩</string>
+
+    <string name="details">التفاصيل</string>
+    <string name="details_none">اختر ملفًا لعرضه هنا</string>
+    <string name="details_size">الحجم</string>
+    <string name="details_date">آخر تعديل</string>
+    <string name="details_where">المجلد</string>
+
+    <string name="tablet_welcome_title">ملفات جهازك اللوحي على Mac</string>
+    <string name="tablet_open_no_app">لا يوجد تطبيق على هذا الجهاز اللوحي يمكنه فتح هذا الملف</string>
+    <string name="tablet_copy_to_phone">جارٍ النسخ إلى هذا الجهاز اللوحي</string>
+    <string name="tablet_copy_charge">اشحن الجهاز اللوحي عند النسخ الطويل. قد يوقفه أندرويد مؤقتًا عند استخدام البطارية.</string>
+    <string name="tablet_mac_forgotten">لم يعد جهاز Mac هذا يعرف جهازك اللوحي. امسح رمزه ضوئيًا مجددًا.</string>
+    <string name="tablet_mac_no_key">لا يمكن استخدام مفتاح جهازك اللوحي الآن. أعد تشغيل الجهاز اللوحي ثم حاول مجددًا. إذا لم ينفع ذلك، فثبّت التطبيق من جديد وأضف أجهزة Mac مرة أخرى.</string>
+    <string name="tablet_mac_not_removed">لم يعد بإمكان ⁨%1$s⁩ الاتصال، لكن تعذّر حذفه من القائمة. تأكد من وجود مساحة خالية في الجهاز اللوحي، ثم أزله مجددًا.</string>
+    <string name="tablet_blocked_body">شبكات الضيوف والفنادق وبعض المكاتب تفعل ذلك عمدًا. لا يستطيع جهازك اللوحي الوصول إلى Mac هنا.</string>
+    <string name="tablet_offline_title">جهازك اللوحي غير متصل بأي شبكة</string>
+    <string name="tablet_scan_hint">اجعل الرمز داخل الإطار.</string>
+    <string name="tablet_closed_title">جهاز Mac لا ينتظر جهازًا لوحيًا</string>
+    <string name="tablet_busy_body">يضيف جهازًا آخر الآن. انتظر لحظة ثم حاول مجددًا.</string>
+    <string name="tablet_unsaved_body">تأكد من وجود مساحة خالية في الجهاز اللوحي وفي Mac، ثم حاول مجددًا.</string>
+    <string name="tablet_elsewhere_body">صِل جهازك اللوحي بشبكة Wi‑Fi نفسها التي يتصل بها جهاز Mac، ثم حاول مجددًا.</string>
+    <string name="tablet_key_title">لا يمكن استخدام مفتاح جهازك اللوحي</string>
+    <string name="tablet_settings_phone">هذا الجهاز اللوحي</string>
+    <string name="tablet_phone_name_about">يساعدك على التمييز بين جهازين لوحيين من الطراز نفسه.</string>
+    <string name="tablet_as_phone">مثل الجهاز اللوحي</string>
 </resources>

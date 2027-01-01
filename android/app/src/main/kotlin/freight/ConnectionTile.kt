@@ -73,7 +73,7 @@ class ConnectionTile : TileService() {
         tile.subtitle = when {
             macs == null -> null
             // No name: Android shows the last text on a locked phone before it asks for a new one.
-            mac != null -> getString(status(mac))
+            mac != null -> deviceText(status(mac))
             access == FileAccess.Nothing -> getString(R.string.tile_no_access)
             macs.isEmpty() -> getString(R.string.tile_no_mac)
             else -> getString(R.string.tile_connect)

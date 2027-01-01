@@ -179,12 +179,12 @@ class ConnectionService : Service() {
         // What everybody sees who picks up the locked phone: neither names nor numbers. Many people
         // let Android show everything there, so it isn't enough to call the rest private.
         val isConnected = mac == null || mac.state == ConnectionState.Connected
-        val public = builder(getString(if (isConnected) R.string.connection_to_mac else status(mac)))
+        val public = builder(deviceText(if (isConnected) R.string.connection_to_mac else status(mac)))
             // Otherwise Android can hide this too.
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .build()
         if (hides()) return public
-        val title = getString(mac?.headline() ?: R.string.connection_to_mac, name)
+        val title = deviceText(mac?.headline() ?: R.string.connection_to_mac, name)
         return builder(title).run {
             if (copy != null) {
                 setContentText(resources.getQuantityString(R.plurals.copy_count, copy.files.quantity(), number(copy.filesDone), number(copy.files)))

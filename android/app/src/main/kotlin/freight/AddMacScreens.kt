@@ -186,7 +186,7 @@ private fun ScanPage(macs: MacList, camera: CameraAccess) {
                     Frame()
                 }
             }
-            Explanation(stringResource(R.string.scan_hint), centered = true)
+            Explanation(deviceText(R.string.scan_hint), centered = true)
             Choice(R.string.scan_cant, macs::type)
         }
     }
@@ -381,7 +381,7 @@ private fun explain(problem: PairingProblem): Failure = when (problem) {
 private fun FailedPage(macs: MacList, failed: Adding.Failed) {
     val failure = explain(failed.problem)
     Step(
-        stringResource(failure.title),
+        deviceText(failure.title),
         topBar = { CloseBar(macs::close) },
         actions = {
             // The Mac may show the other of the two now.
@@ -396,8 +396,8 @@ private fun FailedPage(macs: MacList, failed: Adding.Failed) {
         },
     ) {
         Badge(failure.icon, isWarning = true)
-        Title(stringResource(failure.title))
-        Explanation(stringResource(failure.body))
+        Title(deviceText(failure.title))
+        Explanation(deviceText(failure.body))
         Points(failure.points)
     }
 }

@@ -66,7 +66,9 @@ class MainActivity : ComponentActivity() {
                         rememberCameraAccess(app.memory),
                         rememberNotificationAccess(app.memory, app.macs),
                         wish,
-                    ) { wish = null }
+                        onWishDone = { wish = null },
+                        fold = rememberFold(this@MainActivity),
+                    )
                 }
             }
         }

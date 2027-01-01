@@ -548,6 +548,15 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   page takes the surface container, so that the cards on it are brighter there too.
 - **Little room** counts the size of the text too. In a narrow or low window, pictures get smaller or
   go away, and a button that floats elsewhere stands in the page, so that it covers nothing.
+- **Wide windows and folds** are in `Room.kt`. `Room` decides from the width, the height, the fold and
+  the size of the text how many areas there are, and where the tabs are. `Areas` puts them next to each
+  other or above each other. It is always the same layout, also with one area, so that a page keeps its
+  place and what is typed when the window changes. Pages that have the window for themselves are in
+  `Alone`, and all dialogs are a `Question`, which stays in one half. A page judges by its own area
+  (`LocalArea`), and only what floats above everything by the window (`LocalRoom`).
+- **Tablets** have their own version of each text that names the device, in `DeviceTexts.kt`. The
+  screen decides that, and not the window, and a device with a hinge is a phone. Emulators say that they
+  have a hinge, so they are always phones.
 - **Without animations**, the wave of the progress and the shape behind the icon stand still.
 - **Icons** are Material Symbols, and their licence is in the list of licences.
 
