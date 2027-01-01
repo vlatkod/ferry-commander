@@ -58,6 +58,10 @@
     <string name="sort_name">名前</string>
     <string name="sort_newest">新しい順</string>
     <string name="sort_largest">大きい順</string>
+    <string name="view">表示方法</string>
+    <string name="view_grid">グリッド</string>
+    <string name="view_list">リスト</string>
+    <string name="video">動画</string>
     <string name="search">検索</string>
     <string name="search_in">%1$s 内を検索</string>
     <string name="search_running">検索中</string>

@@ -122,6 +122,9 @@ class PhoneFiles(private val context: Context, val showsHidden: () -> Boolean = 
     fun file(place: Place): File? =
         opened.places.find { it.id == place.storage }?.let { File(it.path + place.path) }
 
+    override fun arePictures(rows: List<Entry>): Boolean =
+        rows.isNotEmpty() && rows.all { kind(it.item, typeOf(it.item.name)).isPicture }
+
     override fun sort(rows: List<Entry>, order: SortOrder): List<Entry> {
         val collator = Collator.getInstance(Locale.getDefault()) as RuleBasedCollator
         // IMG_9 comes before IMG_10.
@@ -175,6 +178,8 @@ class FilesModel(app: Application, private val saved: SavedStateHandle) : Androi
     }
     private val freight = app as FreightApp
     override val showsHidden: Boolean get() = freight.choices.showsHidden && freight.access.current == FileAccess.AllFiles
+    override val showsGrid: Boolean get() = freight.choices.showsGrid
+    override fun showGrid(isOn: Boolean) = freight.choices.showGrid(isOn)
     private val files = PhoneFiles(app) { showsHidden }
     override val browser = Browser(files, memory, viewModelScope, Dispatchers.IO)
     override val details: Details = PhoneDetails(files)
