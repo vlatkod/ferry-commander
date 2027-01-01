@@ -306,6 +306,46 @@ class FilesScreensTest {
     }
 
     @Test
+    fun anOldPlaceOfTheOtherViewDoesNotComeBack() {
+        fun openCamera() {
+            waitFor(string(R.string.shortcut_camera))
+            text(string(R.string.shortcut_camera)).performClick()
+        }
+        fun scrollTo(index: Int, name: String) {
+            compose.waitUntil(5_000) { compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(index)
+            waitFor(name)
+        }
+        openCamera()
+        scrollTo(3_001, "IMG_6999.jpg")
+        button(string(R.string.back)).performClick()
+        waitFor(string(R.string.shortcut_camera))
+        compose.runOnUiThread { files.showGrid(false) }
+        compose.waitForIdle()
+        openCamera()
+        waitFor("IMG_6999.jpg")
+        scrollTo(0, "IMG_9999.jpg")
+        compose.runOnUiThread { files.showGrid(true) }
+        compose.waitForIdle()
+        row("IMG_9999.jpg").assertIsDisplayed()
+    }
+
+    @Test
+    fun aFilePickedUpInTheGridLeavesTheOthersAlone() {
+        waitFor(string(R.string.shortcut_camera))
+        text(string(R.string.shortcut_camera)).performClick()
+        waitFor("IMG_9999.jpg")
+        row("IMG_9999.jpg").performTouchInput { longClick() }
+        waitFor(plural(R.plurals.selected, 1))
+        tap(R.string.move)
+        waitFor(string(R.string.move_here))
+        row("IMG_9998.jpg").assertIsNotEnabled()
+        tap(R.string.cancel)
+        compose.waitForIdle()
+        row("IMG_9998.jpg").assertIsEnabled()
+    }
+
+    @Test
     fun otherFoldersHaveNoGrid() {
         openTop()
         compose.onAllNodesWithContentDescription(string(R.string.view_grid)).assertCountEquals(0)

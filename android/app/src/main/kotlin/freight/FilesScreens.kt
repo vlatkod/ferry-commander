@@ -49,15 +49,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -118,6 +118,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -649,7 +650,7 @@ private fun FolderPage(
 private fun Tools(order: SortOrder, isGrid: Boolean?, onGrid: (Boolean) -> Unit, onSort: () -> Unit, onSelect: (() -> Unit)?) {
     // With large text, they need two lines.
     FlowRow(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
@@ -857,14 +858,16 @@ private fun Listing(
     }
     val top: (@Composable () -> Unit)? = note?.let { { Box(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) { it() } } }
     // The other view begins with what is on the screen now.
-    val first = rememberSaveable { mutableIntStateOf(0) }
+    val at = rememberSaveable { intArrayOf(0, 0, if (isGrid) 1 else 0) }
+    // How far into that line it was says nothing about the other view.
+    if (at[2] != if (isGrid) 1 else 0) at[1] = 0
+    at[2] = if (isGrid) 1 else 0
     if (isGrid) {
         BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
             val columns = if (maxWidth < 600.dp) 3 else 5
-            // Most photos are longer than high, and the tile shows their middle.
-            val edge = with(LocalDensity.current) { (maxWidth / columns * 4 / 3).roundToPx() }
-            val grid = rememberLazyGridState(first.intValue)
-            LaunchedEffect(grid) { snapshotFlow { grid.firstVisibleItemIndex }.collect { first.intValue = it } }
+            val edge = with(LocalDensity.current) { (maxWidth / columns).roundToPx() }
+            val grid = remember { LazyGridState(at[0], at[1]) }
+            KeepPlace(at, grid, grid::firstVisibleItemIndex, grid::firstVisibleItemScrollOffset)
             StayAtTop(listed.rows, grid, { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0 }) { grid.requestScrollToItem(0) }
             Lift(grid, onLift)
             val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
@@ -895,8 +898,8 @@ private fun Listing(
         }
         return
     }
-    val list = rememberLazyListState(first.intValue)
-    LaunchedEffect(list) { snapshotFlow { list.firstVisibleItemIndex }.collect { first.intValue = it } }
+    val list = remember { LazyListState(at[0], at[1]) }
+    KeepPlace(at, list, list::firstVisibleItemIndex, list::firstVisibleItemScrollOffset)
     StayAtTop(listed.rows, list, { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 }) { list.requestScrollToItem(0) }
     Lift(list, onLift)
     LazyColumn(
@@ -925,6 +928,17 @@ private fun Listing(
             FileRow(details, row, folderName, days, use(row), onOpen, onMenu, onSelect, isFirst = index == 0, isLast = index == last)
         }
         if (unreadable != null) item("unreadable", "unreadable") { unreadable() }
+    }
+}
+
+/** Notes where the list is, without composing anything again for that. */
+@Composable
+private fun KeepPlace(at: IntArray, list: Any, index: () -> Int, offset: () -> Int) {
+    LaunchedEffect(list) {
+        snapshotFlow { index() to offset() }.collect { (index, offset) ->
+            at[0] = index
+            at[1] = offset
+        }
     }
 }
 
@@ -959,11 +973,23 @@ private enum class RowUse {
 }
 
 @Composable
-private fun Modifier.touch(row: Entry, use: RowUse, onOpen: (Entry) -> Unit, onSelect: ((Entry) -> Unit)?): Modifier = when {
+private fun Modifier.touch(
+    row: Entry,
+    use: RowUse,
+    onOpen: (Entry) -> Unit,
+    onSelect: ((Entry) -> Unit)?,
+    onMenu: ((Entry) -> Unit)? = null,
+): Modifier = when {
     use.isSelecting && onSelect != null -> toggleable(use == RowUse.Selected, role = Role.Checkbox) { onSelect(row) }
     use == RowUse.Open && onSelect != null -> combinedClickable(
         onLongClickLabel = stringResource(R.string.select),
         onLongClick = { onSelect(row) },
+        onClick = { onOpen(row) },
+    )
+    // Where nothing can be selected.
+    use == RowUse.Open && onMenu != null -> combinedClickable(
+        onLongClickLabel = stringResource(R.string.more, row.item.name),
+        onLongClick = { onMenu(row) },
         onClick = { onOpen(row) },
     )
     else -> clickable(enabled = use != RowUse.Nothing) { onOpen(row) }
@@ -1000,15 +1026,15 @@ private fun FileTile(
     val picture = rememberPicture(details, row, kind, edge)
     val colors = MaterialTheme.colorScheme
     val isSelected = use == RowUse.Selected
-    val scale by animateFloatAsState(if (isSelected) 0.84f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "size")
+    val scale = animateFloatAsState(if (isSelected) 0.84f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "size")
     val said = listOfNotNull(name, if (kind == Kind.Video) stringResource(R.string.video) else null, facts(row, days, count = null))
     val more = stringResource(R.string.more, name)
     Box(
         Modifier.aspectRatio(1f).clip(shape).background(if (isSelected) colors.primaryContainer else Color.Transparent)
-            .touch(row, use, onOpen, onSelect)
+            .touch(row, use, onOpen, onSelect, onMenu)
             .semantics {
                 set(SemanticsProperties.Text, said.map(::AnnotatedString))
-                // There is no room for a button. What the menu has can also be done with selected files.
+                // There is no room for a button. With a finger, it is the list, a selection or a long press.
                 if (use == RowUse.Open) {
                     customActions = listOf(
                         CustomAccessibilityAction(more) {
@@ -1020,8 +1046,11 @@ private fun FileTile(
             },
     ) {
         Box(
-            Modifier.fillMaxSize().scale(scale).clip(if (isSelected) RoundedCornerShape(20.dp) else shape)
-                .alpha(if (use == RowUse.Nothing) 0.5f else 1f).background(colors.secondaryContainer),
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }.clip(if (isSelected) RoundedCornerShape(20.dp) else shape)
+                .alpha(if (use == RowUse.Nothing) 0.5f else if (name.startsWith('.')) 0.6f else 1f).background(colors.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             PictureAndSign(kind, picture, colors.onSecondaryContainer)
@@ -1046,7 +1075,7 @@ private fun FileTile(
 private fun Tick(isSelected: Boolean, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Box(
-        modifier.size(26.dp).background(if (isSelected) colors.primary else Color.Black.copy(alpha = 0.4f), CircleShape)
+        modifier.size(26.dp).background(if (isSelected) colors.primary else Color.Black.copy(alpha = 0.6f), CircleShape)
             .border(2.dp, if (isSelected) colors.primary else Color.White, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
