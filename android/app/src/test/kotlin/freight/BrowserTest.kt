@@ -65,6 +65,7 @@ class BrowserTest {
         }
 
         override fun sort(rows: List<Entry>, order: SortOrder) = rows.sorted(order) { it }
+        override fun arePictures(rows: List<Entry>) = rows.all { it.item.name.endsWith(".jpg") }
     }
 
     private class FakeMemory : BrowserMemory {
@@ -217,6 +218,22 @@ class BrowserTest {
         browser.openAndWait(top.child("DCIM"))
         assertTrue(browser.folder.problem is FileProblem.Denied)
         assertEquals(top.child("DCIM"), browser.place)
+    }
+
+    @Test
+    fun aFolderWithNothingButPicturesIsKnown() = test { browser ->
+        somePlaces()
+        val photos = top.child("Photos")
+        source.folders[photos] = listOf(file("a.jpg"), file("b.jpg"))
+        browser.openAndWait(photos)
+        assertTrue(browser.listed.isPictures)
+        browser.search("a")
+        until { !browser.listed.isLoading }
+        assertFalse("found files can be anything", browser.listed.isPictures)
+        browser.endSearch()
+        source.folders[photos] = listOf(file("a.jpg"), file("b.txt"))
+        browser.changed()
+        until { !browser.listed.isPictures }
     }
 
     @Test

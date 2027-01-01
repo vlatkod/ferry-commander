@@ -488,6 +488,12 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   behind that. Slow storage shows what it has about three times a second.
 - **Rows** exist only while they are on the screen. Their pictures and numbers are asked for after a
   row has stayed for a moment, three at a time, so fast scrolling asks for nothing.
+- **The grid** is for folders with nothing but photos and videos. `Browser` finds that out together
+  with the order, in the background. On slow storage, a folder whose first files are all photos can
+  turn into a list when another one comes. Tiles ask for larger pictures than rows do. They come from
+  Android's gallery too, if it has them, and otherwise from the photo itself, because the picture that
+  cameras put into it is too small. Grid and list share their place, so changing between them stays at
+  the same file.
 - **Other apps** get a file through `OpenedFiles`: a random address, for reading only, with Android's
   permission for that one file. The address says nothing about the path. Which files were opened is
   only in the memory. So after the app was ended, another app can't open the address again. Apps

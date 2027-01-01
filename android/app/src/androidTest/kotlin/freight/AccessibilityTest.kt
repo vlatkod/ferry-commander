@@ -92,6 +92,7 @@ class AccessibilityTest {
         val top = Place(1uL)
         files.folders[top] = listOf(FileItem("Urlaubsfotos", null, null), FileItem("Steuererklärung 2026.pdf", 5_000_000uL, 1_700_000_000L))
         files.folders[top.child("Urlaubsfotos")] = emptyList()
+        files.folders[top.child("DCIM").child("Camera")] = listOf(FileItem("Sommerurlaub 2026.jpg", 1uL, 1), FileItem("Strand.mp4", 1uL, 2))
         compose.runOnUiThread {
             list.list.inFront(true)
             makeLarge()
@@ -196,6 +197,20 @@ class AccessibilityTest {
         look("access")
         tapIcon(R.string.back)
         look("no access")
+        nothingIsWrong()
+    }
+
+    @Test
+    fun photosCanBeUsedWithLargeText() {
+        shared = FileAccess.AllFiles
+        start()
+        tap(R.string.shortcut_camera)
+        wait(hasText("Strand.mp4"))
+        look("photos")
+        tapIcon(R.string.select)
+        look("selection of photos")
+        tap(hasText("Strand.mp4") and hasClickAction())
+        look("selection of photos with one")
         nothingIsWrong()
     }
 
@@ -358,7 +373,7 @@ class AccessibilityTest {
 
     private companion object {
         // The bar for selected files and the search field are there instead.
-        val WITHOUT_HEADING = listOf("selection", "search", "nothing found")
+        val WITHOUT_HEADING = listOf("selection", "selection of photos", "selection of photos with one", "search", "nothing found")
         val TITLES = listOf(R.string.files, R.string.macs_title, R.string.settings)
         val NAMES = listOf("Studio Mac", "MacBook", "Steuer", "Urlaub", "20261230", "Internal storage")
     }

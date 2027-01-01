@@ -12,10 +12,13 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -45,10 +49,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +67,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -76,6 +88,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
@@ -94,15 +107,18 @@ import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -114,19 +130,24 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -151,6 +172,10 @@ interface FilesOnScreen {
 
     /** Whether names that start with a dot are there too. */
     val showsHidden: Boolean
+
+    /** Whether folders with nothing but photos and videos are shown as a grid. */
+    val showsGrid: Boolean
+    fun showGrid(isOn: Boolean)
 
     /** Shows a file in another app. Returns what went wrong. */
     suspend fun open(context: Context, row: Entry): Event?
@@ -242,10 +267,11 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
 @Composable
 private fun topInsets(): WindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
 
-private fun PaddingValues.withBottom(bottom: Dp, direction: LayoutDirection) = PaddingValues(
-    start = calculateStartPadding(direction),
+/** What a list keeps free: the bars, and a little at the sides. */
+private fun PaddingValues.forList(bottom: Dp, direction: LayoutDirection) = PaddingValues(
+    start = calculateStartPadding(direction) + 12.dp,
     top = calculateTopPadding(),
-    end = calculateEndPadding(direction),
+    end = calculateEndPadding(direction) + 12.dp,
     bottom = calculateBottomPadding() + bottom,
 )
 
@@ -583,11 +609,14 @@ private fun FolderPage(
                     listed,
                     page.storageName,
                     isSearch,
-                    insets.withBottom(bottom + 16.dp, LocalLayoutDirection.current),
+                    isGrid = listed.isPictures && files.showsGrid && !isSearch,
+                    insets.forList(bottom + 16.dp, LocalLayoutDirection.current),
                     note,
                     tools = {
                         Tools(
                             browser.orderOf(place),
+                            isGrid = files.showsGrid.takeIf { listed.isPictures },
+                            onGrid = files::showGrid,
                             onSort = { isSorting = true },
                             // While something is picked up, a tap only opens folders.
                             onSelect = (changes::startSelection).takeIf { canChange && !isSelecting && changes.clip == null },
@@ -618,11 +647,12 @@ private fun FolderPage(
 
 /** What is right above the files, and goes away with them. */
 @Composable
-private fun Tools(order: SortOrder, onSort: () -> Unit, onSelect: (() -> Unit)?) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 12.dp),
+private fun Tools(order: SortOrder, isGrid: Boolean?, onGrid: (Boolean) -> Unit, onSort: () -> Unit, onSelect: (() -> Unit)?) {
+    // With large text, they need two lines.
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         val sort = stringResource(R.string.sort)
         val now = stringResource(name(order))
@@ -645,8 +675,38 @@ private fun Tools(order: SortOrder, onSort: () -> Unit, onSelect: (() -> Unit)?)
             Text(now)
             Icon(painterResource(R.drawable.ic_down), contentDescription = null, Modifier.padding(start = 4.dp).size(20.dp))
         }
-        if (onSelect != null) {
-            IconButton(onSelect) { Icon(painterResource(R.drawable.ic_pick), stringResource(R.string.select)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onSelect != null) {
+                IconButton(onSelect) { Icon(painterResource(R.drawable.ic_pick), stringResource(R.string.select)) }
+            }
+            if (isGrid != null) ViewChoice(isGrid, onGrid)
+        }
+    }
+}
+
+/** Grid or list. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ViewChoice(isGrid: Boolean, onGrid: (Boolean) -> Unit) {
+    val label = stringResource(R.string.view)
+    Row(
+        Modifier.selectableGroup().semantics { contentDescription = label },
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        for (one in listOf(true, false)) {
+            ToggleButton(
+                checked = one == isGrid,
+                onCheckedChange = { onGrid(one) },
+                Modifier.semantics { role = Role.RadioButton },
+                shapes = if (one) ButtonGroupDefaults.connectedLeadingButtonShapes() else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+            ) {
+                Icon(
+                    painterResource(if (one) R.drawable.ic_grid else R.drawable.ic_list),
+                    stringResource(if (one) R.string.view_grid else R.string.view_list),
+                    Modifier.size(20.dp),
+                )
+            }
         }
     }
 }
@@ -738,6 +798,7 @@ private fun Listing(
     listed: Listed,
     storageName: String,
     isSearch: Boolean,
+    isGrid: Boolean,
     insets: PaddingValues,
     note: (@Composable () -> Unit)?,
     tools: @Composable () -> Unit,
@@ -751,7 +812,7 @@ private fun Listing(
     if (listed.rows.isEmpty()) {
         LaunchedEffect(Unit) { onLift(false) }
         Column(Modifier.fillMaxSize().padding(insets).imePadding().verticalScroll(rememberScrollState())) {
-            if (note != null) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { note() }
+            if (note != null) Box(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) { note() }
             when {
                 listed.isLoading -> {}
                 listed.problem is FileProblem.Denied -> Message(R.drawable.ic_lock, stringResource(R.string.folder_denied))
@@ -775,73 +836,252 @@ private fun Listing(
     val days = rememberDays()
     val selected = if (isSelecting) changes?.selectedPlaces.orEmpty() else emptySet()
     val clip = changes?.clip
-    val list = rememberLazyListState()
-    // The list follows its first row. Whoever is at the top wants to see what is first now.
-    val shown = remember { ShownRows(listed.rows) }
-    SideEffect {
-        // Before the list is laid out with the new rows.
-        val isAtTop = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
-        if (shown.rows !== listed.rows && isAtTop) list.requestScrollToItem(0)
-        shown.rows = listed.rows
+    fun use(row: Entry) = when {
+        isSelecting -> if (row.place in selected) RowUse.Selected else RowUse.NotSelected
+        clip == null -> RowUse.Open
+        // Only folders where the files can go.
+        row.item.isFolder && row.place !in clip.items -> RowUse.Target
+        else -> RowUse.Nothing
     }
-    val isLifted by remember(list) { derivedStateOf { list.canScrollBackward } }
-    LaunchedEffect(isLifted) { onLift(isLifted) }
+    val onSelect: ((Entry) -> Unit)? = changes?.let { it::toggle }
+    val last = listed.rows.lastIndex
+    val unreadable: (@Composable () -> Unit)? = if (listed.unreadable == 0uL) null else {
+        {
+            val count = listed.unreadable.toInt()
+            Text(
+                pluralStringResource(R.plurals.folder_unreadable, count, count),
+                Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    val top: (@Composable () -> Unit)? = note?.let { { Box(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) { it() } } }
+    // The other view begins with what is on the screen now.
+    val at = rememberSaveable { intArrayOf(0, 0, if (isGrid) 1 else 0) }
+    // How far into that line it was says nothing about the other view.
+    if (at[2] != if (isGrid) 1 else 0) at[1] = 0
+    at[2] = if (isGrid) 1 else 0
+    if (isGrid) {
+        BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+            val columns = if (maxWidth < 600.dp) 3 else 5
+            val edge = with(LocalDensity.current) { (maxWidth / columns).roundToPx() }
+            val grid = remember { LazyGridState(at[0], at[1]) }
+            KeepPlace(at, grid, grid::firstVisibleItemIndex, grid::firstVisibleItemScrollOffset)
+            StayAtTop(listed.rows, grid, { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0 }) { grid.requestScrollToItem(0) }
+            Lift(grid, onLift)
+            val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+            LazyVerticalGrid(
+                GridCells.Fixed(columns),
+                Modifier.fillMaxSize(),
+                grid,
+                contentPadding = insets,
+                horizontalArrangement = Arrangement.spacedBy(TILE_GAP),
+                verticalArrangement = Arrangement.spacedBy(TILE_GAP),
+            ) {
+                if (top != null) item("note", whole, "note") { top() }
+                item("tools", whole, "tools") { tools() }
+                itemsIndexed(listed.rows, key = { _, row -> row.place.path }, contentType = { _, _ -> "tile" }) { index, row ->
+                    val isInLast = index >= last - last % columns
+                    FileTile(
+                        details, row, edge, days, use(row), onOpen, onMenu, onSelect,
+                        RoundedCornerShape(
+                            topStart = if (index == 0) OUTER else TILE,
+                            topEnd = if (index == minOf(columns - 1, last)) OUTER else TILE,
+                            bottomStart = if (isInLast && index % columns == 0) OUTER else TILE,
+                            bottomEnd = if (index == last) OUTER else TILE,
+                        ),
+                    )
+                }
+                if (unreadable != null) item("unreadable", whole, "unreadable") { unreadable() }
+            }
+        }
+        return
+    }
+    val list = remember { LazyListState(at[0], at[1]) }
+    KeepPlace(at, list, list::firstVisibleItemIndex, list::firstVisibleItemScrollOffset)
+    StayAtTop(listed.rows, list, { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 }) { list.requestScrollToItem(0) }
+    Lift(list, onLift)
     LazyColumn(
         Modifier.fillMaxSize().imePadding(),
         list,
         contentPadding = insets,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
     ) {
-        if (note != null) item("note", "note") { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { note() } }
+        if (top != null) item("note", "note") { top() }
         if (isSearch) {
             item("found", "found") {
                 // Spoken once everything is found. The place is there before, so that nothing jumps.
                 val count = listed.rows.size
                 Text(
                     if (listed.isLoading) "" else pluralStringResource(R.plurals.items, count, count),
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    Modifier.padding(horizontal = 4.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        } else {
+            item("tools", "tools") { tools() }
         }
-        if (!isSearch) item("tools", "tools") { tools() }
         itemsIndexed(listed.rows, key = { _, row -> row.place.path }, contentType = { _, _ -> "row" }) { index, row ->
             val folderName = if (isSearch) (listOf(storageName) + row.folder.names).map { shown(it) }.joinToString(" › ") else null
-            val use = when {
-                isSelecting -> if (row.place in selected) RowUse.Selected else RowUse.NotSelected
-                clip == null -> RowUse.Open
-                // Only folders where the files can go.
-                row.item.isFolder && row.place !in clip.items -> RowUse.Target
-                else -> RowUse.Nothing
-            }
-            FileRow(
-                details, row, folderName, days, use, onOpen, onMenu,
-                onSelect = changes?.let { it::toggle },
-                isFirst = index == 0,
-                isLast = index == listed.rows.lastIndex,
-            )
+            FileRow(details, row, folderName, days, use(row), onOpen, onMenu, onSelect, isFirst = index == 0, isLast = index == last)
         }
-        if (listed.unreadable > 0uL) {
-            item("unreadable", "unreadable") {
-                val count = listed.unreadable.toInt()
-                Text(
-                    pluralStringResource(R.plurals.folder_unreadable, count, count),
-                    Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        if (unreadable != null) item("unreadable", "unreadable") { unreadable() }
+    }
+}
+
+/** Notes where the list is, without composing anything again for that. */
+@Composable
+private fun KeepPlace(at: IntArray, list: Any, index: () -> Int, offset: () -> Int) {
+    LaunchedEffect(list) {
+        snapshotFlow { index() to offset() }.collect { (index, offset) ->
+            at[0] = index
+            at[1] = offset
         }
     }
 }
 
+/** A list follows its first row. Whoever is at the top wants to see what is first now. */
+@Composable
+private fun StayAtTop(rows: List<Entry>, list: Any, isAtTop: () -> Boolean, goThere: () -> Unit) {
+    val shown = remember(list) { ShownRows(rows) }
+    SideEffect {
+        // Before the list is laid out with the new rows.
+        if (shown.rows !== rows && isAtTop()) goThere()
+        shown.rows = rows
+    }
+}
+
+@Composable
+private fun Lift(list: ScrollableState, onLift: (Boolean) -> Unit) {
+    val isLifted by remember(list) { derivedStateOf { list.canScrollBackward } }
+    LaunchedEffect(isLifted) { onLift(isLifted) }
+}
+
+private val TILE_GAP = 3.dp
+private val TILE = 6.dp
 private val OUTER = 16.dp
 private val INNER = 4.dp
 private val SELECTED = 28.dp
 
 /** What tapping a row does. */
-private enum class RowUse { Open, NotSelected, Selected, Target, Nothing }
+private enum class RowUse {
+    Open, NotSelected, Selected, Target, Nothing;
+
+    val isSelecting: Boolean get() = this == Selected || this == NotSelected
+}
+
+@Composable
+private fun Modifier.touch(
+    row: Entry,
+    use: RowUse,
+    onOpen: (Entry) -> Unit,
+    onSelect: ((Entry) -> Unit)?,
+    onMenu: ((Entry) -> Unit)? = null,
+): Modifier = when {
+    use.isSelecting && onSelect != null -> toggleable(use == RowUse.Selected, role = Role.Checkbox) { onSelect(row) }
+    use == RowUse.Open && onSelect != null -> combinedClickable(
+        onLongClickLabel = stringResource(R.string.select),
+        onLongClick = { onSelect(row) },
+        onClick = { onOpen(row) },
+    )
+    // Where nothing can be selected.
+    use == RowUse.Open && onMenu != null -> combinedClickable(
+        onLongClickLabel = stringResource(R.string.more, row.item.name),
+        onLongClick = { onMenu(row) },
+        onClick = { onOpen(row) },
+    )
+    else -> clickable(enabled = use != RowUse.Nothing) { onOpen(row) }
+}
+
+/** The small picture of a photo or video, as soon as it is there. */
+@Composable
+private fun rememberPicture(details: Details, row: Entry, kind: Kind, edge: Int): Bitmap? {
+    var picture by remember(row, edge) { mutableStateOf(if (kind.isPicture) details.knownPicture(row, edge) else null) }
+    LaunchedEffect(row, edge) {
+        if (kind.isPicture && picture == null) {
+            delay(SETTLED)
+            picture = details.picture(row, kind, edge)
+        }
+    }
+    return picture
+}
+
+/** A photo or video in the grid. */
+@Composable
+private fun FileTile(
+    details: Details,
+    row: Entry,
+    edge: Int,
+    days: DateTimeFormatter,
+    use: RowUse,
+    onOpen: (Entry) -> Unit,
+    onMenu: (Entry) -> Unit,
+    onSelect: ((Entry) -> Unit)?,
+    shape: Shape,
+) {
+    val name = row.item.name
+    val kind = remember(row) { kind(row.item, typeOf(name)) }
+    val picture = rememberPicture(details, row, kind, edge)
+    val colors = MaterialTheme.colorScheme
+    val isSelected = use == RowUse.Selected
+    val scale = animateFloatAsState(if (isSelected) 0.84f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "size")
+    val said = listOfNotNull(name, if (kind == Kind.Video) stringResource(R.string.video) else null, facts(row, days, count = null))
+    val more = stringResource(R.string.more, name)
+    Box(
+        Modifier.aspectRatio(1f).clip(shape).background(if (isSelected) colors.primaryContainer else Color.Transparent)
+            .touch(row, use, onOpen, onSelect, onMenu)
+            .semantics {
+                set(SemanticsProperties.Text, said.map(::AnnotatedString))
+                // There is no room for a button. With a finger, it is the list, a selection or a long press.
+                if (use == RowUse.Open) {
+                    customActions = listOf(
+                        CustomAccessibilityAction(more) {
+                            onMenu(row)
+                            true
+                        },
+                    )
+                }
+            },
+    ) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }.clip(if (isSelected) RoundedCornerShape(20.dp) else shape)
+                .alpha(if (use == RowUse.Nothing) 0.5f else if (name.startsWith('.')) 0.6f else 1f).background(colors.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            PictureAndSign(kind, picture, colors.onSecondaryContainer)
+            // Names are there before the pictures, and a damaged file never has one.
+            if (picture == null) {
+                Text(
+                    shown(name),
+                    Modifier.align(Alignment.BottomCenter).padding(6.dp).clearAndSetSemantics {},
+                    color = colors.onSecondaryContainer,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+        if (use.isSelecting) Tick(isSelected, Modifier.padding(8.dp))
+    }
+}
+
+@Composable
+private fun Tick(isSelected: Boolean, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier.size(26.dp).background(if (isSelected) colors.primary else Color.Black.copy(alpha = 0.6f), CircleShape)
+            .border(2.dp, if (isSelected) colors.primary else Color.White, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isSelected) Icon(painterResource(R.drawable.ic_check), contentDescription = null, Modifier.size(18.dp), tint = colors.onPrimary)
+    }
+}
 
 @Composable
 private fun FileRow(
@@ -859,31 +1099,13 @@ private fun FileRow(
     val item = row.item
     val kind = remember(row) { kind(item, typeOf(item.name)) }
     val edge = with(LocalDensity.current) { 48.dp.roundToPx() }
-    var picture by remember(row) { mutableStateOf(details.knownPicture(row)) }
+    val picture = rememberPicture(details, row, kind, edge)
     var count by remember(row) { mutableStateOf(details.knownCount(row)) }
     LaunchedEffect(row) {
-        when (kind) {
-            Kind.Photo, Kind.Video -> if (picture == null) {
-                delay(SETTLED)
-                picture = details.picture(row, kind, edge)
-            }
-            Kind.Folder -> if (count == null) {
-                delay(SETTLED)
-                count = details.count(row)
-            }
-            else -> {}
+        if (kind == Kind.Folder && count == null) {
+            delay(SETTLED)
+            count = details.count(row)
         }
-    }
-    val isSelecting = use == RowUse.Selected || use == RowUse.NotSelected
-    val touch = when {
-        isSelecting && onSelect != null ->
-            Modifier.toggleable(use == RowUse.Selected, role = Role.Checkbox) { onSelect(row) }
-        use == RowUse.Open && onSelect != null -> Modifier.combinedClickable(
-            onLongClickLabel = stringResource(R.string.select),
-            onLongClick = { onSelect(row) },
-            onClick = { onOpen(row) },
-        )
-        else -> Modifier.clickable(enabled = use != RowUse.Nothing) { onOpen(row) }
     }
     val colors = MaterialTheme.colorScheme
     val isSelected = use == RowUse.Selected
@@ -892,8 +1114,8 @@ private fun FileRow(
     val bottom by animateDpAsState(if (isSelected) SELECTED else if (isLast) OUTER else INNER, spring, label = "bottom")
     val shape = RoundedCornerShape(top.coerceAtLeast(0.dp), top.coerceAtLeast(0.dp), bottom.coerceAtLeast(0.dp), bottom.coerceAtLeast(0.dp))
     Row(
-        Modifier.padding(horizontal = 12.dp).fillMaxWidth().heightIn(min = 68.dp).clip(shape)
-            .background(if (isSelected) colors.primaryContainer else colors.surfaceBright).then(touch)
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(shape)
+            .background(if (isSelected) colors.primaryContainer else colors.surfaceBright).touch(row, use, onOpen, onSelect)
             .alpha(if (use == RowUse.Nothing) 0.5f else 1f).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -958,32 +1180,34 @@ private fun Picture(kind: Kind, picture: Bitmap?) {
         Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(if (kind == Kind.Folder) colors.primaryContainer else colors.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        if (picture != null) {
-            Image(remember(picture) { picture.asImageBitmap() }, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-        // Pictures can be as bright as the sign.
-        if (picture != null && kind == Kind.Video) Box(Modifier.size(32.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape))
-        if (picture == null || kind == Kind.Video) {
-            Icon(
-                painterResource(
-                    when (kind) {
-                        Kind.Folder -> R.drawable.ic_folder
-                        Kind.Photo -> R.drawable.ic_photo
-                        Kind.Video -> R.drawable.ic_video
-                        Kind.Music -> R.drawable.ic_music
-                        Kind.Package -> R.drawable.ic_box
-                        Kind.Document -> R.drawable.ic_document
-                    },
-                ),
-                // Only this tells a folder from a file.
-                contentDescription = if (kind == Kind.Folder) stringResource(R.string.folder) else null,
-                tint = when {
-                    picture != null -> Color.White
-                    kind == Kind.Folder -> colors.onPrimaryContainer
-                    else -> colors.onSecondaryContainer
+        PictureAndSign(kind, picture, if (kind == Kind.Folder) colors.onPrimaryContainer else colors.onSecondaryContainer)
+    }
+}
+
+/** The picture, or a sign for what it is. */
+@Composable
+private fun PictureAndSign(kind: Kind, picture: Bitmap?, tint: Color) {
+    if (picture != null) {
+        Image(remember(picture) { picture.asImageBitmap() }, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+    // Pictures can be as bright as the sign.
+    if (picture != null && kind == Kind.Video) Box(Modifier.size(32.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape))
+    if (picture == null || kind == Kind.Video) {
+        Icon(
+            painterResource(
+                when (kind) {
+                    Kind.Folder -> R.drawable.ic_folder
+                    Kind.Photo -> R.drawable.ic_photo
+                    Kind.Video -> R.drawable.ic_video
+                    Kind.Music -> R.drawable.ic_music
+                    Kind.Package -> R.drawable.ic_box
+                    Kind.Document -> R.drawable.ic_document
                 },
-            )
-        }
+            ),
+            // Only this tells a folder from a file.
+            contentDescription = if (kind == Kind.Folder) stringResource(R.string.folder) else null,
+            tint = if (picture != null) Color.White else tint,
+        )
     }
 }
 
@@ -1047,7 +1271,8 @@ private fun RowMenu(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Picture(remember(row) { kind(row.item, typeOf(row.item.name)) }, remember(row) { details.knownPicture(row) })
+                val kind = remember(row) { kind(row.item, typeOf(row.item.name)) }
+                Picture(kind, rememberPicture(details, row, kind, with(LocalDensity.current) { 48.dp.roundToPx() }))
                 Column(Modifier.weight(1f)) {
                     Text(shown(row.item.name), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     Text(

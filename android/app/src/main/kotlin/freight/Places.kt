@@ -68,7 +68,11 @@ fun <K : Comparable<K>> List<Entry>.sorted(order: SortOrder, key: (String) -> K)
     return map { Keyed(it, key(it.item.name)) }.sortedWith(compare).map { it.row }
 }
 
-enum class Kind { Folder, Photo, Video, Music, Package, Document }
+enum class Kind {
+    Folder, Photo, Video, Music, Package, Document;
+
+    val isPicture: Boolean get() = this == Photo || this == Video
+}
 
 /** @param type what kind of file Android thinks it is, such as image/png */
 fun kind(item: FileItem, type: String?): Kind = when {

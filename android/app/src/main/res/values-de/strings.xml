@@ -60,6 +60,10 @@
     <string name="sort_name">Name</string>
     <string name="sort_newest">Neueste zuerst</string>
     <string name="sort_largest">Größte zuerst</string>
+    <string name="view">Ansicht</string>
+    <string name="view_grid">Raster</string>
+    <string name="view_list">Liste</string>
+    <string name="video">Video</string>
     <string name="search">Suchen</string>
     <string name="search_in">In „%1$s“ suchen</string>
     <string name="search_running">Suche läuft</string>

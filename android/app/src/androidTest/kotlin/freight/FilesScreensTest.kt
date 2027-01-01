@@ -4,6 +4,7 @@
 
 package freight
 
+import androidx.compose.ui.test.assertTextContains
 import android.text.format.Formatter
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.setContent
@@ -274,6 +275,99 @@ class FilesScreensTest {
         compose.onAllNodesWithText(plural(R.plurals.selected, 4)).assertCountEquals(0)
         assertEquals(top, files.browser.place)
         assertTrue(files.opened.isEmpty())
+    }
+
+    /** One choice for all folders with nothing but pictures. */
+    @Test
+    fun photosAreInAGridUntilTheListIsChosen() {
+        waitFor(string(R.string.shortcut_camera))
+        text(string(R.string.shortcut_camera)).performClick()
+        waitFor("IMG_9999.jpg")
+        fun place(name: String) = row(name).fetchSemanticsNode().boundsInRoot
+        assertEquals("next to each other", place("IMG_9999.jpg").top, place("IMG_9998.jpg").top)
+        assertEquals("all of one size", place("IMG_9999.jpg").width, place("IMG_9998.jpg").width, 1.5f)
+        // Without a long press, and with a mark that screen readers know too.
+        button(string(R.string.select)).performClick()
+        row("IMG_9998.jpg").assertIsOff().performClick()
+        waitFor(plural(R.plurals.selected, 1))
+        row("IMG_9998.jpg").assertIsOn()
+        button(string(R.string.close)).performClick()
+        // What is on the screen stays there.
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(3_001)
+        waitFor("IMG_6999.jpg")
+        compose.runOnUiThread { files.showGrid(false) }
+        waitFor("IMG_6999.jpg")
+        assertTrue(place("IMG_6998.jpg").top > place("IMG_6999.jpg").top)
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        button(string(R.string.view_grid)).assertIsOff().performClick()
+        assertTrue(files.showsGrid)
+        waitFor("IMG_9999.jpg")
+        assertEquals(place("IMG_9999.jpg").top, place("IMG_9998.jpg").top)
+    }
+
+    @Test
+    fun anOldPlaceOfTheOtherViewDoesNotComeBack() {
+        fun openCamera() {
+            waitFor(string(R.string.shortcut_camera))
+            text(string(R.string.shortcut_camera)).performClick()
+        }
+        fun scrollTo(index: Int, name: String) {
+            compose.waitUntil(5_000) { compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(index)
+            waitFor(name)
+        }
+        openCamera()
+        scrollTo(3_001, "IMG_6999.jpg")
+        button(string(R.string.back)).performClick()
+        waitFor(string(R.string.shortcut_camera))
+        compose.runOnUiThread { files.showGrid(false) }
+        compose.waitForIdle()
+        openCamera()
+        waitFor("IMG_6999.jpg")
+        scrollTo(0, "IMG_9999.jpg")
+        compose.runOnUiThread { files.showGrid(true) }
+        compose.waitForIdle()
+        row("IMG_9999.jpg").assertIsDisplayed()
+    }
+
+    @Test
+    fun aFilePickedUpInTheGridLeavesTheOthersAlone() {
+        waitFor(string(R.string.shortcut_camera))
+        text(string(R.string.shortcut_camera)).performClick()
+        waitFor("IMG_9999.jpg")
+        row("IMG_9999.jpg").performTouchInput { longClick() }
+        waitFor(plural(R.plurals.selected, 1))
+        tap(R.string.move)
+        waitFor(string(R.string.move_here))
+        row("IMG_9998.jpg").assertIsNotEnabled()
+        tap(R.string.cancel)
+        compose.waitForIdle()
+        row("IMG_9998.jpg").assertIsEnabled()
+    }
+
+    @Test
+    fun otherFoldersHaveNoGrid() {
+        openTop()
+        compose.onAllNodesWithContentDescription(string(R.string.view_grid)).assertCountEquals(0)
+        // Another file is enough.
+        files.folders[camera] = listOf(FileItem("a.jpg", 1uL, 1), FileItem("notes.txt", 1uL, 1))
+        row("DCIM").performClick()
+        waitFor("Camera")
+        row("Camera").performClick()
+        waitFor("notes.txt")
+        compose.onAllNodesWithContentDescription(string(R.string.view_grid)).assertCountEquals(0)
+    }
+
+    @Test
+    fun aVideoInTheGridSaysThatItIsOne() {
+        files.folders[camera] = listOf(FileItem("a.jpg", 1uL, 1), FileItem("b.mp4", 1uL, 1))
+        waitFor(string(R.string.shortcut_camera))
+        text(string(R.string.shortcut_camera)).performClick()
+        waitFor("b.mp4")
+        row("b.mp4").assertTextContains(string(R.string.video))
+        val actions = row("a.jpg").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        compose.runOnUiThread { actions.single { it.label == string(R.string.more, "a.jpg") }.action() }
+        waitFor(string(R.string.rename))
     }
 
     @Test

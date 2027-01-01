@@ -68,6 +68,10 @@
     <string name="sort_name">الاسم</string>
     <string name="sort_newest">الأحدث أولًا</string>
     <string name="sort_largest">الأكبر أولًا</string>
+    <string name="view">طريقة العرض</string>
+    <string name="view_grid">شبكة</string>
+    <string name="view_list">قائمة</string>
+    <string name="video">فيديو</string>
     <string name="search">بحث</string>
     <string name="search_in">البحث في ⁨%1$s⁩</string>
     <string name="search_running">جارٍ البحث</string>
