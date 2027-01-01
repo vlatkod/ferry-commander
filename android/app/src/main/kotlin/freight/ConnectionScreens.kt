@@ -307,7 +307,7 @@ private fun Seen(name: String, access: FileAccess, onChange: () -> Unit) {
         FileAccess.Nothing -> R.drawable.ic_lock to R.string.sees_nothing
     }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceBright)
             .clickable(onClickLabel = stringResource(R.string.change), onClick = onChange).padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,

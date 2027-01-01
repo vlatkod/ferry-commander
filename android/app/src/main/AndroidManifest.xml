@@ -40,17 +40,19 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Nothing goes into a backup: later there are keys and paired Macs that belong to this
-         device only. -->
+         device only. From Android 13 on, the gesture for going back can show where it leads. -->
     <application
         android:name="freight.FreightApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Freight"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        tools:targetApi="33">
 
         <activity
             android:name="freight.MainActivity"

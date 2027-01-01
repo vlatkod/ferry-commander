@@ -15,11 +15,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.toArgb
-import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 
 /** As Android has them for three buttons at the bottom. */
 private val LightBar = Color.argb(0xe6, 0xff, 0xff, 0xff)
@@ -36,8 +36,10 @@ class MainActivity : ComponentActivity() {
         // After turning the phone, it was done already.
         if (savedInstanceState == null) wish = Wish.read(intent)
         // Android 11 only knows the theme of the phone. This is seen until the first page is drawn.
-        if (app.choices.theme != ThemeChoice.Phone) {
-            window.setBackgroundDrawable((if (app.choices.theme == ThemeChoice.Dark) Dark else Light).background.toArgb().toDrawable())
+        val theme = app.choices.theme
+        if (theme != ThemeChoice.Phone || app.choices.usesWallpaper) {
+            val isDark = if (theme == ThemeChoice.Phone) resources.configuration.isNightModeActive else theme == ThemeChoice.Dark
+            window.setBackgroundDrawable(colors(this, isDark, app.choices.usesWallpaper).background.toArgb().toDrawable())
         }
         setContent {
             val isDark = app.choices.theme.isDark()
@@ -45,7 +47,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(isDark) {
                 enableEdgeToEdge(SystemBarStyle.auto(TRANSPARENT, TRANSPARENT) { isDark }, SystemBarStyle.auto(LightBar, DarkBar) { isDark })
             }
-            FreightTheme(isDark) {
+            FreightTheme(isDark, app.choices.usesWallpaper) {
                 App(
                     app.access,
                     app.memory,

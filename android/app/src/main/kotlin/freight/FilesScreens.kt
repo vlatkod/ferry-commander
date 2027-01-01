@@ -41,7 +41,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -129,7 +128,7 @@ private const val SEARCH = "?"
 
 /** The first tab. */
 @Composable
-fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit, onSettings: () -> Unit) {
+fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
     val browser = files.browser
     val changes = files.changes
     val worker = changes.worker
@@ -171,7 +170,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
     }?.let { text -> { Note(R.drawable.ic_photo, stringResource(text), R.string.change, onChangeAccess) } }
     val place = browser.place
     if (place == null) {
-        StartPage(browser, changes, access, note, snackbar, onSettings)
+        StartPage(browser, changes, access, note, snackbar)
     } else {
         FolderPage(files, place, canChange, note, snackbar)
     }
@@ -186,20 +185,11 @@ private fun StartPage(
     access: FileAccess,
     note: (@Composable () -> Unit)?,
     snackbar: SnackbarHostState,
-    onSettings: () -> Unit,
 ) {
     val title = stringResource(R.string.files)
-    Scaffold(
-        Modifier.semantics { paneTitle = title },
-        topBar = { TabTopBar(title, onSettings) },
-        bottomBar = { ChangeBars(changes) },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (note != null) Box(Modifier.padding(horizontal = 16.dp)) { note() }
+    TabPage(title, snackbar, bottomBar = { ChangeBars(changes) }) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            note?.invoke()
             val storages = browser.storages
             storages?.forEach { StorageRow(it) { browser.open(Place(it.id), isStart = true) } }
             if (storages?.isEmpty() == true) {
@@ -210,11 +200,11 @@ private fun StartPage(
             if (shortcuts.isNotEmpty()) {
                 Text(
                     stringResource(R.string.shortcuts),
-                    Modifier.padding(horizontal = 16.dp).padding(top = 8.dp).semantics { heading() },
+                    Modifier.padding(top = 8.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     shortcuts.forEach { (shortcut, place) ->
                         AssistChip(
                             onClick = { browser.open(place, isStart = true) },
@@ -251,7 +241,7 @@ private fun StorageRow(storage: Storage, onOpen: () -> Unit) {
     val used = if (storage.capacity == 0uL) 0f else 1f - (storage.free.toDouble() / storage.capacity.toDouble()).toFloat()
     val isAlmostFull = used > 0.95f
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

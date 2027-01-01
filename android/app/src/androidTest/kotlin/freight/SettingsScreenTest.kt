@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -34,6 +35,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -97,12 +99,15 @@ class SettingsScreenTest {
                 }
             }
         }
-        icon(R.string.settings).performClick()
+        tab(R.string.settings)
         wait(hasText("Studio Mac"))
     }
 
     private fun string(id: Int, vararg values: Any) = compose.activity.getString(id, *values)
     private fun icon(id: Int) = compose.onNodeWithContentDescription(string(id))
+    private fun tab(id: Int) {
+        compose.onNode(hasText(string(id)) and isSelectable()).performClick()
+    }
     private fun row(id: Int) = compose.onNode(hasText(string(id)) and hasClickAction()).performScrollTo()
     private fun button(id: Int) = compose.onNodeWithText(string(id))
     private fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -142,9 +147,9 @@ class SettingsScreenTest {
         button(R.string.create).performClick()
         wait(hasText(".secret"))
         back()
-        icon(R.string.settings).performClick()
+        tab(R.string.settings)
         row(R.string.show_hidden).performClick()
-        icon(R.string.back).performClick()
+        tab(R.string.files)
         compose.onNodeWithText("Internal storage").performClick()
         wait(hasText("Documents"))
         compose.onNodeWithText(".nomedia").assertDoesNotExist()
@@ -156,11 +161,10 @@ class SettingsScreenTest {
         compose.onNodeWithText("Internal storage").performClick()
         wait(hasText("Documents"))
         // The settings can be opened from the other tab too.
-        button(R.string.macs).performClick()
-        icon(R.string.settings).performClick()
+        tab(R.string.macs)
+        tab(R.string.settings)
         row(R.string.show_hidden).performClick()
-        back()
-        button(R.string.files).performClick()
+        tab(R.string.files)
         wait(hasText(".nomedia"))
     }
 
@@ -239,6 +243,22 @@ class SettingsScreenTest {
         row(R.string.theme).assertTextContains(string(R.string.theme_dark))
         assertEquals(ThemeChoice.Dark, choices.theme)
         assertEquals("it stays", ThemeChoice.Dark, Choices(compose.activity, "test_settings").theme)
+    }
+
+    @Test
+    fun theColoursOfTheWallpaperCanBeUsed() {
+        assumeTrue(hasWallpaperColors)
+        row(R.string.wallpaper).assertIsOff().performClick()
+        row(R.string.wallpaper).assertIsOn()
+        assertTrue("it stays", Choices(compose.activity, "test_settings").usesWallpaper)
+    }
+
+    @Test
+    fun thePageKeepsItsPlace() {
+        row(R.string.licences).assertIsDisplayed()
+        tab(R.string.macs)
+        tab(R.string.settings)
+        compose.onNodeWithText(string(R.string.licences)).assertIsDisplayed()
     }
 
     @Test

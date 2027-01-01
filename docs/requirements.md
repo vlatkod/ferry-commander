@@ -493,6 +493,51 @@ The prototypes are `design/android.html`, `design/mac-wifi.html` and `design/tui
 | AND-10 | A button in the quick settings connects to the last Mac, or disconnects. If access to files or a known Mac is missing, it opens that step. |
 | AND-11 | Removing a Mac deletes its key at once. |
 
+### Look of the Android app (LOOK)
+
+`design/android.html` is the prototype. Where a size differs from the library, the library wins.
+
+| ID | Requirement |
+|---|---|
+| LOOK-1 | The app uses Google's current style, Material 3 Expressive, with the components and sizes of Compose Material 3. |
+| LOOK-2 | Colours have roles and never fixed values. Blue is the main colour. Orange marks progress and the cord between phone and Mac. Pages have the colour of a surface container, and grouped cards the bright surface. |
+| LOOK-3 | "Use wallpaper colours" is off at first. Turned on, the app takes Android's dynamic colours. Android 11 has none, so the switch isn't there. |
+| LOOK-4 | The typeface is the one of the phone. Names of pages are large and move into the bar on scrolling. |
+| LOOK-5 | Lists are grouped: a small gap between the rows, and round at both ends. A selected row is rounder and has another colour. |
+| LOOK-6 | Folders that hold only photos and videos open as a grid of three columns, or five in wide windows. The person can switch to the list, and that choice then counts for all such folders. "Select" starts a selection without a long press. FIL-2 to FIL-4 apply to the grid too. |
+| LOOK-7 | Selecting shows a floating toolbar. The menu of a file comes up from the bottom. Both end above the area for Android's gestures. |
+| LOOK-8 | Content runs behind the bars of the system. The last item can always be scrolled clear of them. |
+| LOOK-9 | Motion uses the springs of the library. Pages slide in the direction of travel, and Android's gesture for going back shows where it leads. With animations turned off in Android, nothing moves. |
+| LOOK-10 | What can be tapped is at least 48 dp high and wide. Text can be read at 200 % size, and rows grow with it. The contrast is right with the colours of the wallpaper too. |
+
+### Wide windows and folds (WIDE)
+
+The layout follows the size of the window and the fold, never the kind of device. A tablet with two
+apps side by side can show the layout for phones.
+
+| Window | Navigation | Files | Macs and settings |
+|---|---|---|---|
+| Under 600 dp | Bar at the bottom | One page | One page |
+| 600 to 839 dp | Rail at the side | One page, photos in five columns | One page, at most 600 dp wide |
+| 600 to 839 dp with a vertical fold | Rail | Places left of the fold, the folder right of it | List left of the fold, content right of it |
+| 840 to 1199 dp | Rail | Places and folder | List and content |
+| From 1200 dp | Rail | Places, folder, and details of the selected file | List and content, which is at most 600 dp wide |
+| Under 480 dp high | Bar at the bottom | As for the width | As for the width |
+
+| ID | Requirement |
+|---|---|
+| WIDE-1 | Folding, turning and resizing keep the open folder, the selection, the text being typed, the place in the list and a running copy. |
+| WIDE-2 | Side by side, the files start with the internal storage open. Back goes up one folder and never closes an area. |
+| WIDE-3 | In the widest layout, one tap on a file selects it and shows its details, and "Open" opens it. Elsewhere one tap opens it. During a selection, the details show the total size. |
+| WIDE-4 | No button or text lies across a fold. Areas meet there, and dialogs stay in one half. |
+| WIDE-5 | Half-folded and standing, what the person watches is above the fold, and what they tap is below it, with the navigation at the bottom. The actions for selected files stay with the open folder. |
+| WIDE-6 | In wide windows, the menu of a file opens beside the file. Dialogs are at most 400 dp wide. |
+| WIDE-7 | The app locks neither the orientation nor the size of its window. |
+| WIDE-8 | On tablets, texts say "tablet" instead of "phone". Foldables are phones. |
+| WIDE-9 | Keyboard: arrows move through the files, Enter opens, Space selects, Ctrl+A selects everything, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste, Delete asks before it deletes, F2 renames, Ctrl+F searches, and Esc goes back. Tab reaches every control. |
+| WIDE-10 | Mouse: controls react when it is above them, the wheel scrolls, a right click opens the menu of a file, and Ctrl and Shift extend a selection. |
+| WIDE-11 | Files that are dragged onto a folder or a storage are moved on the same storage, and copied to another one. They can also be dragged to and from other apps. |
+
 ### Files on the phone (FIL)
 
 The Android app has to be a good file manager without a Mac too.
@@ -516,7 +561,7 @@ The Android app has to be a good file manager without a Mac too.
 
 | ID | Requirement |
 |---|---|
-| SET-1 | A gear on the Files and Macs tabs opens one page without further levels. Every row shows how it is now, and a change counts at once. |
+| SET-1 | The settings are the third tab, next to the files and the Macs. On phones they are one page without further levels, and it keeps its place when the person visits another tab. Every row shows how it is now, and a change counts at once. |
 | SET-2 | In this order: this phone, files, remembered Macs, permissions, appearance, help and about. |
 | SET-3 | "Name on your Macs" starts as the phone's own name and has 1 to 30 characters. Macs show it while pairing and in their lists. A connected Mac shows a new name at once, the others when they connect again. A phone is never recognised by its name. |
 | SET-4 | "Show hidden files" is off at first. It is only for the files and the numbers of items in this app, and changes nothing for Macs. Without access to all files it can't be used, and says why. |
@@ -524,7 +569,7 @@ The Android app has to be a good file manager without a Mac too.
 | SET-6 | The local network has a row only where Android asks for it. (Android does so only for apps that are made for Android 17 or later. This one is made for Android 16, so the row comes [with that change](https://github.com/vlatkod/freight-commander/issues/194).) |
 | SET-7 | If the person takes the local network away, the connection ends. Copies wait, and nothing that is only half there counts as copied. (Together with SET-6.) |
 | SET-8 | Help, reporting a problem, the privacy policy and the source code open in the browser. The app attaches and sends nothing. The licences are in the app and need no network. |
-| SET-9 | Language and theme are those of the phone until they are changed. From Android 13 on, the language is the same setting as in Android's own settings. |
+| SET-9 | Language and theme are those of the phone until they are changed, and the colours are those of the app (LOOK-3). From Android 13 on, the language is the same setting as in Android's own settings. |
 | SET-10 | Not offered: connecting by itself, turning off the encryption, and turning off the check after a copy. |
 
 ### Pairing (PAIR)

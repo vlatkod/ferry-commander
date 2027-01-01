@@ -35,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +75,28 @@ import kotlinx.coroutines.delay
 @Composable
 fun AddMacScreen(macs: MacList, access: FileAccess, camera: CameraAccess, phoneName: String) {
     BackHandler { macs.back() }
-    when (val adding = macs.adding) {
+    // It is over before the page has left.
+    var last by remember { mutableStateOf(macs.adding) }
+    SideEffect { macs.adding?.let { last = it } }
+    (macs.adding ?: last)?.let { now ->
+        Pages(now, level = { step(it) }, key = { it::class }) { AddingPage(it, macs, access, camera, phoneName) }
+    }
+}
+
+/** How far the person has come. */
+private fun step(adding: Adding): Int = when (adding) {
+    Adding.Scan -> 0
+    Adding.Type -> 1
+    is Adding.Agree -> 2
+    Adding.Asking -> 3
+    is Adding.Compare -> 4
+    is Adding.Waiting -> 5
+    is Adding.Failed -> 6
+}
+
+@Composable
+private fun AddingPage(adding: Adding, macs: MacList, access: FileAccess, camera: CameraAccess, phoneName: String) {
+    when (adding) {
         Adding.Scan -> ScanPage(macs, camera)
         Adding.Type -> AddressPage(macs)
         is Adding.Agree -> AgreePage(macs, access)
@@ -83,7 +105,6 @@ fun AddMacScreen(macs: MacList, access: FileAccess, camera: CameraAccess, phoneN
         is Adding.Waiting ->
             Waiting(macs, stringResource(R.string.allow_title), adding.digits, stringResource(R.string.allow_body, phoneName))
         is Adding.Failed -> FailedPage(macs, adding)
-        null -> {}
     }
 }
 

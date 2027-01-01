@@ -35,6 +35,10 @@ class Choices(
     )
         private set
 
+    /** The colours of the wallpaper instead of those of the app. */
+    var usesWallpaper: Boolean by mutableStateOf(values.getBoolean("uses_wallpaper", false))
+        private set
+
     /** Android knows nothing of a choice from before it had Android 12. */
     fun handOver() {
         if (theme != ThemeChoice.Phone) tellAndroid(theme)
@@ -48,6 +52,11 @@ class Choices(
     fun showHidden(isOn: Boolean) {
         showsHidden = isOn
         values.edit { putBoolean("shows_hidden", isOn) }
+    }
+
+    fun useWallpaper(isOn: Boolean) {
+        usesWallpaper = isOn
+        values.edit { putBoolean("uses_wallpaper", isOn) }
     }
 
     fun use(theme: ThemeChoice) {
