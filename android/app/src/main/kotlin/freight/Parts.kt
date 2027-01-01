@@ -68,6 +68,8 @@ import freight.commander.R
 /** Lines of text get hard to read on tablets if they are longer. */
 private val Widest = 560.dp
 
+private val WidestPhone = 480.dp
+
 /** On a lower screen, buttons that always stay would leave no room for the text above them. */
 private val LowestWithButtons = 480.dp
 
@@ -93,6 +95,22 @@ fun typedStyle(): TextStyle = LocalTextStyle.current.copy(textDirection = TextDi
 @Composable
 fun isLargeText(): Boolean = LocalDensity.current.fontScale >= 1.5f
 
+/** Whether there is little room from top to bottom, also because the text is large. */
+@Composable
+fun isLowWindow(): Boolean {
+    val density = LocalDensity.current
+    val height = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    return height / density.fontScale < LowestWithButtons
+}
+
+/** Whether a sentence and two buttons fit next to each other. */
+@Composable
+fun isWideWindow(): Boolean {
+    val density = LocalDensity.current
+    val width = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    return width / density.fontScale >= WidestPhone
+}
+
 /**
  * One thing to read, and what to do next below it. The text scrolls if it is long.
  *
@@ -111,9 +129,7 @@ fun Step(
     snackbar: SnackbarHostState? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val density = LocalDensity.current
-    val height = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val isLow = height / density.fontScale < LowestWithButtons
+    val isLow = isLowWindow()
     val scrolling = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier.then(if (isTab) Modifier.nestedScroll(scrolling.nestedScrollConnection) else Modifier).semantics { paneTitle = name },

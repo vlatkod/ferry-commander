@@ -4,6 +4,7 @@
 
 package freight
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -82,19 +83,18 @@ class Changes(
         private set
 
     /** The selected rows that are still there. */
-    val selected: List<Entry>
-        get() {
-            val now = selection ?: return emptyList()
-            if (now.folder != browser.place || now.query != browser.query) return emptyList()
-            return browser.listed.rows.filter { it.place in now.places }
-        }
+    val selected: List<Entry> by derivedStateOf {
+        val now = selection?.takeIf(::isOfThisList)
+        if (now == null || now.places.isEmpty()) emptyList() else browser.listed.rows.filter { it.place in now.places }
+    }
+    val selectedPlaces: Set<Place> by derivedStateOf { selected.mapTo(HashSet()) { it.place } }
 
     /** Whether tapping a row selects it. Nothing has to be selected yet. */
-    val isSelecting: Boolean
-        get() {
-            val now = selection ?: return false
-            return now.folder == browser.place && now.query == browser.query && (now.places.isEmpty() || selected.isNotEmpty())
-        }
+    val isSelecting: Boolean by derivedStateOf {
+        selection.let { it != null && isOfThisList(it) && (it.places.isEmpty() || selected.isNotEmpty()) }
+    }
+
+    private fun isOfThisList(selection: Selection) = selection.folder == browser.place && selection.query == browser.query
 
     val isAllSelected: Boolean get() = selected.size == browser.listed.rows.size
 
@@ -103,7 +103,7 @@ class Changes(
 
     /** Selects a row, or doesn't any more. */
     fun toggle(row: Entry) {
-        val before = selected.mapTo(HashSet()) { it.place }
+        val before = selectedPlaces.toHashSet()
         if (!before.remove(row.place)) before += row.place
         select(before)
     }
@@ -125,6 +125,11 @@ class Changes(
 
     fun endSelection() {
         selection = null
+    }
+
+    /** One in a folder that was left must not wait there. */
+    fun endOtherSelection() {
+        if (selection?.folder != browser.place) selection = null
     }
 
     /** Remembers what to move or copy, until it is put down somewhere. */

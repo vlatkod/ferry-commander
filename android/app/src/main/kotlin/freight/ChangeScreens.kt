@@ -4,6 +4,8 @@
 
 package freight
 
+import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
 import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
@@ -135,7 +137,8 @@ private fun Floating(
     val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
         remember { MutableTransitionState(false) }.apply { targetState = true },
-        Modifier.widthIn(max = WIDEST_BAR),
+        // On a low screen, bars that are wide leave more room for the files.
+        if (isLowWindow()) Modifier else Modifier.widthIn(max = WIDEST_BAR),
         enter = slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()),
     ) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = color, contentColor = contentColor, shadowElevation = 6.dp, content = content)
@@ -154,11 +157,7 @@ private fun JobBar(task: Task, worker: Worker) {
         },
     )
     // It appears where "Copy here" was, so the second tap of a double one would cancel the job.
-    var canStop by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(DOUBLE_TAP)
-        canStop = true
-    }
+    val canStop by isNoDoubleTap()
     Row(
         // Android would slow the app down with the screen off.
         Modifier.fillMaxWidth().keepScreenOn().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
@@ -180,6 +179,13 @@ private fun JobBar(task: Task, worker: Worker) {
 }
 
 private const val DOUBLE_TAP = 500L
+
+/** Turns true a moment after something has appeared where another button was. */
+@Composable
+private fun isNoDoubleTap(): State<Boolean> = produceState(false) {
+    delay(DOUBLE_TAP)
+    value = true
+}
 
 private class Action(@DrawableRes val icon: Int, @StringRes val text: Int, val isEnabled: Boolean = true, val act: () -> Unit)
 
@@ -230,20 +236,38 @@ private fun Actions(changes: Changes, selected: List<Entry>) {
 private fun ClipBar(changes: Changes, clip: Clip) {
     val count = clip.items.size
     val isFolder = changes.isInFolder
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+    // It appears where "Copy" was.
+    val isReady by isNoDoubleTap()
+    val text: @Composable (Modifier) -> Unit = {
         Text(
             pluralStringResource(if (isFolder) R.plurals.picked_here else R.plurals.picked, count, count),
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            it.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium,
         )
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            TextButton(
-                changes::cancelClip,
-                colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
-            ) { Text(stringResource(R.string.cancel)) }
-            Button(changes::putDown, enabled = isFolder) {
-                Text(stringResource(if (clip.task == Task.Move) R.string.move_here else R.string.copy_here))
-            }
+    }
+    val buttons: @Composable () -> Unit = {
+        TextButton(
+            { if (isReady) changes.cancelClip() },
+            colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+        ) { Text(stringResource(R.string.cancel)) }
+        Button({ if (isReady) changes.putDown() }, enabled = isFolder) {
+            Text(stringResource(if (clip.task == Task.Move) R.string.move_here else R.string.copy_here))
+        }
+    }
+    // Next to each other, they leave more of a low screen to the files. That needs the width.
+    if (isLowWindow() && isWideWindow()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            text(Modifier.weight(1f))
+            buttons()
+        }
+    } else {
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+            text(Modifier)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { buttons() }
         }
     }
 }
