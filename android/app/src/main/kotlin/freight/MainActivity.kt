@@ -4,6 +4,11 @@
 
 package freight
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -15,11 +20,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.toArgb
-import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 
 /** As Android has them for three buttons at the bottom. */
 private val LightBar = Color.argb(0xe6, 0xff, 0xff, 0xff)
@@ -36,8 +41,10 @@ class MainActivity : ComponentActivity() {
         // After turning the phone, it was done already.
         if (savedInstanceState == null) wish = Wish.read(intent)
         // Android 11 only knows the theme of the phone. This is seen until the first page is drawn.
-        if (app.choices.theme != ThemeChoice.Phone) {
-            window.setBackgroundDrawable((if (app.choices.theme == ThemeChoice.Dark) Dark else Light).background.toArgb().toDrawable())
+        val theme = app.choices.theme
+        if (theme != ThemeChoice.Phone || app.choices.usesWallpaper) {
+            val isDark = if (theme == ThemeChoice.Phone) resources.configuration.isNightModeActive else theme == ThemeChoice.Dark
+            window.setBackgroundDrawable(colors(this, isDark, app.choices.usesWallpaper).background.toArgb().toDrawable())
         }
         setContent {
             val isDark = app.choices.theme.isDark()
@@ -45,19 +52,22 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(isDark) {
                 enableEdgeToEdge(SystemBarStyle.auto(TRANSPARENT, TRANSPARENT) { isDark }, SystemBarStyle.auto(LightBar, DarkBar) { isDark })
             }
-            FreightTheme(isDark) {
-                App(
-                    app.access,
-                    app.memory,
-                    app.choices,
-                    app.language,
-                    rememberAccessRequests(app.access, app.memory),
-                    files,
-                    app.macs,
-                    rememberCameraAccess(app.memory),
-                    rememberNotificationAccess(app.memory, app.macs),
-                    wish,
-                ) { wish = null }
+            FreightTheme(isDark, app.choices.usesWallpaper) {
+                // Pages are see-through while they move.
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    App(
+                        app.access,
+                        app.memory,
+                        app.choices,
+                        app.language,
+                        rememberAccessRequests(app.access, app.memory),
+                        files,
+                        app.macs,
+                        rememberCameraAccess(app.memory),
+                        rememberNotificationAccess(app.memory, app.macs),
+                        wish,
+                    ) { wish = null }
+                }
             }
         }
     }

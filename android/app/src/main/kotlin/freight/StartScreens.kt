@@ -32,8 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import freight.commander.R
@@ -135,11 +133,11 @@ private fun Point(@DrawableRes icon: Int, text: String) {
 /** The files, as long as nothing is shared. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoAccessScreen(snackbar: SnackbarHostState, onChangeAccess: () -> Unit, onSettings: () -> Unit) {
+fun NoAccessScreen(snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
     Step(
         stringResource(R.string.files),
-        topBar = { TabTopBar(stringResource(R.string.files), onSettings) },
         actions = { Button(onChangeAccess, Modifier.fillMaxWidth()) { Text(stringResource(R.string.no_access_fix)) } },
+        isTab = true,
         centered = true,
         snackbar = snackbar,
     ) {

@@ -74,7 +74,7 @@ class FilesScreensTest {
     }
 
     private fun show(access: FileAccess) = compose.runOnUiThread {
-        compose.activity.setContent { FreightTheme { FilesScreen(files, access, snackbar, onChangeAccess = {}, onSettings = {}) } }
+        compose.activity.setContent { FreightTheme { FilesScreen(files, access, snackbar, onChangeAccess = {}) } }
     }
 
     private fun string(id: Int, vararg values: Any) = compose.activity.getString(id, *values)
@@ -124,7 +124,7 @@ class FilesScreensTest {
         compose.runOnUiThread {
             compose.activity.setContent {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("ar"))) {
-                    FreightTheme { FilesScreen(files, FileAccess.AllFiles, snackbar, onChangeAccess = {}, onSettings = {}) }
+                    FreightTheme { FilesScreen(files, FileAccess.AllFiles, snackbar, onChangeAccess = {}) }
                 }
             }
         }

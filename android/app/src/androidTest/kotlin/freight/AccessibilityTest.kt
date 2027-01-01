@@ -161,7 +161,9 @@ class AccessibilityTest {
             for (layout in layouts.filter { it.layoutInput.text.isNotBlank() }) {
                 // Names of files and Macs may be cut, but no text of the app.
                 if (isCut(layout) && NAMES.none { it in layout.layoutInput.text }) note("is cut")
-                if (!isScrolled && node.boundsInRoot.height < node.size.height - 1) note("is partly hidden")
+                // The large name of a page goes up into its bar, where it stands once more.
+                val isPageName = config.contains(SemanticsProperties.Heading) && name in TITLES.map { string(it) }
+                if (!isScrolled && !isPageName && node.boundsInRoot.height < node.size.height - 1) note("is partly hidden")
             }
             node.children.forEach { visit(it, isScrolled || config.contains(SemanticsActions.ScrollBy)) }
         }
@@ -244,7 +246,7 @@ class AccessibilityTest {
     @Test
     fun theSettingsCanBeUsedWithLargeText() {
         start()
-        tapIcon(R.string.settings)
+        tap(R.string.settings)
         wait(hasText("Studio Mac"))
         look("settings")
         tap(hasText(string(R.string.phone_name)))
@@ -356,6 +358,7 @@ class AccessibilityTest {
     private companion object {
         // The bar for selected files and the search field are there instead.
         val WITHOUT_HEADING = listOf("selection", "search", "nothing found")
+        val TITLES = listOf(R.string.files, R.string.macs_title, R.string.settings)
         val NAMES = listOf("Studio Mac", "MacBook", "Steuer", "Urlaub", "20261230", "Internal storage")
     }
 }

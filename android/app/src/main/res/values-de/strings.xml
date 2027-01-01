@@ -319,6 +319,8 @@
     <string name="as_phone">Wie auf dem Telefon</string>
     <string name="theme_light">Hell</string>
     <string name="theme_dark">Dunkel</string>
+    <string name="wallpaper">Farben des Hintergrundbilds</string>
+    <string name="wallpaper_about">Die App übernimmt die Farben deines Hintergrundbilds</string>
     <string name="help">Hilfe</string>
     <string name="help_about">Wenn ein Mac fehlt oder eine Kopie abbricht</string>
     <string name="report">Problem melden</string>

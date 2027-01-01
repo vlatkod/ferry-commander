@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,9 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,7 +48,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import freight.commander.R
@@ -86,12 +81,9 @@ fun News(macs: MacList, snackbar: SnackbarHostState) {
 
 /** The Macs that the person has added. One tap connects. */
 @Composable
-fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit, onSettings: () -> Unit) {
+fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
     val title = stringResource(R.string.macs_title)
-    DisposableEffect(macs) {
-        macs.shown(true)
-        onDispose { macs.shown(false) }
-    }
+    ListShown(macs)
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val rows = macs.macs
     val note: (@Composable () -> Unit)? = if (access != FileAccess.Nothing) null else {
@@ -100,8 +92,8 @@ fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, o
     if (rows?.isEmpty() == true) {
         Step(
             title,
-            topBar = { TabTopBar(title, onSettings) },
             actions = { Button({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) } },
+            isTab = true,
             centered = true,
             snackbar = snackbar,
         ) {
@@ -112,25 +104,18 @@ fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, o
         }
         return
     }
-    Scaffold(
-        Modifier.semantics { paneTitle = title },
-        topBar = { TabTopBar(title, onSettings) },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
-            Column(
-                Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                note?.invoke()
-                rows?.forEach { mac -> key(mac.id) { MacCard(mac, macs, onRemove = { removing = mac.id }) } }
-                if (rows != null) {
-                    FilledTonalButton({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) }
-                }
+    TabPage(title, snackbar) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            note?.invoke()
+            rows?.forEach { mac -> key(mac.id) { MacCard(mac, macs, onRemove = { removing = mac.id }) } }
+            if (rows != null) {
+                FilledTonalButton({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) }
             }
         }
     }
+    val isOpen = LocalIsOpen.current
+    // A question that something else has covered is over.
+    LaunchedEffect(isOpen) { if (!isOpen) removing = null }
     rows?.find { it.id == removing }?.let { mac -> RemoveQuestion(mac, macs) { removing = null } }
 }
 
@@ -160,7 +145,7 @@ private fun MacCard(mac: MacRow, macs: MacList, onRemove: () -> Unit) {
     val isLarge = isLargeText()
     val show = stringResource(R.string.connection_show)
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceBright)
             .then(if (mac.isWanted) Modifier.clickable(onClickLabel = show) { macs.open(mac.id) } else Modifier)
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -282,3 +267,14 @@ internal fun Points(points: List<Int>) {
 
 internal val BLOCKED = listOf(R.string.blocked_cable, R.string.blocked_other, R.string.blocked_vpn)
 private val MISSING = listOf(R.string.missing_awake, R.string.missing_network, R.string.missing_scan)
+
+/** Looks for Macs as long as the page is open. */
+@Composable
+fun ListShown(macs: MacList) {
+    if (LocalIsOpen.current) {
+        DisposableEffect(macs) {
+            macs.shown(true)
+            onDispose { macs.shown(false) }
+        }
+    }
+}

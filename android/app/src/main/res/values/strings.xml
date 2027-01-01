@@ -385,6 +385,8 @@
     <string name="as_phone">Same as phone</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="wallpaper">Use wallpaper colours</string>
+    <string name="wallpaper_about">The app takes its colours from your wallpaper</string>
     <string name="help">Help</string>
     <string name="help_about">When a Mac doesn’t appear or a copy stops</string>
     <string name="report">Report a problem</string>

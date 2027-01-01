@@ -30,6 +30,9 @@ class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList(), sign: 
     private class Target(override val isCode: Boolean) : MacTarget
 
     val calls = ConcurrentLinkedQueue<String>()
+
+    /** Whether the list was on the screen, each time that this changed. */
+    val looks = ConcurrentLinkedQueue<Boolean>()
     val answers = LinkedBlockingQueue<Result<KnownMac>>()
     @Volatile var problem: PairingProblem? = null
     private lateinit var events: MacEvents
@@ -71,7 +74,9 @@ class FakeMacs(@Volatile private var known: List<KnownMac> = emptyList(), sign: 
             }
         }
 
-        override fun look(isShown: Boolean) = Unit
+        override fun look(isShown: Boolean) {
+            looks += isShown
+        }
         override fun useNetwork(isOn: Boolean) = Unit
         override fun listen(isOn: Boolean) = Unit
 

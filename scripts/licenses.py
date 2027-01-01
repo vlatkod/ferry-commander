@@ -58,6 +58,8 @@ GRADLE = {
     "net.java.dev.jna": ("Java Native Access (JNA)", "Copyright Timothy Wall and others", "https://github.com/java-native-access/jna"),
 }  # fmt: skip
 GRADLE_MIT = ["org.checkerframework"]
+# In android/app/src/main/res/drawable.
+ICONS = "Material Symbols\nhttps://github.com/google/material-design-icons"
 # CameraX contains it, but its files don't have the notice.
 LIBYUV = ROOT / "scripts/libyuv-license.txt"
 LIBFFI = "libffi, in JNA\nhttps://github.com/libffi/libffi\n\nMIT License\n\nCopyright (c) 1996-2025 Anthony Green, Red Hat, Inc and others."
@@ -210,6 +212,7 @@ def gradle(file, packages):
             parts.append(f"libyuv, in CameraX\nhttps://chromium.googlesource.com/libyuv/libyuv\n\n{notice}")
         if start == "net.java.dev.jna":
             parts.append(f"{LIBFFI}\n\n{MIT}")
+    parts.append(f"{ICONS}\n\nCopyright Google LLC\n\nApache License 2.0, see below.")
     return [*parts, apache]
 
 

@@ -525,10 +525,23 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   and light codes on dark are read, because terminals show both. Without a camera, the page offers
   the address.
 
+### Pages and look
+
+- **`Pages`** shows one page at a time and moves between them. It knows the level of each page, so a
+  deeper one comes in from the end of the line. Android's gesture for going back moves the same
+  transition, so the page below shows before the finger is lifted. A page that
+  leaves, or that the gesture only shows, can't be used. It is still drawn for a moment, so its
+  content has to cope with data that is gone, and anything that acts by itself asks `LocalIsOpen` first.
+- **`App`** works out which page belongs on the screen from what is open, and keeps the state of each
+  tab. A page never opens another one itself.
+- **Colours** are in `Theme.kt` and always used by their role. In the colours of the wallpaper, the
+  page takes the surface container, so that the cards on it are brighter there too.
+- **Icons** are Material Symbols, and their licence is in the list of licences.
+
 ### The settings
 
 - **`Choices`** keeps what the person has chosen in a file of its own: the name for the Macs, hidden
-  files and the theme. The screens follow at once. There is no copy of a permission in there: the page
+  files, the theme and the colours of the wallpaper. The screens follow at once. There is no copy of a permission in there: the page
   asks Android each time.
 - **The name** goes to connected Macs with the notice `Called`, and to all others when they connect.
   A Mac cleans and shortens it again, takes at most one a second, and saves it next to the key. The

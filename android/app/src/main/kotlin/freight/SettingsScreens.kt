@@ -7,21 +7,13 @@ package freight
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -33,10 +25,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -44,7 +37,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,10 +45,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -106,26 +99,20 @@ fun SettingsScreen(
     camera: CameraAccess,
     notifications: NotificationAccess,
     requests: AccessRequests,
-    scroll: ScrollState,
     snackbar: SnackbarHostState,
     onChangeAccess: () -> Unit,
     onLicences: () -> Unit,
-    onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val title = stringResource(R.string.settings)
-    BackHandler(onBack = onBack)
     var asked by rememberSaveable { mutableStateOf<Asked?>(null) }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val rows = macs.macs
     // It has to say which ones are nearby.
-    DisposableEffect(macs) {
-        macs.shown(true)
-        onDispose { macs.shown(false) }
-    }
+    ListShown(macs)
     val name = choices.phoneName ?: remember(context) { context.ownName() }
     // Android makes the screen again after a change.
     val chosenLanguage = remember(LocalConfiguration.current) { language.chosen }
@@ -138,80 +125,106 @@ fun SettingsScreen(
             scope.launch { snackbar.showSnackbar(resources.getString(R.string.web_none, web.address)) }
         }
     }
-    Scaffold(
-        Modifier.semantics { paneTitle = title },
-        topBar = { PageTopBar(title, onBack) },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
-            Column(
-                Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(scroll).padding(bottom = 16.dp),
-            ) {
-                Section(R.string.settings_phone)
-                Setting(R.drawable.ic_phone, stringResource(R.string.phone_name), shown(name)) { asked = Asked.Name }
+    TabPage(title, snackbar) {
+        Section(R.string.settings_phone)
+        Group(listOf { shapes -> Setting(shapes, R.drawable.ic_phone, stringResource(R.string.phone_name), shown(name)) { asked = Asked.Name } })
 
-                Section(R.string.files)
-                val sees = when (access) {
-                    FileAccess.AllFiles -> R.string.sees_all
-                    FileAccess.Photos -> R.string.sees_photos
-                    FileAccess.ChosenPhotos -> R.string.sees_chosen
-                    FileAccess.Nothing -> R.string.sees_nothing
-                }
-                Setting(
-                    R.drawable.ic_folder,
-                    stringResource(R.string.settings_sees),
-                    stringResource(sees),
-                    isProblem = access == FileAccess.Nothing,
-                    onClick = onChangeAccess,
-                )
-                HiddenFiles(choices, canShow = access == FileAccess.AllFiles)
-
-                Section(R.string.settings_macs)
-                rows?.forEach { mac -> RememberedMac(mac) { removing = mac.id } }
-                if (rows?.isEmpty() == true) {
-                    Text(
-                        stringResource(R.string.settings_no_macs),
-                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                Section(R.string.settings_permissions)
-                Permission(
-                    R.drawable.ic_bell,
-                    R.string.permission_notifications,
-                    notifications.isAllowed,
-                    notifications.isOpen,
-                    R.string.permission_notifications_open,
-                    R.string.permission_notifications_off,
-                ) { if (notifications.isAllowed) requests.openAppSettings() else notifications.ask() }
-                if (camera.state != CameraState.Missing) {
-                    val isCameraAllowed = camera.state == CameraState.Allowed || camera.state == CameraState.Broken
-                    Permission(
-                        R.drawable.ic_camera,
-                        R.string.permission_camera,
-                        isCameraAllowed,
-                        camera.state == CameraState.NotAsked,
-                        R.string.permission_camera_open,
-                        R.string.permission_camera_off,
-                    ) { if (isCameraAllowed) requests.openAppSettings() else camera.ask() }
-                }
-
-                Section(R.string.settings_look)
-                val languageName = Languages.find { it.first == chosenLanguage }?.second ?: stringResource(R.string.as_phone)
-                Setting(R.drawable.ic_language, stringResource(R.string.language), languageName) { asked = Asked.Language }
-                Setting(R.drawable.ic_theme, stringResource(R.string.theme), name(choices.theme)) { asked = Asked.Theme }
-
-                Section(R.string.settings_help)
-                Setting(R.drawable.ic_help, stringResource(R.string.help), stringResource(R.string.help_about)) { open(Web.Help) }
-                Setting(R.drawable.ic_flag, stringResource(R.string.report), stringResource(R.string.report_about)) { open(Web.Problem) }
-                Setting(R.drawable.ic_shield, stringResource(R.string.privacy), stringResource(R.string.privacy_about)) { open(Web.Privacy) }
-                Setting(R.drawable.ic_code, stringResource(R.string.source_code), "GitHub · MPL-2.0") { open(Web.Source) }
-                Setting(R.drawable.ic_document, stringResource(R.string.licences), stringResource(R.string.licences_about), onClick = onLicences)
-                About()
-            }
+        Section(R.string.files)
+        val sees = when (access) {
+            FileAccess.AllFiles -> R.string.sees_all
+            FileAccess.Photos -> R.string.sees_photos
+            FileAccess.ChosenPhotos -> R.string.sees_chosen
+            FileAccess.Nothing -> R.string.sees_nothing
         }
+        Group(
+            listOf(
+                { shapes ->
+                    val isProblem = access == FileAccess.Nothing
+                    Setting(shapes, R.drawable.ic_folder, stringResource(R.string.settings_sees), stringResource(sees), isProblem = isProblem, onClick = onChangeAccess)
+                },
+                { shapes -> HiddenFiles(shapes, choices, canShow = access == FileAccess.AllFiles) },
+            ),
+        )
+
+        Section(R.string.settings_macs)
+        Group(
+            when {
+                rows == null -> emptyList()
+                rows.isEmpty() -> listOf { shapes ->
+                    SegmentedListItem(shapes, colors = rowColors()) {
+                        Text(stringResource(R.string.settings_no_macs), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                else -> rows.map { mac -> { shapes -> RememberedMac(shapes, mac) { removing = mac.id } } }
+            },
+        )
+
+        Section(R.string.settings_permissions)
+        Group(
+            buildList {
+                add { shapes ->
+                    Permission(
+                        shapes,
+                        R.drawable.ic_bell,
+                        R.string.permission_notifications,
+                        notifications.isAllowed,
+                        notifications.isOpen,
+                        R.string.permission_notifications_open,
+                        R.string.permission_notifications_off,
+                    ) { if (notifications.isAllowed) requests.openAppSettings() else notifications.ask() }
+                }
+                if (camera.state != CameraState.Missing) {
+                    add { shapes ->
+                        val isCameraAllowed = camera.state == CameraState.Allowed || camera.state == CameraState.Broken
+                        Permission(
+                            shapes,
+                            R.drawable.ic_camera,
+                            R.string.permission_camera,
+                            isCameraAllowed,
+                            camera.state == CameraState.NotAsked,
+                            R.string.permission_camera_open,
+                            R.string.permission_camera_off,
+                        ) { if (isCameraAllowed) requests.openAppSettings() else camera.ask() }
+                    }
+                }
+            },
+        )
+
+        Section(R.string.settings_look)
+        val languageName = Languages.find { it.first == chosenLanguage }?.second ?: stringResource(R.string.as_phone)
+        Group(
+            buildList {
+                add { shapes ->
+                    Setting(shapes, R.drawable.ic_language, stringResource(R.string.language), languageName, Tint.Third) { asked = Asked.Language }
+                }
+                add { shapes -> Setting(shapes, R.drawable.ic_theme, stringResource(R.string.theme), name(choices.theme), Tint.Third) { asked = Asked.Theme } }
+                if (hasWallpaperColors) {
+                    add { shapes ->
+                        SwitchRow(
+                            shapes,
+                            R.drawable.ic_palette,
+                            stringResource(R.string.wallpaper),
+                            stringResource(R.string.wallpaper_about),
+                            choices.usesWallpaper,
+                            Tint.Third,
+                            onChange = choices::useWallpaper,
+                        )
+                    }
+                }
+            },
+        )
+
+        Section(R.string.settings_help)
+        Group(
+            listOf(
+                { shapes -> Link(shapes, R.drawable.ic_help, R.string.help, stringResource(R.string.help_about)) { open(Web.Help) } },
+                { shapes -> Link(shapes, R.drawable.ic_flag, R.string.report, stringResource(R.string.report_about)) { open(Web.Problem) } },
+                { shapes -> Link(shapes, R.drawable.ic_shield, R.string.privacy, stringResource(R.string.privacy_about)) { open(Web.Privacy) } },
+                { shapes -> Link(shapes, R.drawable.ic_code, R.string.source_code, "GitHub · MPL-2.0") { open(Web.Source) } },
+                { shapes -> Link(shapes, R.drawable.ic_licence, R.string.licences, stringResource(R.string.licences_about), onLicences) },
+                { shapes -> About(shapes) },
+            ),
+        )
     }
     when (asked) {
         Asked.Name -> PhoneNameDialog(name, onClose = { asked = null }) {
@@ -239,6 +252,14 @@ fun SettingsScreen(
         }
         null -> {}
     }
+    val isOpen = LocalIsOpen.current
+    // A question that something else has covered is over.
+    LaunchedEffect(isOpen) {
+        if (!isOpen) {
+            asked = null
+            removing = null
+        }
+    }
     rows?.find { it.id == removing }?.let { mac -> RemoveQuestion(mac, macs) { removing = null } }
 }
 
@@ -264,71 +285,88 @@ private fun name(theme: ThemeChoice): String = stringResource(
 private fun Section(@StringRes title: Int) {
     Text(
         stringResource(title),
-        Modifier.padding(horizontal = 16.dp).padding(top = 24.dp, bottom = 4.dp).semantics { heading() },
+        Modifier.padding(horizontal = 16.dp).padding(top = 24.dp, bottom = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
     )
 }
 
-/** The icon, and what a row is about. */
+/** What a row says below its title. */
 @Composable
-private fun Row(
+private fun RowText(value: String, isProblem: Boolean = false) =
+    Text(value, color = if (isProblem) MaterialTheme.colorScheme.error else Color.Unspecified)
+
+@Composable
+private fun Setting(
+    shapes: ListItemShapes,
     @DrawableRes icon: Int,
     title: String,
     value: String,
-    modifier: Modifier,
+    tint: Tint = Tint.First,
     isProblem: Boolean = false,
-    isPale: Boolean = false,
-    end: @Composable () -> Unit = {},
-) {
-    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        Modifier.fillMaxWidth().then(modifier).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = quiet)
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (isPale) quiet else MaterialTheme.colorScheme.onSurface)
-            Text(value, style = MaterialTheme.typography.bodyMedium, color = if (isProblem) MaterialTheme.colorScheme.error else quiet)
-        }
-        end()
-    }
-}
+    onClick: () -> Unit,
+) = SegmentedListItem(
+    onClick = onClick,
+    shapes = shapes,
+    leadingContent = { RowIcon(icon, if (isProblem) Tint.Problem else tint) },
+    supportingContent = { RowText(value, isProblem) },
+    colors = rowColors(),
+) { RowTitle(title) }
 
 @Composable
-private fun Setting(@DrawableRes icon: Int, title: String, value: String, isProblem: Boolean = false, onClick: () -> Unit) =
-    Row(icon, title, value, Modifier.clickable(role = Role.Button, onClick = onClick), isProblem)
+private fun Link(shapes: ListItemShapes, @DrawableRes icon: Int, @StringRes title: Int, value: String, onClick: () -> Unit) =
+    Setting(shapes, icon, stringResource(title), value, Tint.Second, onClick = onClick)
 
 @Composable
-private fun HiddenFiles(choices: Choices, canShow: Boolean) {
-    val isOn = canShow && choices.showsHidden
-    Row(
-        R.drawable.ic_eye,
-        stringResource(R.string.show_hidden),
-        stringResource(if (canShow) R.string.show_hidden_about else R.string.show_hidden_no_access),
-        Modifier.toggleable(isOn, enabled = canShow, role = Role.Switch, onValueChange = choices::showHidden),
-        isPale = !canShow,
-    ) { Switch(isOn, onCheckedChange = null, enabled = canShow) }
-}
+private fun SwitchRow(
+    shapes: ListItemShapes,
+    @DrawableRes icon: Int,
+    title: String,
+    value: String,
+    isOn: Boolean,
+    tint: Tint = Tint.First,
+    isEnabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) = SegmentedListItem(
+    shapes,
+    Modifier.clip(shapes.shape).toggleable(isOn, enabled = isEnabled, role = Role.Switch, onValueChange = onChange),
+    leadingContent = { RowIcon(icon, tint) },
+    trailingContent = { Switch(isOn, onCheckedChange = null, enabled = isEnabled) },
+    supportingContent = { RowText(value) },
+    colors = rowColors(),
+) { RowTitle(title, if (isEnabled) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant) }
 
 @Composable
-private fun RememberedMac(mac: MacRow, onRemove: () -> Unit) {
+private fun HiddenFiles(shapes: ListItemShapes, choices: Choices, canShow: Boolean) = SwitchRow(
+    shapes,
+    R.drawable.ic_eye,
+    stringResource(R.string.show_hidden),
+    stringResource(if (canShow) R.string.show_hidden_about else R.string.show_hidden_no_access),
+    isOn = canShow && choices.showsHidden,
+    isEnabled = canShow,
+    onChange = choices::showHidden,
+)
+
+@Composable
+private fun RememberedMac(shapes: ListItemShapes, mac: MacRow, onRemove: () -> Unit) {
     val name = mac.shownName()
     val remove = stringResource(R.string.mac_remove)
     val description = stringResource(R.string.mac_action, remove, name)
-    Row(
-        R.drawable.ic_mac,
-        shown(name),
-        stringResource(status(mac)),
+    SegmentedListItem(
+        shapes,
         // Read together. The button is another element.
         Modifier.semantics(mergeDescendants = true) {},
-    ) { TextButton(onRemove, Modifier.semantics { contentDescription = description }) { Text(remove) } }
+        leadingContent = { RowIcon(R.drawable.ic_mac, Tint.Third) },
+        trailingContent = { TextButton(onRemove, Modifier.semantics { contentDescription = description }) { Text(remove) } },
+        supportingContent = { RowText(stringResource(status(mac))) },
+        colors = rowColors(),
+    ) { RowTitle(shown(name)) }
 }
 
 /** What Android allows, or what doesn't work without it. */
 @Composable
 private fun Permission(
+    shapes: ListItemShapes,
     @DrawableRes icon: Int,
     @StringRes title: Int,
     isAllowed: Boolean,
@@ -338,7 +376,7 @@ private fun Permission(
     onClick: () -> Unit,
 ) {
     val text = if (isAllowed) R.string.permission_allowed else if (isOpen) open else off
-    Setting(icon, stringResource(title), stringResource(text), isProblem = !isAllowed && !isOpen, onClick)
+    Setting(shapes, icon, stringResource(title), stringResource(text), Tint.Second, isProblem = !isAllowed && !isOpen, onClick)
 }
 
 @Composable
@@ -394,21 +432,20 @@ internal fun fitting(new: TextFieldValue, old: TextFieldValue): TextFieldValue {
 
 /** The app itself. */
 @Composable
-private fun About() {
+private fun About(shapes: ListItemShapes) {
     val version = version(LocalContext.current)
-    Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 16.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Logo(40.dp)
-        Column(Modifier.weight(1f)) {
-            Text("Freight Commander", style = MaterialTheme.typography.bodyLarge)
-            for (text in listOf(stringResource(R.string.version, version), stringResource(R.string.about_free))) {
-                Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SegmentedListItem(
+        shapes,
+        Modifier.semantics(mergeDescendants = true) {},
+        leadingContent = { Logo(40.dp) },
+        supportingContent = {
+            Column {
+                Text(stringResource(R.string.version, version))
+                Text(stringResource(R.string.about_free))
             }
-        }
-    }
+        },
+        colors = rowColors(),
+    ) { RowTitle("Freight Commander") }
 }
 
 private fun version(context: Context): String = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
@@ -423,7 +460,6 @@ private val BETWEEN_LICENCES = "\n\n" + "-".repeat(60) + "\n\n"
 @Composable
 fun LicencesScreen(onBack: () -> Unit) {
     val title = stringResource(R.string.licences)
-    BackHandler(onBack = onBack)
     val context = LocalContext.current
     val parts by produceState(emptyList<String>()) {
         value = withContext(Dispatchers.IO) {

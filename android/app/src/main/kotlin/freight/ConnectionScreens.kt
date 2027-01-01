@@ -194,7 +194,8 @@ fun ConnectionScreen(
     val isConnected = mac.state == ConnectionState.Connected
     val copy = mac.copy
     val ask by rememberUpdatedState(notifications::askOnce)
-    LaunchedEffect(isConnected) { if (isConnected) ask() }
+    val isOpen = LocalIsOpen.current
+    LaunchedEffect(isConnected, isOpen) { if (isConnected && isOpen) ask() }
     Step(
         name,
         topBar = {
@@ -257,6 +258,7 @@ private fun CopyProgress(copy: MacCopy, name: String, isRunning: Boolean) {
         LinearProgressIndicator(
             progress = { copy.fraction },
             Modifier.fillMaxWidth().padding(bottom = 8.dp).semantics { contentDescription = name },
+            color = MaterialTheme.colorScheme.tertiary,
         )
         Text(
             pluralStringResource(R.plurals.copy_count, copy.files.quantity(), number(copy.filesDone), number(copy.files)),
@@ -307,7 +309,7 @@ private fun Seen(name: String, access: FileAccess, onChange: () -> Unit) {
         FileAccess.Nothing -> R.drawable.ic_lock to R.string.sees_nothing
     }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceBright)
             .clickable(onClickLabel = stringResource(R.string.change), onClick = onChange).padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -329,7 +331,7 @@ private fun Seen(name: String, access: FileAccess, onChange: () -> Unit) {
 private fun Link(copy: MacCopy?, isConnected: Boolean) {
     val device = MaterialTheme.colorScheme.onSurfaceVariant
     val way = MaterialTheme.colorScheme.outlineVariant
-    val cord = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val cord = if (isConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline
     val (whole, part) = remember { Path() to Path() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
         Canvas(Modifier.widthIn(max = 220.dp).fillMaxWidth().aspectRatio(870f / 700f)) {
@@ -379,13 +381,14 @@ fun ConnectionBar(mac: MacRow, isLast: Boolean, isInList: Boolean, onOpen: () ->
     val copy = mac.copy.takeIf { mac.isCopying }
     val text = stringResource(mac.headline(), mac.shownName())
     Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright)
             .then(if (isLast) Modifier.navigationBarsPadding() else Modifier),
     ) {
         if (copy != null) {
             LinearProgressIndicator(
                 progress = { copy.fraction },
                 Modifier.fillMaxWidth().semantics { contentDescription = text },
+                color = MaterialTheme.colorScheme.tertiary,
             )
         }
         Row(
