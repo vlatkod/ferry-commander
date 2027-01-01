@@ -6,23 +6,26 @@ package freight
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
@@ -30,6 +33,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import freight.commander.R
 import freight.core.ConnectionEnd
@@ -99,18 +104,33 @@ fun MacsScreen(macs: MacList, access: FileAccess, snackbar: SnackbarHostState, o
         ) {
             note?.invoke()
             Badge(R.drawable.ic_mac)
-            Title(stringResource(R.string.macs_none), centered = true)
-            Explanation(stringResource(R.string.macs_none_body), centered = true)
+            Title(stringResource(R.string.macs_none))
+            Explanation(stringResource(R.string.macs_none_body))
         }
         return
     }
-    TabPage(title, snackbar) {
+    val canFloat = !isNarrowWindow() && !isLowWindow()
+    TabPage(
+        title,
+        snackbar,
+        // With little room, it would cover the cards.
+        button = if (rows == null || !canFloat) null else {
+            {
+                ExtendedFloatingActionButton({ macs.add() }, containerColor = MaterialTheme.colorScheme.tertiaryContainer) {
+                    Icon(painterResource(R.drawable.ic_scan), contentDescription = null)
+                    Text(stringResource(R.string.macs_scan), Modifier.padding(start = 12.dp))
+                }
+            }
+        },
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             note?.invoke()
             rows?.forEach { mac -> key(mac.id) { MacCard(mac, macs, onRemove = { removing = mac.id }) } }
-            if (rows != null) {
+            if (rows != null && !canFloat) {
                 FilledTonalButton({ macs.add() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.macs_scan)) }
             }
+            // While a note says that they see nothing, it has the button for that.
+            if (rows != null && note == null) Group(listOf { shapes -> SeenByAll(shapes, access, onChangeAccess) })
         }
     }
     val isOpen = LocalIsOpen.current
@@ -139,41 +159,62 @@ internal fun RemoveQuestion(mac: MacRow, macs: MacList, onClose: () -> Unit) {
 @Composable
 internal fun MacRow.shownName() = name.ifEmpty { stringResource(R.string.mac_unnamed) }
 
+/** A Mac with its state and one button. Whoever wants to end a connection finds that on its page. */
 @Composable
 private fun MacCard(mac: MacRow, macs: MacList, onRemove: () -> Unit) {
     val name = mac.shownName()
-    val isLarge = isLargeText()
-    val show = stringResource(R.string.connection_show)
+    val colors = MaterialTheme.colorScheme
+    val isHere = mac.isWanted || mac.isNearby
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceBright)
-            .then(if (mac.isWanted) Modifier.clickable(onClickLabel = show) { macs.open(mac.id) } else Modifier)
-            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().background(if (isHere) colors.primaryContainer else colors.surfaceBright, RoundedCornerShape(28.dp))
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(painterResource(R.drawable.ic_mac), contentDescription = null)
-            // Read together, or nobody would know which Mac is connected. A card that can be tapped
-            // does that by itself, and takes its name from here.
-            Column(Modifier.weight(1f).semantics(mergeDescendants = !mac.isWanted) {}) {
-                Text(shown(name), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    stringResource(status(mac)),
-                    // A connection takes a while, and the person may look at the Mac.
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (!isNarrowWindow()) {
+                Badge(
+                    R.drawable.ic_mac,
+                    size = 72.dp,
+                    back = if (isHere) colors.primary else colors.surfaceContainerHighest,
+                    front = if (isHere) colors.onPrimary else colors.onSurfaceVariant,
                 )
             }
-            if (!isLarge) MacButton(mac, name, macs)
-            MacMenu(name, onRemove)
+            // Read together, or nobody would know which Mac is connected.
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    shown(name),
+                    color = if (isHere) colors.onPrimaryContainer else colors.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                MacState(mac)
+            }
+            MacMenu(name, if (isHere) colors.onPrimaryContainer else colors.onSurfaceVariant, onRemove)
         }
-        if (isLarge) MacButton(mac, name, macs)
         val trouble = (mac.state as? ConnectionState.Looking)?.trouble
-        if (trouble != null) Help(trouble, name)
+        if (trouble != null) Help(trouble, name, if (isHere) colors.onPrimaryContainer else colors.onSurface)
+        MacButton(mac, name, macs)
+    }
+}
+
+@Composable
+private fun MacState(mac: MacRow) {
+    val colors = MaterialTheme.colorScheme
+    val isConnected = mac.state == ConnectionState.Connected
+    Row(
+        Modifier.background(if (mac.isWanted || mac.isNearby) colors.surfaceBright else colors.surfaceContainerHigh, RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(if (isConnected) colors.primary else colors.onSurfaceVariant, CircleShape))
+        Text(
+            stringResource(status(mac)),
+            // A connection takes a while, and the person may look at the Mac.
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            color = colors.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 
@@ -194,29 +235,23 @@ internal fun status(mac: MacRow): Int = when (val state = mac.state) {
 
 @Composable
 private fun MacButton(mac: MacRow, name: String, macs: MacList) {
-    val text = stringResource(
-        when {
-            mac.state == ConnectionState.Connected -> R.string.mac_disconnect
-            mac.isWanted -> R.string.cancel
-            else -> R.string.mac_connect
-        },
-    )
+    val text = stringResource(if (mac.isWanted) R.string.connection_show else R.string.mac_connect)
     // With several Macs, "Connect" alone doesn't say which one.
     val description = stringResource(R.string.mac_action, text, name)
-    val modifier = Modifier.semantics { contentDescription = description }
+    val modifier = Modifier.fillMaxWidth().semantics { contentDescription = description }
     when {
-        mac.isWanted -> OutlinedButton({ macs.leave(mac.id) }, modifier) { Text(text) }
+        mac.isWanted -> Button({ macs.open(mac.id) }, modifier) { Text(text) }
         mac.isNearby -> Button({ macs.connect(mac.id) }, modifier) { Text(text) }
         else -> OutlinedButton({ macs.connect(mac.id) }, modifier) { Text(text) }
     }
 }
 
 @Composable
-private fun MacMenu(name: String, onRemove: () -> Unit) {
+private fun MacMenu(name: String, tint: Color, onRemove: () -> Unit) {
     var isOpen by remember { mutableStateOf(false) }
     Box {
         IconButton({ isOpen = true }) {
-            Icon(painterResource(R.drawable.ic_more), stringResource(R.string.mac_more, name))
+            Icon(painterResource(R.drawable.ic_more), stringResource(R.string.mac_more, name), tint = tint)
         }
         DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
             DropdownMenuItem(
@@ -233,15 +268,15 @@ private fun MacMenu(name: String, onRemove: () -> Unit) {
 
 /** What to do if a Mac isn't found. The search goes on meanwhile. */
 @Composable
-internal fun Help(trouble: ConnectionTrouble, name: String) {
+internal fun Help(trouble: ConnectionTrouble, name: String, color: Color = MaterialTheme.colorScheme.onSurface) {
     val (title, points) = when (trouble) {
         ConnectionTrouble.BLOCKED -> stringResource(R.string.blocked_title) to BLOCKED
         ConnectionTrouble.NO_NETWORK -> stringResource(R.string.offline_title) to listOf(R.string.offline_body)
         ConnectionTrouble.NOT_OPEN, ConnectionTrouble.NOT_FOUND -> stringResource(R.string.missing_title, name) to MISSING
     }
     Column(
-        Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             title,
@@ -249,18 +284,30 @@ internal fun Help(trouble: ConnectionTrouble, name: String) {
                 heading()
                 liveRegion = LiveRegionMode.Polite
             },
-            style = MaterialTheme.typography.titleSmall,
+            color = color,
+            style = MaterialTheme.typography.titleMedium,
         )
-        Points(points)
+        Points(points, color)
     }
 }
 
 @Composable
-internal fun Points(points: List<Int>) {
-    points.forEachIndexed { index, point ->
-        Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (points.size > 1) Text("${number((index + 1).toULong())}.", style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(point), style = MaterialTheme.typography.bodyMedium)
+internal fun Points(points: List<Int>, color: Color = MaterialTheme.colorScheme.onSurface) {
+    val colors = MaterialTheme.colorScheme
+    CompositionLocalProvider(LocalContentColor provides color) {
+        if (points.size == 1) {
+            Text(stringResource(points.single()), style = MaterialTheme.typography.bodyLarge)
+        } else {
+            points.forEachIndexed { index, point ->
+                Point(stringResource(point), colors.tertiaryContainer, RoundedCornerShape(12.dp)) {
+                    Text(
+                        number((index + 1).toULong()),
+                        color = colors.onTertiaryContainer,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
         }
     }
 }

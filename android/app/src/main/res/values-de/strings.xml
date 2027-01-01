@@ -193,6 +193,7 @@
         <item quantity="other">%1$s Dateien, %2$s, geprüft</item>
     </plurals>
     <string name="copy_charge">Lade das Telefon bei langen Kopien. Im Akkubetrieb kann Android sie anhalten.</string>
+    <string name="copy_charging">Wird geladen. Lange Kopien laufen auch bei ausgeschaltetem Display.</string>
     <string name="sees">%1$s sieht</string>
     <string name="sees_all">Alle Dateien</string>
     <string name="sees_photos">Fotos und Videos</string>

@@ -4,6 +4,17 @@
 
 package freight
 
+import android.animation.ValueAnimator
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.WavyProgressIndicatorDefaults
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.text.font.FontWeight
 import android.Manifest.permission
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -226,6 +237,7 @@ fun ConnectionScreen(
             Text(
                 stringResource(headline, name),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.headlineSmall,
                 textAlign = TextAlign.Center,
             )
@@ -246,40 +258,65 @@ fun ConnectionScreen(
         if (mac.isWanted && !notifications.isAllowed) {
             Note(R.drawable.ic_bell, stringResource(R.string.connection_notify), R.string.connection_notify_allow, notifications::ask)
         }
-        if (mac.isCopying && !isCharging()) Hint(R.string.copy_charge)
+        if (mac.isCopying) {
+            val isCharging = isCharging()
+            Hint(if (isCharging) R.string.copy_charging else R.string.copy_charge, isWarning = !isCharging)
+        }
         Seen(name, access, onChangeAccess)
     }
 }
 
 /** The files of a copy, as far as they are done. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CopyProgress(copy: MacCopy, name: String, isRunning: Boolean) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        LinearProgressIndicator(
+    val percent = remember { NumberFormat.getPercentInstance() }
+    // Without animations it stands still, and is flat while nothing moves.
+    val isMoving = isRunning && ValueAnimator.areAnimatorsEnabled()
+    Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright, RoundedCornerShape(28.dp)).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                percent.format(copy.fraction),
+                // The line below says the same to who asks. Here, each percent would be spoken.
+                Modifier.clearAndSetSemantics {},
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+            )
+            Text(
+                pluralStringResource(R.plurals.copy_count, copy.files.quantity(), number(copy.filesDone), number(copy.files)),
+                Modifier.padding(bottom = 8.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LinearWavyProgressIndicator(
             progress = { copy.fraction },
-            Modifier.fillMaxWidth().padding(bottom = 8.dp).semantics { contentDescription = name },
+            Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics { contentDescription = name },
             color = MaterialTheme.colorScheme.tertiary,
-        )
-        Text(
-            pluralStringResource(R.plurals.copy_count, copy.files.quantity(), number(copy.filesDone), number(copy.files)),
-            style = MaterialTheme.typography.titleMedium,
+            amplitude = { if (isRunning) WavyProgressIndicatorDefaults.indicatorAmplitude(it) else 0f },
+            waveSpeed = if (isMoving) WavyProgressIndicatorDefaults.LinearDeterminateWavelength else 0.dp,
         )
         val speed = copy.speed.takeIf { isRunning }
         val (done, all) = size(copy.bytesDone) to size(copy.bytes)
-        val lines = MaterialTheme.typography.bodyMedium
-        val color = MaterialTheme.colorScheme.onSurfaceVariant
         Text(
             if (speed == null) stringResource(R.string.copy_bytes, done, all) else stringResource(R.string.copy_speed, done, all, size(speed)),
-            style = lines,
-            color = color,
+            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodyMedium,
         )
         // The end of a name says what it is, so that stays.
         copy.file?.let { file ->
             Text(
                 file,
                 Modifier.fillMaxWidth(),
-                style = lines.copy(textDirection = TextDirection.Content),
-                color = color,
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis,
             )
@@ -288,87 +325,77 @@ private fun CopyProgress(copy: MacCopy, name: String, isRunning: Boolean) {
 }
 
 @Composable
-private fun Hint(@StringRes text: Int) {
+private fun Hint(@StringRes text: Int, isWarning: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val front = if (isWarning) colors.onTertiaryContainer else colors.onSecondaryContainer
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp)).padding(16.dp),
+        Modifier.fillMaxWidth().background(if (isWarning) colors.tertiaryContainer else colors.secondaryContainer, RoundedCornerShape(20.dp))
+            .padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_bolt), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
+        Icon(painterResource(R.drawable.ic_bolt), contentDescription = null, tint = front)
+        Text(stringResource(text), color = front, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
 /** What the Mac can see. A tap leads to where that can be changed. */
 @Composable
-private fun Seen(name: String, access: FileAccess, onChange: () -> Unit) {
-    val (icon, text) = when (access) {
-        FileAccess.AllFiles -> R.drawable.ic_folder to R.string.sees_all
-        FileAccess.Photos -> R.drawable.ic_photo to R.string.sees_photos
-        FileAccess.ChosenPhotos -> R.drawable.ic_photo to R.string.sees_chosen
-        FileAccess.Nothing -> R.drawable.ic_lock to R.string.sees_nothing
-    }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceBright)
-            .clickable(onClickLabel = stringResource(R.string.change), onClick = onChange).padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(icon), contentDescription = null)
-        Column {
-            Text(
-                stringResource(R.string.sees, name),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(stringResource(text), style = MaterialTheme.typography.titleMedium)
-        }
-    }
-}
+private fun Seen(name: String, access: FileAccess, onChange: () -> Unit) = SegmentedListItem(
+    onClick = onChange,
+    shapes = ListItemDefaults.segmentedShapes(0, 1),
+    leadingContent = { RowIcon(access.icon(), if (access == FileAccess.Nothing) Tint.Problem else Tint.Second) },
+    overlineContent = { Text(stringResource(R.string.sees, name), style = MaterialTheme.typography.bodyMedium) },
+    colors = rowColors(),
+) { RowTitle(stringResource(access.sees())) }
 
 /** Mac and phone with the cord between them, which fills up. It says nothing that isn't written below. */
 @Composable
 private fun Link(copy: MacCopy?, isConnected: Boolean) {
-    val device = MaterialTheme.colorScheme.onSurfaceVariant
-    val way = MaterialTheme.colorScheme.outlineVariant
-    val cord = if (isConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline
+    val colors = MaterialTheme.colorScheme
+    val cord = if (isConnected) colors.tertiary else colors.outline
     val (whole, part) = remember { Path() to Path() }
+    val measure = remember { PathMeasure() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-        Canvas(Modifier.widthIn(max = 220.dp).fillMaxWidth().aspectRatio(870f / 700f)) {
+        Canvas(Modifier.widthIn(max = 228.dp).fillMaxWidth(0.66f).aspectRatio(870f / 700f)) {
             scale(size.width / 870f, Offset.Zero) {
-                fun Path.up(isToMac: Boolean) {
-                    rewind()
-                    if (isToMac) {
-                        moveTo(733f, 250f)
-                        cubicTo(733f, 30f, 510f, 30f, 510f, 250f)
-                        lineTo(510f, 514f)
-                        cubicTo(510f, 700f, 235f, 700f, 235f, 514f)
-                        lineTo(235f, 420f)
-                    } else {
-                        moveTo(235f, 420f)
-                        lineTo(235f, 514f)
-                        cubicTo(235f, 700f, 510f, 700f, 510f, 514f)
-                        lineTo(510f, 250f)
-                        cubicTo(510f, 30f, 733f, 30f, 733f, 250f)
-                    }
+                whole.rewind()
+                if (copy?.isToMac != false) {
+                    whole.moveTo(733f, 270f)
+                    whole.lineTo(733f, 145f)
+                    whole.arcTo(Rect(Offset(621.5f, 145f), 111.5f), 0f, -180f, false)
+                    whole.lineTo(510f, 514.5f)
+                    whole.arcTo(Rect(Offset(372.5f, 514.5f), 137.5f), 0f, 180f, false)
+                    whole.lineTo(235f, 420f)
+                } else {
+                    whole.moveTo(235f, 420f)
+                    whole.lineTo(235f, 514.5f)
+                    whole.arcTo(Rect(Offset(372.5f, 514.5f), 137.5f), 180f, -180f, false)
+                    whole.lineTo(510f, 145f)
+                    whole.arcTo(Rect(Offset(621.5f, 145f), 111.5f), 180f, 180f, false)
+                    whole.lineTo(733f, 270f)
                 }
-                whole.up(copy?.isToMac != false)
-                val line = Stroke(26f, cap = StrokeCap.Round)
-                drawPath(whole, way, style = line)
+                val line = Stroke(44f, cap = StrokeCap.Round)
+                drawPath(whole, colors.surfaceContainerHighest, style = line)
                 part.rewind()
-                val measure = PathMeasure().apply { setPath(whole, false) }
+                measure.setPath(whole, false)
                 val length = when {
                     copy != null -> copy.fraction
                     isConnected -> 1f
                     else -> 0f
                 }
                 if (length > 0f && measure.getSegment(0f, measure.length * length, part)) drawPath(part, cord, style = line)
-                drawRoundRect(device, Offset(86f, 112f), Size(298f, 224f), CornerRadius(40f), Stroke(26f))
-                drawLine(device, Offset(48f, 390f), Offset(422f, 390f), 26f, StrokeCap.Round)
-                drawRoundRect(device, Offset(636f, 250f), Size(194f, 422f), CornerRadius(52f), Stroke(26f))
+                device(Offset(86f, 112f), Size(298f, 224f), 40f, colors)
+                drawLine(colors.onSurface, Offset(48f, 390f), Offset(422f, 390f), 30f, StrokeCap.Round)
+                device(Offset(636f, 250f), Size(194f, 422f), 52f, colors)
             }
         }
     }
+}
+
+private fun DrawScope.device(at: Offset, size: Size, round: Float, colors: ColorScheme) {
+    drawRoundRect(colors.surfaceBright, at, size, CornerRadius(round))
+    drawRoundRect(colors.onSurface, at, size, CornerRadius(round), Stroke(22f))
 }
 
 /**
@@ -381,8 +408,8 @@ fun ConnectionBar(mac: MacRow, isLast: Boolean, isInList: Boolean, onOpen: () ->
     val copy = mac.copy.takeIf { mac.isCopying }
     val text = stringResource(mac.headline(), mac.shownName())
     Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright)
-            .then(if (isLast) Modifier.navigationBarsPadding() else Modifier),
+        Modifier.then(if (isLast) Modifier.navigationBarsPadding() else Modifier).padding(horizontal = 12.dp, vertical = 4.dp)
+            .fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceBright),
     ) {
         if (copy != null) {
             LinearProgressIndicator(

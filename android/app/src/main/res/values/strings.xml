@@ -233,6 +233,7 @@
         <item quantity="other">%1$s files, %2$s, checked</item>
     </plurals>
     <string name="copy_charge">Plug in the phone for long copies. Android can pause them on battery.</string>
+    <string name="copy_charging">Charging. Long copies can run with the screen off.</string>
     <!-- The name of a Mac. What it can see comes in the next line. -->
     <string name="sees">%1$s can see</string>
     <string name="sees_all">All files</string>

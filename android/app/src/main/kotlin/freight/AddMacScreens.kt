@@ -21,7 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,9 +48,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -60,7 +63,7 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -173,7 +176,7 @@ private fun ScanPage(macs: MacList, camera: CameraAccess) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (isLarge) Title(title, centered = true)
+            if (isLarge) Title(title)
             Box(
                 Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.Black),
                 contentAlignment = Alignment.Center,
@@ -194,13 +197,14 @@ private fun ScanPage(macs: MacList, camera: CameraAccess) {
 private fun Frame() {
     Canvas(Modifier.fillMaxSize()) {
         val edge = size.minDimension * 0.7f
-        drawRoundRect(
-            Color.White,
-            topLeft = center - Offset(edge / 2, edge / 2),
-            size = Size(edge, edge),
-            cornerRadius = CornerRadius(24.dp.toPx()),
-            style = Stroke(3.dp.toPx()),
-        )
+        val start = center - Offset(edge / 2, edge / 2)
+        val round = CornerRadius(24.dp.toPx())
+        val length = edge * 0.22f
+        // Only the corners of it.
+        val corners = Path().apply {
+            for (x in listOf(0f, edge - length)) for (y in listOf(0f, edge - length)) addRect(Rect(start + Offset(x, y), Size(length, length)).inflate(4.dp.toPx()))
+        }
+        clipPath(corners) { drawRoundRect(Color.White, start, Size(edge, edge), round, Stroke(4.dp.toPx())) }
     }
 }
 
@@ -296,7 +300,11 @@ private fun ComparePage(macs: MacList, digits: String) {
         topBar = { CloseBar(macs::close) },
         actions = {
             MainChoice(R.string.compare_yes, isRead) { macs.compared(true) }
-            Choice(R.string.compare_no) { macs.compared(false) }
+            TextButton(
+                { macs.compared(false) },
+                Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text(stringResource(R.string.compare_no)) }
         },
         modifier = Modifier.keepScreenOn(),
     ) {
@@ -316,11 +324,10 @@ private fun Waiting(macs: MacList, title: String, digits: String?, body: String?
         modifier = Modifier.keepScreenOn(),
         centered = true,
     ) {
-        Title(title, centered = true)
+        Title(title)
         if (digits != null) Digits(digits)
-        if (body != null) Explanation(body, centered = true)
-        val waiting = stringResource(R.string.waiting)
-        CircularProgressIndicator(Modifier.size(40.dp).semantics { contentDescription = waiting })
+        if (body != null) Explanation(body)
+        Loading()
     }
 }
 
@@ -331,9 +338,12 @@ private fun Digits(digits: String) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Text(
             digits.chunked(3).joinToString(" "),
-            Modifier.fillMaxWidth().semantics { contentDescription = spoken },
-            style = MaterialTheme.typography.displayMedium,
-            fontFamily = FontFamily.Monospace,
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(28.dp))
+                .padding(horizontal = 8.dp, vertical = 32.dp).semantics { contentDescription = spoken },
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            fontWeight = FontWeight.SemiBold,
+            // All digits are equally wide.
+            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
             textAlign = TextAlign.Center,
         )
     }

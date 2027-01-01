@@ -137,7 +137,8 @@ class MacsScreensTest {
         compose.waitUntil { notifications.askedOnce == 1 }
         compose.onNodeWithContentDescription(string(R.string.back)).performClick()
         wait(R.string.mac_connected)
-        button(R.string.mac_disconnect, "Studio Mac").performClick()
+        button(R.string.connection_show, "Studio Mac").performClick()
+        tap(R.string.mac_disconnect)
         wait(R.string.mac_away)
     }
 

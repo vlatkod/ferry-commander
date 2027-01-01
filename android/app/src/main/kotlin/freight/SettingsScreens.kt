@@ -130,18 +130,9 @@ fun SettingsScreen(
         Group(listOf { shapes -> Setting(shapes, R.drawable.ic_phone, stringResource(R.string.phone_name), shown(name)) { asked = Asked.Name } })
 
         Section(R.string.files)
-        val sees = when (access) {
-            FileAccess.AllFiles -> R.string.sees_all
-            FileAccess.Photos -> R.string.sees_photos
-            FileAccess.ChosenPhotos -> R.string.sees_chosen
-            FileAccess.Nothing -> R.string.sees_nothing
-        }
         Group(
             listOf(
-                { shapes ->
-                    val isProblem = access == FileAccess.Nothing
-                    Setting(shapes, R.drawable.ic_folder, stringResource(R.string.settings_sees), stringResource(sees), isProblem = isProblem, onClick = onChangeAccess)
-                },
+                { shapes -> SeenByAll(shapes, access, onChangeAccess) },
                 { shapes -> HiddenFiles(shapes, choices, canShow = access == FileAccess.AllFiles) },
             ),
         )
@@ -295,6 +286,28 @@ private fun Section(@StringRes title: Int) {
 @Composable
 private fun RowText(value: String, isProblem: Boolean = false) =
     Text(value, color = if (isProblem) MaterialTheme.colorScheme.error else Color.Unspecified)
+
+/** What every Mac can see. A tap leads to where that can be changed. */
+@Composable
+internal fun SeenByAll(shapes: ListItemShapes, access: FileAccess, onChange: () -> Unit) {
+    val isProblem = access == FileAccess.Nothing
+    Setting(shapes, access.icon(), stringResource(R.string.settings_sees), stringResource(access.sees()), isProblem = isProblem, onClick = onChange)
+}
+
+@DrawableRes
+internal fun FileAccess.icon(): Int = when (this) {
+    FileAccess.AllFiles -> R.drawable.ic_folder
+    FileAccess.Photos, FileAccess.ChosenPhotos -> R.drawable.ic_photo
+    FileAccess.Nothing -> R.drawable.ic_lock
+}
+
+@StringRes
+internal fun FileAccess.sees(): Int = when (this) {
+    FileAccess.AllFiles -> R.string.sees_all
+    FileAccess.Photos -> R.string.sees_photos
+    FileAccess.ChosenPhotos -> R.string.sees_chosen
+    FileAccess.Nothing -> R.string.sees_nothing
+}
 
 @Composable
 private fun Setting(

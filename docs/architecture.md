@@ -546,6 +546,9 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   last row can be scrolled clear of them.
 - **Colours** are in `Theme.kt` and always used by their role. In the colours of the wallpaper, the
   page takes the surface container, so that the cards on it are brighter there too.
+- **Little room** counts the size of the text too. In a narrow or low window, pictures get smaller or
+  go away, and a button that floats elsewhere stands in the page, so that it covers nothing.
+- **Without animations**, the wave of the progress and the shape behind the icon stand still.
 - **Icons** are Material Symbols, and their licence is in the list of licences.
 
 ### The settings

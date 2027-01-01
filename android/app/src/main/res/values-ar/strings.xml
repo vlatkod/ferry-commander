@@ -241,6 +241,7 @@
         <item quantity="other">⁨%1$s⁩ ملف، ⁨%2$s⁩، تم التحقق</item>
     </plurals>
     <string name="copy_charge">اشحن الهاتف عند النسخ الطويل. قد يوقفه أندرويد مؤقتًا عند استخدام البطارية.</string>
+    <string name="copy_charging">قيد الشحن. يمكن أن يستمر النسخ الطويل والشاشة مطفأة.</string>
     <string name="sees">ما يراه ⁨%1$s⁩</string>
     <string name="sees_all">كل الملفات</string>
     <string name="sees_photos">الصور والفيديو</string>

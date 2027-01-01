@@ -5,28 +5,39 @@
 package freight
 
 import android.graphics.drawable.AdaptiveIconDrawable
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -45,14 +56,31 @@ fun WelcomeScreen(onStart: () -> Unit) {
         actions = { Button(onStart, Modifier.fillMaxWidth()) { Text(stringResource(R.string.welcome_start)) } },
         centered = true,
     ) {
-        Logo()
-        Title(stringResource(R.string.welcome_title), centered = true)
-        Explanation(stringResource(R.string.welcome_body), centered = true)
+        Hero()
+        Title(stringResource(R.string.welcome_title), isLarge = true)
+        Explanation(stringResource(R.string.welcome_body))
         Text(
             stringResource(R.string.welcome_free),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** The icon of the app on a shape that turns very slowly, unless the person has turned animations off. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ColumnScope.Hero() {
+    val isLow = isLowWindow()
+    val turn = rememberInfiniteTransition(label = "turn").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(60_000, easing = LinearEasing)), label = "turn",
+    )
+    Box(Modifier.align(Alignment.CenterHorizontally).size(if (isLow) 128.dp else 216.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { rotationZ = turn.value }
+                .background(MaterialTheme.colorScheme.primaryContainer, MaterialShapes.Cookie12Sided.toShape()),
+        )
+        Logo(if (isLow) 72.dp else 120.dp)
     }
 }
 
@@ -111,9 +139,9 @@ fun AccessScreen(access: FileAccess, requests: AccessRequests, onBack: () -> Uni
             val body = if (refusal == Refusal.ForGood) R.string.no_access_for_good else R.string.no_access_body
             Explanation(stringResource(body))
         }
-        Point(R.drawable.ic_check, stringResource(R.string.access_point_folders))
-        Point(R.drawable.ic_check, stringResource(R.string.access_point_media))
-        Point(R.drawable.ic_lock, stringResource(R.string.access_point_private))
+        AccessPoint(R.string.access_point_folders, isShared = true)
+        AccessPoint(R.string.access_point_media, isShared = true)
+        AccessPoint(R.string.access_point_private, isShared = false)
     }
 }
 
@@ -123,10 +151,15 @@ private fun Choice(@StringRes text: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Point(@DrawableRes icon: Int, text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Text(text, style = MaterialTheme.typography.bodyLarge)
+private fun AccessPoint(@StringRes text: Int, isShared: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Point(stringResource(text), if (isShared) colors.secondaryContainer else colors.surfaceContainerHighest, CircleShape) {
+        Icon(
+            painterResource(if (isShared) R.drawable.ic_check else R.drawable.ic_lock),
+            contentDescription = null,
+            Modifier.size(20.dp),
+            tint = if (isShared) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        )
     }
 }
 
@@ -142,7 +175,7 @@ fun NoAccessScreen(snackbar: SnackbarHostState, onChangeAccess: () -> Unit) {
         snackbar = snackbar,
     ) {
         Badge(R.drawable.ic_lock, isWarning = true)
-        Title(stringResource(R.string.no_access_title), centered = true)
-        Explanation(stringResource(R.string.no_access_body), centered = true)
+        Title(stringResource(R.string.no_access_title))
+        Explanation(stringResource(R.string.no_access_body))
     }
 }

@@ -205,6 +205,7 @@
         <item quantity="other">%1$s archivos, %2$s, comprobados</item>
     </plurals>
     <string name="copy_charge">Enchufa el teléfono para copias largas. Con batería, Android puede pausarlas.</string>
+    <string name="copy_charging">Cargando. Las copias largas pueden seguir con la pantalla apagada.</string>
     <string name="sees">%1$s puede ver</string>
     <string name="sees_all">Todos los archivos</string>
     <string name="sees_photos">Fotos y vídeos</string>
