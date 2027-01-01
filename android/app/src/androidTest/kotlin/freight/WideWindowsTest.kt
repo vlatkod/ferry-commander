@@ -4,6 +4,14 @@
 
 package freight
 
+import android.view.KeyEvent
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isToggleable
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.runtime.Composable
@@ -294,12 +302,21 @@ class WideWindowsTest {
         wait(hasText("2", substring = true) and hasText(string(R.string.details_size)))
         tap("DCIM")
         waitUntilGone(hasText(string(R.string.details_size)))
-        // In a smaller window, a tap opens the file again.
         back()
+        // With a keyboard, Enter opens it at once.
+        waitUntilGone(hasText("a.txt") and isToggleable())
+        // Only with a key, something can have the focus.
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+        compose.onNode(hasText("a.txt") and hasClickAction()).requestFocus()
+        wait(hasText("a.txt") and isFocused())
+        compose.onNode(hasText("a.txt") and isFocused()).performKeyInput { pressKey(Key.Enter) }
+        compose.waitUntil(5_000) { files.opened.size == 2 }
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        // In a smaller window, a tap opens the file again.
         resize(1024, 768)
         compose.waitForIdle()
         tap("a.txt")
-        compose.waitUntil(5_000) { files.opened.size == 2 }
+        compose.waitUntil(5_000) { files.opened.size == 3 }
     }
 
     @Test

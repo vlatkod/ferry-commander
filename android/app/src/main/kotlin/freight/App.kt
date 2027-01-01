@@ -108,6 +108,7 @@ private fun Everything(
     wish: Wish?,
     onWishDone: () -> Unit,
 ) {
+    EscGoesBack()
     val room = LocalRoom.current
     var page by rememberSaveable { mutableStateOf(if (memory.isWelcomed) Page.Main else Page.Welcome) }
     var tab by rememberSaveable { mutableStateOf(Tab.Files) }

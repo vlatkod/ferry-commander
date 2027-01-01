@@ -554,6 +554,11 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   place and what is typed when the window changes. Pages that have the window for themselves are in
   `Alone`, and all dialogs are a `Question`, which stays in one half. A page judges by its own area
   (`LocalArea`), and only what floats above everything by the window (`LocalRoom`).
+- **Keyboard and mouse** are in `FileKeys.kt`. Fields, menus and dialogs get each key first, and only
+  what nobody has used reaches `FileKeys`. It acts on the selection, or else on the row with the focus,
+  through the same functions as the buttons. So deleting asks, and nothing is replaced. A row is always
+  the same element, or the focus would be lost when a selection begins. Esc goes back in the
+  whole app, and never closes it.
 - **Tablets** have their own version of each text that names the device, in `DeviceTexts.kt`. The
   screen decides that, and not the window, and a device with a hinge is a phone. Emulators say that they
   have a hinge, so they are always phones.

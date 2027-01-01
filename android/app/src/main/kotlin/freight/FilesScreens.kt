@@ -21,7 +21,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.horizontalScroll
@@ -65,14 +64,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -98,6 +99,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -120,6 +123,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
@@ -147,7 +151,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -242,6 +249,7 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
     LaunchedEffect(place) { changes.endOtherSelection() }
     val isInFolder = place != null
     val endsOnlySomething = browser.query != null || changes.isSelecting
+    val keys = remember(browser, changes) { FileKeys(browser, changes) }
     val room = LocalRoom.current
     val isSplit = room.areas > 1
     // The places are always there then, and something has to be next to them.
@@ -299,9 +307,10 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
             val system = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             StartPage(browser, changes, access, note, bottom = if (isLast) system else 0.dp, place)
         },
-        main = folder,
+        main = { CompositionLocalProvider(LocalFileKeys provides keys, folder) },
         more = { DetailsPage(files, looked, changes.takeIf { canChange }) },
     )
+    ListenForKeys(keys, browser, isOpen, canChange)
     BackHandler(isOpen && endsOnlySomething) { if (changes.isSelecting) changes.endSelection() else browser.back() }
     if (isOpen) ChangeDialogs(changes)
 }
@@ -347,7 +356,7 @@ private fun StartPage(browser: Browser, changes: Changes, access: FileAccess, no
         },
         contentWindowInsets = topInsets(),
     ) { insets ->
-        Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(insets), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.padding(insets).fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
             BoxWithConstraints(Modifier.widthIn(max = WIDE_PLACES).padding(horizontal = 16.dp)) {
                 // Large text needs the whole line.
                 val areSideBySide = maxWidth / LocalDensity.current.fontScale >= 560.dp
@@ -634,6 +643,15 @@ private fun FolderPage(
             opening = scope.launch { files.open(context, row)?.let { browser.event = it } }
         }
     }
+    val keys = LocalFileKeys.current
+    DisposableEffect(keys, isOpen, onLook != null) {
+        val show = { row: Entry -> menu = row }
+        if (isOpen && keys != null) {
+            keys.onMenu = show
+            keys.onOpen = if (onLook == null) null else { row -> open(row) }
+        }
+        onDispose { if (keys?.onMenu === show) keys.onMenu = null }
+    }
     Scaffold(
         Modifier.semantics { paneTitle = title },
         topBar = {
@@ -806,6 +824,8 @@ private fun SearchField(query: String, hint: String, onChange: (String) -> Unit)
     var text by rememberSaveable { mutableStateOf(query) }
     val isOpen by rememberUpdatedState(LocalIsOpen.current)
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
+    val keys = LocalFileKeys.current
+    DisposableEffect(keys) { onDispose { keys?.isTyping = false } }
     TextField(
         text,
         onValueChange = {
@@ -816,7 +836,7 @@ private fun SearchField(query: String, hint: String, onChange: (String) -> Unit)
             }
         },
         // The hint disappears with the first letter.
-        Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint },
+        Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { keys?.isTyping = it.isFocused }.semantics { contentDescription = hint },
         textStyle = typedStyle(),
         placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         trailingIcon = {
@@ -927,7 +947,6 @@ private fun Listing(
         row.item.isFolder && row.place !in clip.items -> RowUse.Target
         else -> RowUse.Nothing
     }
-    val onSelect: ((Entry) -> Unit)? = changes?.let { it::toggle }
     val last = listed.rows.lastIndex
     val unreadable: (@Composable () -> Unit)? = if (listed.unreadable == 0uL) null else {
         {
@@ -946,29 +965,33 @@ private fun Listing(
     // How far into that line it was says nothing about the other view.
     if (at[2] != if (isGrid) 1 else 0) at[1] = 0
     at[2] = if (isGrid) 1 else 0
+    // It begins where the bar ends, and doesn't lie under it with its first row further down. Otherwise the arrows
+    // of a keyboard wouldn't find the way from one to the other.
+    val whole = Modifier.padding(top = insets.calculateTopPadding()).fillMaxSize().imePadding()
+    val inside = insets.withoutTop(LocalLayoutDirection.current)
     if (isGrid) {
-        BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+        BoxWithConstraints(whole) {
             val columns = if (maxWidth < 600.dp) 3 else 5
             val edge = with(LocalDensity.current) { (maxWidth / columns).roundToPx() }
             val grid = remember { LazyGridState(at[0], at[1]) }
             KeepPlace(at, grid, grid::firstVisibleItemIndex, grid::firstVisibleItemScrollOffset)
             StayAtTop(listed.rows, grid, { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0 }) { grid.requestScrollToItem(0) }
             Lift(grid, onLift)
-            val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+            val line: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
             LazyVerticalGrid(
                 GridCells.Fixed(columns),
                 Modifier.fillMaxSize(),
                 grid,
-                contentPadding = insets,
+                contentPadding = inside,
                 horizontalArrangement = Arrangement.spacedBy(TILE_GAP),
                 verticalArrangement = Arrangement.spacedBy(TILE_GAP),
             ) {
-                if (top != null) item("note", whole, "note") { top() }
-                item("tools", whole, "tools") { tools() }
+                if (top != null) item("note", line, "note") { top() }
+                item("tools", line, "tools") { tools() }
                 itemsIndexed(listed.rows, key = { _, row -> row.place.path }, contentType = { _, _ -> "tile" }) { index, row ->
                     val isInLast = index >= last - last % columns
                     FileTile(
-                        details, row, edge, days, use(row), row.place.path == looked, onOpen, onMenu, menu, onSelect,
+                        details, row, edge, days, use(row), row.place.path == looked, onOpen, onMenu, menu, changes,
                         RoundedCornerShape(
                             topStart = if (index == 0) OUTER else TILE,
                             topEnd = if (index == minOf(columns - 1, last)) OUTER else TILE,
@@ -977,7 +1000,7 @@ private fun Listing(
                         ),
                     )
                 }
-                if (unreadable != null) item("unreadable", whole, "unreadable") { unreadable() }
+                if (unreadable != null) item("unreadable", line, "unreadable") { unreadable() }
             }
         }
         return
@@ -987,9 +1010,9 @@ private fun Listing(
     StayAtTop(listed.rows, list, { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 }) { list.requestScrollToItem(0) }
     Lift(list, onLift)
     LazyColumn(
-        Modifier.fillMaxSize().imePadding(),
+        whole,
         list,
-        contentPadding = insets,
+        contentPadding = inside,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
     ) {
         if (top != null) item("note", "note") { top() }
@@ -1009,11 +1032,14 @@ private fun Listing(
         }
         itemsIndexed(listed.rows, key = { _, row -> row.place.path }, contentType = { _, _ -> "row" }) { index, row ->
             val folderName = if (isSearch) (listOf(storageName) + row.folder.names).map { shown(it) }.joinToString(" › ") else null
-            FileRow(details, row, folderName, days, use(row), row.place.path == looked, onOpen, onMenu, menu, onSelect, isFirst = index == 0, isLast = index == last)
+            FileRow(details, row, folderName, days, use(row), row.place.path == looked, onOpen, onMenu, menu, changes, isFirst = index == 0, isLast = index == last)
         }
         if (unreadable != null) item("unreadable", "unreadable") { unreadable() }
     }
 }
+
+private fun PaddingValues.withoutTop(direction: LayoutDirection) =
+    PaddingValues(calculateStartPadding(direction), 0.dp, calculateEndPadding(direction), calculateBottomPadding())
 
 /** Notes where the list is, without composing anything again for that. */
 @Composable
@@ -1056,27 +1082,40 @@ private enum class RowUse {
     val isSelecting: Boolean get() = this == Selected || this == NotSelected
 }
 
+/** It is always the same element, or a keyboard would lose its place when a selection begins. */
 @Composable
 private fun Modifier.touch(
     row: Entry,
     use: RowUse,
+    shape: Shape,
     onOpen: (Entry) -> Unit,
-    onSelect: ((Entry) -> Unit)?,
-    onMenu: ((Entry) -> Unit)? = null,
-): Modifier = when {
-    use.isSelecting && onSelect != null -> toggleable(use == RowUse.Selected, role = Role.Checkbox) { onSelect(row) }
-    use == RowUse.Open && onSelect != null -> combinedClickable(
-        onLongClickLabel = stringResource(R.string.select),
-        onLongClick = { onSelect(row) },
-        onClick = { onOpen(row) },
+    onMenu: (Entry) -> Unit,
+    changes: Changes?,
+    isMenuOnHold: Boolean,
+): Modifier {
+    val isSelecting = use.isSelecting && changes != null
+    val canSelect = changes != null && (isSelecting || use == RowUse.Open)
+    val select = { changes?.toggle(row) ?: Unit }
+    val menu = { onMenu(row) }
+    // Where nothing can be selected, it can be the menu.
+    val hold = if (use != RowUse.Open) null else if (canSelect) select else menu.takeIf { isMenuOnHold }
+    val color = MaterialTheme.colorScheme.primary
+    return keysAndMouse(
+        row, shape, color,
+        onSelect = select.takeIf { canSelect },
+        onSelectTo = { changes?.selectTo(row) ?: Unit }.takeIf { canSelect },
+        onMenu = menu.takeIf { use == RowUse.Open },
+    ).semantics { if (isSelecting) toggleableState = ToggleableState(use == RowUse.Selected) }.combinedClickable(
+        enabled = use != RowUse.Nothing,
+        role = if (isSelecting) Role.Checkbox else null,
+        onLongClickLabel = when {
+            hold == null -> null
+            canSelect -> stringResource(R.string.select)
+            else -> stringResource(R.string.more, row.item.name)
+        },
+        onLongClick = hold,
+        onClick = { if (isSelecting) select() else onOpen(row) },
     )
-    // Where nothing can be selected.
-    use == RowUse.Open && onMenu != null -> combinedClickable(
-        onLongClickLabel = stringResource(R.string.more, row.item.name),
-        onLongClick = { onMenu(row) },
-        onClick = { onOpen(row) },
-    )
-    else -> clickable(enabled = use != RowUse.Nothing) { onOpen(row) }
 }
 
 /** The small picture of a photo or video, as soon as it is there. */
@@ -1104,7 +1143,7 @@ private fun FileTile(
     onOpen: (Entry) -> Unit,
     onMenu: (Entry) -> Unit,
     menu: @Composable (Entry) -> Unit,
-    onSelect: ((Entry) -> Unit)?,
+    changes: Changes?,
     shape: Shape,
 ) {
     val name = row.item.name
@@ -1117,7 +1156,7 @@ private fun FileTile(
     val more = stringResource(R.string.more, name)
     Box(
         Modifier.aspectRatio(1f).clip(shape).background(if (isSelected) colors.primaryContainer else Color.Transparent)
-            .touch(row, use, onOpen, onSelect, onMenu)
+            .touch(row, use, shape, onOpen, onMenu, changes, isMenuOnHold = true)
             .semantics {
                 if (isLooked) selected = true
                 set(SemanticsProperties.Text, said.map(::AnnotatedString))
@@ -1184,7 +1223,7 @@ private fun FileRow(
     onOpen: (Entry) -> Unit,
     onMenu: (Entry) -> Unit,
     menu: @Composable (Entry) -> Unit,
-    onSelect: ((Entry) -> Unit)?,
+    changes: Changes?,
     isFirst: Boolean,
     isLast: Boolean,
 ) {
@@ -1207,7 +1246,7 @@ private fun FileRow(
     val shape = RoundedCornerShape(top.coerceAtLeast(0.dp), top.coerceAtLeast(0.dp), bottom.coerceAtLeast(0.dp), bottom.coerceAtLeast(0.dp))
     Row(
         Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(shape)
-            .background(if (isSelected || isLooked) colors.primaryContainer else colors.surfaceBright).touch(row, use, onOpen, onSelect)
+            .background(if (isSelected || isLooked) colors.primaryContainer else colors.surfaceBright).touch(row, use, shape, onOpen, onMenu, changes, isMenuOnHold = false)
             .semantics { if (isLooked) selected = true }
             .alpha(if (use == RowUse.Nothing) 0.5f else 1f).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),

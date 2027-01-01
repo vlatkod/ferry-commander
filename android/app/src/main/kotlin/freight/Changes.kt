@@ -110,6 +110,27 @@ class Changes(
         val before = selectedPlaces.toHashSet()
         if (!before.remove(row.place)) before += row.place
         select(before)
+        from = row.place
+    }
+
+    // Where a selection of several rows in a line begins.
+    private var from: Place? = null
+
+    /** Selects all rows between the last one that was selected and this one, too. */
+    fun selectTo(row: Entry) {
+        val rows = browser.listed.rows
+        val here = rows.indexOfFirst { it.place == row.place }
+        val start = rows.indexOfFirst { it.place == from && it.place in selectedPlaces }
+        if (here < 0 || start < 0) return if (row.place in selectedPlaces) Unit else toggle(row)
+        select(selectedPlaces + rows.subList(minOf(here, start), maxOf(here, start) + 1).map { it.place })
+    }
+
+    /** Returns whether there is anything to select. */
+    fun selectAll(): Boolean {
+        val rows = browser.listed.rows
+        if (rows.isEmpty()) return false
+        select(rows.mapTo(HashSet()) { it.place })
+        return true
     }
 
     /** Lets the person select rows, without a long press on one. */
