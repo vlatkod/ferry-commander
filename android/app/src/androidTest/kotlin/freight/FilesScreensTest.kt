@@ -5,6 +5,7 @@
 package freight
 
 import android.text.format.Formatter
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.setContent
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.semantics.SemanticsActions
@@ -128,8 +129,8 @@ class FilesScreensTest {
                 }
             }
         }
-        waitFor("الملفات")
-        compose.onNode(hasClickAction().and(hasText("Internal storage", substring = true))).performClick()
+        waitFor("\u2068Internal storage\u2069")
+        text("\u2068Internal storage\u2069").performClick()
         waitFor("\u2068photo (1).jpg\u2069")
         button("المزيد لـ \u2068photo (1).jpg\u2069").assertExists()
         // In the title and in the path.
@@ -159,7 +160,7 @@ class FilesScreensTest {
         waitFor("IMG_159.jpg")
         fun top(name: String) = compose.onNode(hasClickAction().and(hasText(name))).fetchSemanticsNode().positionInRoot.y
         val first = top("IMG_159.jpg")
-        button(string(R.string.sort)).performClick()
+        compose.onNodeWithContentDescription(string(R.string.sort), substring = true).performClick()
         text(string(R.string.sort_name)).performClick()
         waitFor("IMG_100.jpg")
         assertEquals(first, top("IMG_100.jpg"))
@@ -190,7 +191,7 @@ class FilesScreensTest {
     @Test
     fun theOrderCanBeChosen() {
         openTop()
-        button(string(R.string.sort)).performClick()
+        compose.onNodeWithContentDescription(string(R.string.sort), substring = true).performClick()
         text(string(R.string.sort_name)).assertIsSelected()
         text(string(R.string.sort_largest)).performClick()
         compose.waitUntil(5_000) { rows().firstOrNull() == "IMG_9.txt" }
@@ -269,6 +270,72 @@ class FilesScreensTest {
         compose.onAllNodesWithText(plural(R.plurals.selected, 4)).assertCountEquals(0)
         assertEquals(top, files.browser.place)
         assertTrue(files.opened.isEmpty())
+    }
+
+    @Test
+    fun selectingCanBeginWithAButton() {
+        openTop()
+        button(string(R.string.select)).performClick()
+        waitFor(plural(R.plurals.selected, 0))
+        text(string(R.string.delete)).assertIsNotEnabled()
+        row("IMG_9.txt").assertIsOff().performClick()
+        waitFor(plural(R.plurals.selected, 1))
+        text(string(R.string.delete)).assertIsEnabled()
+        row("IMG_9.txt").assertIsOn().performClick()
+        // Nothing is selected any more, so that a tap opens a file again.
+        button(string(R.string.more, "IMG_9.txt")).assertIsDisplayed()
+        assertTrue(files.opened.isEmpty())
+    }
+
+    /** The last row has to come out from under the buttons. */
+    @Test
+    fun theLastRowCanBeScrolledClearOfTheButtons() {
+        files.folders[top] = List(60) { FileItem("file ${100 + it}.txt", 5uL, 1_700_000_000L) }
+        waitFor("Internal storage")
+        text("Internal storage").performClick()
+        waitFor("file 100.txt")
+        row("file 100.txt").performTouchInput { longClick() }
+        waitFor(plural(R.plurals.selected, 1))
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(60)
+        waitFor("file 159.txt")
+        val bar = text(string(R.string.delete)).fetchSemanticsNode().boundsInRoot
+        assertTrue(row("file 159.txt").fetchSemanticsNode().boundsInRoot.bottom <= bar.top)
+    }
+
+    @Test
+    fun theFirstPageLeadsToTheSearch() {
+        waitFor(string(R.string.search_in, "Internal storage"))
+        text(string(R.string.search_in, "Internal storage")).performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("img_77.jpg")
+        waitFor("IMG_77.jpg")
+        // First the search ends, then the storage is left.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("IMG_9.txt")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor(string(R.string.shortcuts))
+    }
+
+    /** The gesture shows the folder above, and comes back if the person changes their mind. */
+    @Test
+    fun theGestureForGoingBackShowsTheFolderAbove() {
+        openTop()
+        row("DCIM").performClick()
+        waitFor("Camera")
+        val back = compose.activity.onBackPressedDispatcher
+        fun event(progress: Float) = BackEventCompat(0f, 0f, progress, BackEventCompat.EDGE_LEFT)
+        compose.runOnUiThread {
+            back.dispatchOnBackStarted(event(0f))
+            back.dispatchOnBackProgressed(event(0.5f))
+        }
+        row("Camera").assertIsDisplayed()
+        // It is there, but only to look at.
+        compose.onAllNodesWithText("IMG_9.txt").assertCountEquals(0)
+        assertEquals(top.child("DCIM"), files.browser.place)
+        compose.runOnUiThread { back.dispatchOnBackCancelled() }
+        row("Camera").assertIsDisplayed()
+        compose.runOnUiThread { back.onBackPressed() }
+        waitFor("IMG_9.txt")
+        assertEquals(top, files.browser.place)
     }
 
     @Test
@@ -364,12 +431,17 @@ class FilesScreensTest {
         button(string(R.string.more, "IMG_9.txt")).performClick()
         waitFor(string(R.string.copy))
         tap(R.string.copy)
+        waitFor(string(R.string.copy_here))
+        // The time in which the button does nothing goes by only when the test wants it.
+        compose.mainClock.autoAdvance = false
         tap(R.string.copy_here)
-        waitFor(string(R.string.copying))
+        compose.mainClock.advanceTimeBy(100)
         // It is where the other button was, so somebody could tap it twice.
         val cancel = compose.onNode(hasClickAction().and(hasText(string(R.string.cancel))))
         cancel.performClick()
+        compose.mainClock.advanceTimeBy(100)
         cancel.assertIsNotEnabled()
+        compose.mainClock.autoAdvance = true
         compose.waitUntil(5_000) { runCatching { cancel.assertIsEnabled() }.isSuccess }
         // The files can still be looked at.
         row("DCIM").performClick()

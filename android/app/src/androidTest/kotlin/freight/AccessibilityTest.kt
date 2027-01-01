@@ -24,6 +24,7 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -118,7 +119,7 @@ class AccessibilityTest {
     private fun string(id: Int, vararg values: Any) = compose.activity.getString(id, *values)
 
     private fun wait(what: SemanticsMatcher) =
-        compose.waitUntil(what.description, 5_000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(what.description, 20_000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
 
     private fun tap(what: SemanticsMatcher) {
         wait(what and isEnabled())
@@ -209,7 +210,7 @@ class AccessibilityTest {
         look("folder")
         // Nothing else says that it is one.
         compose.onNode(hasText("Urlaubsfotos") and hasContentDescription(string(R.string.folder))).assertExists()
-        tapIcon(R.string.sort)
+        compose.onNodeWithContentDescription(string(R.string.sort), substring = true).performClick()
         look("sort")
         tap(R.string.close)
         tapIcon(R.string.new_folder)

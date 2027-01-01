@@ -28,7 +28,8 @@
     <string name="only_photos">Freight Commander sieht nur Fotos und Videos. Erlaube alle Dateien, um sie hier zu verwalten.</string>
     <string name="only_chosen">Freight Commander sieht nur die Fotos und Videos, die du ausgewählt hast. Erlaube alle Dateien, um sie hier zu verwalten.</string>
     <string name="storage_internal">Interner Speicher</string>
-    <string name="storage_free">%1$s von %2$s frei</string>
+    <string name="storage_free">%1$s frei</string>
+    <string name="storage_of">von %1$s</string>
     <string name="shortcuts">Schnellzugriff</string>
     <string name="shortcut_camera">Kamera</string>
     <string name="shortcut_downloads">Downloads</string>

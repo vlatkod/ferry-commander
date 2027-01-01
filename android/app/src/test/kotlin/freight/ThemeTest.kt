@@ -41,8 +41,8 @@ class ThemeTest {
         "error container" to (colors.onErrorContainer to colors.errorContainer),
         "error in a dialog" to (colors.error to colors.surfaceContainerHigh),
         "button in a dialog" to (colors.primary to colors.surfaceContainerHigh),
-        "selected" to (colors.onSurface to colors.secondaryContainer),
-        "details of what is selected" to (colors.onSurfaceVariant to colors.secondaryContainer),
+        "selected" to (colors.onPrimaryContainer to colors.primaryContainer),
+        "details of what is selected" to (colors.onSurfaceVariant to colors.primaryContainer),
         "connection" to (colors.onSecondaryContainer to colors.secondaryContainer),
         "message" to (colors.inverseOnSurface to colors.inverseSurface),
     )

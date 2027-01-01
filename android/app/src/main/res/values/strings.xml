@@ -38,7 +38,8 @@
     <!-- The first page of the files. -->
     <string name="storage_internal">Internal storage</string>
     <!-- %1$s and %2$s are sizes, such as 12 GB. -->
-    <string name="storage_free">%1$s of %2$s free</string>
+    <string name="storage_free">%1$s free</string>
+    <string name="storage_of">of %1$s</string>
     <string name="shortcuts">Shortcuts</string>
     <string name="shortcut_camera">Camera</string>
     <string name="shortcut_downloads">Downloads</string>

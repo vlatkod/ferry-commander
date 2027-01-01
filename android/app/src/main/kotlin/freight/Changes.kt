@@ -81,12 +81,19 @@ class Changes(
     var toDelete by mutableStateOf<List<Entry>?>(null)
         private set
 
-    /** The selected rows that are still there. While there are some, tapping a row selects it. */
+    /** The selected rows that are still there. */
     val selected: List<Entry>
         get() {
             val now = selection ?: return emptyList()
             if (now.folder != browser.place || now.query != browser.query) return emptyList()
             return browser.listed.rows.filter { it.place in now.places }
+        }
+
+    /** Whether tapping a row selects it. Nothing has to be selected yet. */
+    val isSelecting: Boolean
+        get() {
+            val now = selection ?: return false
+            return now.folder == browser.place && now.query == browser.query && (now.places.isEmpty() || selected.isNotEmpty())
         }
 
     val isAllSelected: Boolean get() = selected.size == browser.listed.rows.size
@@ -99,6 +106,11 @@ class Changes(
         val before = selected.mapTo(HashSet()) { it.place }
         if (!before.remove(row.place)) before += row.place
         select(before)
+    }
+
+    /** Lets the person select rows, without a long press on one. */
+    fun startSelection() {
+        selection = Selection(browser.place, browser.query, emptySet())
     }
 
     /** Selects everything in the list, or nothing if that is so already. */
