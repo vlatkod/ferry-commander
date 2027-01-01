@@ -39,6 +39,10 @@ class Choices(
     var usesWallpaper: Boolean by mutableStateOf(values.getBoolean("uses_wallpaper", false))
         private set
 
+    /** How folders with nothing but photos and videos are shown. One choice for all of them. */
+    var showsGrid: Boolean by mutableStateOf(values.getBoolean("shows_grid", true))
+        private set
+
     /** Android knows nothing of a choice from before it had Android 12. */
     fun handOver() {
         if (theme != ThemeChoice.Phone) tellAndroid(theme)
@@ -52,6 +56,11 @@ class Choices(
     fun showHidden(isOn: Boolean) {
         showsHidden = isOn
         values.edit { putBoolean("shows_hidden", isOn) }
+    }
+
+    fun showGrid(isOn: Boolean) {
+        showsGrid = isOn
+        values.edit { putBoolean("shows_grid", isOn) }
     }
 
     fun useWallpaper(isOn: Boolean) {

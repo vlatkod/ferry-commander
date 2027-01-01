@@ -116,6 +116,7 @@ class ChangesTest {
         }
 
         override fun sort(rows: List<Entry>, order: SortOrder) = rows.sorted(order) { it }
+        override fun arePictures(rows: List<Entry>) = rows.all { it.item.name.endsWith(".jpg") }
     }
 
     private class Nowhere : BrowserMemory, ClipMemory, WorkMemory {
