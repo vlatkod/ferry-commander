@@ -4,6 +4,14 @@
 
 package freight
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.navigationBars
 import android.app.Activity
 import android.view.Gravity
 import androidx.compose.foundation.background
@@ -67,10 +75,12 @@ data class Fold(val isStanding: Boolean, val start: Dp, val end: Dp)
 data class Room(val width: Dp, val height: Dp, val fold: Fold? = null, val textScale: Float = 1f) {
     private val isLow = height < 480.dp
     private val widthForText = width / textScale.coerceIn(1f, 1.5f)
-    val standing: Fold? = fold?.takeIf { it.isStanding && !isLow }
+    // A window can also have the fold near its edge. Less than this is no use to anybody.
+    private fun Fold.hasRoom(all: Dp, before: Dp = 0.dp) = minOf(start, all - end) - before >= 240.dp
+    val standing: Fold? = fold?.takeIf { it.isStanding && it.hasRoom(height) }
 
-    /** A fold from top to bottom. On a narrow window, half of it is too little for anything. */
-    val book: Fold? = fold?.takeIf { !it.isStanding && width >= 600.dp && !isLow }
+    /** A fold from top to bottom. */
+    val book: Fold? = fold?.takeIf { !it.isStanding && it.hasRoom(width, before = if (isLow) 0.dp else RAIL) }
 
     /** The tabs are at the side, and not at the bottom. */
     val hasRail: Boolean = width >= 600.dp && !isLow && standing == null
@@ -78,7 +88,7 @@ data class Room(val width: Dp, val height: Dp, val fold: Fold? = null, val textS
     /** How many things are shown at the same time: places and folder, or also the details of a file. */
     val areas: Int = when {
         standing != null || book != null -> 2
-        isLow || widthForText < 840.dp -> 1
+        widthForText < 840.dp -> 1
         widthForText < 1200.dp -> 2
         else -> 3
     }
@@ -98,6 +108,9 @@ val LocalStart = compositionLocalOf { 0.dp }
 
 /** Whether the emblem is already on the other half. */
 val LocalHasEmblem = compositionLocalOf { false }
+
+/** How much of the window is used below a page that has it for itself. */
+val LocalBelow = compositionLocalOf { 0.dp }
 
 /** What is always on the screen, such as how the Mac is. With two areas, it has its place in one of them. */
 val LocalBar = compositionLocalOf<(@Composable () -> Unit)?> { null }
@@ -164,11 +177,12 @@ fun Areas(side: @Composable () -> Unit, main: @Composable () -> Unit, more: (@Co
     val sides = @Composable {
         if (isSplit) {
             // The page is brighter than what is around it.
-            MaterialTheme(colors.copy(background = colors.surfaceContainerHigh, surface = colors.surfaceContainerHigh)) {
+            MaterialTheme(remember(colors) { colors.copy(background = colors.surfaceContainerHigh, surface = colors.surfaceContainerHigh) }) {
                 Area(Modifier.consumeWindowInsets(insets.only(if (standing == null) WindowInsetsSides.End else WindowInsetsSides.Top))) {
                     Column {
-                        Box(Modifier.weight(1f)) { side() }
-                        LocalBar.current?.invoke()
+                        val bar = LocalBar.current
+                        Box(Modifier.weight(1f).aboveBar(bar != null)) { side() }
+                        bar?.invoke()
                     }
                 }
             }
@@ -223,12 +237,20 @@ fun Alone(content: @Composable () -> Unit) {
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val insets = if (book == null) WindowInsets(0) else WindowInsets.safeDrawing.only(WindowInsetsSides.End)
         Column((if (book == null) Modifier.weight(1f) else Modifier.width(halves(room, book).first)).fillMaxHeight().consumeWindowInsets(insets)) {
-            BoxWithConstraints(Modifier.weight(1f)) {
+            val bar = LocalBar.current
+            var below by remember { mutableStateOf(0.dp) }
+            BoxWithConstraints(Modifier.weight(1f).aboveBar(bar != null)) {
                 // Without a fold next to it, it has the whole window.
                 val area = if (book == null) room else Room(maxWidth, maxHeight)
-                CompositionLocalProvider(LocalArea provides area, LocalHasEmblem provides (book != null), content = content)
+                CompositionLocalProvider(
+                    LocalArea provides area,
+                    LocalHasEmblem provides (book != null),
+                    LocalBelow provides if (bar == null) 0.dp else below,
+                    content = content,
+                )
             }
-            LocalBar.current?.invoke()
+            val density = LocalDensity.current
+            if (bar != null) Box(Modifier.onSizeChanged { below = with(density) { it.height.toDp() } }) { bar() }
         }
         if (book != null) {
             Spacer(Modifier.width(book.end - book.start))
@@ -236,6 +258,11 @@ fun Alone(content: @Composable () -> Unit) {
         }
     }
 }
+
+/** A bar below keeps clear of the system itself. */
+@Composable
+private fun Modifier.aboveBar(hasBar: Boolean) =
+    if (hasBar) consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else this
 
 private val ROUND = 28.dp
 
@@ -254,13 +281,16 @@ fun Question(
     isTyped: Boolean = false,
 ) {
     val room = LocalRoom.current
-    val half = (room.book ?: room.standing)?.let { fold ->
-        if (!fold.isStanding) room.width - fold.end else if (isTyped) fold.start else room.height - fold.end
-    }
+    val system = WindowInsets.safeDrawing.asPaddingValues()
+    val book = room.book
+    val standing = room.standing
     val most = when {
-        half == null -> Modifier.widthIn(max = if (room.isWide) 400.dp else 560.dp)
-        room.book != null -> Modifier.widthIn(max = (half - 32.dp).coerceIn(280.dp, 400.dp))
-        else -> Modifier.widthIn(max = 400.dp).heightIn(max = half - 32.dp)
+        book != null -> Modifier.widthIn(max = (minOf(book.start, room.width - book.end) - 32.dp).coerceAtMost(400.dp))
+        standing != null -> {
+            val half = if (isTyped) standing.start - system.calculateTopPadding() else room.height - standing.end - system.calculateBottomPadding()
+            Modifier.widthIn(max = 400.dp).heightIn(max = half - 32.dp)
+        }
+        else -> Modifier.widthIn(max = if (room.isWide) 400.dp else 560.dp)
     }
     AlertDialog(
         onDismissRequest,
@@ -275,29 +305,28 @@ fun Question(
     )
 }
 
-/** Moves the dialog around it, which Android puts into the middle of the window. */
+/** How far a dialog is from the middle of the window, where Android puts it. */
+internal fun Room.shift(isTyped: Boolean, isToLeft: Boolean): DpOffset = when {
+    // The half at the end of the line.
+    book != null -> DpOffset(if (isToLeft) -(width - book.start) / 2 else book.end / 2, 0.dp)
+    standing != null -> DpOffset(0.dp, if (isTyped) -(height - standing.start) / 2 else standing.end / 2)
+    else -> DpOffset.Zero
+}
+
+/** Moves the dialog around it. */
 @Composable
 private fun InOneHalf(room: Room, isTyped: Boolean) {
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
     val density = LocalDensity.current
     val isToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
     SideEffect {
-        val (x, y) = with(density) {
-            val book = room.book
-            val standing = room.standing
-            when {
-                // The half at the end of the line.
-                book != null -> (if (isToLeft) -(room.width - book.start) / 2 else book.end / 2).roundToPx() to 0
-                standing != null -> 0 to (if (isTyped) -(room.height - standing.start) / 2 else standing.end / 2).roundToPx()
-                else -> 0 to 0
-            }
-        }
+        val at = with(density) { room.shift(isTyped, isToLeft).run { IntOffset(x.roundToPx(), y.roundToPx()) } }
         val now = window.attributes
-        if (now.x != x || now.y != y) {
+        if (now.x != at.x || now.y != at.y) {
             window.attributes = now.apply {
                 gravity = Gravity.CENTER
-                this.x = x
-                this.y = y
+                x = at.x
+                y = at.y
             }
         }
     }

@@ -4,6 +4,9 @@
 
 package freight
 
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.runtime.key
@@ -73,6 +76,7 @@ class WideWindowsTest {
     private var size by mutableStateOf(DpSize(1024.dp, 768.dp))
     private var fold by mutableStateOf<Fold?>(null)
 
+    private lateinit var window: @Composable () -> Unit
     private val book = Fold(isStanding = false, 401.dp, 401.dp)
     private lateinit var frame: LayoutCoordinates
     private var density = Density(1f)
@@ -88,6 +92,7 @@ class WideWindowsTest {
         fontScale: Float = 1f,
         isWelcomed: Boolean = true,
         access: FileAccess = FileAccess.AllFiles,
+        isRestored: Boolean = false,
         vararg known: KnownMac,
     ) {
         resize(width, height, fold)
@@ -102,26 +107,25 @@ class WideWindowsTest {
         files.folders[dcim] = listOf(FileItem("c.txt", 5uL, null))
         files.folders[Place(2uL)] = listOf(FileItem("on the card.txt", 5uL, null))
         macs = FakeMacs(known.toList())
-        compose.runOnUiThread {
-            macs.list.inFront(true)
-            compose.activity.setContent {
-                DeviceConfigurationOverride(
-                    DeviceConfigurationOverride.ForcedSize(size) then DeviceConfigurationOverride.LayoutDirection(direction) then
-                        DeviceConfigurationOverride.FontScale(fontScale),
-                ) {
-                    density = LocalDensity.current
-                    Box(Modifier.onGloballyPositioned { frame = it }) {
-                        // Nothing stays from the app before it.
-                        key(files) { FreightTheme {
-                            App(
-                                AccessState { access }, memory, choices, language, requests, files, macs.list, NoCamera, Notified,
-                                fold = this@WideWindowsTest.fold, isTablet = isTablet,
-                            )
-                        } }
+        compose.runOnUiThread { macs.list.inFront(true) }
+        window = {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(size) then DeviceConfigurationOverride.LayoutDirection(direction) then
+                    DeviceConfigurationOverride.FontScale(fontScale),
+            ) {
+                density = LocalDensity.current
+                Box(Modifier.onGloballyPositioned { frame = it }) {
+                    FreightTheme {
+                        App(
+                            AccessState { access }, memory, choices, language, requests, files, macs.list, NoCamera, Notified,
+                            fold = this@WideWindowsTest.fold, isTablet = isTablet,
+                        )
                     }
                 }
             }
         }
+        // Nothing stays from the app before it.
+        if (!isRestored) compose.runOnUiThread { compose.activity.setContent { key(files) { window() } } }
         compose.waitForIdle()
     }
 
@@ -238,6 +242,37 @@ class WideWindowsTest {
         }
     }
 
+    /** Android makes the whole screen again when a phone is folded or a window gets another size. */
+    @Test
+    fun aNewScreenBeginsWhereTheLastOneWas() {
+        show(802, 802, isRestored = true)
+        val restoring = StateRestorationTester(compose)
+        restoring.setContent { window() }
+        tap(hasText(string(R.string.macs)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        tap(string(R.string.macs_scan))
+        tap(hasText(string(R.string.scan_type)) and hasClickAction())
+        wait(hasSetTextAction())
+        compose.onNode(hasSetTextAction()).performTextInput("192.168")
+        for (fold in listOf(book, standing, null)) {
+            resize(802, 802, fold)
+            restoring.emulateSavedInstanceStateRestore()
+            assertTrue("$fold", isThere(hasSetTextAction() and hasText("192.168")))
+        }
+    }
+
+    @Test
+    fun theDetailsFollowANewName() {
+        show(1280, 800)
+        tap("b.txt")
+        wait(string(R.string.details_size))
+        tap(hasText(string(R.string.rename)) and hasClickAction())
+        wait(hasSetTextAction())
+        compose.onNode(hasSetTextAction()).performTextReplacement("new.txt")
+        tap(hasText(string(R.string.rename)) and hasAnyAncestor(isDialog()) and hasClickAction())
+        wait(hasText("new.txt") and isSelected())
+        assertTrue(isThere(hasText(string(R.string.details_size))))
+    }
+
     /** With three areas, a tap shows what a file is. Its button opens it. */
     @Test
     fun detailsAreNextToTheFolder() {
@@ -253,6 +288,7 @@ class WideWindowsTest {
         assertEquals("/b.txt", files.opened.single().place.path)
         // Files together have a size. That of a folder is unknown.
         tap(hasContentDescription(string(R.string.select)))
+        waitUntilGone(hasText("b.txt") and isSelected())
         tap("a.txt")
         tap("b.txt")
         wait(hasText("2", substring = true) and hasText(string(R.string.details_size)))
@@ -305,6 +341,8 @@ class WideWindowsTest {
         tap(hasContentDescription(string(R.string.more, "b.txt")))
         wait(string(R.string.rename))
         assertTrue(nodes(isPopup()).isEmpty())
+        val rename = compose.onNode(hasText(string(R.string.open)) and hasClickAction()).fetchSemanticsNode()
+        assertTrue("${rename.positionOnScreen}", rename.positionOnScreen.y > with(density) { 401.dp.toPx() })
     }
 
     @Test

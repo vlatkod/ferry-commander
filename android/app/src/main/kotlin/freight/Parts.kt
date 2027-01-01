@@ -4,6 +4,9 @@
 
 package freight
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
 import androidx.compose.material3.TopAppBar
 import android.animation.ValueAnimator
 import androidx.annotation.DrawableRes
@@ -155,9 +158,11 @@ fun Step(
         snackbarHost = { if (snackbar != null) Messages(snackbar) },
         bottomBar = {
             if (!isLow) {
+                // What there is to tap has the lower half for itself, or what the keyboard leaves of it.
+                val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+                val half = if (standing == null) 0.dp else LocalArea.current.height - standing.end - below - LocalBelow.current - keyboard
                 Box(
-                    // What there is to tap has the lower half for itself.
-                    if (standing == null) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(LocalArea.current.height - standing.end - below),
+                    Modifier.fillMaxWidth().heightIn(min = half.coerceAtLeast(0.dp)),
                     contentAlignment = if (standing == null) Alignment.Center else Alignment.TopCenter,
                 ) {
                     Column(

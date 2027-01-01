@@ -25,8 +25,8 @@ class RoomTest {
         assertEquals(2, areas(840, 1280))
         assertEquals(2, areas(1199, 800))
         assertEquals(3, areas(1200, 800))
-        // A phone on its side has too little height for that.
-        assertEquals(1, areas(915, 412))
+        // A phone on its side, too.
+        assertEquals(2, areas(915, 412))
     }
 
     @Test
@@ -38,6 +38,39 @@ class RoomTest {
         // Half of a narrow window is too little.
         assertEquals(1, areas(412, 915, Fold(isStanding = false, 206.dp, 206.dp)))
         assertNull(Room(412.dp, 915.dp, book).book)
+    }
+
+    /** As when two apps share the screen. */
+    @Test
+    fun aFoldNearTheEdgeDividesNothing() {
+        val late = Fold(isStanding = false, 441.dp, 441.dp)
+        assertEquals(1, areas(617, 800, late))
+        assertEquals(2, areas(882, 800, late))
+        assertNull(Room(800.dp, 600.dp, standing.copy(start = 401.dp, end = 401.dp)).standing)
+        // Places next to the tabs need more.
+        assertNull(Room(620.dp, 800.dp, Fold(isStanding = false, 300.dp, 300.dp)).book)
+    }
+
+    @Test
+    fun dialogsAreInTheMiddleOfOneHalf() {
+        fun Room.middle(isTyped: Boolean = false, isToLeft: Boolean = false) =
+            shift(isTyped, isToLeft).let { (width / 2 + it.x).value to (height / 2 + it.y).value }
+        val open = Room(820.dp, 800.dp, Fold(isStanding = false, 400.dp, 420.dp))
+        assertEquals(620f to 400f, open.middle())
+        assertEquals(200f to 400f, open.middle(isToLeft = true))
+        val stands = Room(800.dp, 820.dp, Fold(isStanding = true, 400.dp, 420.dp))
+        assertEquals(400f to 620f, stands.middle())
+        // Above the keyboard.
+        assertEquals(400f to 200f, stands.middle(isTyped = true))
+        assertEquals(400f to 410f, Room(800.dp, 820.dp).middle())
+    }
+
+    @Test
+    fun theDeviceIsATabletByItsSize() {
+        assertTrue(isTablet(1600, 2560, 320))
+        assertTrue(isTablet(1920, 1200, 240))
+        assertFalse(isTablet(1080, 2400, 420))
+        assertFalse(isTablet(1440, 3120, 560))
     }
 
     @Test

@@ -446,6 +446,7 @@ private fun PhoneNameDialog(old: String, onClose: () -> Unit, onSave: (String) -
     }
     Question(
         onDismissRequest = onClose,
+        isTyped = true,
         title = { Text(stringResource(R.string.phone_name)) },
         text = {
             // With large text on a small screen, the keyboard leaves too little room.

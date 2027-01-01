@@ -373,7 +373,7 @@
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
     <string name="wallpaper">استخدام ألوان الخلفية</string>
-    <string name="wallpaper_about">يأخذ التطبيق ألوانه من خلفية هاتفك</string>
+    <string name="wallpaper_about">يأخذ التطبيق ألوانه من خلفية الشاشة</string>
     <string name="help">المساعدة</string>
     <string name="help_about">عندما لا يظهر Mac أو يتوقف النسخ</string>
     <string name="report">الإبلاغ عن مشكلة</string>

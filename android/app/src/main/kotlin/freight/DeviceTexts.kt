@@ -7,7 +7,9 @@ package freight
 import freight.commander.R
 import android.content.Context
 import android.content.pm.PackageManager
-import android.content.res.Resources
+import android.hardware.display.DisplayManager
+import android.util.DisplayMetrics
+import android.view.Display
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -17,10 +19,14 @@ import androidx.compose.ui.res.stringResource
 val LocalIsTablet = staticCompositionLocalOf { false }
 
 /** A phone that unfolds is as large as a small tablet, and still a phone. */
-fun Context.isTablet(): Boolean =
-    !packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE) &&
-        // Those of the app would say how large its window is.
-        Resources.getSystem().configuration.smallestScreenWidthDp >= 600
+fun Context.isTablet(): Boolean {
+    if (packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE)) return false
+    // That of the device itself. The configuration can be about a part of the screen, or about another one.
+    val screen = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?.mode ?: return false
+    return isTablet(screen.physicalWidth, screen.physicalHeight, DisplayMetrics.DENSITY_DEVICE_STABLE)
+}
+
+internal fun isTablet(width: Int, height: Int, density: Int): Boolean = minOf(width, height) * DisplayMetrics.DENSITY_DEFAULT / density >= 600
 
 /** A text that can name the device. On tablets, there is another one for those that do. */
 @Composable

@@ -4,6 +4,7 @@
 
 package freight
 
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -244,10 +245,13 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
     val room = LocalRoom.current
     val isSplit = room.areas > 1
     // The places are always there then, and something has to be next to them.
+    val last = remember(isSplit, browser.storages) { arrayOfNulls<Place>(1) }
     LaunchedEffect(isSplit, place == null, browser.storages) {
-        val first = browser.storages?.let { all -> all.find { it.isInternal } ?: all.firstOrNull() }
-        if (isSplit && place == null && first != null) browser.open(Place(first.id), isStart = true)
+        val first = browser.storages?.let { all -> all.find { it.isInternal } ?: all.firstOrNull() }?.let { Place(it.id) }
+        // One that has just closed, because nothing can be read there, would close again and again.
+        if (isSplit && place == null && first != null && last[0] != first) browser.open(first, isStart = true)
     }
+    SideEffect { if (place != null) last[0] = place }
     // Next to the places, back goes up to the top of the storage.
     val up = browser.above ?: if (isSplit) place?.parent else null
     val isBelow = if (isSplit) up != null else isInFolder
@@ -256,6 +260,8 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
     }
     // The file whose details are on the screen, if there is room for them.
     var looked by rememberSaveable(place?.storage?.toLong(), place?.path) { mutableStateOf<String?>(null) }
+    // It is the same file, also with another name.
+    LaunchedEffect(changes.renamed) { changes.renamed?.let { (from, to) -> if (place == from.parent && looked == from.path) looked = to.path } }
     val folder = @Composable {
         Scaffold(
             // They stay where they are while the folders move.
@@ -277,7 +283,8 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
                     spot.place != null -> FolderPage(
                         files, spot.place, canChange, note.takeIf { !isSplit }, positions, bottom,
                         onBack = (::goBack).takeIf { isBelow || endsOnlySomething },
-                        looked = looked.takeIf { room.areas > 2 },
+                        // Two rows that look chosen would say nothing about what a button does.
+                        looked = looked.takeIf { room.areas > 2 && !changes.isSelecting && changes.clip == null },
                         onLook = { row: Entry -> looked = row.place.path }.takeIf { room.areas > 2 },
                     )
                     !isSplit -> StartPage(browser, changes, access, note, bottom, place = null)
@@ -286,7 +293,12 @@ fun FilesScreen(files: FilesOnScreen, access: FileAccess, snackbar: SnackbarHost
         }
     }
     Areas(
-        side = { StartPage(browser, changes, access, note, bottom = 0.dp, place) },
+        side = {
+            // Otherwise another bar is below it, which keeps clear of the system.
+            val isLast = LocalBar.current == null && room.hasRail
+            val system = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            StartPage(browser, changes, access, note, bottom = if (isLast) system else 0.dp, place)
+        },
         main = folder,
         more = { DetailsPage(files, looked, changes.takeIf { canChange }) },
     )

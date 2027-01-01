@@ -78,6 +78,10 @@ class Changes(
     var naming by mutableStateOf<Naming?>(null)
         private set
 
+    /** What was renamed last, and what it is now. */
+    var renamed by mutableStateOf<Pair<Place, Place>?>(null)
+        private set
+
     /** Those that are deleted if the person agrees. */
     var toDelete by mutableStateOf<List<Entry>?>(null)
         private set
@@ -229,6 +233,7 @@ class Changes(
                 )
             }
             if (problem == null) endSelection()
+            if (problem == null && item != null) renamed = item.place to asked.folder.child(name)
             browser.changed()
         }
     }

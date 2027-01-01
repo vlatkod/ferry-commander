@@ -4,6 +4,8 @@
 
 package freight
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.SegmentedListItem
@@ -322,7 +324,8 @@ private fun MacMenu(name: String, tint: Color, onRemove: () -> Unit) {
         IconButton({ isOpen = true }) {
             Icon(painterResource(R.drawable.ic_more), stringResource(R.string.mac_more, name), tint = tint)
         }
-        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+        // It ends where its button does. To the other side, it could lie across a fold.
+        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }, Modifier.width(MENU), DpOffset(48.dp - MENU, 0.dp)) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.mac_remove)) },
                 onClick = {
@@ -334,6 +337,8 @@ private fun MacMenu(name: String, tint: Color, onRemove: () -> Unit) {
         }
     }
 }
+
+private val MENU = 220.dp
 
 /** What to do if a Mac isn't found. The search goes on meanwhile. */
 @Composable
