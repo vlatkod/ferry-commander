@@ -181,7 +181,6 @@
         <item quantity="other">%1$s 件、%2$s、確認済み</item>
     </plurals>
     <string name="copy_charge">長いコピーでは充電してください。バッテリー使用時は Android が一時停止することがあります。</string>
-    <string name="copy_charging">充電中です。画面を消しても長いコピーを続けられます。</string>
     <string name="sees">%1$s から見えるもの</string>
     <string name="sees_all">すべてのファイル</string>
     <string name="sees_photos">写真と動画</string>

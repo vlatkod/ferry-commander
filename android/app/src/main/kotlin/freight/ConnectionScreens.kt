@@ -4,6 +4,7 @@
 
 package freight
 
+import androidx.compose.ui.semantics.onClick
 import android.animation.ValueAnimator
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.ColorScheme
@@ -258,10 +259,7 @@ fun ConnectionScreen(
         if (mac.isWanted && !notifications.isAllowed) {
             Note(R.drawable.ic_bell, stringResource(R.string.connection_notify), R.string.connection_notify_allow, notifications::ask)
         }
-        if (mac.isCopying) {
-            val isCharging = isCharging()
-            Hint(if (isCharging) R.string.copy_charging else R.string.copy_charge, isWarning = !isCharging)
-        }
+        if (mac.isCopying && !isCharging()) Hint(R.string.copy_charge)
         Seen(name, access, onChangeAccess)
     }
 }
@@ -287,7 +285,9 @@ private fun CopyProgress(copy: MacCopy, name: String, isRunning: Boolean) {
                 // The line below says the same to who asks. Here, each percent would be spoken.
                 Modifier.clearAndSetSemantics {},
                 fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                // Large text would need more than the whole line.
+                style = MaterialTheme.typography.run { if (isNarrowWindow()) headlineLarge else displayLarge }.copy(fontFeatureSettings = "tnum"),
             )
             Text(
                 pluralStringResource(R.plurals.copy_count, copy.files.quantity(), number(copy.filesDone), number(copy.files)),
@@ -325,12 +325,10 @@ private fun CopyProgress(copy: MacCopy, name: String, isRunning: Boolean) {
 }
 
 @Composable
-private fun Hint(@StringRes text: Int, isWarning: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    val front = if (isWarning) colors.onTertiaryContainer else colors.onSecondaryContainer
+private fun Hint(@StringRes text: Int) {
+    val front = MaterialTheme.colorScheme.onTertiaryContainer
     Row(
-        Modifier.fillMaxWidth().background(if (isWarning) colors.tertiaryContainer else colors.secondaryContainer, RoundedCornerShape(20.dp))
-            .padding(16.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(20.dp)).padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -341,13 +339,17 @@ private fun Hint(@StringRes text: Int, isWarning: Boolean) {
 
 /** What the Mac can see. A tap leads to where that can be changed. */
 @Composable
-private fun Seen(name: String, access: FileAccess, onChange: () -> Unit) = SegmentedListItem(
-    onClick = onChange,
-    shapes = ListItemDefaults.segmentedShapes(0, 1),
-    leadingContent = { RowIcon(access.icon(), if (access == FileAccess.Nothing) Tint.Problem else Tint.Second) },
-    overlineContent = { Text(stringResource(R.string.sees, name), style = MaterialTheme.typography.bodyMedium) },
-    colors = rowColors(),
-) { RowTitle(stringResource(access.sees())) }
+private fun Seen(name: String, access: FileAccess, onChange: () -> Unit) {
+    val change = stringResource(R.string.change)
+    SegmentedListItem(
+        onClick = onChange,
+        shapes = ListItemDefaults.segmentedShapes(0, 1),
+        modifier = Modifier.semantics { onClick(label = change, action = null) },
+        leadingContent = { RowIcon(access.icon(), if (access == FileAccess.Nothing) Tint.Problem else Tint.Second) },
+        overlineContent = { Text(stringResource(R.string.sees, name), style = MaterialTheme.typography.bodyMedium) },
+        colors = rowColors(),
+    ) { RowTitle(stringResource(access.sees())) }
+}
 
 /** Mac and phone with the cord between them, which fills up. It says nothing that isn't written below. */
 @Composable
@@ -414,7 +416,8 @@ fun ConnectionBar(mac: MacRow, isLast: Boolean, isInList: Boolean, onOpen: () ->
         if (copy != null) {
             LinearProgressIndicator(
                 progress = { copy.fraction },
-                Modifier.fillMaxWidth().semantics { contentDescription = text },
+                // The corners of the bar are round.
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp).semantics { contentDescription = text },
                 color = MaterialTheme.colorScheme.tertiary,
             )
         }

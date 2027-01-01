@@ -193,7 +193,6 @@
         <item quantity="other">%1$s Dateien, %2$s, geprüft</item>
     </plurals>
     <string name="copy_charge">Lade das Telefon bei langen Kopien. Im Akkubetrieb kann Android sie anhalten.</string>
-    <string name="copy_charging">Wird geladen. Lange Kopien laufen auch bei ausgeschaltetem Display.</string>
     <string name="sees">%1$s sieht</string>
     <string name="sees_all">Alle Dateien</string>
     <string name="sees_photos">Fotos und Videos</string>
@@ -217,7 +216,7 @@
     <string name="mac_forgotten">Dieser Mac kennt dein Telefon nicht mehr. Scanne seinen Code noch einmal.</string>
     <string name="mac_update_phone">Aktualisiere diese App, um dich zu verbinden</string>
     <string name="mac_update_mac">Aktualisiere Freight Commander am Mac, um dich zu verbinden</string>
-    <string name="mac_no_key">Der Schlüssel deines Telefone kann gerade nicht verwendet werden. Starte das Telefon neu und versuche es noch einmal. Hilft das nicht, installiere die App neu und füge deine Macs wieder hinzu.</string>
+    <string name="mac_no_key">Der Schlüssel deines Telefons kann gerade nicht verwendet werden. Starte das Telefon neu und versuche es noch einmal. Hilft das nicht, installiere die App neu und füge deine Macs wieder hinzu.</string>
     <string name="mac_remove">Entfernen</string>
     <string name="mac_remove_title">%1$s entfernen?</string>
     <string name="mac_remove_body">Für eine neue Verbindung musst du wieder einen Code scannen.</string>
@@ -297,7 +296,7 @@
     <string name="update_mac_body">Freight Commander auf deinem Mac ist zu alt für diese Version. Aktualisiere es und versuche es dann noch einmal.</string>
     <string name="lost_title">Die Verbindung wurde unterbrochen</string>
     <string name="lost_body">Bleib in der Nähe deines WLANs, wähle am Mac „Neuer Code“ und versuche es dann noch einmal.</string>
-    <string name="key_title">Der Schlüssel deines Telefone kann nicht verwendet werden</string>
+    <string name="key_title">Der Schlüssel deines Telefons kann nicht verwendet werden</string>
 
     <string name="settings">Einstellungen</string>
     <string name="settings_phone">Dieses Telefon</string>

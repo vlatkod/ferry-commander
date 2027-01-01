@@ -170,26 +170,31 @@ private fun MacCard(mac: MacRow, macs: MacList, onRemove: () -> Unit) {
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (!isNarrowWindow()) {
-                Badge(
-                    R.drawable.ic_mac,
-                    size = 72.dp,
-                    back = if (isHere) colors.primary else colors.surfaceContainerHighest,
-                    front = if (isHere) colors.onPrimary else colors.onSurfaceVariant,
-                )
+        // Why a connection has ended can take a few sentences.
+        val isLong = mac.state is ConnectionState.Ended
+        // Read together, or nobody would know which Mac is connected. The button is another element.
+        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (!isNarrowWindow()) {
+                    Badge(
+                        R.drawable.ic_mac,
+                        size = 72.dp,
+                        back = if (isHere) colors.primary else colors.surfaceContainerHighest,
+                        front = if (isHere) colors.onPrimary else colors.onSurfaceVariant,
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        shown(name),
+                        color = if (isHere) colors.onPrimaryContainer else colors.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    if (!isLong) MacState(mac)
+                }
+                MacMenu(name, if (isHere) colors.onPrimaryContainer else colors.onSurfaceVariant, onRemove)
             }
-            // Read together, or nobody would know which Mac is connected.
-            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    shown(name),
-                    color = if (isHere) colors.onPrimaryContainer else colors.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                MacState(mac)
-            }
-            MacMenu(name, if (isHere) colors.onPrimaryContainer else colors.onSurfaceVariant, onRemove)
+            if (isLong) MacState(mac)
         }
         val trouble = (mac.state as? ConnectionState.Looking)?.trouble
         if (trouble != null) Help(trouble, name, if (isHere) colors.onPrimaryContainer else colors.onSurface)

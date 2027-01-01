@@ -4,6 +4,7 @@
 
 package freight
 
+import android.animation.ValueAnimator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.material3.LoadingIndicator
@@ -237,7 +238,13 @@ fun Point(text: String, back: Color, shape: Shape, sign: @Composable () -> Unit)
 @Composable
 fun Loading() {
     val waiting = stringResource(R.string.waiting)
-    LoadingIndicator(Modifier.size(48.dp).semantics { contentDescription = waiting }, MaterialTheme.colorScheme.tertiary)
+    val modifier = Modifier.size(48.dp).semantics { contentDescription = waiting }
+    if (ValueAnimator.areAnimatorsEnabled()) {
+        LoadingIndicator(modifier, MaterialTheme.colorScheme.tertiary)
+    } else {
+        // That one would still jump from shape to shape.
+        Box(modifier.padding(5.dp).background(MaterialTheme.colorScheme.tertiary, MaterialShapes.Cookie9Sided.toShape()))
+    }
 }
 
 /** The name of a page in large letters, which goes up into the bar when the page is scrolled. */
