@@ -182,7 +182,7 @@ class FilesModel(app: Application, private val saved: SavedStateHandle) : Androi
     override fun showGrid(isOn: Boolean) = freight.choices.showGrid(isOn)
     private val files = PhoneFiles(app) { showsHidden }
     override val browser = Browser(files, memory, viewModelScope, Dispatchers.IO)
-    override val details: Details = PhoneDetails(files)
+    override val details: Details = PhoneDetails(files, app).also(::addCloseable)
     override val changes = Changes(browser, files, freight.worker, clips, viewModelScope, Dispatchers.IO) { showsHidden }
 
     override suspend fun open(context: Context, row: Entry): Event? {

@@ -4,6 +4,10 @@
 
 package freight
 
+import android.graphics.ImageDecoder
+import android.graphics.Rect
+import android.os.CancellationSignal
+import kotlin.math.min
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
@@ -59,8 +63,29 @@ class SmallPictures(private val context: Context) {
         }
     }
 
-    private fun load(uri: Uri, size: Size): Bitmap? = try {
-        context.contentResolver.loadThumbnail(uri, size, null)
+    /**
+     * A picture that fills a square. Its shorter side has to be long enough for that, also if it is
+     * very long, and the small picture that cameras put into a photo isn't.
+     */
+    @Throws(IOException::class)
+    fun fill(file: File, isVideo: Boolean, edge: Int, signal: CancellationSignal): Bitmap {
+        val around = Size(edge * 16 / 9, edge * 16 / 9)
+        val kept = known(file)?.let { load(it, around, signal) }?.takeIf { min(it.width, it.height) * 4 >= edge * 3 }
+        if (kept != null) return kept
+        if (isVideo) return ThumbnailUtils.createVideoThumbnail(file, around, signal)
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            if (signal.isCanceled || info.size.width.toLong() * info.size.height > MOST_PIXELS) throw IOException()
+            val scale = (edge.toFloat() / min(info.size.width, info.size.height)).coerceAtMost(1f)
+            val width = (info.size.width * scale).roundToInt().coerceAtLeast(1)
+            val height = (info.size.height * scale).roundToInt().coerceAtLeast(1)
+            val side = min(width, height)
+            decoder.setTargetSize(width, height)
+            decoder.crop = Rect((width - side) / 2, (height - side) / 2, (width + side) / 2, (height + side) / 2)
+        }
+    }
+
+    private fun load(uri: Uri, size: Size, signal: CancellationSignal? = null): Bitmap? = try {
+        context.contentResolver.loadThumbnail(uri, size, signal)
     } catch (_: IOException) {
         null
     }
