@@ -8,9 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -80,7 +80,8 @@ class AccessScreensTest {
     private fun tap(id: Int) = text(id).performClick()
 
     /** The title, and not the tab with the same name. */
-    private fun filesPage() = compose.onNode(hasText(compose.activity.getString(R.string.files)) and !isSelectable())
+    private fun filesPage() =
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, compose.activity.getString(R.string.files)))
 
     @Test
     fun nothingIsAskedForAtTheStart() {

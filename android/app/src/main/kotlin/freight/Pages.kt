@@ -4,6 +4,9 @@
 
 package freight
 
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalFocusManager
 import android.animation.ValueAnimator
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -113,8 +116,13 @@ fun <T : Any> Pages(
     ) { one ->
         val isThis = key(one) == key(page)
         CompositionLocalProvider(LocalIsOpen provides (isOpen && isThis)) {
-            // The others look as if they could be used, but neither a finger nor a screen reader gets there.
-            Box(if (isThis) Modifier else Modifier.withoutTouch().clearAndSetSemantics {}) { content(one) }
+            // Somebody may be typing there.
+            val focus = LocalFocusManager.current
+            var hasFocus by remember { mutableStateOf(false) }
+            LaunchedEffect(isThis) { if (!isThis && hasFocus) focus.clearFocus() }
+            // The others look as if they could be used, but neither fingers, keys nor screen readers get there.
+            val use = if (isThis) Modifier else Modifier.withoutTouch().onPreviewKeyEvent { true }.clearAndSetSemantics {}
+            Box(use.onFocusChanged { hasFocus = it.hasFocus }) { content(one) }
         }
     }
 }

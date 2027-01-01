@@ -4,19 +4,27 @@
 
 package freight
 
+import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
 import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
@@ -35,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -75,6 +86,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SelectionBar(changes: Changes, count: Int) {
     TopAppBar(
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         title = {
             Text(
                 pluralStringResource(R.plurals.selected, count, count),
@@ -92,24 +104,48 @@ fun SelectionBar(changes: Changes, count: Int) {
     )
 }
 
-/** What is at the bottom: the job that runs, and what can be done with the selected or picked files. */
+/** What floats at the bottom: the job that runs, and what can be done with the selected or picked files. */
 @Composable
 fun ChangeBars(changes: Changes) {
     val task = changes.worker.task
-    val selected = changes.selected
     val clip = changes.clip
-    if (task == null && selected.isEmpty() && clip == null) return
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            if (task != null) JobBar(task, changes.worker)
-            if (selected.isNotEmpty()) {
-                Actions(changes, selected)
-            } else if (clip != null) {
-                ClipBar(changes, clip)
-            }
+    val isSelecting = changes.isSelecting
+    if (task == null && !isSelecting && clip == null) return
+    Column(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (task != null) Floating { JobBar(task, changes.worker) }
+        if (isSelecting) {
+            val colors = MaterialTheme.colorScheme
+            Floating(colors.primary, colors.onPrimary) { Actions(changes, changes.selected) }
+        } else if (clip != null) {
+            val colors = MaterialTheme.colorScheme
+            Floating(colors.primaryContainer, colors.onPrimaryContainer) { ClipBar(changes, clip) }
         }
     }
 }
+
+/** Comes up from the bottom edge, and stays above the files. */
+@Composable
+private fun Floating(
+    color: Color = MaterialTheme.colorScheme.surfaceBright,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    content: @Composable () -> Unit,
+) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        remember { MutableTransitionState(false) }.apply { targetState = true },
+        // On a low screen, bars that are wide leave more room for the files.
+        if (isLowWindow()) Modifier else Modifier.widthIn(max = WIDEST_BAR),
+        enter = slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()),
+    ) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = color, contentColor = contentColor, shadowElevation = 6.dp, content = content)
+    }
+}
+
+private val WIDEST_BAR = 440.dp
 
 @Composable
 private fun JobBar(task: Task, worker: Worker) {
@@ -121,14 +157,10 @@ private fun JobBar(task: Task, worker: Worker) {
         },
     )
     // It appears where "Copy here" was, so the second tap of a double one would cancel the job.
-    var canStop by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(DOUBLE_TAP)
-        canStop = true
-    }
+    val canStop by isNoDoubleTap()
     Row(
         // Android would slow the app down with the screen off.
-        Modifier.fillMaxWidth().keepScreenOn().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().keepScreenOn().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -148,34 +180,50 @@ private fun JobBar(task: Task, worker: Worker) {
 
 private const val DOUBLE_TAP = 500L
 
+/** Turns true a moment after something has appeared where another button was. */
+@Composable
+private fun isNoDoubleTap(): State<Boolean> = produceState(false) {
+    delay(DOUBLE_TAP)
+    value = true
+}
+
 private class Action(@DrawableRes val icon: Int, @StringRes val text: Int, val isEnabled: Boolean = true, val act: () -> Unit)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Actions(changes: Changes, selected: List<Entry>) {
+    val isSome = selected.isNotEmpty()
     val actions = listOf(
+        Action(R.drawable.ic_move, R.string.move, isSome) { changes.pickUp(Task.Move, selected) },
+        Action(R.drawable.ic_copy, R.string.copy, isSome) { changes.pickUp(Task.Copy, selected) },
         // Only one can get a name.
         Action(R.drawable.ic_rename, R.string.rename, selected.size == 1) { changes.askForName(selected.first()) },
-        Action(R.drawable.ic_move, R.string.move) { changes.pickUp(Task.Move, selected) },
-        Action(R.drawable.ic_copy, R.string.copy) { changes.pickUp(Task.Copy, selected) },
-        Action(R.drawable.ic_delete, R.string.delete) { changes.askToDelete(selected) },
+        Action(R.drawable.ic_delete, R.string.delete, isSome) { changes.askToDelete(selected) },
     )
+    val front = LocalContentColor.current
+    val colors = ButtonDefaults.textButtonColors(contentColor = front, disabledContentColor = front.copy(alpha = 0.5f))
     if (isLargeText()) {
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(8.dp)) {
             for (action in actions) {
-                TextButton(action.act, enabled = action.isEnabled) {
+                TextButton(action.act, enabled = action.isEnabled, colors = colors) {
                     Icon(painterResource(action.icon), contentDescription = null, Modifier.padding(end = 8.dp).size(24.dp))
                     Text(stringResource(action.text))
                 }
             }
         }
     } else {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(6.dp)) {
             for (action in actions) {
-                TextButton(action.act, Modifier.weight(1f).heightIn(min = 64.dp), enabled = action.isEnabled) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    action.act,
+                    Modifier.weight(1f).heightIn(min = 60.dp),
+                    enabled = action.isEnabled,
+                    colors = colors,
+                    contentPadding = PaddingValues(4.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Icon(painterResource(action.icon), contentDescription = null)
-                        Text(stringResource(action.text), textAlign = TextAlign.Center)
+                        Text(stringResource(action.text), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -188,17 +236,38 @@ private fun Actions(changes: Changes, selected: List<Entry>) {
 private fun ClipBar(changes: Changes, clip: Clip) {
     val count = clip.items.size
     val isFolder = changes.isInFolder
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    // It appears where "Copy" was.
+    val isReady by isNoDoubleTap()
+    val text: @Composable (Modifier) -> Unit = {
         Text(
             pluralStringResource(if (isFolder) R.plurals.picked_here else R.plurals.picked, count, count),
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            it.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium,
         )
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            TextButton(changes::cancelClip) { Text(stringResource(R.string.cancel)) }
-            Button(changes::putDown, enabled = isFolder) {
-                Text(stringResource(if (clip.task == Task.Move) R.string.move_here else R.string.copy_here))
-            }
+    }
+    val buttons: @Composable () -> Unit = {
+        TextButton(
+            { if (isReady) changes.cancelClip() },
+            colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+        ) { Text(stringResource(R.string.cancel)) }
+        Button({ if (isReady) changes.putDown() }, enabled = isFolder) {
+            Text(stringResource(if (clip.task == Task.Move) R.string.move_here else R.string.copy_here))
+        }
+    }
+    // Next to each other, they leave more of a low screen to the files. That needs the width.
+    if (isLowWindow() && isWideWindow()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            text(Modifier.weight(1f))
+            buttons()
+        }
+    } else {
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+            text(Modifier)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { buttons() }
         }
     }
 }

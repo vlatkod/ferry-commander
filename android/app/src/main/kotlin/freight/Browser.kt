@@ -192,13 +192,19 @@ class Browser(
         memory.place = null
     }
 
+    /** The folder that one step back leads to. Nothing for the first page. */
+    val above: Place? get() = place?.let { open -> open.parent.takeIf { open.names.size > memory.base } }
+
+    /** What a folder had when it was open, to show it at once. */
+    fun lastSeen(place: Place): Listed? = known[place]
+
     /** One step back. Returns whether there was one. */
     fun back(): Boolean {
-        val open = place ?: return false
-        val above = open.parent
+        if (place == null) return false
+        val above = above
         when {
             query != null -> endSearch()
-            above != null && open.names.size > memory.base -> show(above)
+            above != null -> show(above)
             else -> {
                 showStart()
                 refresh()

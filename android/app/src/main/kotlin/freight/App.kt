@@ -171,7 +171,7 @@ fun App(
             Stop.Licences -> LicencesScreen { isInLicences = false }
             Stop.Tabs -> {
                 // The buttons for selected files take the place of the tabs.
-                val hasActions = tab == Tab.Files && (files.changes.selected.isNotEmpty() || files.changes.clip != null)
+                val hasActions = tab == Tab.Files && (files.changes.isSelecting || files.changes.clip != null)
                 if (LocalIsOpen.current) {
                     News(macs, snackbar)
                     // The files say it themselves.

@@ -28,7 +28,8 @@
     <string name="only_photos">Freight Commander には写真と動画だけが表示されます。ここで管理するには、すべてのファイルを許可してください。</string>
     <string name="only_chosen">Freight Commander には、選んだ写真と動画だけが表示されます。ここで管理するには、すべてのファイルを許可してください。</string>
     <string name="storage_internal">内部ストレージ</string>
-    <string name="storage_free">%2$s 中 %1$s 空き</string>
+    <string name="storage_free">空き %1$s</string>
+    <string name="storage_of">/ %1$s</string>
     <string name="shortcuts">ショートカット</string>
     <string name="shortcut_camera">カメラ</string>
     <string name="shortcut_downloads">ダウンロード</string>

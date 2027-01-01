@@ -184,6 +184,25 @@ class ChangesTest {
     }
 
     @Test
+    fun selectingCanBeginWithNothing() = test {
+        assertFalse(changes.isSelecting)
+        changes.startSelection()
+        assertTrue(changes.isSelecting)
+        assertTrue(changes.selected.isEmpty())
+        select("a.txt")
+        assertTrue(changes.isSelecting)
+        select("a.txt")
+        assertFalse(changes.isSelecting)
+        changes.startSelection()
+        open(trips)
+        assertFalse(changes.isSelecting)
+        // What was selected can be gone meanwhile.
+        select("a.txt")
+        open(top)
+        assertFalse(changes.isSelecting)
+    }
+
+    @Test
     fun whatIsPickedUpGoesWhereItIsPutDown() = test {
         select("a.txt", "b.txt")
         changes.pickUp(Task.Move, changes.selected)

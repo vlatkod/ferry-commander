@@ -502,7 +502,7 @@ The prototypes are `design/android.html`, `design/mac-wifi.html` and `design/tui
 | LOOK-1 | The app uses Google's current style, Material 3 Expressive, with the components and sizes of Compose Material 3. |
 | LOOK-2 | Colours have roles and never fixed values. Blue is the main colour. Orange marks progress and the cord between phone and Mac. Pages have the colour of a surface container, and grouped cards the bright surface. |
 | LOOK-3 | "Use wallpaper colours" is off at first. Turned on, the app takes Android's dynamic colours. Android 11 has none, so the switch isn't there. |
-| LOOK-4 | The typeface is the one of the phone. Names of pages are large and move into the bar on scrolling. |
+| LOOK-4 | The typeface is the one of the phone. The names of the tabs for Macs and settings are large and move into the bar on scrolling. The first page of the files begins with the search instead. |
 | LOOK-5 | Lists are grouped: a small gap between the rows, and round at both ends. A selected row is rounder and has another colour. |
 | LOOK-6 | Folders that hold only photos and videos open as a grid of three columns, or five in wide windows. The person can switch to the list, and that choice then counts for all such folders. "Select" starts a selection without a long press. FIL-2 to FIL-4 apply to the grid too. |
 | LOOK-7 | Selecting shows a floating toolbar. The menu of a file comes up from the bottom. Both end above the area for Android's gestures. |
@@ -549,7 +549,7 @@ The Android app has to be a good file manager without a Mac too.
 | FIL-3 | Every row has the same height, so nothing jumps when details arrive. Only visible rows exist, also with 10,000 files. |
 | FIL-4 | On slow storage the first rows appear as soon as they are known, with a thin progress line. A folder that was open before appears at once. |
 | FIL-5 | Sort by name, except in the folders of the camera and of pictures, which start with the newest. The user's choice wins everywhere. Folders come first. |
-| FIL-6 | A long press selects, and so does "Select" in the menu of the row. Then: rename one item, move, copy or delete. |
+| FIL-6 | A long press selects, and so does "Select" above the files and in the menu of the row. Then: rename one item, move, copy or delete. |
 | FIL-7 | To move or copy, pick up the items, open the target folder, and tap "Move here" or "Copy here". The bar stays until it is used or cancelled. |
 | FIL-8 | Copies check the free space first. A name that is taken gets a number, and nothing is replaced. TRF-1, TRF-2, TRF-3 and TRF-12 apply on the phone too. |
 | FIL-9 | Deleting asks first and says that it is final. |
