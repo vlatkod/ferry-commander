@@ -534,6 +534,10 @@ sidebar). There is one `StorageModel` for each storage that was looked at.
   content has to cope with data that is gone, and anything that acts by itself asks `LocalIsOpen` first.
 - **`App`** works out which page belongs on the screen from what is open, and keeps the state of each
   tab. A page never opens another one itself.
+- **Folders are pages too**, so opening one moves like everything else. The one that leaves keeps
+  the rows that it had, because `Browser` already holds those of the next. The bars at the bottom
+  belong to all folders together and stay where they are. Each list gets their height, so that its
+  last row can be scrolled clear of them.
 - **Colours** are in `Theme.kt` and always used by their role. In the colours of the wallpaper, the
   page takes the surface container, so that the cards on it are brighter there too.
 - **Icons** are Material Symbols, and their licence is in the list of licences.

@@ -28,7 +28,8 @@
     <string name="only_photos">Freight Commander solo ve fotos y vídeos. Permite todos los archivos para gestionarlos aquí.</string>
     <string name="only_chosen">Freight Commander solo ve las fotos y los vídeos que has elegido. Permite todos los archivos para gestionarlos aquí.</string>
     <string name="storage_internal">Almacenamiento interno</string>
-    <string name="storage_free">%1$s libres de %2$s</string>
+    <string name="storage_free">%1$s libres</string>
+    <string name="storage_of">de %1$s</string>
     <string name="shortcuts">Accesos directos</string>
     <string name="shortcut_camera">Cámara</string>
     <string name="shortcut_downloads">Descargas</string>
